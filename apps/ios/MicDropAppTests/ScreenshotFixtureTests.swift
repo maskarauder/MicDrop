@@ -42,6 +42,7 @@
                 versionName: "0.1.0")
             connection.activateIfNeeded()
             XCTAssertEqual(connection.mainViewModel.render.statusTitle, Strings.statusReady)
+            XCTAssertEqual(connection.mainViewModel.render.statusTone, .ready)
             XCTAssertEqual(connection.mainViewModel.render.connectLabel, Strings.reconnect)
             XCTAssertTrue(connection.mainViewModel.render.connectEnabled)
             XCTAssertTrue(connection.mainViewModel.render.addressVisible)
@@ -54,6 +55,7 @@
                 versionName: "0.1.0")
             connected.activateIfNeeded()
             XCTAssertEqual(connected.mainViewModel.render.statusTitle, Strings.statusConnected)
+            XCTAssertEqual(connected.mainViewModel.render.statusTone, .connected)
             XCTAssertTrue(connected.mainViewModel.render.statusText.contains("Windows: 192.168.1.42:8443"))
             XCTAssertTrue(connected.mainViewModel.render.statusText.contains("Network: Wi-Fi"))
             XCTAssertTrue(connected.mainViewModel.render.outputChecked)
@@ -66,6 +68,7 @@
                 versionName: "0.1.0")
             microphone.activateIfNeeded()
             XCTAssertEqual(microphone.mainViewModel.render.statusTitle, Strings.statusReady)
+            XCTAssertEqual(microphone.mainViewModel.render.statusTone, .ready)
             XCTAssertTrue(microphone.mainViewModel.render.micChecked)
             XCTAssertEqual(
                 microphone.mainViewModel.render.inputButtonLabel,
@@ -79,6 +82,7 @@
                 versionName: "0.1.0")
             diagnostics.activateIfNeeded()
             XCTAssertEqual(diagnostics.mainViewModel.render.statusTitle, Strings.statusLocalTest)
+            XCTAssertEqual(diagnostics.mainViewModel.render.statusTone, .ready)
             XCTAssertEqual(diagnostics.mainViewModel.render.statusText, Strings.statusProbeRunning)
             XCTAssertTrue(diagnostics.mainViewModel.render.clickVisible)
             XCTAssertTrue(diagnostics.mainViewModel.render.clickEnabled)

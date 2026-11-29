@@ -31,6 +31,12 @@ enum Theme {
     static let onControl = color(0x000000)
     /// Pressed button overlay (`control_highlight`, `#33D4AC45`: the accent at alpha 0x33).
     static let controlHighlight = color(0xD4AC45, alpha: 0x33)
+    /// Status title while ready, stopped, or in progress (`status_ready`, `#D4AC45`).
+    static let statusReady = accent
+    /// Status title while connected and streaming (`status_connected`, `#6AD49A`).
+    static let statusConnected = color(0x6AD49A)
+    /// Status title when connection or device selection needs attention (`status_attention`, `#F28B82`).
+    static let statusAttention = color(0xF28B82)
 
     /// UIKit accent for `AVRoutePickerView.activeTintColor` and the volume slider.
     static let accentUIColor = uiColor(0xD4AC45)
@@ -89,23 +95,25 @@ struct SettingsCardModifier: ViewModifier {
     }
 }
 
-/// "Help style" text: 14 pt relative to `.subheadline`, `textSecondary`, leading, wrapping. In a section body it is
-/// padded 4 pt above and 8 pt below (Android `help()`, `MainActivity.kt:532-536`); the subtitle and the section
-/// summaries pass `padded: false` and keep their own padding.
+/// "Help style" text: 14 pt relative to `.subheadline`, `textSecondary` by default, leading, wrapping. In a section
+/// body it is padded 4 pt above and 8 pt below (Android `help()`, `MainActivity.kt:532-536`); the subtitle and the
+/// section summaries pass `padded: false` and keep their own padding.
 struct HelpText: View {
     let text: String
     let padded: Bool
+    let color: Color
     @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = Theme.helpSize
 
-    init(_ text: String, padded: Bool = true) {
+    init(_ text: String, padded: Bool = true, color: Color = Theme.textSecondary) {
         self.text = text
         self.padded = padded
+        self.color = color
     }
 
     var body: some View {
         Text(text)
             .font(.system(size: size))
-            .foregroundStyle(Theme.textSecondary)
+            .foregroundStyle(color)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, padded ? 4 : 0)

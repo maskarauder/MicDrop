@@ -16,5 +16,18 @@ final class SettingsSectionTests: XCTestCase {
             SettingsSectionID.allCases.map(\.title),
             ["Connection setup", "Audio output", "Microphone", "Advanced", "Diagnostics"])
         XCTAssertEqual(SettingsSectionID.allCases.filter(\.defaultExpanded), [.connection])
+        XCTAssertEqual(SettingsSectionID.allCases.filter(\.hidesSummaryWhenExpanded), [.connection])
+    }
+
+    func testConnectionHidesSummaryWhenExpandedWithoutHidingOtherSections() {
+        XCTAssertFalse(SettingsSectionID.connection.showsSummary("No saved connection.", expanded: true))
+        XCTAssertTrue(SettingsSectionID.connection.showsSummary("No saved connection.", expanded: false))
+        XCTAssertFalse(SettingsSectionID.connection.showsSummary("   ", expanded: false))
+
+        for section in [SettingsSectionID.output, .microphone, .advanced, .diagnostics] {
+            XCTAssertTrue(section.showsSummary("Summary detail", expanded: true), "\(section)")
+            XCTAssertTrue(section.showsSummary("Summary detail", expanded: false), "\(section)")
+            XCTAssertFalse(section.showsSummary("", expanded: true), "\(section)")
+        }
     }
 }

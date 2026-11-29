@@ -55,15 +55,15 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are set:
 - **App Icon (`512 × 512` 32-bit PNG):** `apps/android/play-store/icon-512.png`
 - **Feature Graphic (`1024 × 500` 24-bit PNG):** `apps/android/play-store/feature-graphic-1024x500.png`
 - **Category:** `Music & Audio` (or `Tools`)
-- **App Name (7 / 30 chars):**
+- **App Name (29 / 30 chars):**
   ```text
-  MicDrop
+  MicDrop: PC Audio & Phone Mic
   ```
 - **Short Description (75 / 80 chars):**
   ```text
-  Stream PC audio over Wi-Fi to your phone and use your phone mic on Windows.
+  Stream PC audio over Wi-Fi & send your mic back. Free, private, no account.
   ```
-- **Full Description (1,346 / 4,000 chars):**
+- **Full Description (1,836 / 4,000 chars):**
   ```text
   MicDrop streams desktop audio from your computer to your Android phone over local Wi-Fi and lets you send your phone or headset microphone back to your PC—with no account, cloud login, or subscription.
 
@@ -79,7 +79,9 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are set:
   • Open Source: First-party code is licensed under MPL-2.0 with no ads, analytics SDKs, or telemetry.
 
   REQUIREMENTS
-  Requires the free, open-source MicDrop desktop host running on Windows 11 (or experimental Linux x64 / Apple Silicon macOS) on the same Wi-Fi network, or an optional user-configured self-hosted relay for remote connections.
+  • Desktop App: Free, open-source MicDrop host on Windows 11 (or experimental Linux x64 / Apple Silicon macOS), available at maskarauder.com/micdrop.
+  • Network: Same local Wi-Fi/LAN as your computer, or an optional user-configured self-hosted relay for remote connections.
+  • Phone Microphone (Optional): A standard desktop virtual audio cable (such as VB-CABLE on Windows, BlackHole on macOS, or a PipeWire/PulseAudio virtual sink on Linux) to route your phone mic into Discord, OBS, or games.
   ```
 
 ### 2.3 Google Play App Content Declarations
@@ -158,7 +160,9 @@ You can also trigger `iPhone App Store screenshots` manually from the GitHub Act
   • Open Source: First-party code is licensed under MPL-2.0 with no ads, analytics SDKs, or telemetry.
 
   REQUIREMENTS
-  Requires the free, open-source MicDrop desktop host running on Windows 11 (or experimental Linux x64 / Apple Silicon macOS) on the same Wi-Fi network, or an optional user-configured self-hosted relay for remote connections.
+  • Desktop App: Free, open-source MicDrop host on Windows 11 (or experimental Linux x64 / Apple Silicon macOS), available at maskarauder.com/micdrop.
+  • Network: Same local Wi-Fi/LAN as your computer, or an optional user-configured self-hosted relay for remote connections.
+  • iPhone Microphone (Optional): A standard desktop virtual audio cable (such as VB-CABLE on Windows, BlackHole on macOS, or a PipeWire/PulseAudio virtual sink on Linux) to route your iPhone mic into Discord, OBS, or games.
   ```
 
 ### 3.3 App Store Connect Privacy, Encryption & Age Rating

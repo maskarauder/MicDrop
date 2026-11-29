@@ -6,7 +6,12 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 
-internal class SettingsSection(context: Context, private val title: String, expanded: Boolean) : LinearLayout(context) {
+internal class SettingsSection(
+    context: Context,
+    private val title: String,
+    expanded: Boolean,
+    private val hideSummaryWhenExpanded: Boolean = false,
+) : LinearLayout(context) {
     private val header = Button(context).apply {
         isAllCaps = false
         gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
@@ -44,11 +49,17 @@ internal class SettingsSection(context: Context, private val title: String, expa
         header.setTextColor(context.getColor(if (value) R.color.accent else R.color.text_primary))
         header.contentDescription = title
         header.stateDescription = context.getString(if (value) R.string.section_expanded else R.string.section_collapsed)
+        updateSummaryVisibility()
     }
 
     fun summarize(text: String) {
         summary.text = text
-        summary.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+        updateSummaryVisibility()
+    }
+
+    private fun updateSummaryVisibility() {
+        val visible = shouldShowSectionSummary(summary.text, expanded, hideSummaryWhenExpanded)
+        summary.visibility = if (visible) View.VISIBLE else View.GONE
     }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 }
