@@ -104,6 +104,7 @@ open class MainActivity : ComponentActivity() {
         receivedSavedView = true
         savedState = state
         savedView.text = state.message
+        if (state.available && ::invitationInput.isInitialized) invitationInput.error = null
         updateControls()
         consumeApprovedPairing()
         if (newFailure) showConnectionNotice()
@@ -342,7 +343,7 @@ open class MainActivity : ComponentActivity() {
 
         val sections = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, 0) }
         connectionSection = SettingsSection(this, getString(R.string.connection_setup),
-            savedState?.getBoolean("section.connection") ?: true)
+            savedState?.getBoolean("section.connection") ?: true, hideSummaryWhenExpanded = true)
         outputSection = SettingsSection(this, getString(R.string.audio_output),
             savedState?.getBoolean("section.output") ?: false)
         microphoneSection = SettingsSection(this, getString(R.string.microphone),
@@ -380,6 +381,7 @@ open class MainActivity : ComponentActivity() {
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    if (error != null && !s.isNullOrBlank()) error = null
                     if (::fastRecovery.isInitialized && !renderingControls) updateControls()
                 }
                 override fun afterTextChanged(s: android.text.Editable?) {}
@@ -689,6 +691,7 @@ open class MainActivity : ComponentActivity() {
             }
             // Only enrollment QR codes are accepted. Never open arbitrary URLs,
             // import saved credentials, start audio, or replace a pairing here.
+            invitationInput.error = null
             invitationInput.setText(text)
             scanStatusView.text = getString(R.string.scan_ready, invitation.host, invitation.port)
             showConnectionNotice(R.string.scan_complete)
@@ -709,7 +712,11 @@ open class MainActivity : ComponentActivity() {
         updateControls()
         when (command) {
             "connect", "pair" -> {
-                if (sessionView.retained || microphoneView.ownsSession || !connectButton.isEnabled)
+                val idleForCommand = !sessionView.busy && !microphoneView.ownsSession &&
+                    pendingMicrophoneText == null && pendingOutputPermission == null &&
+                    pendingInputChoice == null && !pendingConnect && !pairingConnect.pending &&
+                    localProbe == null && !savedState.working
+                if (sessionView.retained || microphoneView.ownsSession || !idleForCommand)
                     return "busy_stop_first"
                 val text = if (command == "pair") {
                     if (invitation == null || !PairingInvitation.isPairingLink(invitation)) return "invalid_invitation"
@@ -766,6 +773,7 @@ open class MainActivity : ComponentActivity() {
         lanDiscovery.detach()
         currentFocus?.clearFocus()
         scrollView.isVerticalScrollBarEnabled = false
+        invitationInput.error = null
         invitationInput.text.clear()
         scanStatusView.text = ""
         idleMessage = null
@@ -880,6 +888,7 @@ open class MainActivity : ComponentActivity() {
                 clickButton.isEnabled = true
                 copyButton.isEnabled = true
                 statusTitle.text = "Local audio test"
+                applyStatusTone(StatusTone.READY)
                 statusView.text = getString(R.string.local_output_status)
                 diagnosticsView.text = report
             }
@@ -942,8 +951,9 @@ open class MainActivity : ComponentActivity() {
         if (saved != null) connect(saved, true)
         else {
             connectionSection.expand(true)
-            showConnectionFailure(savedState.message)
+            invitationInput.error = getString(R.string.invitation_required)
             invitationInput.requestFocus()
+            updateControls()
         }
     }
 
@@ -951,6 +961,7 @@ open class MainActivity : ComponentActivity() {
         pairingConnect.cancel()
         if (playback == null || sessionView.busy || microphoneView.ownsSession || pendingMicrophoneText != null ||
             pendingOutputPermission != null || pendingConnect || savedState.working) return
+        invitationInput.error = null
         clearDiscovery()
         scanStatusView.text = ""
         if (PairingInvitation.isPairingLink(text)) { pairWithWindows(text); return }
@@ -1287,6 +1298,7 @@ open class MainActivity : ComponentActivity() {
         idleMessage = detail
         statusView.text = detail
         statusTitle.text = "Connection needs attention"
+        applyStatusTone(StatusTone.ATTENTION)
         showConnectionNotice(notice)
     }
 
@@ -1549,8 +1561,13 @@ open class MainActivity : ComponentActivity() {
 
             val resume = microphoneView.canResume && microphone != null && !setupPending
             val entered = invitationInput.text.toString().trim()
-            connectButton.isEnabled = resume || (idle &&
-                (!preferences.microphoneEnabled || PairingInvitation.isPairingLink(entered) || microphone != null))
+            connectButton.isEnabled = resume || canConnectFromIdle(
+                idle = idle,
+                entered = entered,
+                savedAvailable = savedState.available,
+                microphoneEnabled = preferences.microphoneEnabled,
+                microphoneReady = microphone != null,
+            )
             connectButton.text = when {
                 resume -> "Resume duplex"
                 pendingConnect || pairingConnect.pending || pendingMicrophoneText != null || pendingOutputPermission != null -> "Connecting…"
@@ -1613,7 +1630,17 @@ open class MainActivity : ComponentActivity() {
         else -> R.string.audio_on
     }
 
+    private fun applyStatusTone(tone: StatusTone) {
+        val colorRes = when (tone) {
+            StatusTone.READY -> R.color.status_ready
+            StatusTone.CONNECTED -> R.color.status_connected
+            StatusTone.ATTENTION -> R.color.status_attention
+        }
+        statusTitle.setTextColor(getColor(colorRes))
+    }
+
     private fun renderStatus(local: Boolean, current: SessionView, mode: StreamMode?) {
+        val pendingPermission = pendingMicrophoneText != null || pendingInputChoice != null || pendingOutputPermission != null
         statusTitle.text = when {
             local -> "Local audio test"
             pendingConnect -> "Connecting"
@@ -1628,6 +1655,15 @@ open class MainActivity : ComponentActivity() {
             current.phase == SessionPhase.ENDED -> current.phase.label
             else -> "Ready"
         }
+        applyStatusTone(statusTone(
+            local = local,
+            pendingConnect = pendingConnect,
+            pendingPermission = pendingPermission,
+            pairing = savedState.pairing,
+            hasSession = mode != null,
+            phase = current.phase,
+            idleMessage = idleMessage,
+        ))
         val controls = listOf(
             getString(outputStateResource(current, mode)),
             getString(if (microphoneEnabled.isChecked) R.string.microphone_on

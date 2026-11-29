@@ -200,7 +200,7 @@ public enum ControlsDeriver {
         r.resumeDuplex = resume
         r.connectEnabled =
             resume
-            || (idle
+            || (idle && (!input.entered.isEmpty || input.saved.available)
                 && (!prefs.microphoneEnabled
                     || PairingInvitation.isPairingLink(input.entered) || input.microphoneAvailable))
         if resume {
@@ -267,6 +267,7 @@ public enum ControlsDeriver {
 
         // MARK: Status card
         r.statusTitle = statusTitle(input, current: current, mode: mode)
+        r.statusTone = statusTone(input, current: current, mode: mode)
         let controls = [r.outputStateText, microphoneState].joined(separator: " · ")
         // Periodic diagnostics published as the message carry `" snapshot:"` (`MainActivity.kt:1330`).
         let message: String? = current.messageIsDiagnosticSnapshot ? nil : current.message
@@ -320,6 +321,22 @@ public enum ControlsDeriver {
         if input.idleMessage != nil { return Strings.connectionNeedsAttention }
         if current.phase == .ended { return current.phase.label }
         return Strings.statusReady
+    }
+
+    /// Visual tone paired with `statusTitle` (`MainUiState.kt` `statusTone`).
+    static func statusTone(
+        _ input: ControlsInput, current: SessionView, mode: StreamMode?
+    ) -> ControlsRender.StatusTone {
+        if input.local || input.pendingConnect || input.pendingMicrophone || input.pendingInputChoice
+            || input.saved.pairing
+        {
+            return .ready
+        }
+        if mode != nil && input.idleMessage != nil { return .attention }
+        if mode != nil && current.phase == .playing { return .connected }
+        if mode != nil { return .ready }
+        if input.idleMessage != nil { return .attention }
+        return .ready
     }
 
     /// `canUsePhoneSpeaker()` (`MainActivity.kt:868-873`); also the guard of the status-card action.

@@ -33,6 +33,9 @@ class PairingTextTest {
             strings["connection_forgotten"])
         assertEquals("Waiting for Windows approval.\nRequest ID: 0123456789ab\nIn the Windows app, open Phones, check that this request ID matches, then select Approve.",
             PairingClient.pendingText("0123456789ab"))
+        assertEquals("In the Windows app, open Phones → Pair a phone. Scan its QR code or paste the link, tap Connect, then approve the request in Windows. Keep MicDrop open to connect after approval. If you leave the app, tap Reconnect when you return. Need the desktop app? Get it at maskarauder.com/micdrop.",
+            strings["connection_help"])
+        assertEquals("Paste a Windows link or scan a pairing QR.", strings["invitation_required"])
     }
 
     @Test fun noShippedPairingTextSendsUsersToTheConsole() {

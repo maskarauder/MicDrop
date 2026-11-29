@@ -3,9 +3,9 @@
 import MicDropCore
 import SwiftUI
 
-/// Status title (accent, heading), status text (wraps without a line limit, like Android dropped `maxLines = 5`), the
-/// optional output action (`Use iPhone speaker` / `Follow iPhone media output`) and the iOS-only `Open Settings` link
-/// shown after a denied permission or a Local Network block (iOS cannot re-prompt).
+/// Status title (colored by status tone, heading), status text (wraps without a line limit, like Android dropped
+/// `maxLines = 5`), the optional output action (`Use iPhone speaker` / `Follow iPhone media output`) and the iOS-only
+/// `Open Settings` link shown after a denied permission or a Local Network block (iOS cannot re-prompt).
 struct StatusCardView: View {
     let model: MainViewModel
 
@@ -20,7 +20,7 @@ struct StatusCardView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(render.statusTitle)
                 .font(.system(size: titleSize))
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(Self.titleColor(for: render.statusTone))
                 .accessibilityAddTraits(.isHeader)
             Text(render.statusText)
                 .font(Theme.statusTextFont)
@@ -45,6 +45,14 @@ struct StatusCardView: View {
         .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
         .frame(maxWidth: .infinity, alignment: .leading)
         .settingsCard()
+    }
+
+    private static func titleColor(for tone: ControlsRender.StatusTone) -> Color {
+        switch tone {
+        case .ready: return Theme.statusReady
+        case .connected: return Theme.statusConnected
+        case .attention: return Theme.statusAttention
+        }
     }
 }
 

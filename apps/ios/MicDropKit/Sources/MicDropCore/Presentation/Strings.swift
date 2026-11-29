@@ -102,7 +102,7 @@ public enum Strings {
     }
     // (39) connection_help, strings.xml:55
     public static let connectionHelp =
-        "In the Windows app, open Phones → Pair a phone. Scan its QR code or paste the link, tap Connect, then approve the request in Windows. Keep MicDrop open to connect after approval. If you leave the app, tap Reconnect when you return."
+        "In the Windows app, open Phones → Pair a phone. Scan its QR code or paste the link, tap Connect, then approve the request in Windows. Keep MicDrop open to connect after approval. If you leave the app, tap Reconnect when you return. Need the desktop app? Get it at maskarauder.com/micdrop."
     /// `output_help` (40): text (10, adapted to 09).
     public static let outputHelp =
         "Turning this off silences desktop audio while keeping the connection open. On means playback is requested; paused means it is temporarily held. iPhone media output follows the system route; use AirPlay & Bluetooth output to change it. Losing Bluetooth pauses playback on iPhone-speaker fallback; the microphone keeps its current setting. Tap Use iPhone speaker for temporary speaker playback. When Bluetooth returns, iPhone media output resumes automatically. Follow iPhone media output remains available as a fallback. A device chosen in the output menu is only guarded: MicDrop pauses rather than play elsewhere."
@@ -128,6 +128,7 @@ public enum Strings {
     public static let microphoneMuted = "Microphone muted"  // (52)
     public static let microphoneOff = "Microphone off"  // (53)
     public static let invitationHint = "Paste the Windows invitation"  // (55)
+    public static let invitationRequired = "Paste a Windows link or scan a pairing QR."
     public static let connect = "Connect"  // (56)
     public static let findWindows = "Find Windows on LAN"  // (57)
     public static let stopDiscovery = "Stop searching"  // (58)

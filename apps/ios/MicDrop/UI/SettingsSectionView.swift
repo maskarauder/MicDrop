@@ -19,6 +19,15 @@ enum SettingsSectionID: String, CaseIterable, Hashable, Sendable {
     /// Connection setup starts expanded; the others start collapsed.
     var defaultExpanded: Bool { self == .connection }
 
+    /// Connection setup repeats its first line at the top of the body, so hide its summary while expanded.
+    /// Advanced (recovery window) and Diagnostics (app version) show summary-only details and keep theirs.
+    var hidesSummaryWhenExpanded: Bool { self == .connection }
+
+    /// Whether the section summary line should be rendered for the given text and expansion state.
+    func showsSummary(_ summary: String, expanded: Bool) -> Bool {
+        !summary.allSatisfy(\.isWhitespace) && !(hidesSummaryWhenExpanded && expanded)
+    }
+
     /// `strings.xml:11,12,19,20,25`.
     var title: String {
         switch self {
@@ -39,8 +48,8 @@ struct SectionRequest: Equatable, Sendable {
 }
 
 /// Header button (`"<title>  ▾"` / `"<title>  ▸"`; accent while expanded, primary text while collapsed), the
-/// summary line (hidden while the summary is blank, `summarize`) and the body while expanded. Accessibility: header
-/// trait, label = title, value `Expanded` / `Collapsed`.
+/// summary line (hidden while blank or while an expanded section repeats it in its body) and the body while
+/// expanded. Accessibility: header trait, label = title, value `Expanded` / `Collapsed`.
 struct SettingsSectionView<Content: View>: View {
     let section: SettingsSectionID
     let summary: String
@@ -76,8 +85,8 @@ struct SettingsSectionView<Content: View>: View {
             .accessibilityValue(expanded ? Strings.sectionExpanded : Strings.sectionCollapsed)
             .accessibilityAddTraits(.isHeader)
 
-            // Summary: padding 12/0/12/8 (`SettingsSection.kt:19-23`), gone while blank (`:49-52`).
-            if !summary.allSatisfy(\.isWhitespace) {
+            // Summary: padding 12/0/12/8 (`SettingsSection.kt:19-23`), gone while blank or hidden when expanded.
+            if section.showsSummary(summary, expanded: expanded) {
                 HelpText(summary, padded: false)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)

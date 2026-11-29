@@ -18,6 +18,8 @@ final class MainViewModel {
     private(set) var render = ControlsRender()
     /// Invitation field text (never persisted; at most `ConnectionLink.maxLinkLength` characters).
     private(set) var invitationText = ""
+    /// Inline prompt shown below the invitation field when Connect needs a link (no failure toast).
+    private(set) var invitationPrompt = ""
     /// `scanStatusView` (hidden when empty).
     private(set) var scanStatus = ""
     /// iOS-only `Open Settings` link under the scan status after a camera denial.
@@ -280,8 +282,9 @@ final class MainViewModel {
             return
         }
         expand(.connection)
-        showConnectionFailure(savedView.message)
+        invitationPrompt = Strings.invitationRequired
         focusInvitation()
+        derive()
     }
 
     /// `stopPlayback` (`MainActivity.kt:1110-1118`).
@@ -303,7 +306,12 @@ final class MainViewModel {
     func invitationChanged(_ text: String) {
         let limited =
             text.count > ConnectionLink.maxLinkLength ? String(text.prefix(ConnectionLink.maxLinkLength)) : text
-        if limited != invitationText { invitationText = limited }
+        if limited != invitationText {
+            invitationText = limited
+            if !invitationPrompt.isEmpty, !ConnectionLink.trimmed(limited).isEmpty {
+                invitationPrompt = ""
+            }
+        }
         derive()
     }
 
@@ -665,6 +673,7 @@ final class MainViewModel {
     private func savedChanged(_ view: SavedConnectionView) {
         let newFailure = view.pairingFailureID != 0 && view.pairingFailureID != savedView.pairingFailureID
         savedView = view
+        if view.available && !invitationPrompt.isEmpty { invitationPrompt = "" }
         derive()
         consumeApprovedPairing()
         if newFailure { showConnectionNotice() }
@@ -824,6 +833,7 @@ final class MainViewModel {
             derive()
             return
         }
+        invitationPrompt = ""
         clearDiscovery()
         scanStatus = ""
         scanSettingsVisible = false
@@ -1207,6 +1217,7 @@ final class MainViewModel {
                     scanStatus = Strings.scanExpired
                     showConnectionNotice(Strings.connectionLinkExpired)
                 } else {
+                    invitationPrompt = ""
                     invitationText = text
                     scanStatus = Strings.scanReady(
                         host: invitation.endpoint.host.description,
