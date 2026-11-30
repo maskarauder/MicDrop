@@ -52,7 +52,7 @@
   <string name="le_stereo">LE Audio stereo playback (experimental)</string>
   <string name="build_label">Build %1$s</string>
   <string name="version_label">MicDrop %1$s · Reports and notices</string>
-  <string name="connection_help">In the Windows app, open Phones → Pair a phone. Scan its QR code or paste the link, tap Connect, then approve the request in Windows. Keep MicDrop open to connect after approval. If you leave the app, tap Reconnect when you return.</string>
+  <string name="connection_help">In the Windows app, open Phones → Pair a phone. Scan its QR code or paste the link, tap Connect, then approve the request in Windows. Keep MicDrop open to connect after approval. If you leave the app, tap Reconnect when you return. Need the desktop app? Get it at maskarauder.com/micdrop.</string>
   <string name="output_help">Turning this off silences desktop audio while keeping the connection open. Checked means playback is requested; paused means it is temporarily held. Android media output follows the system default between Bluetooth devices. Losing Bluetooth pauses playback on phone-speaker fallback; the microphone keeps its current setting. Tap Use phone speaker for temporary speaker playback. When Bluetooth returns, Android media output resumes automatically. Follow Android media output remains available as a fallback. Choosing a device in the output menu keeps that choice pinned.</string>
   <string name="headset_output_help">Playback follows the selected headset microphone. The media output choice applies after switching to a phone, wired or USB microphone. Turning audio off silences it without changing the headset route.</string>
   <string name="output_unavailable">Desktop audio was not enabled when this session started. Stop, enable audio, and reconnect to add listening.</string>
@@ -69,6 +69,7 @@
   <string name="microphone_off">Microphone off</string>
   <string name="playback_channel">Audio playback</string>
   <string name="invitation_hint">Paste the Windows invitation</string>
+  <string name="invitation_required">Paste a Windows link or scan a pairing QR.</string>
   <string name="connect">Connect</string>
   <string name="find_windows">Find Windows on LAN</string>
   <string name="stop_discovery">Stop searching</string>
