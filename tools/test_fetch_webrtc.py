@@ -1,17 +1,20 @@
 """Dependency selection and checksum contracts; no network or native SDK needed."""
+import base64
 import hashlib
 import io
 import json
 import os
 import plistlib
+import ssl
 import tarfile
 import tempfile
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
-from fetch_webrtc import fetch
+from fetch_webrtc import download_cached, fetch
 
 XCFRAMEWORK = "webrtc/Frameworks/WebRTC.xcframework/"
 MTIME = 1_790_830_669
@@ -553,6 +556,105 @@ class FetchWebRtcTest(unittest.TestCase):
         with patch("fetch_webrtc.urllib.request.urlopen", side_effect=lambda u, timeout=60: io.BytesIO(url_map[u])):
             with self.assertRaisesRegex(RuntimeError, "Unsafe dependency archive link"):
                 fetch("linux", self.root)
+
+
+    def http_error(self, code):
+        return urllib.error.HTTPError("https://example.invalid/producer", code, "status", None, None)
+
+    def test_busy_server_is_retried_until_the_download_succeeds(self):
+        self.write_lock()
+        responses = [self.http_error(503), self.http_error(429), io.BytesIO(self.android)]
+        with patch("fetch_webrtc.time.sleep") as sleep, \
+                patch("fetch_webrtc.urllib.request.urlopen", side_effect=responses) as download:
+            fetch("android", self.root)
+        self.assertEqual(3, download.call_count)
+        self.assertEqual([call(5), call(15)], sleep.call_args_list)
+        destination = self.root / ".deps/webrtc/android"
+        self.assertEqual(self.android, (destination / "libwebrtc.aar").read_bytes())
+        self.assertEqual(self.lock["assets"]["android"]["sha256"],
+                         (destination / "verified.sha256").read_text().strip())
+
+    def test_download_gives_up_after_three_busy_responses(self):
+        self.write_lock()
+        with patch("fetch_webrtc.time.sleep") as sleep, \
+                patch("fetch_webrtc.urllib.request.urlopen",
+                      side_effect=[self.http_error(503) for _ in range(3)]) as download:
+            with self.assertRaisesRegex(urllib.error.HTTPError, "503"):
+                fetch("android", self.root)
+        self.assertEqual(3, download.call_count)
+        self.assertEqual(2, sleep.call_count)
+        self.assertEqual([], list((self.root / ".deps/cache").iterdir()))
+        self.assertFalse((self.root / ".deps/webrtc/android").exists())
+
+    def test_missing_artifact_and_untrusted_certificate_are_not_retried(self):
+        self.write_lock()
+        failures = (
+            self.http_error(404),
+            urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed")),
+        )
+        for failure in failures:
+            with self.subTest(failure=repr(failure)):
+                with patch("fetch_webrtc.time.sleep") as sleep, \
+                        patch("fetch_webrtc.urllib.request.urlopen", side_effect=failure) as download:
+                    with self.assertRaises(urllib.error.URLError):
+                        fetch("android", self.root)
+                download.assert_called_once()
+                sleep.assert_not_called()
+                self.assertEqual([], list((self.root / ".deps/cache").iterdir()))
+
+    def test_connection_lost_mid_download_starts_the_file_again(self):
+        class Dropped(io.BytesIO):
+            def read(self, size=-1):
+                data = super().read(8)
+                if not data:
+                    raise ConnectionResetError("connection reset by peer")
+                return data
+
+        self.write_lock()
+        responses = [Dropped(self.android[:16]), io.BytesIO(self.android)]
+        with patch("fetch_webrtc.time.sleep") as sleep, \
+                patch("fetch_webrtc.urllib.request.urlopen", side_effect=responses) as download:
+            fetch("android", self.root)
+        self.assertEqual(2, download.call_count)
+        sleep.assert_called_once_with(5)
+        self.assertEqual(self.android, (self.root / ".deps/webrtc/android/libwebrtc.aar").read_bytes())
+
+    def test_body_cut_short_without_an_error_is_downloaded_again(self):
+        class CutShort(io.BytesIO):
+            length = 12  # http.client's count of promised bytes that never arrived
+
+        self.write_lock()
+        responses = [CutShort(self.android[:16]), io.BytesIO(self.android)]
+        with patch("fetch_webrtc.time.sleep") as sleep, \
+                patch("fetch_webrtc.urllib.request.urlopen", side_effect=responses) as download:
+            fetch("android", self.root)
+        self.assertEqual(2, download.call_count)
+        sleep.assert_called_once_with(5)
+        self.assertEqual(self.android, (self.root / ".deps/webrtc/android/libwebrtc.aar").read_bytes())
+
+    def test_checksum_mismatch_is_not_retried(self):
+        self.write_lock()
+        with patch("fetch_webrtc.time.sleep") as sleep, \
+                patch("fetch_webrtc.urllib.request.urlopen",
+                      return_value=io.BytesIO(b"unexpected artifact")) as download:
+            with self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
+                fetch("android", self.root)
+        download.assert_called_once()
+        sleep.assert_not_called()
+
+    def test_cached_toolchain_blob_download_retries_a_busy_server(self):
+        content = b"#define _LIBCPP_ABI_NAMESPACE __Cr\n"
+        blob = self.root / "config_site"
+        url = "https://example.invalid/buildtools/__config_site?format=TEXT"
+        responses = [self.http_error(503), io.BytesIO(base64.b64encode(content))]
+        with patch("fetch_webrtc.time.sleep") as sleep, \
+                patch("fetch_webrtc.urllib.request.urlopen", side_effect=responses) as download:
+            download_cached(url, blob, hashlib.sha256(content).hexdigest(), len(content),
+                            decode_base64=True, label="libcxx __config_site")
+        self.assertEqual([call(url, timeout=60), call(url, timeout=60)], download.call_args_list)
+        sleep.assert_called_once_with(5)
+        self.assertEqual(content, blob.read_bytes())
+        self.assertFalse(blob.with_suffix(".partial").exists())
 
 
 if __name__ == "__main__":
