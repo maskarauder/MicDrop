@@ -2,14 +2,20 @@
 import argparse
 import base64
 import hashlib
+import http.client
 import json
 import os
 import plistlib
 import re
 import shutil
+import ssl
 import subprocess
+import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -25,6 +31,9 @@ SKIPPED_POSIX_HEADERS = (
     PurePosixPath("webrtc/include/third_party/perfetto"),
 )
 POSIX_HOST_ARCHIVE = PurePosixPath("webrtc/lib/libwebrtc.a")
+# Waits before the second and third download attempts.
+DOWNLOAD_RETRY_SECONDS = (5, 15)
+TRANSIENT_HTTP_STATUS = frozenset({408, 429, 500, 502, 503, 504})
 
 
 def digest(path):
@@ -67,19 +76,50 @@ def checked_relative_symlink(member_path, linkname):
             resolved.append(part)
 
 
+def transient_download_error(error):
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code in TRANSIENT_HTTP_STATUS
+    if isinstance(error, urllib.error.URLError):
+        return not isinstance(error.reason, ssl.SSLCertVerificationError)
+    return isinstance(error, (http.client.HTTPException, ConnectionError, TimeoutError))
+
+
+def download(url, target, decode_base64=False):
+    """Write the body of url to target, retrying a busy server or a broken connection.
+
+    The caller still verifies the size and SHA-256; a completed download that fails
+    those checks is never retried.
+    """
+    attempts = len(DOWNLOAD_RETRY_SECONDS) + 1
+    for attempt in range(1, attempts + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as source:
+                if decode_base64:
+                    target.write_bytes(base64.b64decode(source.read()))
+                else:
+                    with target.open("wb") as output:
+                        shutil.copyfileobj(source, output, 1024 * 1024)
+                    # read(n) reports a connection that closed early as a short body, not an error.
+                    if getattr(source, "length", None):
+                        raise http.client.IncompleteRead(b"", source.length)
+            return
+        except Exception as error:
+            if attempt == attempts or not transient_download_error(error):
+                raise
+            delay = DOWNLOAD_RETRY_SECONDS[attempt - 1]
+            host = urllib.parse.urlsplit(url).hostname
+            print(f"Download attempt {attempt}/{attempts} from {host} failed ({error}); retrying in {delay}s...",
+                  file=sys.stderr, flush=True)
+            time.sleep(delay)
+
+
 def download_cached(url, archive, expected_sha256, expected_size=None, decode_base64=False, label="WebRTC archive"):
     if archive.exists() and digest(archive) == expected_sha256:
         if expected_size is None or archive.stat().st_size == expected_size:
             return
     partial = archive.with_suffix(archive.suffix + ".partial")
     try:
-        with urllib.request.urlopen(url, timeout=60) as source:
-            if decode_base64:
-                payload = base64.b64decode(source.read())
-                partial.write_bytes(payload)
-            else:
-                with partial.open("wb") as target:
-                    shutil.copyfileobj(source, target, 1024 * 1024)
+        download(url, partial, decode_base64)
         if expected_size is not None and partial.stat().st_size != expected_size:
             raise RuntimeError(f"{label} size mismatch")
         if digest(partial) != expected_sha256:
@@ -421,8 +461,7 @@ def fetch(platform, root):
         url = f'{lock["builder_repository"]}/releases/download/{version}/{asset["name"]}'
         partial = archive.with_suffix(".partial")
         try:
-            with urllib.request.urlopen(url, timeout=60) as source, partial.open("wb") as target:
-                shutil.copyfileobj(source, target, 1024 * 1024)
+            download(url, partial)
             if asset.get("size") is not None and partial.stat().st_size != asset["size"]:
                 raise RuntimeError("WebRTC archive size mismatch")
             if digest(partial) != asset["sha256"]:
