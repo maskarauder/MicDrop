@@ -11,4 +11,7 @@
   <color name="control_disabled">#6F7E8E</color>
   <color name="on_control">#000000</color>
   <color name="control_highlight">#33D4AC45</color>
+  <color name="status_ready">@color/accent</color>
+  <color name="status_connected">#6AD49A</color>
+  <color name="status_attention">#F28B82</color>
 </resources>
