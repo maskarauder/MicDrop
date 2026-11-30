@@ -45,9 +45,14 @@ struct ConnectionSectionView: View {
             .padding(10)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(Theme.surfaceBorder, lineWidth: 1)
+                    .stroke(
+                        model.invitationPrompt.isEmpty ? Theme.surfaceBorder : Theme.statusAttention,
+                        lineWidth: 1)
             )
             .disabled(!render.invitationEnabled)
+            if !model.invitationPrompt.isEmpty {
+                HelpText(model.invitationPrompt, padded: false, color: Theme.statusAttention)
+            }
             // 4-5. Scan pairing QR and its status (+ Settings link after a camera denial).
             Button {
                 model.scanTapped()

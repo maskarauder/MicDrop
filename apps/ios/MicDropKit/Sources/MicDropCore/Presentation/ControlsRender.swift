@@ -3,6 +3,16 @@ import Foundation
 /// Every text, check, enabled and visible value of the main screen, produced by `ControlsDeriver.derive`. Defaults are
 /// neutral placeholders; `derive` assigns every field.
 public struct ControlsRender: Equatable, Sendable {
+    /// Visual tone of the status-card title (`MainUiState.kt` `StatusTone`).
+    public enum StatusTone: Equatable, Sendable {
+        /// Ready, idle, stopped, or transitional progress (gold accent).
+        case ready
+        /// Actively connected and streaming (green).
+        case connected
+        /// Connection or device selection needs attention (coral red).
+        case attention
+    }
+
     /// The status-card output action (`MainActivity.kt:882-893`).
     public enum OutputAction: Equatable, Sendable {
         /// `applyOutputChoice(.fallbackSpeaker())`.
@@ -34,6 +44,7 @@ public struct ControlsRender: Equatable, Sendable {
 
     // MARK: Status card
     public var statusTitle = Strings.statusReady
+    public var statusTone = StatusTone.ready
     public var statusText = ""
     public var outputActionVisible = false
     public var outputActionEnabled = false

@@ -29,7 +29,8 @@ final class AdvancedDiagnosticsControlsTests: XCTestCase {
             Strings.connectionHelp,
             "In the Windows app, open Phones \u{2192} Pair a phone. Scan its QR code or paste the link, tap Connect, "
                 + "then approve the request in Windows. Keep MicDrop open to connect after approval. If you leave "
-                + "the app, tap Reconnect when you return.")
+                + "the app, tap Reconnect when you return. Need the desktop app? Get it at maskarauder.com/micdrop.")
+        XCTAssertEqual(Strings.invitationRequired, "Paste a Windows link or scan a pairing QR.")
         XCTAssertEqual(
             Strings.discoveryPairFirst,
             "In the Windows app, open Phones \u{2192} Pair a phone. Scan its QR code or paste the link, then tap "
@@ -143,6 +144,7 @@ final class AdvancedDiagnosticsControlsTests: XCTestCase {
         XCTAssertFalse(probe.connectEnabled)
         XCTAssertTrue(probe.stopEnabled)
         XCTAssertEqual(probe.statusTitle, Strings.statusLocalTest)
+        XCTAssertEqual(probe.statusTone, .ready)
         XCTAssertEqual(probe.statusText, Strings.statusProbeRunning)
 
         let playing = PresentationFixtures.derive { input in
@@ -161,5 +163,64 @@ final class AdvancedDiagnosticsControlsTests: XCTestCase {
             XCTAssertFalse(render.clickEnabled, name)
             XCTAssertNotEqual(render.statusText, Strings.statusProbeRunning, name)
         }
+    }
+
+    func testConnectRequiresInvitationOrSavedConnectionWhenIdle() {
+        let emptyIdle = PresentationFixtures.derive()
+        XCTAssertTrue(emptyIdle.idle)
+        XCTAssertFalse(emptyIdle.connectEnabled)
+        XCTAssertEqual(emptyIdle.connectLabel, Strings.connect)
+
+        let withInvitation = PresentationFixtures.derive { $0.entered = "micdrop://pair/v1/example" }
+        XCTAssertTrue(withInvitation.connectEnabled)
+        XCTAssertEqual(withInvitation.connectLabel, Strings.connect)
+
+        let withSaved = PresentationFixtures.derive { $0.saved = PresentationFixtures.pairedSaved }
+        XCTAssertTrue(withSaved.connectEnabled)
+        XCTAssertEqual(withSaved.connectLabel, Strings.reconnect)
+
+        let resumable = PresentationFixtures.derive { input in
+            input.mic = PresentationFixtures.mic(.paused, mode: .duplex)
+        }
+        XCTAssertTrue(resumable.connectEnabled)
+        XCTAssertEqual(resumable.connectLabel, Strings.resumeDuplex)
+    }
+
+    func testStatusToneDifferentiatesReadyConnectedAndAttention() {
+        let ready = PresentationFixtures.derive()
+        XCTAssertEqual(ready.statusTitle, Strings.statusReady)
+        XCTAssertEqual(ready.statusTone, .ready)
+
+        let connected = PresentationFixtures.derive { input in
+            input.saved = PresentationFixtures.pairedSaved
+            input.session = PresentationFixtures.session(.playing)
+        }
+        XCTAssertEqual(connected.statusTitle, Strings.statusConnected)
+        XCTAssertEqual(connected.statusTone, .connected)
+
+        let duplexConnected = PresentationFixtures.derive { input in
+            input.saved = PresentationFixtures.pairedSaved
+            input.mic = PresentationFixtures.mic(.playing, mode: .duplex)
+        }
+        XCTAssertEqual(duplexConnected.statusTitle, Strings.statusConnected)
+        XCTAssertEqual(duplexConnected.statusTone, .connected)
+
+        let paused = PresentationFixtures.derive { input in
+            input.saved = PresentationFixtures.pairedSaved
+            input.session = PresentationFixtures.session(.paused)
+        }
+        XCTAssertEqual(paused.statusTone, .ready)
+
+        let connectionAttention = PresentationFixtures.derive { $0.idleMessage = "Connection timed out." }
+        XCTAssertEqual(connectionAttention.statusTitle, Strings.connectionNeedsAttention)
+        XCTAssertEqual(connectionAttention.statusTone, .attention)
+
+        let deviceAttention = PresentationFixtures.derive { input in
+            input.saved = PresentationFixtures.pairedSaved
+            input.session = PresentationFixtures.session(.playing)
+            input.idleMessage = Strings.outputReselect
+        }
+        XCTAssertEqual(deviceAttention.statusTitle, Strings.statusDeviceAttention)
+        XCTAssertEqual(deviceAttention.statusTone, .attention)
     }
 }

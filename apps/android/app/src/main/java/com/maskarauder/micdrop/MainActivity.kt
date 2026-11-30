@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.ServiceConnection
+import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -31,6 +32,8 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
@@ -41,6 +44,9 @@ open class MainActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var audioManager: AudioManager
     private lateinit var focusRequest: AudioFocusRequest
+    private lateinit var scrollView: ScrollView
+    private lateinit var contentLayout: LinearLayout
+    private lateinit var statusCard: LinearLayout
     private lateinit var statusView: TextView
     private lateinit var statusTitle: TextView
     private lateinit var diagnosticsView: TextView
@@ -98,6 +104,7 @@ open class MainActivity : ComponentActivity() {
         receivedSavedView = true
         savedState = state
         savedView.text = state.message
+        if (state.available && ::invitationInput.isInitialized) invitationInput.error = null
         updateControls()
         consumeApprovedPairing()
         if (newFailure) showConnectionNotice()
@@ -242,6 +249,10 @@ open class MainActivity : ComponentActivity() {
         override fun onReceive(context: Context?, intent: Intent?) { stopLocalPlayback() }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
         latestDiagnostics = StoredReports.stream(this)
         audioManager = getSystemService(AudioManager::class.java)
@@ -285,13 +296,15 @@ open class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(spacing, spacing, spacing, spacing)
             setOnApplyWindowInsetsListener { view, insets ->
-                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                val bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime()
+                )
                 view.setPadding(spacing + bars.left, spacing + bars.top,
                     spacing + bars.right, spacing + bars.bottom)
                 insets
             }
         }
-        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { contentLayout = it }
         content.addView(TextView(this).apply {
             setText(R.string.title); textSize = 28f
             setTextColor(getColor(R.color.accent))
@@ -303,7 +316,7 @@ open class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             background = getDrawable(R.drawable.settings_card)
             setPadding(dp(14), dp(12), dp(14), dp(12))
-        }
+        }.also { statusCard = it }
         statusTitle = TextView(this).apply {
             textSize = 18f; setTextColor(getColor(R.color.accent))
             isAccessibilityHeading = true
@@ -330,7 +343,7 @@ open class MainActivity : ComponentActivity() {
 
         val sections = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, 0) }
         connectionSection = SettingsSection(this, getString(R.string.connection_setup),
-            savedState?.getBoolean("section.connection") ?: true)
+            savedState?.getBoolean("section.connection") ?: true, hideSummaryWhenExpanded = true)
         outputSection = SettingsSection(this, getString(R.string.audio_output),
             savedState?.getBoolean("section.output") ?: false)
         microphoneSection = SettingsSection(this, getString(R.string.microphone),
@@ -368,6 +381,7 @@ open class MainActivity : ComponentActivity() {
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    if (error != null && !s.isNullOrBlank()) error = null
                     if (::fastRecovery.isInitialized && !renderingControls) updateControls()
                 }
                 override fun afterTextChanged(s: android.text.Editable?) {}
@@ -519,10 +533,12 @@ open class MainActivity : ComponentActivity() {
             addView(button(R.string.privacy_policy) { openPrivacyPolicy() })
         }
         content.addView(sections)
-        root.addView(ScrollView(this).apply {
+        scrollView = ScrollView(this).apply {
             isFillViewport = true; addView(content)
-        }, 0, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        root.addView(scrollView, 0, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        root.requestApplyInsets()
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -641,9 +657,10 @@ open class MainActivity : ComponentActivity() {
             showConnectionNotice(R.string.scan_camera_unavailable)
             return
         }
-        // CaptureActivity requests CAMERA only when opened, pauses its camera
+        // QrCaptureActivity requests CAMERA only when opened, pauses its camera
         // on background/rotation, and never saves a frame with this option off.
-        val options = ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+        val options = ScanOptions().setCaptureActivity(QrCaptureActivity::class.java)
+            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
             .setPrompt(getString(R.string.scan_prompt)).setOrientationLocked(false)
             .setBeepEnabled(false).setBarcodeImageEnabled(false)
             .addExtra(Intents.Scan.SCAN_TYPE, Intents.Scan.MIXED_SCAN)
@@ -674,6 +691,7 @@ open class MainActivity : ComponentActivity() {
             }
             // Only enrollment QR codes are accepted. Never open arbitrary URLs,
             // import saved credentials, start audio, or replace a pairing here.
+            invitationInput.error = null
             invitationInput.setText(text)
             scanStatusView.text = getString(R.string.scan_ready, invitation.host, invitation.port)
             showConnectionNotice(R.string.scan_complete)
@@ -694,7 +712,11 @@ open class MainActivity : ComponentActivity() {
         updateControls()
         when (command) {
             "connect", "pair" -> {
-                if (sessionView.retained || microphoneView.ownsSession || !connectButton.isEnabled)
+                val idleForCommand = !sessionView.busy && !microphoneView.ownsSession &&
+                    pendingMicrophoneText == null && pendingOutputPermission == null &&
+                    pendingInputChoice == null && !pendingConnect && !pairingConnect.pending &&
+                    localProbe == null && !savedState.working
+                if (sessionView.retained || microphoneView.ownsSession || !idleForCommand)
                     return "busy_stop_first"
                 val text = if (command == "pair") {
                     if (invitation == null || !PairingInvitation.isPairingLink(invitation)) return "invalid_invitation"
@@ -736,6 +758,186 @@ open class MainActivity : ComponentActivity() {
         return "ok"
     }
 
+    internal fun debugScreenshotReady(): Boolean {
+        check(BuildConfig.DEBUG)
+        return screenResumed && screenVisible && playback != null && microphone != null &&
+            receivedSavedView && !savedState.working &&
+            receivedSessionView && receivedMicrophoneView &&
+            scrollView.height > 0 && contentLayout.height > 0
+    }
+
+    internal fun applyDebugScreenshotScene(scene: String) {
+        check(BuildConfig.DEBUG)
+        connectionToast?.cancel(); connectionToast = null
+        stopLocalPlayback()
+        lanDiscovery.detach()
+        currentFocus?.clearFocus()
+        scrollView.isVerticalScrollBarEnabled = false
+        invitationInput.error = null
+        invitationInput.text.clear()
+        scanStatusView.text = ""
+        idleMessage = null
+        pendingConnect = false
+        pendingMicrophoneText = null; microphonePermissionReady = false
+        pendingOutputPermission = null; outputPermissionReady = false
+        pendingInputChoice = null; inputChoiceReady = false
+
+        val pairedSummary = "Paired Windows: 192.168.1.42:8443\n" +
+            "Saved for this phone. Connect uses the audio and microphone options below."
+        savedState = SavedConnectionView(pairedSummary, available = true, present = true, working = false, paired = true)
+        savedView.text = savedState.message
+
+        selectedOutput = OutputSelection(); rememberedOutput = selectedOutput
+        selectedMicrophone = MicrophoneSelection(); rememberedInput = selectedMicrophone
+        preferences = AppAudioSettings.selectOutput(this, selectedOutput)
+        preferences = AppAudioSettings.selectInput(this, selectedMicrophone)
+        preferences = AppAudioSettings.update(this) {
+            it.copy(outputEnabled = true, microphoneEnabled = true,
+                echoCancellation = true, noiseReduction = true,
+                fastRecovery = true, keepMicrophoneActive = false)
+        }
+        runCatching {
+            val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            if (maxVolume > 0) {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, ((maxVolume * 3 + 2) / 4).coerceIn(1, maxVolume), 0)
+            }
+        }
+
+        sessionView = SessionView()
+        microphoneView = MicrophoneView()
+        showingMicrophone = false
+        localBaseline = null
+        latestDiagnostics = null
+        discoveryView = DiscoveryView()
+        discoveryStatusView.text = ""
+        discoveryButton.setText(R.string.find_windows)
+        discoveryList.removeAllViews()
+
+        connectionSection.expand(scene == "connection")
+        outputSection.expand(scene == "connected_output")
+        microphoneSection.expand(scene == "microphone")
+        advancedSection.expand(false)
+        diagnosticsSection.expand(scene == "diagnostics")
+
+        when (scene) {
+            "connection" -> {
+                renderDiscovery(DiscoveryView(
+                    searching = false,
+                    message = "Found 1 Windows host on your local network.",
+                    hosts = listOf(DiscoveredHost("192.168.1.42", 8443,
+                        "8a4f2c91e03bd715a6c40289f1b374e28a4f2c91e03bd715a6c40289f1b374e2"))
+                ))
+            }
+            "connected_output" -> {
+                showingMicrophone = true
+                microphoneView = MicrophoneView(
+                    session = SessionView(
+                        phase = SessionPhase.PLAYING,
+                        message = "Streaming desktop audio and microphone.",
+                        destination = "Windows: 192.168.1.42:8443",
+                        outputEnabled = true,
+                        outputSelection = OutputSelection(),
+                        networkStatus = "Network: Wi-Fi"
+                    ),
+                    muted = false,
+                    changing = false,
+                    mode = StreamMode.DUPLEX,
+                    input = MicrophoneSelection()
+                )
+                updateControls()
+            }
+            "microphone" -> {
+                updateControls()
+                microphoneInputButton.text = getString(R.string.selected_microphone, "Built-in phone microphone")
+            }
+            "diagnostics" -> {
+                val baseline = OutputSnapshot(
+                    backend = "local_audiotrack",
+                    capturedUptimeMs = 18420L,
+                    route = "phone speaker",
+                    trackGeneration = 1,
+                    routeChanges = 0,
+                    sampleRateHz = 48000,
+                    channels = 2,
+                    bufferFrames = 192,
+                    capacityFrames = 960,
+                    underruns = 0,
+                    performanceMode = "low latency",
+                    timestampAgeMs = 1.8,
+                    estimatedQueueMs = 6.2
+                )
+                localBaseline = baseline
+                val report = "Local output baseline · phone uptime ${baseline.capturedUptimeMs} ms\n" +
+                    getString(R.string.local_output_instructions) + "\n" + baseline.text()
+                latestDiagnostics = report
+                updateControls()
+                connectButton.isEnabled = false
+                localButton.isEnabled = false
+                scanButton.isEnabled = false
+                discoveryButton.isEnabled = false
+                forgetButton.isEnabled = false
+                addressButton.isEnabled = false
+                invitationInput.isEnabled = false
+                outputEnabled.isEnabled = false
+                outputDeviceButton.isEnabled = false
+                outputSettingsButton.isEnabled = false
+                microphoneEnabled.isEnabled = false
+                microphoneInputButton.isEnabled = false
+                stopButton.isEnabled = true
+                clickButton.visibility = android.view.View.VISIBLE
+                clickButton.isEnabled = true
+                copyButton.isEnabled = true
+                statusTitle.text = "Local audio test"
+                applyStatusTone(StatusTone.READY)
+                statusView.text = getString(R.string.local_output_status)
+                diagnosticsView.text = report
+            }
+            else -> error("Unknown screenshot scene: $scene")
+        }
+    }
+
+    internal fun finalizeDebugScreenshotScene(scene: String) {
+        check(BuildConfig.DEBUG)
+        connectionToast?.cancel(); connectionToast = null
+        currentFocus?.clearFocus()
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            ?.hideSoftInputFromWindow(window.decorView.windowToken, 0)
+        if (scene == "microphone") {
+            microphoneInputButton.text = getString(R.string.selected_microphone, "Built-in phone microphone")
+        }
+        fun rectInContent(view: android.view.View): android.graphics.Rect {
+            val rect = android.graphics.Rect(0, 0, view.width, view.height)
+            contentLayout.offsetDescendantRectToMyCoords(view, rect)
+            return rect
+        }
+        val viewport = scrollView.height
+        val maxScroll = (contentLayout.height - viewport).coerceAtLeast(0)
+        val rawScrollY = when (scene) {
+            "connection" -> 0
+            "connected_output", "microphone", "diagnostics" -> {
+                val targetView = when (scene) {
+                    "connected_output" -> outputSection
+                    "microphone" -> microphoneSection
+                    else -> diagnosticsSection
+                }
+                val targetRect = rectInContent(targetView)
+                if (targetRect.bottom <= viewport) {
+                    0
+                } else {
+                    val anchors = listOf(statusCard, connectionSection, outputSection,
+                        microphoneSection, advancedSection, diagnosticsSection)
+                    val candidates = anchors.take(anchors.indexOf(targetView) + 1)
+                    val fittingAnchor = candidates.firstOrNull { anchor ->
+                        targetRect.bottom - rectInContent(anchor).top <= viewport
+                    }
+                    fittingAnchor?.let { rectInContent(it).top } ?: targetRect.top
+                }
+            }
+            else -> error("Unknown screenshot scene: $scene")
+        }
+        scrollView.scrollTo(0, rawScrollY.coerceIn(0, maxScroll))
+    }
+
     private fun connectSelected() {
         if (!screenResumed || !connectButton.isEnabled) return
         if (microphoneView.canResume) {
@@ -749,8 +951,9 @@ open class MainActivity : ComponentActivity() {
         if (saved != null) connect(saved, true)
         else {
             connectionSection.expand(true)
-            showConnectionFailure(savedState.message)
+            invitationInput.error = getString(R.string.invitation_required)
             invitationInput.requestFocus()
+            updateControls()
         }
     }
 
@@ -758,6 +961,7 @@ open class MainActivity : ComponentActivity() {
         pairingConnect.cancel()
         if (playback == null || sessionView.busy || microphoneView.ownsSession || pendingMicrophoneText != null ||
             pendingOutputPermission != null || pendingConnect || savedState.working) return
+        invitationInput.error = null
         clearDiscovery()
         scanStatusView.text = ""
         if (PairingInvitation.isPairingLink(text)) { pairWithWindows(text); return }
@@ -1094,6 +1298,7 @@ open class MainActivity : ComponentActivity() {
         idleMessage = detail
         statusView.text = detail
         statusTitle.text = "Connection needs attention"
+        applyStatusTone(StatusTone.ATTENTION)
         showConnectionNotice(notice)
     }
 
@@ -1356,8 +1561,13 @@ open class MainActivity : ComponentActivity() {
 
             val resume = microphoneView.canResume && microphone != null && !setupPending
             val entered = invitationInput.text.toString().trim()
-            connectButton.isEnabled = resume || (idle &&
-                (!preferences.microphoneEnabled || PairingInvitation.isPairingLink(entered) || microphone != null))
+            connectButton.isEnabled = resume || canConnectFromIdle(
+                idle = idle,
+                entered = entered,
+                savedAvailable = savedState.available,
+                microphoneEnabled = preferences.microphoneEnabled,
+                microphoneReady = microphone != null,
+            )
             connectButton.text = when {
                 resume -> "Resume duplex"
                 pendingConnect || pairingConnect.pending || pendingMicrophoneText != null || pendingOutputPermission != null -> "Connecting…"
@@ -1420,7 +1630,17 @@ open class MainActivity : ComponentActivity() {
         else -> R.string.audio_on
     }
 
+    private fun applyStatusTone(tone: StatusTone) {
+        val colorRes = when (tone) {
+            StatusTone.READY -> R.color.status_ready
+            StatusTone.CONNECTED -> R.color.status_connected
+            StatusTone.ATTENTION -> R.color.status_attention
+        }
+        statusTitle.setTextColor(getColor(colorRes))
+    }
+
     private fun renderStatus(local: Boolean, current: SessionView, mode: StreamMode?) {
+        val pendingPermission = pendingMicrophoneText != null || pendingInputChoice != null || pendingOutputPermission != null
         statusTitle.text = when {
             local -> "Local audio test"
             pendingConnect -> "Connecting"
@@ -1435,6 +1655,15 @@ open class MainActivity : ComponentActivity() {
             current.phase == SessionPhase.ENDED -> current.phase.label
             else -> "Ready"
         }
+        applyStatusTone(statusTone(
+            local = local,
+            pendingConnect = pendingConnect,
+            pendingPermission = pendingPermission,
+            pairing = savedState.pairing,
+            hasSession = mode != null,
+            phase = current.phase,
+            idleMessage = idleMessage,
+        ))
         val controls = listOf(
             getString(outputStateResource(current, mode)),
             getString(if (microphoneEnabled.isChecked) R.string.microphone_on
