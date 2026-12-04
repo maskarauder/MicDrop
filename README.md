@@ -4,7 +4,7 @@ Use your Android phone or iPhone—and its connected headphones or headset—as 
 wireless speaker, microphone, or two-way headset for your Windows 11 PC, with
 experimental Linux x64 and Apple Silicon macOS 14.2+ desktop and CLI host support.
 
-**[Official Website](https://maskarauder.com/micdrop/)** · **[Latest Releases](https://github.com/maskarauder/MicDrop/releases)** · **[Setup & Audio Guides](https://maskarauder.com/guides/)** · **[Audio Tools](https://maskarauder.com/tools/)** · **[Privacy Policy](https://maskarauder.com/micdrop/privacy/)**
+**[Official Website](https://maskarauder.com/micdrop/)** · **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)** · **[Latest Releases](https://github.com/maskarauder/MicDrop/releases)** · **[Setup & Audio Guides](https://maskarauder.com/guides/)** · **[Audio Tools](https://maskarauder.com/tools/)** · **[Privacy Policy](https://maskarauder.com/micdrop/privacy/)**
 
 **Status: public beta.** Windows and Android LAN/remote streaming have passed
 functional acceptance on tested hardware; the iPhone app has passed Apple CI and
@@ -33,13 +33,14 @@ Silicon Mac hardware is actively requested** (see
 
 ## Download & Quick Start
 
-Download matching desktop and phone packages from the latest release on the
-**[Releases page](https://github.com/maskarauder/MicDrop/releases)**:
+Install MicDrop on Android from **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)**,
+and download matching desktop (or sideloadable mobile) packages from the latest
+release on the **[Releases page](https://github.com/maskarauder/MicDrop/releases)**:
 
 | Platform | Download | Notes |
 | --- | --- | --- |
 | **Windows 11 (x64)** | `MicDrop-*-windows-x64-setup.exe` or `MicDrop-*-windows-x64-portable.zip` | Per-user installer ([guide](docs/WINDOWS_INSTALLER.md)) or portable ZIP (Authenticode-signed when release signing is configured; see release notes) |
-| **Android 12+ (arm64)** | `MicDrop-*-android-arm64-dev.apk` | Sideload APK ([guide](docs/ANDROID.md)); same-key updates keep your pairing |
+| **Android 12+ (arm64)** | [Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop) or `MicDrop-*-android-arm64-dev.apk` | Install from Google Play (`com.maskarauder.micdrop`) or sideload the development APK ([guide](docs/ANDROID.md)); same-key updates keep your pairing |
 | **iPhone (iOS 17+ arm64)** | TestFlight invite or `MicDrop-*-ios-arm64-unsigned.ipa` | Install via Apple TestFlight or sideload with your Apple ID via Sideloadly / iloader ([guide](docs/DEVELOPMENT.md#install-on-iphone)) |
 | **macOS 14.2+ (Apple Silicon arm64)** | `MicDrop-*-macos-arm64-app.zip` or `MicDrop-*-macos-arm64-host.tar.gz` | Experimental AppKit `MicDrop.app` & CLI host ([guide](docs/MACOS_DESKTOP.md); Developer ID signed & Apple-notarized when configured); Apple Silicon hardware feedback welcome |
 | **Linux (x64)** | `MicDrop-*-linux-x64-host.tar.gz` | GTK3 desktop GUI & PipeWire/PulseAudio CLI host ([desktop guide](docs/LINUX_DESKTOP.md), [audio guide](docs/PLATFORM_AUDIO.md#linux-host)) and optional rendezvous service ([guide](docs/SERVICE_DEPLOYMENT.md)) |
@@ -55,10 +56,12 @@ Download matching desktop and phone packages from the latest release on the
    - **Linux (x64):** Run `./micdrop-host desktop` (or
      `./micdrop-host desktop --install-launcher` to add an application menu
      entry; [Linux guide](docs/LINUX_DESKTOP.md)).
-2. **Install on your phone:** Install the matching Android `.apk`
-   ([Android streaming guide](https://maskarauder.com/guides/stream-pc-audio-to-android/)),
-   install via **TestFlight** on iPhone, or sideload the iPhone `.ipa` from the
-   same release version
+2. **Install on your phone:** Install MicDrop on Android from
+   **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)**
+   (or sideload the matching development `.apk`;
+   [Android streaming guide](https://maskarauder.com/guides/stream-pc-audio-to-android/)),
+   or install on iPhone via **TestFlight** / sideload the `.ipa` from the same
+   release version
    ([iPhone streaming guide](https://maskarauder.com/guides/stream-pc-audio-to-iphone/)).
 3. **Pair your phone:** Open the **Phones** tab and click **Pair a phone** in
    the desktop app, scan the QR code (or paste the link) on your phone, verify
@@ -135,10 +138,12 @@ macOS AppKit (`MicDrop.app`):
   Apple-notarized**; builds without those credentials remain unsigned on Windows
   and ad-hoc signed on macOS, while Linux x64 archives are unsigned. Check each
   release's **Package signing** note and `MicDrop-*-build.json` manifests for
-  exact verified signing status. On mobile, the Android APK is sideloaded rather
-  than from Google Play, and the iPhone app is available via **TestFlight** or
-  by sideloading the unsigned IPA (signing with a free Apple ID requires
-  refreshing every 7 days).
+  exact verified signing status. On mobile, the Android app is available on
+  **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)**
+  (with a separate `com.maskarauder.micdrop.dev` sideload APK on GitHub
+  Releases for development testing), and the iPhone app is available via
+  **TestFlight** or by sideloading the unsigned IPA (signing with a free Apple
+  ID requires refreshing every 7 days).
 - **Bluetooth audio behavior:** Bluetooth headphones add device buffering delay,
   and using a classic Bluetooth headset's microphone can switch headphone
   playback to voice call quality depending on the headset and OS
