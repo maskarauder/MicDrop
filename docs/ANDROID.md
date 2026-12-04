@@ -1,9 +1,12 @@
 # Android app
 
 Use the [beta guide](BETA_TESTING.md) for installation, pairing, background
-battery settings, and testing. Android 12/API 31+ on arm64 is supported. The
-current APK uses `com.maskarauder.micdrop.dev` and a stable development signer;
-it is not a Play Store release. Use a matching Windows candidate.
+battery settings, and testing. Android 12/API 31+ on arm64 is supported.
+Install the public release (`com.maskarauder.micdrop`) from
+[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop),
+or sideload the separate GitHub Releases development APK
+(`com.maskarauder.micdrop.dev`, signed with a stable development key). Use a
+matching desktop host version.
 
 ## Connection and audio
 
