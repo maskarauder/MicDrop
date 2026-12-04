@@ -88,22 +88,6 @@ Step-by-step walkthroughs, routing checklists, and browser sound checks on
 | **Latency & Bluetooth** | [Reduce PC-to-phone audio delay](https://maskarauder.com/guides/reduce-pc-to-phone-audio-latency/) · [Measure audio latency honestly](https://maskarauder.com/guides/measure-audio-latency/) · [Why Bluetooth sounds worse when the mic turns on](https://maskarauder.com/guides/bluetooth-headphones-bad-sound-microphone/) |
 | **Browser audio tools** | [Microphone Test](https://maskarauder.com/tools/microphone-test/) · [Left / Right Stereo Test](https://maskarauder.com/tools/stereo-test/) · [Tone & Noise Generator](https://maskarauder.com/tools/tone-generator/) · [Discord & OBS Routing Helper](https://maskarauder.com/tools/audio-routing/) · [WAV File Inspector](https://maskarauder.com/tools/wav-inspector/) · [Audio Sync Check](https://maskarauder.com/tools/audio-sync-test/) |
 
-<details>
-<summary><strong>General Windows 11 &amp; Mac audio troubleshooting guides on maskarauder.com</strong></summary>
-
-- [No sound on Windows 11: step-by-step fix](https://maskarauder.com/guides/windows-11-no-sound/)
-- [Microphone not working on Windows 11](https://maskarauder.com/guides/windows-microphone-not-working/)
-- [Crackling or popping audio on Windows 11](https://maskarauder.com/guides/windows-audio-crackling-popping/)
-- [Windows volume too low even at 100%](https://maskarauder.com/guides/windows-volume-too-low/)
-- [Bluetooth headphones connected but no sound on Windows 11](https://maskarauder.com/guides/bluetooth-connected-no-sound/)
-- [Why can I hear myself in my headset? Fix microphone echo](https://maskarauder.com/guides/microphone-echo-hear-yourself/)
-- [USB headset or microphone not detected on Windows 11](https://maskarauder.com/guides/usb-headset-not-detected/)
-- [HDMI monitor or TV has no sound on Windows](https://maskarauder.com/guides/hdmi-monitor-no-sound/)
-- [No sound in Chrome, a game, or one app](https://maskarauder.com/guides/browser-or-app-no-sound/)
-- [No sound on a Mac](https://maskarauder.com/guides/mac-no-sound/)
-
-</details>
-
 ## Desktop UI Preview
 
 Native dark slate & gold desktop UIs sharing the same host engine across
