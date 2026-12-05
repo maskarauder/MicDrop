@@ -755,6 +755,16 @@ driver is bundled. Windows CI also runs an encoded/decoded stereo round trip
 and the packaged Go/DLL runtime check; these do not establish Android hardware
 routing or physical latency.
 
+The Android jobs download their Gradle dependencies afresh on every run, because the Gradle
+action's cache is disabled. Maven Central limits the traffic it accepts from one network, and
+GitHub-hosted runners share theirs, so a job occasionally fails with
+`Received status code 429 from server: Too Many Requests`. Re-run the failed job. Do not raise
+Gradle's internal repository retry settings (`org.gradle.internal.repository.max.tentatives`
+and `org.gradle.internal.repository.initial.backoff`) to wait it out: a 429 does not disable
+the repository for the rest of the build, so every refused module waits for the whole back-off
+in turn, and a rate-limited job runs into its timeout with no error in the log. See Maven
+Central's [429 guidance](https://central.sonatype.org/faq/429-error/).
+
 ## Current validation and beta preparation
 
 See the [roadmap](ROADMAP.md) for verified capabilities, open physical-device
