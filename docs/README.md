@@ -1,20 +1,21 @@
 # MicDrop documentation
 
-These guides describe the Windows, Linux, macOS, Android, and beta iPhone
-implementations, along with each platform's verified scope and remaining checks.
+These guides describe the Windows, Android, and iPhone (`v0.1.0`)
+implementations as well as the experimental Linux x64 and Apple Silicon macOS
+14.2+ hosts, along with each platform's verified scope and remaining checks.
 
 ## Use MicDrop
 
 | Guide | Purpose |
 | --- | --- |
-| [Beta testing](BETA_TESTING.md) | Install, pair, adjust background battery settings, test and report |
+| [Testing & troubleshooting](BETA_TESTING.md) | Install, pair, adjust background battery settings, test and report |
 | [Windows package README](WINDOWS_PACKAGE.md) | Self-contained guide shipped as README.md |
 | [Windows installer](WINDOWS_INSTALLER.md) | Install location, upgrades, removal and preserved data |
 | [Windows desktop](WINDOWS_DESKTOP.md) | Audio/network choices, phones, settings, startup and logs |
-| [Linux desktop](LINUX_DESKTOP.md) | GTK3 `micdrop-host desktop` UI, XDG launcher/autostart, tray, and virtual mic setup |
+| [Linux desktop](LINUX_DESKTOP.md) | Experimental GTK3 `micdrop-host desktop` UI, XDG launcher/autostart, tray, and virtual mic setup |
 | [macOS desktop](MACOS_DESKTOP.md) | Experimental Apple Silicon `MicDrop.app`, permissions, startup, and hardware feedback |
 | [Android](ANDROID.md) | Modes, routes, permissions, diagnostics and updates |
-| [iPhone app](DEVELOPMENT.md#iphone-app) | Building, sideloading, platform differences, and device scope |
+| [iPhone app](DEVELOPMENT.md#iphone-app) | App Store install, building, sideloading, platform differences, and device scope |
 | [Virtual audio cable](VIRTUAL_AUDIO_CABLE.md) | Phone microphone return and duplex setup |
 | [Advanced settings](ADVANCED_SETTINGS.md) | Connection policy, timeouts and microphone options |
 | [Remote access](REMOTE_ACCESS.md) | Optional rendezvous/TURN configuration and trust |
@@ -28,7 +29,8 @@ implementations, along with each platform's verified scope and remaining checks.
 - [Windows security detections](WINDOWS_SECURITY.md): false-positive evidence, signing and scan limits.
 - [Licensing](LICENSING.md): MPL-2.0, source availability, notices and funding.
 - [Contributing](../CONTRIBUTING.md): contribution workflow, checks and engineering conventions.
-- [Roadmap](ROADMAP.md): current beta priorities and deferred work.
+- [Roadmap](ROADMAP.md): current priorities and deferred work.
+- [Release notes](releases/): per-version release notes (starting with [`0.1.0`](releases/0.1.0.md)).
 
 ## Technical references
 
@@ -41,7 +43,8 @@ Report vulnerabilities using the root [security policy](../SECURITY.md).
 [measurement tools](../tools/latency/README.md), and the
 [benchmark template](BENCHMARK_TEMPLATE.md) support device measurements.
 [ADB controls](ANDROID_ADB_TESTING.md) are developer-only.
-[Dependency records](../third_party/) preserve versions, provenance and notices.
+[Primary references](REFERENCES.md) and [dependency records](../third_party/)
+preserve platform references, versions, provenance and notices.
 
 ## Design
 

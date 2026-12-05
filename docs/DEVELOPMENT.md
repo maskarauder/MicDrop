@@ -1,18 +1,21 @@
 # Development and build instructions
 
-MicDrop provides Windows x64, Linux x64, and macOS arm64 desktop hosts with
-Android and iPhone WebRTC/Opus playback, microphone return and duplex audio
-over paired LAN or remote connections. The Windows desktop app owns GUI host
-settings, pairing approval and logs, while `micdrop-host` provides full CLI
-host support on Linux x64 and macOS arm64 (macOS 14.2+); Android foreground
-services and iOS background audio sessions own screen-off playback/capture. The
-[roadmap](ROADMAP.md) summarizes completed functional checks and the hardware or
-physical-measurement limits that remain. [Release preparation](RELEASING.md)
-covers versioned development packages and unpublished drafts.
+MicDrop provides Windows x64 (`MicDrop.exe` + `windows-host.exe`),
+experimental Linux x64 (GTK3 `micdrop-host desktop` + CLI), and experimental
+Apple Silicon macOS arm64 (AppKit `MicDrop.app` + `micdrop-host` CLI, macOS
+14.2+) desktop hosts with Android and iPhone WebRTC/Opus playback, microphone
+return, and duplex audio over paired LAN or remote connections. The native
+desktop UIs share the same Go host controller for settings, pairing approval,
+and logs; Android foreground services and iOS background audio sessions own
+screen-off playback/capture. The [roadmap](ROADMAP.md) summarizes completed
+functional checks and the hardware or physical-measurement limits that remain.
+[Release preparation](RELEASING.md) covers versioned packages, store builds, and
+unpublished GitHub drafts.
 
 Both mobile interfaces match the Windows slate/gold palette. **Diagnostics**
-contains reports, notices and a local output check. Desktop capture/WAV and
-shared C++ tone diagnostics remain available across Windows, Linux, and macOS.
+contains reports, notices, the privacy policy link, and a local output check.
+Desktop capture/WAV and shared C++ tone diagnostics remain available across
+Windows, Linux, and macOS.
 
 ## Toolchain
 
@@ -23,7 +26,7 @@ shared C++ tone diagnostics remain available across Windows, Linux, and macOS.
 | Host CMake | 3.22 or newer |
 | macOS host | macOS 14.2+ (Sonoma or newer) on Apple Silicon (`arm64`) with Xcode Command Line Tools / SDK |
 | Linux host | x86\_64 Linux with glibc 2.35+ (`ubuntu-22.04` / `ubuntu-24.04`+) and PipeWire (`pipewire-pulse`) or PulseAudio (`libpulse.so.0`) |
-| Android | Android 12 / API 31+, arm64-v8a app |
+| Android | Android 12 / API 31+, arm64-v8a app; Google Play release AAB (`com.maskarauder.micdrop`) and development sideload APK (`com.maskarauder.micdrop.dev`) |
 | JDK | 17 |
 | Gradle | 8.13, wrapper with distribution SHA-256 verification |
 | Android Gradle plugin | 8.13.2 |
@@ -31,7 +34,7 @@ shared C++ tone diagnostics remain available across Windows, Linux, and macOS.
 | Android compile / target SDK | 36 |
 | Android Build Tools | 35.0.0 |
 | Android NDK | 27.0.12077973, for packaging prebuilt native libraries |
-| iPhone | iOS 17.0+, arm64 iPhone (`com.maskarauder.micdrop`); TestFlight distribution IPA (`Apple Distribution`) and unsigned sideload IPA |
+| iPhone | iOS 17.0+, arm64 iPhone (`com.maskarauder.micdrop`); App Store / TestFlight distribution IPA (`Apple Distribution`) and unsigned sideload IPA |
 | Xcode | 27+ on GitHub-hosted `xcode-27` (iOS 27+ SDK for iPhone builds); 26.6 (17F113) on `macos-26` for the macOS desktop host |
 | Swift | Xcode 27 toolchain on `xcode-27` (Linux `swift:6.3.3-noble` by digest for portable `MicDropKit` contracts); Swift 5 language mode |
 | XcodeGen | 2.46.0 release zip, SHA-256 `4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806` |
@@ -43,9 +46,9 @@ shared C++ tone diagnostics remain available across Windows, Linux, and macOS.
 These are selected compatible versions, not a claim that they are the newest.
 The Gradle/AGP/JDK/SDK combination follows the
 [AGP compatibility table](https://developer.android.com/build/releases/agp-8-13-0-release-notes).
-The target SDK may change before distribution. Version-specific permission
-work in [PLATFORM_AUDIO.md](PLATFORM_AUDIO.md) still applies when networking and
-background microphone capture are changed.
+Target SDK 36 is shipped in `0.1.0`; version-specific permission work in
+[PLATFORM_AUDIO.md](PLATFORM_AUDIO.md) still applies when networking and
+background microphone capture are changed or when advancing the target SDK.
 
 The host uses Go's standard library, cgo and pinned QR/discovery dependencies
 recorded in `go.mod`/`go.sum`. [QR provenance and notices](../third_party/QR.md)
@@ -185,7 +188,8 @@ for the multimedia role. Copy the entire `id` and quote it. A capture without
 `--device` selects that default once at startup. The run stays on that endpoint
 even if the default changes. An invalidated/disconnected endpoint fails with the
 operation and HRESULT; run `devices` again and explicitly start another capture.
-Automatic default following and reconnection belong to the streaming milestone.
+Automatic default-output migration during an active capture is not implemented
+(live streaming resolves the default output at each session start).
 
 The default duration is 5 seconds; allowed durations are 100 ms to 1 minute in
 whole milliseconds. Ctrl+C cancels and discards an incomplete recording. No PCM
@@ -266,7 +270,7 @@ cp build/native/native/rtc/libmicdrop_rtc.so build/host/
 
 All CLI subcommands (`version`, `doctor`, `rtc-check`, `devices`, `bridge-devices`,
 `bridge-check`, `capture`, `tone`, `identity init|status`, `remote import|status|forget`,
-and `stream`) work identically to `windows-host.exe`. Host identity, paired phone
+`desktop`, and `stream`) work identically to `windows-host.exe`. Host identity, paired phone
 records, and remote settings are stored under `os.UserConfigDir()/MicDrop`
 (`~/.config/MicDrop` on Linux, `~/Library/Application Support/MicDrop` on macOS)
 encrypted with a user-only (`0600`) AES-256-GCM master key and guarded by `flock`.
@@ -359,7 +363,9 @@ Install on an arm64 Android 12+ device using Android Studio or:
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The provisional debug application ID is `com.maskarauder.micdrop.dev`.
+The development debug application ID is `com.maskarauder.micdrop.dev` (the
+production Google Play release uses `com.maskarauder.micdrop`, so the two
+install side-by-side).
 Updates require the same signing certificate as the installed APK. A replacement
 with that certificate preserves app data, settings and Android Keystore pairing
 identity. `adb install -r` does not bypass a certificate mismatch.
@@ -369,7 +375,10 @@ identity. `adb install -r` does not bypass a certificate mismatch.
 Set the repository Actions secret **`MICDROP_DEBUG_KEYSTORE_BASE64`** once.
 CI restores that private development keystore on the `ubuntu-24.04` runner, uses
 it for the `.dev` debug APK, and checks the APK's certificate against the
-keystore before publishing `app-debug.apk`. Release signing is separate.
+keystore before publishing `app-debug.apk`. Google Play release AAB signing
+(`MICDROP_ANDROID_UPLOAD_*`) and gated Play Console uploads (`publish-play`) are
+configured separately in `.github/workflows/build.yml`; see
+[STORE_PUBLISHING.md](STORE_PUBLISHING.md).
 
 On pushes to `main` and manual runs with `upload_artifacts` enabled (the default),
 CI uploads `android-apk` directly as `app-debug.apk` (with no outer ZIP wrapper)
@@ -447,11 +456,16 @@ python -m unittest discover -s tools/latency -p 'test_*.py' -v
 
 ## iPhone app
 
-The iPhone client is native Swift/SwiftUI for iOS 17+ (iPhone only).
-GitHub Actions builds an **unsigned** `MicDrop.ipa` on GitHub-hosted `xcode-27`
-runners with Xcode 27+; sign and install it from Windows with Sideloadly or
-iloader and your Apple ID. See [iPhone provenance](../third_party/IOS.md) and
-the [WebRTC record](../third_party/WEBRTC.md).
+The iPhone client is native Swift/SwiftUI for iOS 17+ (iPhone only, live on the
+[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593) as
+**MicDrop Audio**, bundle ID `com.maskarauder.micdrop`). GitHub Actions runs on
+GitHub-hosted `xcode-27` runners with Xcode 27+ (iOS 27+ SDK), building an
+**unsigned** `MicDrop.ipa` (`ios-ipa`) for optional Apple ID sideloading via
+Sideloadly or iloader and, on non-PR runs with Apple distribution secrets
+configured, an `Apple Distribution` signed `MicDrop-signed.ipa`
+(`ios-signed-ipa`) for App Store Connect / TestFlight. See
+[iPhone provenance](../third_party/IOS.md) and the
+[WebRTC record](../third_party/WEBRTC.md).
 
 In the app, **Advanced > Connection settings** controls the initial/recovery
 transport order, request deadlines and ICE restart limits. Changes apply to the
@@ -478,9 +492,9 @@ slate and gold palette regardless of the system appearance. **Advanced** holds
 the Windows opt-in above, **Connection settings** and **Faster recovery after
 audio interruptions**. **Diagnostics** holds the build, both report copies,
 **Start local output test** (its **Play click** button appears only while the
-test runs), the diagnostics text and **Open-source notices**. Automated SwiftPM
-and iOS simulator checks run in CI; physical iPhone hardware validation remains
-tracked in the [roadmap](ROADMAP.md).
+test runs), the diagnostics text, **Open-source notices**, and **Privacy
+policy**. Automated SwiftPM and iOS simulator checks run in CI; broader physical
+iPhone hardware validation remains tracked in the [roadmap](ROADMAP.md).
 
 The portable Swift package `apps/ios/MicDropKit` (protocol, identity and TLS transport) builds and
 tests on Linux. With Docker Desktop on Windows, from the repository root:
@@ -533,7 +547,7 @@ and writes **Download MicDrop.ipa** and the SHA-256 to the job summary; `main` b
 `ios-ipa-retained` for 14 days for [draft release assembly](RELEASING.md). Keep your downloaded copy
 for 7-day re-signing. On non-PR runs when the Apple distribution secrets are configured, the workflow
 also builds and signs an App Store Connect archive (`Apple Distribution` + explicit provisioning
-profile for `com.maskarauder.micdrop`), uploads `ios-appstore-ipa` (`MicDrop-appstore.ipa`), and
+profile for `com.maskarauder.micdrop`), uploads `ios-signed-ipa` (`MicDrop-signed.ipa`), and
 submits the IPA to **TestFlight** when `upload_testflight: true` is selected on `workflow_dispatch`.
 
 A failed build lists the unique compiler errors at the end of the **Build unsigned iPhone app**
@@ -563,11 +577,12 @@ use the real framework. Portable Swift tests continue to run on Linux.
 
 ### Install on iPhone
 
-Install the public **MicDrop** release directly from the
-[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593) (or through
-Apple **TestFlight** for invited beta builds) without a PC or 7-day re-signing.
-To self-sign and sideload the unsigned `MicDrop.ipa` from CI or GitHub Releases
-instead, use the steps below.
+Install the public **MicDrop Audio** release directly from the
+[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593) (a one-time
+paid convenience build with signed automatic updates that supports development,
+or via Apple **TestFlight** for invited test builds) without a PC or 7-day
+re-signing. To self-sign and sideload the free unsigned `MicDrop.ipa` from CI
+or GitHub Releases instead, use the steps below.
 
 One-time Windows setup: install Sideloadly from <https://sideloadly.io/> and the **web**
 (non-Microsoft Store) versions of iTunes and iCloud from apple.com; uninstall Store versions first
@@ -661,8 +676,9 @@ reports, ADB commands or latency tooling.
 GitHub-hosted `ubuntu-24.04`, `windows-2022`, and `macos-26` runners (`persist-credentials: false`),
 including PCM conversion, recording, ICE gathering, TURN TLS certificate verification, and
 encoded/decoded stereo and duplex WebRTC round trips across all three desktop OSes, plus
-standalone rendezvous service and systemd verification and the Android arm64 APK build,
-lint and JVM contracts.
+standalone rendezvous service and systemd verification and the Android arm64 dev APK and
+Google Play release AAB (`:app:testReleaseUnitTest`, `:app:bundleRelease`, `:app:lintVitalRelease`)
+builds, lint, and JVM contracts.
 A separate API 35 KVM emulator job on `ubuntu-24.04` checks Android Keystore signing
 and Conscrypt mutual TLS. Linux checks the known-offset measurement fixtures in an
 isolated Python virtual environment. Windows, Linux (`linux-x64-host`:
@@ -678,7 +694,11 @@ CI uploads build outputs and verification reports to GitHub Actions for 14 days
 (30 days for `windows-defender-scan`), and uploads diagnostic/test reports on failure.
 When the stable Android development signer is configured, `android-apk` uses
 `upload-artifact` single-file mode (`archive: false`) so its download URL appears
-directly in the job summary. Main-branch builds also upload 14-day `*-retained`
+directly in the job summary; when the Google Play upload signing secrets
+(`MICDROP_ANDROID_UPLOAD_*`) are configured on non-PR runs, CI also signs,
+verifies, and uploads `app-release.aab` as `android-play-aab` (and runs the
+gated `publish-play` job when `workflow_dispatch` selects a `play_track` other
+than `none`). Main-branch builds also upload 14-day `*-retained`
 release bundles (`windows-x64-harness-retained`, `windows-x64-installer-retained`,
 `linux-x64-host-retained`, `macos-arm64-host-retained`, `macos-arm64-app-retained`,
 `android-apk-retained`, and `ios-ipa-retained`) containing `manifest.json` and
@@ -702,9 +722,10 @@ in the digest-pinned Swift image, and the **iPhone Swift formatting** job checks
 formatting. The path-filtered **iPhone app** workflow runs on GitHub-hosted `xcode-27`
 runners, publishes the unarchived `MicDrop.ipa` after the pin, bundle, Mach-O and
 unsigned checks, and on non-PR runs with Apple distribution secrets also builds and
-verifies `MicDrop-appstore.ipa` (with optional `upload_testflight: true` submission).
+verifies `MicDrop-signed.ipa` (`ios-signed-ipa`, with optional
+`upload_testflight: true` submission).
 Device behavior (background audio, routes, Secure Enclave, Local Network, and
-TestFlight or Sideloadly/iloader installation) remains manual.
+App Store / TestFlight / Sideloadly / iloader installation) remains manual.
 
 Before publishing the Windows harness, CI configures the ephemeral runner with
 `./tools/scan_windows.ps1 -ConfigureEphemeralRunner` (disabling cloud MAPS reporting
@@ -733,9 +754,10 @@ on the strength of CI alone; investigate the exact reported file and detection.
 See [Microsoft's command reference](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus)
 and the [EICAR test-file description](https://www.eicar.org/download-anti-malware-testfile/).
 
-Before APK publication, CI checks every packaged native library's
-LOAD alignment, mapping congruence and RELRO end, then runs SDK `zipalign` with
-`-P 16`. The prebuilt WebRTC library remains subject to these checks after removal
+Before APK and Play AAB publication, CI checks every packaged native library's
+LOAD alignment, mapping congruence and RELRO end (`app-debug.apk` and
+`app-release.aab`), then runs SDK `zipalign` with `-P 16` on the APK. The
+prebuilt WebRTC library remains subject to these checks after removal
 of the AAudio JNI target. A misaligned prebuilt must be replaced or rebuilt. The checks
 cover binary/package alignment, not runtime behavior on a physical 16 KB device.
 See [Android 16 KB page sizes](https://developer.android.com/guide/practices/page-sizes).
@@ -755,7 +777,7 @@ driver is bundled. Windows CI also runs an encoded/decoded stereo round trip
 and the packaged Go/DLL runtime check; these do not establish Android hardware
 routing or physical latency.
 
-## Current validation and beta preparation
+## Current validation and release pipelines
 
 See the [roadmap](ROADMAP.md) for verified capabilities, open physical-device
 checks, and known platform limitations.
@@ -766,12 +788,14 @@ checks. Mark unavailable hardware as blocked or skipped with a reason; do not
 infer acoustic performance from unit tests, network RTT, or buffer counters.
 Use the [latency tools](../tools/latency/README.md) for physical measurements.
 
-For beta delivery, verify matching package versions and source, notices, an
-in-place Android update with the stable signer, and Windows install/upgrade
-behavior. [Releasing](RELEASING.md) covers the draft release workflow.
-Windows Authenticode signing, macOS Developer ID notarization, and iOS
-TestFlight signing are wired into CI; Google Play Store signing and public
-App Store / Play Store release remain separate milestones.
+For each release, verify matching package versions and source, notices, an
+in-place Android update (Play Store and `.dev` APK), and Windows install/upgrade
+behavior. [Releasing](RELEASING.md) covers the GitHub draft release workflow and
+[Store publishing](STORE_PUBLISHING.md) covers Google Play and Apple App Store
+submissions. Windows Authenticode signing, macOS Developer ID notarization,
+Google Play AAB upload signing/publishing, and iOS App Store / TestFlight
+signing are all wired into CI, and MicDrop `0.1.0` is live on GitHub Releases,
+Google Play, and the Apple App Store.
 
 ## Versioned draft packages
 

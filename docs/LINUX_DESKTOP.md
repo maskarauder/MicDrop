@@ -6,8 +6,8 @@
 
 - **Native GTK3 UI (`internal/desktop/gtk_linux_amd64.c`, `ui_linux_amd64.go`, `phone_settings_unix.go`):**
   - Persistent header with host state, Start/Stop controls, connected device summary, live transport metrics (`Network RTT`, `RTP jitter`, `Playback buffer`, `Output queue`), and `Device settings…`.
-  - **Audio:** Select `Default Linux output` or a specific PipeWire/PulseAudio sink (captured via its `.monitor` stream) for desktop playback capture, and select `Disabled — desktop playback only` or a user-space virtual sink (such as `MicDropCable`) for phone microphone return, plus an in-app `Virtual mic setup…` guide.
-  - **Connection:** Explicit private IPv4 LAN adapter picker, control port (`9844` default), opt-in remote connections toggle, `Import remote config…` (portal-aware `GtkFileChooserNative`), `Forget remote config`, and `Firewall help…` (`ufw` / `firewalld` port guidance).
+  - **Audio:** Select `Default Linux output` or a specific PipeWire/PulseAudio sink (captured via its `.monitor` stream) for desktop playback capture, and select `Disabled — desktop playback only` or a user-space virtual sink (such as `MicDropCable`) for phone microphone return, plus an in-app `Audio setup…` guide.
+  - **Connection:** Explicit private IPv4 LAN adapter picker, control port (`9844` default), opt-in remote connections toggle, `Import remote config…` (portal-aware `GtkFileChooserNative`), `Forget remote config`, and `Linux Firewall…` (`ufw` / `firewalld` port guidance).
   - **Phones:** Approved phone list with revocation, private one-time QR code invitation (rendered with nearest-neighbor Cairo scaling), `Copy pairing link`, and request-ID verification (`Approve` / `Reject`).
   - **Options:** Opt-in per-user XDG login startup (`~/.config/autostart/micdrop.desktop` running `micdrop-host desktop --background`), freedesktop D-Bus desktop notifications (`org.freedesktop.Notifications`), and connection log retention controls.
   - **Phone Settings Editor:** Live/Audio/Advanced remote phone settings editing with revision locking and explicit `Reload` protection on concurrent phone-side changes.
@@ -25,7 +25,7 @@
 
 - **Desktop preferences, lock & logs:** `$XDG_CONFIG_HOME/MicDrop/desktop-v1.json` (defaults to `~/.config/MicDrop/desktop-v1.json`), `desktop.lock`, and `~/.config/MicDrop/logs/`.
 - **Host identity, paired phones & remote config:** `~/.config/MicDrop/identity/` and `~/.config/MicDrop/keystore/` (mode `0700` directories, `0600` AES-256-GCM keystore envelope + `flock`).
-- **Optional login autostart:** `~/.config/autostart/micdrop.desktop` (created only when `Start host when I sign in to Linux` is enabled; removed when unchecked).
+- **Optional login autostart:** `~/.config/autostart/micdrop.desktop` (created only when `Start host when I sign in` is enabled; removed when unchecked).
 - **Optional application menu launcher:** `~/.local/share/applications/micdrop.desktop` (installed explicitly via `./micdrop-host desktop --install-launcher` and removed via `./micdrop-host desktop --uninstall-launcher`).
 
 ## Launching and Desktop Menu Integration
@@ -58,7 +58,7 @@ pactl load-module module-remap-source source_name=MicDropVirtualMic \
   master=MicDropCable.monitor source_properties=device.description=MicDrop_Virtual_Mic
 ```
 
-Then click **Refresh audio** in MicDrop, select **MicDrop\_Cable** under *Virtual cable output for phone mic*, and choose **MicDrop\_Virtual\_Mic** as the microphone input inside your voice/chat app. See [platform audio](PLATFORM_AUDIO.md#linux-host) for persistent PipeWire/PulseAudio configuration.
+Then click **Refresh devices** in MicDrop, select **MicDrop\_Cable** under *Phone microphone destination*, and choose **MicDrop\_Virtual\_Mic** as the microphone input inside your voice/chat app. See [platform audio](PLATFORM_AUDIO.md#linux-host) for Linux audio-backend details (note that `pactl load-module` entries are session-scoped until reloaded on login or configured in your PipeWire/PulseAudio user configuration).
 
 ## UI Preview
 

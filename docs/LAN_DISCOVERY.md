@@ -100,7 +100,7 @@ uses Android's NSD service, with no added library or raw multicast socket. Curre
 min/target SDKs remain 31/36. Target 37's local-network permission migration and
 system picker are future work, not a new permission prompt in this build.
 
-The iPhone client reuses this `_micdrop._tcp` DNS-SD schema and untrusted-hint rule through `NWBrowser` (`NSBonjourServices` and `NSLocalNetworkUsageDescription`, requiring no multicast entitlement under free provisioning) and bounded IPv4 service resolution, verifying the saved host identity over TLS before updating any address; physical Local Network permission and multi-subnet behavior still require device verification.
+The iPhone client reuses this `_micdrop._tcp` DNS-SD schema and untrusted-hint rule through `NWBrowser` (`NSBonjourServices` and `NSLocalNetworkUsageDescription`, requiring no multicast entitlement) and bounded IPv4 service resolution, verifying the saved host identity over TLS before updating any address; physical Local Network permission and multi-subnet behavior still require broader device verification.
 
 ## Validation and references
 

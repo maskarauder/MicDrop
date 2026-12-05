@@ -1,8 +1,8 @@
 # Security and privacy design
 
-This guide describes the Windows, Linux, macOS, Android, and beta iPhone
-implementations. The desktop apps and CLI hosts use durable paired identities
-for LAN and opt-in remote sessions.
+This guide describes the Windows, Android, and iPhone implementations as well
+as the experimental Linux x64 and Apple Silicon macOS hosts. The desktop apps
+and CLI hosts use durable paired identities for LAN and opt-in remote sessions.
 Functional coverage and remaining device or physical-latency limits are summarized
 in the [roadmap](ROADMAP.md); those checks are not an independent
 security audit. The legacy development listener has a separate boundary,
@@ -11,13 +11,17 @@ described below.
 For vulnerability reports, follow the root [security policy](../SECURITY.md).
 Do not include sensitive reports or reproduction details in public issues.
 
-Stop diagnostics retain one bounded stream report (and on Android, one bounded Java
-exception record) in app-private, non-backed-up storage (`Application Support` with
-`isExcludedFromBackup` on iPhone). Android's explicit Copy crash report action
-reads only this package's exit history and a selective native symbolic stack; it
-skips tombstone memory/log/command-line data. Exception messages are excluded.
-These local reports do not enter automatic host telemetry or authorize media
-resumption; keep copied crash evidence private.
+Stop diagnostics retain one bounded stream report (plus bounded crash records:
+one Java exception record on Android, and on iPhone up to two 96 KiB records —
+an uncaught Objective-C exception name/stack trace without `reason`/`userInfo`
+and a sanitized MetricKit crash/hang summary) in app-private, non-backed-up
+storage (`Application Support/MicDrop/Diagnostics` with `isExcludedFromBackup`
+and `completeUntilFirstUserAuthentication` on iPhone). Android's explicit Copy
+crash report action reads only this package's exit history and a selective
+native symbolic stack; it skips tombstone memory/log/command-line data.
+Exception messages are excluded. These local reports do not enter automatic
+host telemetry or authorize media resumption; keep copied crash evidence
+private.
 
 ## Legacy development listener
 
@@ -196,7 +200,7 @@ unauthenticated sessions, or stop working playback.
 
 Keep configuration and pairing identity across routine app upgrades; version migrations must not silently broaden access. Redact diagnostic exports by default and let the user deliberately export richer data for debugging. Synthetic benchmark recordings are allowed when clearly identified as test artifacts.
 
-For remote operation, document the service's metadata, retention duration, deployment owner, and relay bandwidth costs before release. The LAN feature remains usable without that service.
+For remote operation, operators should document the service's metadata, retention duration, deployment owner, and relay bandwidth costs before public deployment. The LAN feature remains usable without that service.
 
 ## Required negative tests
 

@@ -1,9 +1,10 @@
 # MicDrop for Windows
 
-Start with **BETA_TESTING.md** for Windows, Android, and optional beta
-iPhone installation, pairing, background settings, and the volunteer test
-checklist. Use Windows and phone packages from the same release candidate.
-Windows 11 x64 is the supported host platform.
+Start with **BETA_TESTING.md** for Windows, Android (Google Play or optional
+development APK), and iPhone (App Store or optional sideload IPA) installation,
+pairing, background settings, and the hardware troubleshooting checklist. Use
+matching Windows and phone versions. Windows 11 x64 is the supported host
+platform.
 
 ## Install or run portable
 
@@ -12,10 +13,11 @@ open **MicDrop** from Start. Setup installs to `%LOCALAPPDATA%\Programs\MicDrop`
 It does not require an administrator, install a driver, enable startup, or change
 firewall policy. The optional desktop shortcut is off by default.
 
-Alternatively, extract the entire `windows-x64-portable.zip` to a writable folder
-and open **MicDrop.exe**. Keep its DLL and notices together. Extract each update
-to a fresh folder so files from old portable packages do not linger. The
-developer console program `windows-host.exe` is not needed for normal use.
+Alternatively, extract the entire `MicDrop-<version>-windows-x64-portable.zip`
+to a writable folder and open **MicDrop.exe**. Keep its DLL and notices
+together. Extract each update to a fresh folder so files from old portable
+packages do not linger. The developer console program `windows-host.exe` is not
+needed for normal use.
 
 Closing the app window leaves it running in the tray. Use **Exit** to stop it.
 Only one host may use the same identity store at a time. On a trusted home
@@ -39,9 +41,10 @@ when prompted. A rule for an old portable path does not cover the installed app.
 
 One phone may stream at a time. Bluetooth microphone use may reduce playback
 quality. Remote access requires separate rendezvous/TURN setup; it is optional
-and is not needed for LAN playback. There is no automatic updater.
+and is not needed for LAN playback. There is no automatic updater for the
+Windows desktop host.
 
-Windows **Device settings** requires the phone's **Advanced → Allow Windows to
+Windows **Device settings…** requires the phone's **Advanced → Allow Windows to
 change phone settings** opt-in. Controls cannot grant phone OS permissions or
 start an unauthorized microphone session, and iOS does not expose remote
 system-volume control. Settings marked for the next connection require
@@ -92,7 +95,7 @@ malware detection are different checks. If a file is flagged as malware, stop
 and send the maintainer the exact detection, affected file, time, and whether
 it happened during download, setup, upgrade, or launch. Check Windows
 Security's **Protection history** and update its protection intelligence. Do not
-disable protection or create an exclusion to make a beta install work.
+disable protection or create an exclusion to make an installation work.
 
 For other problems, use the report checklist in **BETA_TESTING.md**. Review logs
 before sharing and remove pairing links, credentials, and private audio.
