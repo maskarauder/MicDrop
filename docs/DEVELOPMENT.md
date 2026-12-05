@@ -563,8 +563,10 @@ use the real framework. Portable Swift tests continue to run on Linux.
 
 ### Install on iPhone
 
-Invited beta testers can install **MicDrop** directly through Apple **TestFlight** without a PC or
-7-day re-signing. To self-sign and sideload the unsigned `MicDrop.ipa` from CI or GitHub Releases
+Install the public **MicDrop** release directly from the
+[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593) (or through
+Apple **TestFlight** for invited beta builds) without a PC or 7-day re-signing.
+To self-sign and sideload the unsigned `MicDrop.ipa` from CI or GitHub Releases
 instead, use the steps below.
 
 One-time Windows setup: install Sideloadly from <https://sideloadly.io/> and the **web**
