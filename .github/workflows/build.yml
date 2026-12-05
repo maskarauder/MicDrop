@@ -717,8 +717,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Relay and service race contracts
-        run: go test -race ./internal/rendezvous ./services/signaling
+      - name: Race detector on all Go packages
+        run: go test -race ./...
       - name: Validate Caddy certificate permissions and renewal
         run: |
           bash tools/ci_apt_install.sh install acl
