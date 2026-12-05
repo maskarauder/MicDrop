@@ -1,10 +1,10 @@
 # Pairing and trust
 
-New phones enroll using a private invitation and explicit Windows approval.
+New phones enroll using a private invitation and explicit desktop host approval.
 Saved connections authenticate the existing host/phone identities; they never
 fall back to the legacy diagnostic protocol. For normal desktop setup, use
-[the beta guide](BETA_TESTING.md). This guide also documents the developer console
-and protocol.
+the [testing & troubleshooting guide](BETA_TESTING.md). This guide also
+documents the developer console and protocol.
 
 ## Try it
 
@@ -55,7 +55,7 @@ console host, not an installed Windows Service.
 | Console command | Result |
 | --- | --- |
 | `pair` | Print a new private five-minute invitation and matching QR; invalidate any prior pending request |
-| `approve <request-id>` | Durably approve the matching live request for playback |
+| `approve <request-id>` | Durably approve the matching live request for paired sessions |
 | `reject <request-id>` | Reject it and close that enrollment window |
 | `devices` | List approved phone labels and full public-key fingerprints |
 | `revoke <full-phone-key>` | Remove approval, close enrollment and stop that phone's active stream |
@@ -86,12 +86,12 @@ new Windows host pin; use the fresh pairing invitation to obtain approval again.
 The `devices` console command above lists phone fingerprints. The separate
 `windows-host.exe devices` command lists Windows audio endpoints.
 
-Android **Change paired Windows address** updates only the private IPv4/port.
+Android **Change Windows address** updates only the private IPv4/port.
 The saved Windows key stays pinned; this does not authorize a different computer.
 Android **Forget saved connection** clears its saved host, phone signing identity
 and paused-resume ticket. Windows may still list the old public key; remove it
 with `devices` and `revoke`. Forget cannot claim remote revocation. One saved host
-is supported on Android in this increment; Windows accepts up to 16 approved
+is supported on each phone client; desktop hosts accept up to 16 approved
 phones and one active stream at a time.
 
 ## QR setup and manual fallback
@@ -106,8 +106,9 @@ scanning difficult. No QR image file or local web server is created.
 Android's bundled scanner works offline without Google Play services or a model
 download. Camera permission is requested only after **Scan pairing QR**. Denying
 permission, cancelling, or an unavailable camera leaves manual entry available.
-Only `micdrop://pair/v1/` invitations are accepted by the scanner; it never opens
-web links, imports saved pairing records or starts audio. Malformed/unrelated
+Only `micdrop://pair/v1/` invitations (and `micdrop://remote/v1/` invitations
+wrapping a `micdrop://pair/v1/` payload) are accepted by the scanner; it never
+opens web links, imports saved pairing records or starts audio. Malformed/unrelated
 codes and expired invitations show a brief notice plus inline recovery text.
 Connect rechecks expiry, so a QR that expires after scanning is still rejected.
 
@@ -125,9 +126,9 @@ Enrollment uses TLS 1.3 mutual authentication with P-256 keys. Standard TLS
 CertificateVerify proves private-key possession. Android verifies the host SPKI
 pin, certificate validity/use/signature and the platform's normal hostname/IP
 check. Windows checks the client certificate's key type, validity/use/signature,
-then authorizes its SPKI against the current playback grant on every request.
+then authorizes its SPKI against the current pairing grant on every request.
 An unknown key can reach `/pair`, but cannot create a media peer, log or offer.
-TLS tickets/resumption are disabled for this increment; no early data is used.
+TLS tickets/resumption are disabled; no early data is used.
 
 Pins are SHA-256 of canonical X.509 SubjectPublicKeyInfo DER, encoded as 64
 lowercase hexadecimal characters. The v2 leaf-certificate fingerprint is a
@@ -146,9 +147,11 @@ different trust format; there is no implicit migration between the two.
 Over pinned mutually authenticated HTTPS, `POST /pair` sends exactly
 `{"version":1,"secret":"...","label":"Pixel 8"}`. Labels are 1–64 ASCII letters,
 digits, spaces or `._()-`; they cannot insert console controls. Requests are
-bounded to 1 KiB and share the listener's 120 requests/minute and four-in-flight
-limits. One pending key is allowed per window. A secret does not grant playback.
-Windows prints a fresh 12-hex-character request ID for explicit local approval.
+bounded to 1 KiB and use a dedicated unauthenticated/enrollment limiter with the
+same 120 requests/minute and four-in-flight bounds (separate from the active
+paired session's limiter). One pending key is allowed per window. A secret does
+not grant playback. Windows prints a fresh 12-hex-character request ID for
+explicit local approval.
 
 A successful HTTP response is
 `{"version":1,"state":"pending","request_id":"<12 hex characters>"}` or
@@ -179,11 +182,15 @@ TLS client key. An approved second phone cannot take over a stream using its
 credential. Existing size limits, deadlines, one-stream reservation and cleanup
 rules in [PROTOCOL.md](PROTOCOL.md) remain in force. SDP/media fingerprints are
 exchanged directly through this authenticated control connection; WebRTC owns
-DTLS-SRTP media encryption. Microphone permission and outgoing tracks remain off.
+DTLS-SRTP media encryption. Microphone return and duplex use this same paired
+identity only when the host explicitly configures a virtual-cable return device
+(`--microphone-device` or desktop Audio settings) and the phone user grants OS
+microphone permission and starts a microphone or duplex session; playback-only
+offers keep microphone permission and outgoing tracks off.
 
 ## Protected state and failure behavior
 
-Windows uses the identity introduced in the previous increment:
+Windows uses the persistent current-user identity commands:
 
 ```powershell
 .\windows-host.exe identity init
@@ -224,12 +231,14 @@ Changing/forgetting it invalidates the old resume action.
 Revocation rejects subsequent requests, interrupts an active stream, and is also
 checked every two seconds by the watchdog. An in-progress peer factory rechecks
 its grant before returning an offer. Host restarts retain grants, never active
-stream tokens. These grants authorize playback only, not future microphone return.
-Key rotation and backup/recovery UI are later work. Discovery is specified in
-[LAN_DISCOVERY.md](LAN_DISCOVERY.md). The iPhone client implements this same
-TLS 1.3 / SPKI wire contract with a device-only Secure Enclave P-256 signing key
-(software Keychain fallback in the simulator) and non-synchronizable Keychain
-storage (`AfterFirstUnlockThisDeviceOnly`).
+stream tokens. A pairing grant authorizes paired sessions with the host, while
+microphone return remains separately gated by host-side virtual-cable
+configuration plus phone-local microphone permission and explicit Connect
+consent. Key rotation and backup/recovery UI are later work. Discovery is
+specified in [LAN_DISCOVERY.md](LAN_DISCOVERY.md). The iPhone client implements
+this same TLS 1.3 / SPKI wire contract with a device-only Secure Enclave P-256
+signing key (software Keychain fallback in the simulator) and non-synchronizable
+Keychain storage (`AfterFirstUnlockThisDeviceOnly`).
 
 ## Validation
 
@@ -253,9 +262,10 @@ the protected key, and case-preserving pairing-link routing. Existing
 media/lifecycle tests remain required.
 
 The emulator contract does not establish phone-to-Windows acceptance on every
-Android provider, OEM lifecycle behavior or physical audio latency. Test the
-actual phone/Windows builds before considering this increment accepted. The public fixtures in
-`internal/identity/testdata` contain no live identities or private keys.
+Android provider, OEM lifecycle behavior or physical audio latency. Validate
+changes on real phone and desktop builds alongside automated contracts. The
+public fixtures in `internal/identity/testdata` contain no live identities or
+private keys.
 
 Primary references: [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446.html),
 [Go TLS](https://pkg.go.dev/crypto/tls),

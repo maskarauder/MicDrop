@@ -1,12 +1,13 @@
 # Windows installer
 
-Use the [beta guide](BETA_TESTING.md) for a first test session, or the
-[desktop guide](WINDOWS_DESKTOP.md) for settings and controls.
+Use the [testing & troubleshooting guide](BETA_TESTING.md) for a first test
+session, or the [desktop guide](WINDOWS_DESKTOP.md) for settings and controls.
 
 ## Install
 
-1. Download the matching `MicDrop-<version>-windows-x64-setup.exe` from the
-   candidate supplied by the maintainer. A portable ZIP is available separately.
+1. Download the matching `MicDrop-<version>-windows-x64-setup.exe` from
+   [GitHub Releases](https://github.com/maskarauder/MicDrop/releases). A
+   portable ZIP is available separately.
 2. Finish any connection you want to keep running. Setup closes running MicDrop
    copies owned by your Windows account before changing files. Closing a MicDrop
    window with X only hides it in the tray; setup also handles those copies.
@@ -76,7 +77,7 @@ Rerunning setup detects the current account's installation and offers three butt
   you launched and keeps your existing shortcut choice and saved preferences.
 - **Modify shortcuts / repair installation** reinstalls the package and lets you
   enable or remove its optional desktop shortcut. App settings remain in MicDrop.
-- **Uninstall MicDrop** removes the installed application while retaining personal data.
+- **Uninstall MicDrop (keep settings and logs)** removes the installed application while retaining personal data.
 
 Setup uses the fixed per-user installation location. An enabled startup entry for
 that installed path stays valid across upgrade/repair; startup remains off if it
@@ -168,10 +169,12 @@ select a license for MicDrop or grant redistribution rights to its dependencies.
 The package keeps the project license, source information, and existing
 dependency notices.
 
-CI retains `windows-x64-installer` alongside `windows-x64-harness`, with build
-identity and hashes in the retained artifact manifest. GitHub artifact uploads
-remain opt-in; this does not require more hosted Actions storage. The installer
-and portable build are development artifacts, not a public release declaration.
+On pushes to `main` and manual `workflow_dispatch` runs with `upload_artifacts`
+enabled (the default), CI uploads `windows-x64-installer` and
+`windows-x64-harness` for 14 days, and `main` pushes also retain
+`windows-x64-installer-retained` and `windows-x64-harness-retained` with build
+identity and hashes for [draft release assembly](RELEASING.md). Pull-request
+runs skip artifact upload.
 
 The shared allowlist in `tools/windows_payload.json` controls installer and
 portable contents. The installer adds its helper and Inno notice; release

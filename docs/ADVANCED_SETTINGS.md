@@ -4,7 +4,7 @@
 the local-output check, version details and notices are in **Diagnostics**.
 Each connection-settings dialog has
 **Save**, **Cancel** and **Defaults**. Defaults fills that dialog; Save commits it.
-Values persist across app restarts and in-place APK updates. Each new session
+Values persist across app restarts and in-place app updates. Each new session
 captures its settings once. Stop and Connect to apply changes to an active session.
 
 ## Connection and recovery
@@ -77,8 +77,8 @@ ask whenever combined logging is on or phone settings exchange was negotiated.
 | --- | ---: | ---: |
 | LAN verification | 1.5 s | 0.25–5 |
 | LAN status request | 2 s | 0.25–15 |
-| Other LAN control requests / connection establishment | 8 s | 1–30 |
-| Rendezvous control request / connection establishment | 8 s | 1–30 |
+| Other LAN control requests | 8 s | 1–30 |
+| Rendezvous control request | 8 s | 1–30 |
 | STUN / TURN configuration request | 8 s | 1–30 |
 | LAN Stop / cancellation budget | 2 s | 0.5–10 |
 | Remote Stop / cancellation budget | 5 s | 0.5–15 |
@@ -86,7 +86,8 @@ ask whenever combined logging is on or phone settings exchange was negotiated.
 
 Status has independent LAN and rendezvous limits. Initial and recovery offers
 use their longer operation budgets below; transport connection establishment is
-still capped by the corresponding control-request setting. Stop splits its total
+still capped by the corresponding control-request setting (`Other LAN control
+requests` or `Rendezvous control request`). Stop splits its total
 budget between routes and verification, preserving bounded cleanup. Individual
 operations are capped by the remaining setup/recovery window. Making every
 request longer can leave less time to try the other route.
@@ -146,7 +147,7 @@ behavior. Enable it before the next microphone-only or duplex connection to keep
 an already verified capture running when muted. The value is captured at that
 explicit Connect: an input-switch replacement and a duplex focus or manual
 resume reuse the captured value, so a change made here, or by Windows through
-**Device settings**, applies at the next explicit Connect and never to the
+**Device settings…**, applies at the next explicit Connect and never to the
 running session. The copied report's **Muted capture option** shows the
 session's captured value. It can reduce unmute startup
 delay and communication-route churn. The ADM supplies silence, the outgoing audio
@@ -164,13 +165,17 @@ retained capture. It does not enable the microphone for a playback-only session.
 
 iPhone: this section describes Android only, and "iOS-style background survival"
 above is no statement about the iPhone app. The iPhone's corresponding setting is
-**Keep microphone active while muted in background**. It is on by default
-and applies only to microphone-only sessions in the
-background, where gated capture keeps iOS from suspending the session; duplex
-never keeps a muted capture. iPhone **Bluetooth route recovery** has the same 20 s
-default and 5–120 s bounds under **Advanced audio** in the sheet opened by
-**Advanced > Connection settings**, but its copy report prints it on its own line
-rather than in `Connection timing (ms)`. iPhone remembered devices
+**Keep microphone active while muted in background** (under **Advanced audio:
+background microphone** in the sheet opened by **Advanced > Connection
+settings**). It is on by default and applies only to microphone-only sessions in
+the background, where gated capture keeps iOS from suspending the session;
+duplex never keeps a muted capture. Unlike Android, a local **Save** on iPhone
+updates a running microphone-only session's muted background policy at the next
+background/foreground transition (while desktop-originated edits still wait for
+the next explicit Connect). iPhone **Bluetooth route recovery** has the same
+20 s default and 5–120 s bounds under **Advanced audio: route recovery** in the
+same sheet, and its copy report prints it on its own line rather than in
+`Connection timing (ms)`. iPhone remembered devices
 use the route's `AVAudioSessionPortDescription.uid`, and wired ports are not
 remembered. See the [iPhone app guide](DEVELOPMENT.md#iphone-app).
 

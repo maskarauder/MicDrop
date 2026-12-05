@@ -77,7 +77,8 @@ Generations start at one and advance consecutively, bounded to 1,000,000. One
 pending offer and one accepted-answer digest are retained. An exact offer or
 answer retry recovers a lost HTTP reply without another native operation;
 conflicting/stale/skipped generations are rejected. Restarts are separated by at
-least five seconds; Android attempts at most two in one interruption window.
+least five seconds; clients default to at most two restarts in one interruption
+window (configurable from `1` to `10` in [Advanced settings](ADVANCED_SETTINGS.md)).
 Recovery neither renews the original media deadline nor creates another session.
 An accepted answer renews the control heartbeat. Cached replies do not.
 
@@ -137,9 +138,11 @@ capture opens. Direction cannot change inside a session.
 The response includes `audio_direction:"phone_microphone"` and
 `microphone_return_version:1`; regular responses identify `desktop_playback` and
 capability zero. A client checks direction/capability before creating capture.
-Windows offers recvonly Opus; Android answers sendonly with a mono 48 kHz built-in
-mic and audio playout disabled. The native return renderer starts only after the
-authenticated answer, muted. No data/audio travels in HTTP, SDP or Go callbacks.
+Windows offers recvonly Opus; the phone answers sendonly with its selected
+mono 48 kHz microphone input (built-in, wired headset, USB, Bluetooth SCO, or
+supported Bluetooth LE on Android) and audio playout disabled. The native return
+renderer starts only after the authenticated answer, muted. No data/audio
+travels in HTTP, SDP or Go callbacks.
 
 POST `/microphone` carries exactly `{"version":3,"muted":true|false}` and the
 fresh session bearer, plus the same approved TLS client identity. It requires an
@@ -153,12 +156,18 @@ the listener and durable pairing remain reusable after cleanup.
 
 Android's Send action and microphone permission are independent of pairing and
 playback consent. A separate nonexported microphone foreground service owns
-capture, wake lock and Mute/Unmute/Stop. Transmission is locally gated while probing
-the built-in route and while enabling Windows; input loss/change fails closed.
-Mute gates local samples, stops AudioRecord, then requests host mute. Unmute probes
-again and releases local samples only after host acknowledgment. Stop/cancellation
-always wins over a delayed enable. No microphone mode/consent is stored for media
-resumption or a new connection; short recovery belongs only to the current peer.
+capture, wake lock and Mute/Unmute/Stop. Transmission is locally gated while
+probing the selected input route and while enabling the host; non-Bluetooth
+input loss/change fails closed, while Bluetooth headset inputs use the bounded
+Bluetooth recovery window (see [Advanced settings](ADVANCED_SETTINGS.md#bluetooth-recovery-and-remembered-devices)).
+By default, Mute gates local samples, stops AudioRecord (or iOS input capture),
+then requests host mute; when the optional keep-capture-active setting is
+enabled (off by default on Android; on by default on iPhone for background
+microphone-only sessions), verified capture stays open sending silence while the
+host gate remains closed. Unmute probes again and releases local samples only
+after host acknowledgment. Stop/cancellation always wins over a delayed enable.
+No microphone mode/consent is stored for media resumption or a new connection;
+short recovery belongs only to the current peer.
 
 The existing bounded `/status` report adds an optional `microphone` object with
 fixed state/route and actual sample rate/channels; mic sessions require it and
@@ -280,7 +289,8 @@ route categories, audio mode, screen and battery-saver flags. It has no field fo
 raw text, filenames, addresses, tokens, SDP, device names or recordings. See
 `internal/diagnostics/report.go` and the session contract tests for the schema.
 
-`route_selection_diagnostics_version:1` is advertised only with active logging.
+`route_selection_diagnostics_version:1` is advertised when combined logging is
+active or phone settings exchange (`X-MicDrop-Phone-Control: 1`) was negotiated.
 Android then includes optional `route_selection`: version 1, actual local/remote
 renomination booleans, their `negotiated` conjunction, ICE `generation` and
 `observed_switches` (both bounded to 1,000,000). No candidate ID or credential
@@ -300,7 +310,8 @@ describes file bounds, shutdown and retention.
 
 ### Connection and terminal diagnostics extension
 
-An active logger also advertises `output_control_diagnostics_version:1`. Android
+The host also advertises `output_control_diagnostics_version:1` when combined
+logging is active or phone settings exchange was negotiated. Android
 media-output sessions may then attach the same bounded `output_control` object to
 periodic and terminal reports: version 1; fixed selection/phase/pause labels;
 requested enabled state; nullable actual-versus-predicted-default comparison and
@@ -388,10 +399,15 @@ Play reconnects live after cleanup, using the same validated saved v2 link.
 The media session survives manual pause, with foreground state released after
 a short cleanup grace period and no idle wake lock. Stop
 mutes locally first, sends authenticated `/stop` before disposing the native peer,
-and reports whether Windows acknowledged it. The request uses 2-second connect
-and read timeouts on the worker; cleanup never waits for it on the UI thread.
-Focus loss, noisy-output loss, or service destruction also ends the transport
-session, with a bounded reason in the Windows log. Transient focus loss preserves
+and reports whether Windows acknowledged it. The request uses the configured
+Stop timeout on the worker (defaulting to 2 seconds on LAN, configurable
+`0.5–10 s`, and 5 seconds on remote connections, configurable `0.5–15 s`);
+cleanup never waits for it on the UI thread.
+Focus loss or service destruction also ends the transport session, with a
+bounded reason in the host log; noisy-output loss (`ACTION_AUDIO_BECOMING_NOISY`)
+holds/pauses playback on default output or enters bounded Bluetooth recovery on
+an explicitly selected Bluetooth output before ending the session if recovery
+expires. Transient focus loss preserves
 an explicit resume intent, focus listener and foreground service for up to five
 minutes. A delivered focus gain reconnects after cleanup. Manual Pause, Stop,
 permanent loss, output loss and timeout cancel automatic resume. Permanent focus
@@ -477,7 +493,7 @@ Remote operation is opt-in. No automatic router port mapping or requirement to e
 
 A paired identity is not an instruction to activate a microphone. A new session begins with the phone microphone disabled, regardless of a remote request.
 
-Use one PeerConnection initially, with two logical audio tracks/transceivers: `desktop-output` is host-to-phone, and `phone-input` is phone-to-host. Direction and authorization remain separate. Do not infer that enabling one requires enabling the other. Host initiates offers; phone requests renegotiation through control to avoid competing offers. Associate candidates with the correct ICE generation and discard stale ones.
+Each session uses one PeerConnection with a single Opus audio transceiver configured for the authorized direction (`sendonly` for desktop playback, `recvonly` for phone microphone return, or `sendrecv` for duplex; track IDs `desktop-output` for host-to-phone and `phone-microphone` for phone-to-host). Direction and authorization remain separate. Do not infer that enabling one requires enabling the other. The host initiates offers; ICE recovery uses consecutive generations and discards stale candidates.
 
 ## Control messages
 

@@ -188,7 +188,8 @@ renewed Caddy certificates, follow [the systemd installation guide](SERVICE_DEPL
    .\windows-host.exe remote status
    ```
 
-   Import stores the settings under the current Windows user's DPAPI protection.
+   Import stores the settings under the current Windows user's DPAPI protection
+   (or a current-user mode-`0600` AES-256-GCM keystore envelope on Linux/macOS).
    Remove the plaintext transfer copy after import. `remote forget` removes these
    settings without removing paired phones. Use the same `--state-dir` on these
    commands and `stream` if using a custom identity location.
@@ -228,9 +229,11 @@ fall back to expired credentials or public default servers. Coturn allocation
 renewal beyond the ten-minute credential lifetime and fresh-allocation recovery
 after a coturn interruption have been verified on Android; credential values are
 not logged. Deterministic contracts cover bounded credential validation and
-rejection. The original LAN path remains available by starting Windows without
+rejection. The original LAN path remains available by starting the host without
 `--remote` and using a LAN pairing invitation or explicit LAN discovery selection.
-Selecting a discovered LAN host intentionally replaces the saved remote route.
+On iPhone, selecting a discovered LAN host replaces the saved remote route with
+a LAN-only link; on Android, selecting a discovered LAN host updates the LAN
+address/port while preserving the saved remote route.
 
 ## Connection diagnostics and validation
 
@@ -303,7 +306,7 @@ tokens, payloads, SDP, candidates or audio. Route/socket state and credentials a
 kept in memory; configuration stays on the operator's disk. The operator can still
 observe peer addresses, connection timing and traffic volume. Hosters, TLS ingress
 and coturn may keep their own logs: document retention and disable unnecessary
-request/credential logging before release. Measure billed egress on both relay
+request/credential logging before public deployment. Measure billed egress on both relay
 directions; no free-hosting or fixed-cost claim is made.
 
 ## Checks before remote use

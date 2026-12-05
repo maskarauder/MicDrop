@@ -30,19 +30,21 @@ kernel audio driver.
    pactl load-module module-remap-source source_name=MicDropVirtualMic \
      master=MicDropCable.monitor source_properties=device.description=MicDrop_Virtual_Mic
    ```
-2. With the MicDrop host stopped, click **Refresh audio**, select
-   **MicDrop\_Cable** under *Virtual cable output for phone mic*, save, and
+2. With the MicDrop host stopped, click **Refresh devices**, select
+   **MicDrop\_Cable** under *Phone microphone destination*, save, and
    start the host.
 3. Select **MicDrop\_Virtual\_Mic** as the microphone input inside your voice or
    recording application. See [Linux desktop](LINUX_DESKTOP.md#virtual-microphone-setup-pipewire--pulseaudio)
-   and [platform audio](PLATFORM_AUDIO.md#linux-host) for persistent setup.
+   and [platform audio](PLATFORM_AUDIO.md#linux-host) for Linux audio details
+   (note that `pactl load-module` commands apply to the current desktop session
+   unless added to your PipeWire/PulseAudio user configuration).
 
 ### macOS 14.2+ (Apple Silicon)
 
 1. Install a user-space CoreAudio HAL virtual cable (such as BlackHole 2ch)
    following its project instructions and license terms.
-2. With `MicDrop.app` stopped, click **Refresh audio**, select **BlackHole 2ch**
-   under *Virtual cable output for phone mic*, save, and start the host. Keep
+2. With `MicDrop.app` stopped, click **Refresh devices**, select **BlackHole 2ch**
+   under *Phone microphone destination*, save, and start the host. Keep
    your normal headphones or speakers—not BlackHole—selected as your macOS
    system output so phone mic audio is not mixed back into desktop playback.
 3. Select **BlackHole 2ch** as the microphone input inside your voice or
