@@ -1,8 +1,9 @@
 # Windows desktop app
 
 The desktop host supports Windows 11 x64. For installation, upgrades and removal,
-see the [installer guide](WINDOWS_INSTALLER.md). Use the [beta guide](BETA_TESTING.md)
-for a first Windows/Android session.
+see the [installer guide](WINDOWS_INSTALLER.md). Use the
+[testing & troubleshooting guide](BETA_TESTING.md) for a first desktop/phone
+session.
 
 ## Start without a console
 
@@ -26,9 +27,10 @@ for a first Windows/Android session.
    current-user DPAPI identity, approved-phone database and remote configuration
    as the CLI. There is no forced reset or re-pairing.
 5. For a new phone, open **Phones → Pair a phone**, scan the private QR and tap
-   Connect on Android. Compare the request ID before approving it on Windows;
-   the supplied phone name is unverified. The copied link is private and goes to
-   the Windows clipboard only when **Copy pairing link** is explicitly clicked.
+   Connect on your phone (Android or iPhone). Compare the request ID before
+   approving it on Windows; the supplied phone name is unverified. The copied
+   link is private and goes to the Windows clipboard only when **Copy pairing
+   link** is explicitly clicked.
 
 The UI is native Win32, with dark slate (`#202831`) and gold (`#D4AC45`) accents,
 standard Windows control behavior/application icon and a text wordmark. Buttons,
@@ -48,7 +50,7 @@ host. **Exit** waits for that same cleanup. Closing the window keeps the tray ap
 running; if the tray is unavailable, closing stops and exits rather than hiding
 an inaccessible process. Starting a second desktop instance opens the first.
 
-**Options → Start host when I sign in** is opt-in and uses only the current user's Windows
+**Options → Start host when I sign in to Windows** is opt-in and uses only the current user's Windows
 Run entry. It saves the chosen settings, launches in the notification area and
 starts the paired listener. There is no pre-login machine service or routine
 administrator requirement. If settings/devices/network are unavailable, the
@@ -114,8 +116,9 @@ Windows build older than the reason header ignores it.
 
 The header stays visible across Audio, Connection, Phones and Options. It lists
 approved phones, counts currently connected streams, and shows the selected
-phone's Connecting, Connected, Reconnecting, Paused or Offline state. The list has
-room to grow, and the host supports only one active media stream.
+phone's Connecting, Connected, Reconnecting, Paused, Interrupted or Offline
+state. The list has room to grow, and the host supports only one active media
+stream.
 Pausing closes the transport; Paused is explicitly a last-reported state rather
 than proof the phone is reachable. Settings controls and live statistics are
 unavailable until it reconnects. Stale telemetry is never displayed as current.
@@ -126,23 +129,22 @@ statistics continue while Windows file logging is off; the phone reports that
 Windows is not recording them.
 
 With matching updated Windows and phone builds, connect the phone and select
-its row, then choose **Device settings** (double-clicking the row also opens
+its row, then choose **Device settings…** (double-clicking the row also opens
 the editor). The Live, Audio and Advanced groups display the phone's current
 saved preferences and available controls. To permit changes, enable
-**Advanced → Allow Windows to change phone settings** on Android (the iPhone
-app uses the same **Advanced** location). This is off by default and remains a
-phone-local choice; while it is off, the editor's status line reads "On the
-phone, enable ‘Allow Windows to change phone settings’ to allow changes here.",
-its value controls and **Apply setting** stay disabled, and **Reload** stays
-available. The message names the option rather than a settings section because
-the section differs between Android and iPhone. While changes are allowed, the
+**Advanced → Allow Windows to change phone settings** on Android or iPhone.
+This is off by default and remains a phone-local choice; while it is off, the
+editor's status line reads "On the phone, enable ‘Allow Windows to change phone
+settings’ to allow changes here.", its value controls and **Apply setting** stay
+disabled, and **Reload** stays available. The message names the option directly
+so it stays concise across mobile platforms. While changes are allowed, the
 status line reads "Only the selected setting is sent. Microphone consent and
 phone permissions stay on the phone." Select a setting, edit its value, and
 choose **Apply setting**; wait for the phone's confirmation. An edit that
 reaches the host just after the phone turned the option off is refused with
 "enable ‘Allow Windows to change phone settings’ on the phone first".
 
-The **Device settings** button is enabled only while the connected phone has a
+The **Device settings…** button is enabled only while the connected phone has a
 current settings snapshot; the editor itself says why a phone's settings are
 unavailable. A phone that is not connected (paused, interrupted, reconnecting
 or offline) shows "Phone settings are available only while this phone is
@@ -257,6 +259,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Desktop build failed.' }
 The internal `windows-x64-harness` artifact includes both executables for CI
 and developer diagnostics. The CLI also accepts `windows-host.exe desktop`.
 Tester packages contain only the desktop executable and media DLL, plus notices
-and current guides. See [installer packaging](WINDOWS_INSTALLER.md) and
-[releasing](RELEASING.md). Production signing and automatic updating remain
-separate work; first-party licensing is already MPL-2.0.
+and current guides. See [installer packaging](WINDOWS_INSTALLER.md),
+[Windows security detections](WINDOWS_SECURITY.md), and
+[releasing](RELEASING.md). Official `main` and release builds are
+Authenticode-signed via Azure Artifact Signing; automatic desktop updating
+remains separate future work, and first-party licensing is MPL-2.0.

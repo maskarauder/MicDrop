@@ -9,7 +9,7 @@ Copy this document for each experiment. This file contains no measured results.
 | Date / operator / report ID | Not recorded |
 | Purpose and requirement IDs | Not recorded |
 | Commit and build type | Not recorded |
-| WebRTC / Oboe / toolchain revisions | Not recorded |
+| WebRTC / toolchain revisions | Not recorded |
 | Compared build or product/version/settings | Not recorded |
 | Trial count, duration, warm-up excluded | Not recorded |
 

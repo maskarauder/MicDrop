@@ -18,13 +18,14 @@ identities and redact pairing invitations, keys, relay credentials, and private
 audio or network data. Maintainers can request additional evidence privately.
 
 See [GitHub's private reporting instructions](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately).
-Maintainers must enable and verify that reporting route before public launch.
 
-## Development status
+## Support status
 
-MicDrop is preparing its first beta. There is no established long-term support
-or security-response timetable. Report issues in older builds with their exact
-revision; fixes are developed against the current code.
+MicDrop `0.1.0` is publicly released on GitHub Releases, Google Play, and the
+Apple App Store (with experimental Linux x64 and Apple Silicon macOS hosts).
+There is no established long-term support or security-response timetable. Report
+issues in older builds with their exact version or source revision; fixes are
+developed against the current `main` branch.
 
 The [security and privacy guide](docs/SECURITY.md) describes the implementation's
 trust boundaries, microphone controls, and diagnostic handling. Functional tests,

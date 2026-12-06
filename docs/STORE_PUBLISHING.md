@@ -9,10 +9,12 @@ This document holds the exact build/signing setup, verified copy-paste store met
 | Field | Value |
 | :--- | :--- |
 | **Application / Bundle ID** | `com.maskarauder.micdrop` |
+| **Google Play URL** | `https://play.google.com/store/apps/details?id=com.maskarauder.micdrop` |
+| **Apple App Store URL** | `https://apps.apple.com/us/app/micdrop-audio/id6834570593` |
 | **Privacy Policy URL** | `https://maskarauder.com/micdrop/privacy/` |
 | **Support / Marketing URL** | `https://maskarauder.com/micdrop/` |
 | **Source Repository** | `https://github.com/maskarauder/MicDrop` |
-| **License** | `MPL-2.0` (free, no ads, no subscriptions, no in-app purchases) |
+| **License & Pricing** | `MPL-2.0` open source (free desktop hosts, source code, and sideloadable dev builds on GitHub Releases; Google Play and Apple App Store apps are one-time paid convenience builds with no ads, no subscriptions, and no in-app purchases) |
 
 Both the Android app (`Diagnostics → Privacy policy`) and iPhone app (`Diagnostics → Privacy policy`) link directly to `https://maskarauder.com/micdrop/privacy/`.
 
@@ -46,22 +48,23 @@ Add these repository secrets in `maskarauder/MicDrop` (`Settings → Secrets and
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64` | *(Optional, after first manual AAB upload)* Base64-encoded Google Cloud service-account JSON granted **Release manager** in Play Console |
 
 Once `MICDROP_ANDROID_UPLOAD_*` secrets are set:
-- Every `main` push or `Build and audio contracts` workflow run builds, 16 KB-verifies, JAR-verifies, and uploads `app-release.aab` as the `android-play-aab` workflow artifact.
-- **First upload:** Google Play Console requires the very first `.aab` of a new app to be uploaded manually in the Play Console web UI to enroll Play App Signing.
-- **Subsequent uploads:** Trigger `Build and audio contracts` via `workflow_dispatch` with `play_track` set to `internal`, `alpha`, `beta`, or `production`.
+- Every non-`pull_request` `Build and audio contracts` run (`push` to `main`, or `workflow_dispatch` with `upload_artifacts` enabled) builds, 16 KB-verifies, JAR-verifies, and uploads `app-release.aab` as the `android-play-aab` workflow artifact. (`pull_request` runs exercise signing with a disposable key without secrets and do not upload `android-play-aab`.)
+- **First upload:** Google Play Console requires the very first `.aab` of a new app to be uploaded manually in the Play Console web UI to enroll Play App Signing (completed for `0.1.0`).
+- **Subsequent uploads:** Trigger `Build and audio contracts` via `workflow_dispatch` with `play_track` set to `internal`, `alpha`, `beta`, or `production` (and `play_release_status` set to `completed` or `draft`).
 
 ### 2.2 Store Listing Copy & Assets
 
 - **App Icon (`512 × 512` 32-bit PNG):** `apps/android/play-store/icon-512.png`
 - **Feature Graphic (`1024 × 500` 24-bit PNG):** `apps/android/play-store/feature-graphic-1024x500.png`
+- **Phone Screenshots (`1080 × 1920` PNG):** `apps/android/play-store/screenshots/01-connection-setup.png`..`04-diagnostics-local-test.png` (captured/verified by `.github/workflows/android-screenshots.yml` and `tools/play_store_screenshots.py`, artifact `android-play-screenshots`)
 - **Category:** `Music & Audio` (or `Tools`)
 - **App Name (29 / 30 chars):**
   ```text
   MicDrop: PC Audio & Phone Mic
   ```
-- **Short Description (75 / 80 chars):**
+- **Short Description (76 / 80 chars):**
   ```text
-  Stream PC audio over Wi-Fi & send your mic back. Free, private, no account.
+  Stream PC audio over Wi-Fi & send your mic back. Private, local, no account.
   ```
 - **Full Description (1,836 / 4,000 chars):**
   ```text
@@ -100,7 +103,7 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are set:
      ```
    - **`microphone` justification:**
      ```text
-     When the user taps Connect in the foreground with "Send microphone" enabled and grants RECORD_AUDIO, MicDrop starts MicrophoneService with foregroundServiceType="microphone" and a persistent notification (Mute / Stop) so the user's voice continues transmitting to their paired PC while viewing another app or locking the screen. Microphone capture never starts from the background and stops immediately on Stop.
+     When the user taps Connect in the foreground with "Send microphone" enabled and grants RECORD_AUDIO, MicDrop starts MicrophoneService (declared with foregroundServiceType="microphone|mediaPlayback", promoting with microphone for mic-only or microphone|mediaPlayback for duplex) and a persistent notification (Mute / Stop) so the user's voice continues transmitting to their paired PC while viewing another app or locking the screen. Microphone capture never starts from the background and stops immediately on Stop.
      ```
    - **Video walkthrough requirement:** Record a short (`30–60 s`) screen/camera clip showing: (1) tapping `Connect` inside MicDrop, (2) locking the screen / switching apps while the persistent notification stays visible and audio/mic continues, and (3) tapping `Stop` in the notification/app dismissing the foreground service.
 7. **App Access Instructions (for Play Reviewers):**
@@ -112,7 +115,7 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are set:
 
 ### 3.1 Build, Signing & Automated Screenshots
 
-`ios.yml` (`iPhone app`) already archives, signs (`Apple Distribution`), verifies `AppIcon.png` (`1024 × 1024`) + `PrivacyInfo.xcprivacy`, and uploads `com.maskarauder.micdrop` directly to **App Store Connect / TestFlight** when dispatched with `upload_testflight = true`. The exact same signed TestFlight build can be attached directly to the **1.0 / 0.1.0 iOS App Store** version in App Store Connect without rebuilding.
+`ios.yml` (`iPhone app`) archives, signs (`Apple Distribution`), verifies `AppIcon.png` (`1024 × 1024`) + `PrivacyInfo.xcprivacy`, and uploads `com.maskarauder.micdrop` directly to **App Store Connect / TestFlight** when dispatched with `upload_testflight = true`. A signed TestFlight build can be attached directly to an iOS App Store version in App Store Connect without rebuilding (`0.1.0` build `7` is live on the App Store).
 
 `ios-screenshots.yml` (`iPhone App Store screenshots`) automatically boots iOS Simulators on `xcode-27` (with a clean `9:41` status bar, full Wi-Fi/signal/battery, dark mode, and Debug-only deterministic scenes), captures 4 real UI screenshots (`01-connection-setup.png`, `02-connected-audio-output.png`, `03-microphone-controls.png`, `04-diagnostics-local-test.png`), converts them to strict alpha-free 24-bit RGB PNGs (`color_type=2`), validates dimensions and UI rendering via `tools/app_store_screenshots.py`, and uploads them as the **`ios-app-store-screenshots`** GitHub Actions artifact:
 - `iphone-6.3/*.png` (`1206 × 2622`, iPhone with Dynamic Island — medium display, required by App Store Connect)
@@ -122,9 +125,9 @@ You can also trigger `iPhone App Store screenshots` manually from the GitHub Act
 
 ### 3.2 App Store Connect Listing Copy
 
-- **Name (7 / 30 chars):**
+- **Name (13 / 30 chars):** *(in-app `CFBundleDisplayName` remains `MicDrop`)*
   ```text
-  MicDrop
+  MicDrop Audio
   ```
 - **Subtitle (27 / 30 chars):**
   ```text

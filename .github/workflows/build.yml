@@ -177,6 +177,7 @@ jobs:
           python -m unittest discover -s tools -p 'test_android_signing.py' -v
           python -m unittest discover -s tools -p 'test_ci_apt_install.py' -v
           python -m unittest discover -s tools -p 'test_ci_sdkmanager_install.py' -v
+          python -m unittest discover -s tools -p 'test_ci_gradle_mirror.py' -v
           python tools/generate_apple_icons.py check
           python tools/play_store_graphics.py check
           python tools/play_store_screenshots.py check
@@ -761,7 +762,11 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
-          cache-disabled: true
+          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+      - name: Install CI Maven Central mirror Gradle init script
+        run: |
+          install -D -m 0644 .github/gradle/maven-central-mirror.init.gradle \
+            "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.init.gradle"
       - name: Install pinned Android packages
         run: |
           mkdir -p "$RUNNER_TEMP/.android"
@@ -818,7 +823,11 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
-          cache-disabled: true
+          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+      - name: Install CI Maven Central mirror Gradle init script
+        run: |
+          install -D -m 0644 .github/gradle/maven-central-mirror.init.gradle \
+            "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.init.gradle"
       - name: Install pinned Android packages
         run: >-
           bash tools/ci_sdkmanager_install.sh

@@ -2,9 +2,9 @@
 
 > Design requirements and future scope, not a list of shipped features. See the
 > [project overview](../../README.md), [current roadmap](../ROADMAP.md), and
-> [beta guide](../BETA_TESTING.md) for the supported release.
+> [testing guide](../BETA_TESTING.md) for the supported release.
 
-Status: Windows and Android LAN and remote streaming have passed functional checks on tested hardware, and the beta iPhone client is implemented; see the [current roadmap](../ROADMAP.md). Requirement IDs below remain stable; physical latency, unavailable hardware and other deferred checks retain their documented limits.
+Status: MicDrop `0.1.0` is live on Windows 11, Android (Google Play), and iPhone (Apple App Store), with experimental Linux x64 and Apple Silicon macOS 14.2+ desktop/CLI hosts; see the [current roadmap](../ROADMAP.md). Requirement IDs below remain stable; physical latency, unavailable hardware and other deferred checks retain their documented limits.
 
 ## Purpose and audience
 
@@ -108,7 +108,7 @@ audio to other mobile apps each need platform feasibility work. See the
 - Which Windows and Android devices form the initial supported hardware matrix?
 - Is installing a third-party endpoint acceptable beyond the developer preview?
 - Should remote hosting be self-hosted, managed, or both, and who pays relay bandwidth?
-- Which iPhone routes and devices should be supported after the Windows/Android MVP? iPhone is deferred from the initial release.
+- Which physical iPhone routes and headsets form the verified iPhone compatibility matrix? (iPhone shipped in `0.1.0` on the App Store; broader physical route coverage remains tracked in [ROADMAP.md](../ROADMAP.md).)
 - What measurable improvement over a tuned SoundWire setup justifies a public latency comparison?
 
 These questions do not prevent the initial feasibility work. Record decisions in [DECISIONS.md](DECISIONS.md).

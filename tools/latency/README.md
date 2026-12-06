@@ -23,7 +23,7 @@ actual/target/minimum means, packet counters, concealment, and time stretching.
 It excludes invitations, host/peer addresses, SDP, and device serial numbers.
 Reports go only to the connected Windows host over the authenticated session.
 The default log is `diagnostics-private/micdrop-<time>-<unique>.jsonl`; use
-`stream --log <new.jsonl>` for a chosen path or `--no-log` to disable it. Logs are
+`stream --log-dir <directory>` for a chosen directory or `--no-log` to disable it. Logs are
 bounded to 16 MiB per session and stay on the PC until deleted. Existing files
 are never overwritten. Copying remains explicit, and no audio is in these logs.
 

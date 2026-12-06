@@ -49,9 +49,11 @@ and `maximum`. Choices include bounded `{value, label}` strings. Field effects
 are `live` or `next_connection`. Routing changes that rebuild capture and all
 Advanced connection settings are saved for the next explicit connection.
 `audio.keep_microphone_active` is captured at the explicit microphone or duplex
-Connect; input-switch replacements and duplex focus or manual resumes reuse the
-captured value, so a Windows (or any saved) edit applies at the next explicit
-Connect and never changes a running session. `audio.output` is `live` in
+Connect on Android (input-switch replacements and duplex focus or manual resumes
+reuse the captured value), so any Android edit — or any desktop-originated edit
+on Android or iPhone — applies at the next explicit Connect and never changes a
+running session (for local iPhone Save behavior, see [iPhone](#iphone) below).
+`audio.output` is `live` in
 playback sessions and in duplex with a built-in, wired or USB microphone: it
 applies at once through the same verified in-session switch as the phone's own
 chooser and is saved like a local choice. A refused output (a session that is
@@ -148,7 +150,11 @@ public API to set the system volume, so the iPhone omits `live.volume`, and it
 omits Android-only `audio.le_stereo`. Windows can unmute the iPhone microphone
 only after the iPhone itself has enabled microphone capture in that session,
 while microphone permission remains granted, and while MicDrop is in the
-foreground or its muted background capture is already running. `audio.input`
+foreground or its muted background capture is already running. Desktop edits to
+`audio.keep_microphone_active` apply at the next explicit Connect, whereas a
+local Save inside the iPhone app updates a running microphone-only session's
+background muted-capture policy at the next background/foreground transition
+(duplex never keeps muted capture on iPhone). `audio.input`
 lists current-category inputs plus the saved entry without switching category.
 Wired headphones and wired headset microphones are not offered as Windows
 choices because iOS provides only a port-wide identifier; an active wired or
