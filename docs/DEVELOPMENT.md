@@ -777,6 +777,22 @@ driver is bundled. Windows CI also runs an encoded/decoded stereo round trip
 and the packaged Go/DLL runtime check; these do not establish Android hardware
 routing or physical latency.
 
+In CI, Android jobs enable Gradle dependency caching via
+`gradle/actions/setup-gradle` in `main`-only write mode (`cache-read-only` on
+pull requests and manual dispatches) and install the CI-only init script
+[`.github/gradle/maven-central-mirror.init.gradle`](../.github/gradle/maven-central-mirror.init.gradle)
+into `$GRADLE_USER_HOME/init.d/`. The init script rewrites Maven Central
+entries to Google's official Maven Central mirror first and keeps Maven Central
+last as a fallback, avoiding shared-runner HTTP 429 rate limits and Gradle
+Plugin Portal redirects while local developer builds continue using the
+declared repositories in `apps/android/settings.gradle.kts` directly. Do not
+raise `org.gradle.internal.repository.max.tentatives` or
+`org.gradle.internal.repository.initial.backoff` in
+`apps/android/gradle.properties`: Gradle does not disable a repository for a
+build on HTTP 429, so long backoffs retry per module and stall a rate-limited
+job silently until timeout rather than failing fast (see Maven Central's
+[429 guidance](https://central.sonatype.org/faq/429-error/)).
+
 ## Current validation and release pipelines
 
 See the [roadmap](ROADMAP.md) for verified capabilities, open physical-device
