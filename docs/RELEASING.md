@@ -1,6 +1,7 @@
 # Versioning and draft releases
 
-This workflow assembles **unpublished development prereleases** from the exact
+This workflow assembles **unpublished draft releases** (marked as prereleases
+when the version carries a `-alpha`/`-beta`/`-rc` suffix) from the exact
 packages that passed the main-branch build. It never publishes a release or
 replaces an existing asset. First-party source is licensed under
 [MPL-2.0](LICENSING.md). Public delivery still requires accessible matching source
@@ -33,13 +34,17 @@ as JSON. Desktop window titles and session log headers also include the app
 version. Android and iPhone display their version and source revision in
 reports.
 
-These drafts retain `com.maskarauder.micdrop.dev` on Android with the existing
-stable Android development signing secret so existing development APK
-installations update in place without losing pairings or settings (it remains a
-debuggable development APK rather than a Play Store release). Linux x64 packages
-remain unsigned. On `main` and `workflow_dispatch` runs with Azure Artifact
-Signing secrets configured, Windows x64 packages (`MicDrop.exe`,
-`micdrop_rtc.dll`, `MicDrop-maintenance.exe`, `unins000.exe`, and
+GitHub release drafts retain `com.maskarauder.micdrop.dev` on Android with the
+existing stable Android development signing secret so existing sideloaded
+development APK installations update in place without losing pairings or
+settings (while `Build and audio contracts` separately builds, 16 KB-verifies,
+and signs the production Google Play `app-release.aab` for
+`com.maskarauder.micdrop` via `MICDROP_ANDROID_UPLOAD_*` secrets and optionally
+uploads it via `workflow_dispatch` `play_track` / `play_release_status`; see
+[STORE_PUBLISHING.md](STORE_PUBLISHING.md)). Linux x64 packages remain
+unsigned. On `main` and `workflow_dispatch` runs with Azure Artifact Signing
+secrets configured, Windows x64 packages (`MicDrop.exe`, `micdrop_rtc.dll`,
+`MicDrop-maintenance.exe`, `unins000.exe`, and
 `MicDrop-<version>-windows-x64-setup.exe`) are Authenticode-signed and RFC 3161
 timestamped via `tools/windows_signing.py` (see [WINDOWS_SECURITY.md](WINDOWS_SECURITY.md)),
 while pull-request builds fall back to unsigned packages without exposing
@@ -51,11 +56,11 @@ builds fall back to ad-hoc signing without exposing secrets. On iPhone, the app
 uses the production bundle ID `com.maskarauder.micdrop`: GitHub Releases
 optionally include the unsigned sideload `.ipa` (`MicDrop-<version>-ios-arm64-unsigned.ipa`),
 while `ios.yml` also archives and verifies an `Apple Distribution` signed `.ipa`
-and uploads it to App Store Connect / TestFlight when manually dispatched with
-`upload_testflight: true`. No signing secret is needed inside `draft-release.yml`
-itself, and private signing keys are never retained as artifacts. The Android
-build retains its installable APK only when `MICDROP_DEBUG_KEYSTORE_BASE64` is
-configured and verified.
+(`MicDrop-signed.ipa`, artifact `ios-signed-ipa`) and uploads it to App Store
+Connect / TestFlight when manually dispatched with `upload_testflight: true`. No
+signing secret is needed inside `draft-release.yml` itself, and private signing
+keys are never retained as artifacts. The Android build retains its installable
+dev APK only when `MICDROP_DEBUG_KEYSTORE_BASE64` is configured and verified.
 
 ## Assemble a draft
 
@@ -72,8 +77,9 @@ configured and verified.
    `windows-x64-installer-retained`, `linux-x64-host-retained`,
    `macos-arm64-app-retained`, `macos-arm64-host-retained`,
    `android-apk-retained`, and optional `ios-ipa-retained`). It
-   creates a draft marked **INCOMPLETE**, then the Windows, Linux, and macOS
-   jobs verify and upload their packages directly to that draft.
+   creates a draft marked **INCOMPLETE**, then the Windows, Linux, macOS, and
+   Android (plus optional iOS) matrix jobs verify and upload their packages
+   directly to that draft.
 5. The final job requires every selected package, checks GitHub's SHA-256 digests,
    adds `release-manifest.json` and `SHA256SUMS`, then marks the draft ready for
    human review. **It stays a draft and is not marked as Latest.** Do not publish
@@ -85,17 +91,18 @@ remaining release requirements are addressed.
 
 Main-branch builds automatically upload `*-retained` artifact bundles with 14-day
 GitHub Actions retention so ephemeral GitHub-hosted runners (`ubuntu-24.04`,
-`windows-2022`, `macos-26`) can verify and promote exact build outputs without
-rebuilding. Release assets are uploaded through the GitHub Releases API using the
-job's short-lived `GITHUB_TOKEN`; no personal token is required. Write access is
-scoped to the draft workflow, while normal CI builds retain read-only permissions.
+`windows-2022`, `macos-26`, and `xcode-27` for `ios.yml`) can verify and promote
+exact build outputs without rebuilding. Release assets are uploaded through the
+GitHub Releases API using the job's short-lived `GITHUB_TOKEN`; no personal
+token is required. Write access is scoped to the draft workflow, while normal CI
+builds retain read-only permissions.
 
 ## Contents
 
 | Asset | Purpose |
 | --- | --- |
 | `MicDrop-<version>-windows-x64-setup.exe` | Per-user Windows installer with uninstaller and maintenance helper (Authenticode-signed and timestamped when Azure signing credentials are configured; see `windows-build.json`) |
-| `MicDrop-<version>-windows-x64-portable.zip` | `MicDrop.exe` and `micdrop_rtc.dll` (Authenticode-signed when configured), required notices, README and beta guide |
+| `MicDrop-<version>-windows-x64-portable.zip` | `MicDrop.exe` and `micdrop_rtc.dll` (Authenticode-signed when configured), required notices, README and testing guide |
 | `MicDrop-<version>-windows-build.json` | Windows source/build identity, verified Authenticode signing status/signer metadata, and package hashes |
 | `MicDrop-<version>-linux-x64-host.tar.gz` | Linux x64 CLI + GTK3 desktop host, WebRTC `.so`, and notices |
 | `MicDrop-<version>-linux-build.json` | Linux source/build identity and archive hash |
@@ -179,11 +186,11 @@ running-app upgrade, launch, repair and uninstall with normal protection enabled
 - Retained `*-retained` Actions artifacts expire after 14 days on GitHub. Missing
   or checksum-mismatched files fail the workflow; it does not fall back to a newer
   or older package.
-- Windows and Android packages must come from the same build attempt. If only
-  failed build jobs were rerun, rerun **all** build jobs before selecting that
-  run, or dispatch a fresh `main` build. Optional iPhone packages come from a
-  separate **iPhone app** run of the same `main` commit. Do not reuse a completed
-  draft for different bits.
+- Windows, Linux, macOS, and Android packages must come from the same build
+  attempt. If only failed build jobs were rerun, rerun **all** build jobs before
+  selecting that run, or dispatch a fresh `main` build. Optional iPhone packages
+  come from a separate **iPhone app** run of the same `main` commit. Do not
+  reuse a completed draft for different bits.
 - Manual dispatch requires the workflow on the default branch. Local contract
   tests and CI package staging do not substitute for checking the actual draft
   and its uploaded assets.
@@ -201,23 +208,30 @@ Carry forward documented device checks only where the relevant behavior has not
 changed. Runtime changes still need their own focused regression checks;
 assembling a draft does not validate audio, handoffs, or new hardware.
 
-## Volunteer beta
+## Release delivery and store distribution
 
-A Windows/Linux/macOS/Android/iPhone beta can use these packages. Check the
-generated **Package signing** line in the release notes and the platform
-`*-build.json` manifests for each release's verified signing status: when CI
-signing credentials are configured, Windows is Authenticode-signed (newly issued
-certificates may still show a SmartScreen reputation prompt until download
-reputation builds) and macOS is Developer ID signed (and Apple-notarized when API
-credentials are configured); otherwise Windows is unsigned and macOS is ad-hoc
-signed. Linux is unsigned, Android is a debuggable development APK, and iPhone
-can be installed via TestFlight or sideloaded from the unsigned IPA with the
-tester's own Apple ID. Preserve the stable Android signer
-(`MICDROP_DEBUG_KEYSTORE_BASE64`); replacing it prevents in-place updates.
+GitHub Releases distribute the matching desktop host packages (Windows,
+experimental Linux x64, and experimental Apple Silicon macOS) alongside the
+optional free sideloadable mobile artifacts (Android `.dev` APK and unsigned
+iPhone IPA), while production mobile releases are distributed through **Google
+Play** (`android-play-aab` / `publish-play`) and the **Apple App Store**
+(`ios-signed-ipa` / `upload_testflight: true`; see
+[STORE_PUBLISHING.md](STORE_PUBLISHING.md)). Check the generated **Package
+signing** line in the release notes and the platform `*-build.json` manifests
+for each release's verified signing status: when CI signing credentials are
+configured, Windows is Authenticode-signed (newly issued certificates may still
+show a SmartScreen reputation prompt until download reputation builds) and macOS
+is Developer ID signed (and Apple-notarized when API credentials are configured);
+otherwise Windows is unsigned and macOS is ad-hoc signed. Linux is unsigned, the
+GitHub Releases Android APK is a debuggable development APK, and the GitHub
+Releases iPhone IPA is unsigned for Apple ID self-signing. Preserve the stable
+Android dev signer (`MICDROP_DEBUG_KEYSTORE_BASE64`) and Play upload signer
+(`MICDROP_ANDROID_UPLOAD_*`); replacing them breaks in-place updates or Play
+uploads.
 
 Choose a new version/code and notes before the build. A draft already tied to one
-source build cannot be reused for a different build, and App Store Connect /
-TestFlight rejects duplicate `(MARKETING_VERSION, CFBundleVersion)` uploads.
+source build cannot be reused for a different build, and both Google Play and
+App Store Connect / TestFlight reject duplicate version/build numbers.
 
 ### Build and assemble from PowerShell
 
@@ -245,7 +259,8 @@ gh run list --repo $MicDropRepo --workflow ios.yml --branch main --limit 5
 ```
 
 Wait for the `main` build run(s) to succeed, then dispatch draft assembly (omit
-`-f "ios_run_id=..."` if assembling Windows and Android only):
+`-f "ios_run_id=..."` if assembling desktop hosts and Android without the
+unsigned iPhone IPA):
 
 ```powershell
 $MicDropBuildRun = Read-Host 'Main build.yml run ID'

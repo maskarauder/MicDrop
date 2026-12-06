@@ -1,10 +1,12 @@
 # LAN discovery dependencies
 
-Android uses the platform `NsdManager`; discovery adds no Android dependency.
-Windows uses the following pinned, unmodified Go modules. `go.sum` records their
-checksums and `go mod verify` checks the local cache. The Windows Actions artifact
-includes `DISCOVERY-NOTICES.txt` beside the executable, containing each component's
-license and applicable patent grant text.
+Android uses the platform `NsdManager` and iPhone uses Apple `NWBrowser`;
+mobile discovery adds no third-party dependency.
+The Windows, Linux, and macOS desktop hosts use the following pinned, unmodified
+Go modules. `go.sum` records their checksums and `go mod verify` checks the
+local cache. Desktop host packages (and `MicDrop.app/Contents/Resources/`)
+include `DISCOVERY-NOTICES.txt`, containing each component's license and
+applicable patent grant text.
 
 | Module | Version | License / purpose |
 | --- | --- | --- |

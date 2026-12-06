@@ -1,54 +1,58 @@
 # Current roadmap
 
-The immediate release is a volunteer beta across Windows x64, Linux x64, and
-Apple Silicon macOS 14.2+ desktop/CLI hosts with Android and iPhone (TestFlight
-or optional unsigned-IPA sideload) clients: desktop playback, phone microphone
-return and duplex, paired LAN, opt-in remote access, native desktop controls
-(`MicDrop.exe`, Linux GTK3 `micdrop-host desktop`, and macOS AppKit
-`MicDrop.app`), and phone diagnostics screens. Windows/Android LAN and remote
-streaming have passed functional checks on tested hardware, the Linux host has
-passed live PulseAudio/PipeWire loopback and Xvfb GTK3 UI contracts in CI, the
-macOS host has passed `macos-26` AppKit/bundle/signing and WebRTC loopback
-contracts in CI, and the iPhone client has passed automated CI/simulator checks
-plus a basic LAN duplex/mute control check; calibrated physical latency,
-physical Apple Silicon Mac hardware validation, broader iPhone
+MicDrop `0.1.0` is publicly released across Windows 11 x64 (`MicDrop.exe`
+installer and portable ZIP on GitHub Releases), Android ([Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop),
+plus the free `.dev` sideload APK on GitHub Releases), and iPhone ([App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)
+as `MicDrop Audio`, plus TestFlight / optional unsigned IPA on GitHub Releases),
+with **experimental** Linux x64 (GTK3 `micdrop-host desktop` + CLI) and Apple
+Silicon macOS 14.2+ (AppKit `MicDrop.app` + CLI) hosts. Features include desktop
+playback, phone microphone return and duplex, paired LAN, opt-in remote access,
+native desktop controls, and phone diagnostics screens.
+
+Windows/Android LAN and remote streaming have passed functional checks on tested
+hardware, the Linux host has passed live PulseAudio/PipeWire loopback and Xvfb
+GTK3 UI contracts in CI, the macOS host has passed `macos-26` AppKit/bundle/signing
+and WebRTC loopback contracts in CI, and the iPhone client has passed automated
+CI/simulator checks plus initial LAN duplex/mute checks; calibrated physical
+latency, physical Apple Silicon Mac hardware validation, broader iPhone
 route/background/remote device coverage, and broad headset compatibility are not
 established by those results.
 
-## Before the next beta candidate
+## Before each new release
 
-1. Validate the cleaned installer and portable package, including upgrade from
+1. Validate the Windows installer and portable package, including upgrade from
    the previous package, preserved settings/pairings, and removal of old files.
 2. Resolve reported Defender detections for the exact candidate and test normal
    install/upgrade/launch behavior. Follow [Windows security](WINDOWS_SECURITY.md).
-3. Choose a new version/code and matching release notes; never replace an
+3. Choose a new version and incremented `android_version_code` (which also drives
+   iOS/macOS `CFBundleVersion`) with matching release notes; never replace an
    assembled candidate with different bytes under the same tag.
-4. Deliver matching desktop host packages, Android APK, and iPhone TestFlight /
-   optional unsigned IPA builds, notices, accessible matching source, and the
-   [beta guide](BETA_TESTING.md). Have volunteers test their own hardware.
+4. Deliver matching desktop host packages, store builds (signed Play `.aab` via
+   `Build and audio contracts` and signed App Store / TestFlight IPA via `ios.yml`),
+   optional sideloadable mobile artifacts, notices, accessible matching source,
+   and the [testing guide](BETA_TESTING.md).
 5. Record defects and unavailable hardware checks honestly. Retest the behavior
    affected by fixes rather than assuming untested routes pass.
 
-## Separate preparation
+## Open validation and priorities
 
 - Complete physical Apple Silicon Mac validation (`Screen & System Audio
   Recording` Process Tap permission, built-in/USB/AirPods output capture,
   BlackHole microphone return, sleep/wake, and `NSStatusItem` / `LaunchAgent`
   behavior; see [macOS desktop](MACOS_DESKTOP.md#hardware-testing-status--feedback-wanted)).
-- Complete physical iPhone route, locked-screen, remote/handoff, and desktop
-  phone-settings device checks, plus wired/USB route validation across both
-  mobile clients.
-- Complete public App Store / Play Store release review; see
-  [store publishing](STORE_PUBLISHING.md) (Windows Authenticode signing, Apple
-  Developer ID signing/notarization, iOS TestFlight signing, and the signed Play
-  `.aab` with its gated upload are now wired into CI).
-- Obtain independent security review and broader device/latency measurements
+- Complete broader physical iPhone route, locked-screen, remote/handoff, and
+  desktop phone-settings device checks, plus wired/USB route validation across
+  both mobile clients.
+- Obtain independent security review and calibrated device/latency measurements
   before making wider compatibility or performance claims.
 
 Multiple simultaneous phones, Intel macOS or Linux arm64 desktop targets, a
-bundled audio driver, automatic updates and paid convenience downloads remain
-future decisions. First-party licensing is MPL-2.0; the project starts with
-open source and voluntary donations.
+bundled audio driver, and automatic desktop host updates remain future
+decisions. First-party licensing is MPL-2.0: desktop hosts, source code, and
+sideloadable developer mobile builds are free on GitHub Releases, while the
+Google Play and Apple App Store apps are one-time paid convenience builds with
+signed automatic updates (alongside voluntary donations via Ko-fi; see
+[licensing and funding](LICENSING.md) and [store publishing](STORE_PUBLISHING.md)).
 
 The [product requirements](design/PRODUCT.md) and
 [decision log](design/DECISIONS.md) retain design context.

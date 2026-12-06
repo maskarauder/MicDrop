@@ -1,8 +1,10 @@
 # Architecture
 
-The codebase implements Windows x64, Linux x64, and macOS arm64 desktop hosts
-with Android and iPhone playback, microphone return, and duplex over paired LAN
-or opt-in remote WebRTC/Opus connections. The Windows Win32 desktop UI and
+The codebase implements Windows x64, experimental Linux x64, and experimental
+Apple Silicon macOS arm64 desktop hosts with Android and iPhone WebRTC/Opus
+playback, microphone return, and duplex audio over paired LAN or opt-in remote
+connections. The native desktop UIs (`MicDrop.exe` Win32 on Windows, GTK3
+`micdrop-host desktop` on Linux, and AppKit `MicDrop.app` on macOS) and
 cross-platform CLI host (`windows-host.exe` on Windows, `micdrop-host` on Linux
 and macOS) share the same Go host engine. Kotlin Android UI/foreground services
 and Swift/SwiftUI iPhone controllers own phone consent, routing, and session
@@ -12,19 +14,21 @@ The native WebRTC shared library (`micdrop_rtc.dll` on Windows,
 `libmicdrop_rtc.so` on Linux, `libmicdrop_rtc.dylib` on macOS) exposes a pure C
 ABI loaded by the Go host. Native platform audio adapters — WASAPI loopback on
 Windows, PulseAudio/PipeWire (`libpulse.so.0`) `.monitor` streams on Linux, and
-macOS 14.2+ CoreAudio Process Taps (`CATapDescription` + `HALOutput` AudioUnit)
-on macOS — capture the selected desktop output endpoint and supply stereo PCM to
-WebRTC. Android uses the matching WebRTC AAR and media-configured AudioTrack
-playback; iPhone uses the matching WebRTC XCFramework with `AVAudioSession`
-routing and background lifecycle management. Optional phone microphone capture
-sends audio back to an explicitly selected desktop virtual-cable render endpoint.
-WebRTC handles Opus, network jitter and clock adaptation. Go and JSON are not on
-the PCM audio path.
+macOS 14.2+ CoreAudio Process Taps (`CATapDescription` + private aggregate
+device + IOProc) on macOS — capture the selected desktop output endpoint and
+supply stereo PCM to WebRTC. Android uses the matching WebRTC AAR and
+media-configured AudioTrack playback; iPhone uses the matching WebRTC
+XCFramework with `AVAudioSession` routing and background lifecycle management.
+Optional phone microphone capture sends audio back to an explicitly selected
+desktop virtual-cable render endpoint (via WASAPI on Windows, PulseAudio/PipeWire
+on Linux, and a `HALOutput` AudioUnit on macOS). WebRTC handles Opus, network
+jitter and clock adaptation. Go and JSON are not on the PCM audio path.
 
 The desktop return renderer pulls into a bounded reusable 10 ms block; mute
 resets its output gate/queue. Playback-only sessions do not enable the phone
 microphone. Duplex and supported headset routing are implemented, with device
-limits documented in [platform audio](PLATFORM_AUDIO.md) and the [beta guide](BETA_TESTING.md).
+limits documented in [platform audio](PLATFORM_AUDIO.md) and the
+[testing & troubleshooting guide](BETA_TESTING.md).
 
 ## System overview
 
@@ -79,8 +83,8 @@ This selection trades native build complexity for control over routing, audio ca
 ### Current implementation boundary
 
 `native/media/capi.h` provides the generated test source; its Go binding lives
-beside the C++ source so cgo recompiles changes, and CMake builds it for native
-tests and Android. `native/rtc/capi.h` separately exposes the WebRTC shared
+beside the C++ source so cgo recompiles changes, and CMake builds it for host
+native contract tests. `native/rtc/capi.h` separately exposes the WebRTC shared
 library (`micdrop_rtc.dll`, `libmicdrop_rtc.so`, `libmicdrop_rtc.dylib`) with
 opaque handles and bounded caller-owned text buffers. Native platform callbacks
 feed the audio device directly. Go serializes all shared-library operations, including
@@ -98,9 +102,9 @@ uses fixed, preallocated storage, capped at 64 MiB; after capture stops, Go copi
 and writes it. This short-run API is a feasibility harness, not a proposed
 streaming queue. The separate `mdw_capture_live` entry point shares capture and
 format decoding, then hands borrowed float blocks to the native stereo/resampling
-adapter without retaining PCM in Go. B001's
-hardware tests still need to characterize idle/resumption and long-session clock
-behavior; there is no application catch-up queue.
+adapter without retaining PCM in Go. Hardware soak tests still need to
+characterize idle/resumption and long-session clock behavior across platforms;
+there is no application catch-up queue.
 
 Keep platform types behind native adapters. Protocol capabilities describe directions, formats, and route behavior rather than platform-specific enums or objects. Android (`AudioTrack` / `AudioRecord` / Media3) and iPhone (`AVAudioSession` / SwiftUI / `MicDropKit`) each implement native phone adapters without requiring Go inside the phone app.
 
@@ -134,7 +138,7 @@ Desktop audio is media: bypass voice automatic gain and noise suppression on tha
 
 For speakerphone use, select either supported platform echo cancellation or a WebRTC processing path with the correct playback reference and timing. Verify behavior; do not enable two echo cancellers automatically. Acoustic echo cancellation cannot repair a digital routing loop caused by monitoring the virtual microphone back into the captured output. Disable such monitoring by default and document the consuming application's settings.
 
-## Planned repository layout
+## Repository layout
 
 Current source layout:
 
@@ -145,7 +149,8 @@ Current source layout:
 | `apps/ios` | Native Swift/SwiftUI iPhone app, simulator tests, and portable `MicDropKit` packages |
 | `internal` | Host, identity, protocol, settings and rendezvous adapters |
 | `native/media`, `native/platform/windows`, `native/rtc` | Test source, desktop audio adapters (WASAPI, PulseAudio/PipeWire, CoreAudio), and WebRTC C ABI |
+| `tests` | Native C/C++ contract tests built with CMake |
 | `services/signaling` | Standalone rendezvous service |
 | `deploy` | Windows installer and Linux service installation |
 | `tools` | Builds, artifact retention, validation and release assembly |
-| `docs`, `third_party` | Current guides, historical evidence and dependency provenance |
+| `docs`, `third_party` | Current guides, release notes, design records, and dependency provenance |

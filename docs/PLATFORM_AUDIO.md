@@ -1,12 +1,13 @@
 # Platform audio and routing
 
 This guide distinguishes the implemented Windows, Linux, macOS, Android, and iPhone audio paths from
-hardware-dependent behavior and future platform work. See [beta testing](BETA_TESTING.md)
+hardware-dependent behavior and future platform work. See the
+[testing & troubleshooting guide](BETA_TESTING.md)
 for supported setup and the [roadmap](ROADMAP.md) for current coverage and remaining checks.
 
 ## Windows host
 
-Use shared-mode WASAPI loopback capture on the selected render endpoint. Event-driven loopback is supported on the proposed Windows target; exclusive-mode loopback is not. Capture formats, protected audio, and applications outside the ordinary shared output mix can affect what is available. [S02](REFERENCES.md)
+Use shared-mode WASAPI loopback capture on the selected render endpoint. Event-driven loopback is supported on Windows 11; exclusive-mode loopback is not. Capture formats, protected audio, and applications outside the ordinary shared output mix can affect what is available. [S02](REFERENCES.md)
 
 Enumerate endpoints by stable identity where available. Offer “follow default output” and “use this endpoint” as distinct choices. Track invalidation and default-device changes; flush stale samples when rebuilding the path.
 
@@ -20,7 +21,7 @@ Do not promise that lowering or muting the PC speaker endpoint preserves capture
 
 ### Making the phone a computer microphone
 
-WASAPI capture and packet reception alone do not register a new system recording device. The release needs a real endpoint strategy:
+WASAPI capture and packet reception alone do not register a new system recording device. Endpoint options:
 
 | Strategy | Good for | Work and limits |
 | --- | --- | --- |
@@ -30,7 +31,7 @@ WASAPI capture and packet reception alone do not register a new system recording
 
 Microsoft's SYSVAD sample demonstrates virtual audio-driver concepts. Treat it as a starting reference; samples still require adaptation, validation, and distribution work. [S03](REFERENCES.md) Production driver distribution must follow the applicable Microsoft signing process. Do not ask end users to disable Secure Boot or enable test-signing as a normal install step. [S14](REFERENCES.md)
 
-The beta uses a [separately installed virtual cable](VIRTUAL_AUDIO_CABLE.md).
+MicDrop currently uses a [separately installed virtual cable](VIRTUAL_AUDIO_CABLE.md).
 Endpoint selection remains behind the native adapter. Bundling or writing a
 driver is deferred.
 
@@ -43,7 +44,7 @@ or rendezvous runners.
 
 - **Desktop playback capture:** Enumerates active PulseAudio/PipeWire sinks by
   sink name (with server `default_sink_name` flagged `default_multimedia`) and
-  records `PA_SAMPLE_FLOAT32NE` audio from `<sink_name>.monitor` using
+  records `PA_SAMPLE_FLOAT32LE` audio from `<sink_name>.monitor` using
   `PA_STREAM_ADJUST_LATENCY`. An explicit sink selection never falls back to the
   default sink if missing.
 - **Microphone return cable:** No kernel module is required on PipeWire or
@@ -60,17 +61,20 @@ or rendezvous runners.
 ## macOS host
 
 On macOS arm64 (macOS 14.2 Sonoma or newer), `tap_darwin.m` and
-`capture_darwin.cc` use CoreAudio Hardware Process Taps and `HALOutput`
-AudioUnits without kernel extensions:
+`capture_darwin.cc` use CoreAudio Hardware Process Taps (with private aggregate
+devices and IOProcs) for capture and `HALOutput` AudioUnits for microphone
+return, without kernel extensions:
 
 - **Desktop playback capture:** Enumerates output `AudioDeviceID` endpoints by
   persistent CoreAudio `kAudioDevicePropertyDeviceUID`, creates a private
   unmuted `CATapDescription` (`initWithProcesses:@[] andDeviceUID:withStream:0`)
   and private aggregate device (`AudioHardwareCreateAggregateDevice` +
   `AudioHardwareCreateProcessTap`), and pulls non-allocating `Float32`
-  frames on a real-time input `HALOutput` AudioUnit callback. macOS prompts for
-  System Audio Recording permission on first capture.
-- **Microphone return cable:** Renders returned `Float32` PCM into an explicitly
+  frames on a real-time CoreAudio IOProc (`AudioDeviceCreateIOProcID` /
+  `AudioDeviceStart`). macOS prompts for System Audio Recording permission on
+  first capture.
+- **Microphone return cable:** Renders returned `Float32` PCM through an output
+  `HALOutput` AudioUnit (`kAudioUnitSubType_HALOutput`) into an explicitly
   selected output device UID (for example a user-space CoreAudio AudioServerPlugIn
   virtual cable such as BlackHole 2ch). Missing or duplicate explicit UIDs fail
   closed without falling back to the Mac's speakers.
@@ -132,6 +136,6 @@ Test screen-off, battery saver, notification controls, activity recreation, app 
 
 A rejected or lost input must not silently fall back to another microphone. Preserve playback if its route remains valid. On headphone output loss, pause by default and let the user select a new destination.
 
-## Future platforms
+## Cross-platform adapters and follow-up work
 
-The native transport boundary supports distinct platform adapters without assuming identical OS routing. The iPhone client uses its own `AVAudioSession`, background keep-alive, and route-recovery adapter (system output route picker, identifiable route-UID persistence, and no programmatic system-volume or LE Audio input APIs); its verified scope and remaining physical-device checks are summarized in the [roadmap](ROADMAP.md), and no iOS route behavior is assumed from Android results. Linux x64 (`micdrop-host`) and macOS arm64 (`MicDrop.app` and `micdrop-host`) desktop hosts implement desktop capture, virtual-cable microphone return, and WebRTC streaming; native Linux GUI packaging and physical multi-OS latency validation remain follow-up work.
+The native transport boundary supports distinct platform adapters without assuming identical OS routing. The iPhone client (`MicDrop Audio`, live on the App Store) uses its own `AVAudioSession`, background keep-alive, and route-recovery adapter (system output route picker, identifiable route-UID persistence, and no programmatic system-volume or LE Audio input APIs); its verified scope and remaining physical-device checks are summarized in the [roadmap](ROADMAP.md), and no iOS route behavior is assumed from Android results. Experimental Linux x64 (GTK3 `micdrop-host desktop` + CLI) and Apple Silicon macOS arm64 (AppKit `MicDrop.app` + `micdrop-host` CLI) desktop hosts implement desktop capture, virtual-cable microphone return, and WebRTC streaming; distribution-native Linux packaging (such as `.deb`/Flatpak), physical Apple Silicon Mac verification, and physical multi-OS latency validation remain follow-up work.

@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// CI-only Gradle init script installed into "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/".
+//
+// Routes Maven Central requests through Google's official Maven Central mirror
+// first, keeping Maven Central last as a fallback for newly published artifacts
+// that have not reached the mirror yet. Rewriting Maven Central in place keeps
+// google() first and places the mirror ahead of gradlePluginPortal(), avoiding
+// Gradle Plugin Portal 303 redirects to repo.maven.apache.org on shared GitHub
+// Actions runners.
+//
+// Local developer builds do not install this script and continue using the
+// declared official repositories directly.
+
+import java.net.URI
+import org.gradle.api.artifacts.dsl.RepositoryHandler
+import org.gradle.api.artifacts.repositories.ArtifactRepository
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+final String mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+final String centralUrl = 'https://repo.maven.apache.org/maven2/'
+final String fallbackName = 'mavenCentralBehindMirror'
+final String mirrorFallbackName = 'googleMavenCentralMirror'
+final def centralPattern = ~/(?i)^https:\/\/(repo\.maven\.apache\.org|repo1\.maven\.org)\/maven2\/?$/
+
+def configureRepositories = { RepositoryHandler repos ->
+    boolean mutating = false
+    ArtifactRepository fallbackRepo = null
+
+    def ensureFallbackLast = {
+        if (fallbackRepo == null || repos.isEmpty() || repos.get(repos.size() - 1) == fallbackRepo) {
+            return
+        }
+        mutating = true
+        try {
+            repos.remove(fallbackRepo)
+            repos.add(fallbackRepo)
+        } finally {
+            mutating = false
+        }
+    }
+
+    def processRepository = { ArtifactRepository repo ->
+        if (mutating) {
+            return
+        }
+        if (repo.name == fallbackName) {
+            fallbackRepo = repo
+            return
+        }
+        if (repo instanceof MavenArtifactRepository && repo.url != null) {
+            String urlString = repo.url.toString()
+            if (centralPattern.matcher(urlString).matches()) {
+                repo.url = URI.create(mirrorUrl)
+                if (fallbackRepo == null) {
+                    mutating = true
+                    try {
+                        fallbackRepo = repos.maven {
+                            name = fallbackName
+                            url = URI.create(centralUrl)
+                        }
+                    } finally {
+                        mutating = false
+                    }
+                }
+            }
+        }
+        ensureFallbackLast()
+    }
+
+    new ArrayList<ArtifactRepository>(repos).each(processRepository)
+    repos.whenObjectAdded(processRepository)
+}
+
+gradle.beforeSettings { settings ->
+    configureRepositories(settings.buildscript.repositories)
+    configureRepositories(settings.pluginManagement.repositories)
+    configureRepositories(settings.dependencyResolutionManagement.repositories)
+}
+
+gradle.settingsEvaluated { settings ->
+    def pluginRepos = settings.pluginManagement.repositories
+    if (pluginRepos.isEmpty()) {
+        // When a build omits pluginManagement.repositories, Gradle defaults to
+        // gradlePluginPortal() alone, which 303-redirects non-plugin artifacts
+        // to Maven Central. Put Google's mirror first, Portal second, and
+        // Maven Central last as fallback.
+        pluginRepos.maven {
+            name = mirrorFallbackName
+            url = URI.create(mirrorUrl)
+        }
+        pluginRepos.gradlePluginPortal()
+        pluginRepos.maven {
+            name = fallbackName
+            url = URI.create(centralUrl)
+        }
+    }
+}
+
+gradle.allprojects { project ->
+    configureRepositories(project.buildscript.repositories)
+    configureRepositories(project.repositories)
+}
