@@ -29,4 +29,4 @@ Checked on 2026-09-28. These sources support platform constraints and protocol f
 | S23 | [Correlation — NumPy](https://numpy.org/doc/stable/reference/generated/numpy.correlate.html) | Correlation lag/sign convention; the offline tool uses zero-padded FFTs and local normalization |
 | S24 | [Background media — Android Developers](https://developer.android.com/media/platform/mediaplayer/background) | Worker-thread setup, scoped wake locks and service cleanup; checked 2026-09-29 |
 
-No third-party implementation or branding is bundled with this documentation. Dependency versions and license notices will be added when dependencies are selected.
+No third-party implementation or branding is bundled with this documentation. Pinned dependency versions, provenance, and license notices are maintained in [`third_party/`](../third_party/).

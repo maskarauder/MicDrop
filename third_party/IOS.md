@@ -2,10 +2,11 @@
 
 The portable Swift package `apps/ios/MicDropKit` builds on Linux using the pinned
 Swift image below, either locally (including WSL2) or in GitHub Actions. The
-iPhone app workflow runs on GitHub-hosted `macos-26` runners with the pinned
-Xcode below; see [iPhone CI build](../docs/DEVELOPMENT.md#iphone-ci-build).
-Non-PR CI runs build both an `Apple Distribution` signed archive for App Store
-Connect / TestFlight and an unsigned sideload IPA (signed on the user's computer
+iPhone app workflow runs on GitHub-hosted `xcode-27` runners with Xcode 27+
+(iOS 27+ SDK); see [iPhone CI build](../docs/DEVELOPMENT.md#iphone-ci-build).
+Non-PR CI runs build both an `Apple Distribution` signed archive
+(`MicDrop-signed.ipa`, artifact `ios-signed-ipa`) for App Store Connect /
+TestFlight and an unsigned sideload IPA (signed on the user's computer
 with Sideloadly or iloader using their Apple ID; see
 [DEVELOPMENT.md](../docs/DEVELOPMENT.md#install-on-iphone)).
 WebRTC is recorded in [WEBRTC.md](WEBRTC.md).
@@ -23,13 +24,13 @@ WebRTC is recorded in [WEBRTC.md](WEBRTC.md).
 | Swift System | [swift-system 1.8.1](https://github.com/apple/swift-system/tree/1.8.1), revision `869129b7bf4ecc57b97d0193ad29690ca2134750` | Apache-2.0 with the Swift Runtime Library Exception; linked through SwiftNIO |
 | XcodeGen (build tool) | [XcodeGen 2.46.0](https://github.com/yonaskolb/XcodeGen/releases/tag/2.46.0), release asset `xcodegen.zip`, 4,278,764 bytes, SHA-256 `4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806` | MIT; build-time only, never bundled |
 | Swift toolchain, Linux (build tool) | `swift:6.3.3-noble@sha256:cd45c27b3abc42310c33cfaf3008b18156cbdc9187834c9617e8f43a26d2675c` | build-time only |
-| Xcode (build tool) | Xcode 26.6, build 17F113, iOS SDK 26.5, on GitHub-hosted `macos-26` | build-time only |
+| Xcode (build tool) | Xcode 27+ with iOS 27+ SDK on GitHub-hosted `xcode-27` (required by App Store Connect ITMS-90725) | build-time only |
 
 These are pinned compatible releases, not a claim that all are the newest. Each
-was at least two weeks old on 2026-10-13. swift-crypto stays on 4.x: 5.0 needs
-Swift 6.2 and aligns with the CryptoKit of Xcode 27, so it moves together with a
-later Xcode update. Portable code uses `derRepresentation`, never the removed
-`derBytes`, to keep that upgrade mechanical.
+was at least two weeks old on 2026-10-13. `swift-crypto` stays on 4.x for
+compatibility with the Linux `swift:6.3.3-noble` contract image; portable code
+uses `derRepresentation`, never the removed `derBytes`, so a future upgrade to
+5.x stays mechanical.
 
 No package is modified. The six direct dependencies are declared with `exact:`
 versions in `apps/ios/MicDropKit/Package.swift`; transitive versions (swift-atomics,
@@ -48,10 +49,9 @@ ZXing notices have no iOS counterpart.
 
 Notices are bundled as `ios-notices.txt` (from
 [ios-assets/ios-notices.txt](ios-assets/ios-notices.txt)) and `webrtc-notice.txt`
-(the pinned WebRTC archive's `NOTICE`) and shown in Open-source notices. The
-iPhone bundle check fails if either is missing. These notices satisfy attribution
-for a sideloaded development build; they are not a distribution-license decision
-(see the release status in [README.md](../README.md)).
+(the pinned WebRTC archive's `NOTICE`) alongside MicDrop's MPL-2.0 `LICENSE` and
+`NOTICE` and shown in **Open-source notices**. The iPhone bundle check fails if
+any required notice is missing (see [licensing](../docs/LICENSING.md)).
 
 ## Adding or upgrading a Swift package
 
@@ -83,8 +83,8 @@ does not generate or publish replacement pins.
 
 | Input | Change | Then |
 | --- | --- | --- |
-| Xcode / runner image | `DEVELOPER_DIR`, the two version assertions and the cache key prefix in `.github/workflows/ios.yml` | update DEVELOPMENT.md and this file in the same change |
-| Swift Linux image | tag and digest in `.github/workflows/build.yml` (both iPhone jobs) and the cache key | keep major.minor equal to Xcode's Swift |
+| Xcode / runner image | `runs-on` and the Xcode / iOS SDK version assertions in `.github/workflows/ios.yml` | update DEVELOPMENT.md and this file in the same change |
+| Swift Linux image | tag and digest in `.github/workflows/build.yml` (both iPhone jobs) | keep compatible with Xcode's Swift toolchain |
 | XcodeGen | `XCODEGEN_VERSION` and `XCODEGEN_SHA256` in `ios.yml` (GitHub release asset digest), `minimumXcodeGenVersion` in `apps/ios/project.yml` | this file |
 | WebRTC | the `ios` entry of `webrtc.lock.json` (`build_version`, `builder_commit`, `webrtc_commit`, `sha256`, `size`) | WEBRTC.md; iPhone device audio checks (stereo playback, microphone, duplex, Stop/reconnect) |
 | Actions | SHA and version comment | the same SHA everywhere it appears |

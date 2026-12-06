@@ -4,11 +4,12 @@
 > use the [current guides](../README.md) and outstanding-decision table for today.
 
 “Requested” records the product brief. “Proposed” records a starting point that
-may change after evidence. M0 now has an implemented native WebRTC experiment;
-hardware-route and physical-latency evidence remain incomplete.
+may change after evidence. MicDrop `0.1.0` is now publicly released; calibrated
+physical-latency and additional hardware-route evidence remain incomplete.
 
 [D048 — Licensing and funding](../LICENSING.md) records the 2026-10-25 decision to
-use MPL-2.0, start with voluntary donations, and allow later paid official builds.
+use MPL-2.0, start with voluntary donations, and allow paid official builds (now
+live on Google Play and the Apple App Store).
 
 | ID | Status | Decision | Reason / revisit trigger |
 | --- | --- | --- | --- |
@@ -231,16 +232,20 @@ Wired four-stage Windows Authenticode signing and RFC 3161 timestamping (`http:/
 
 | Question | Status |
 | --- | --- |
-| Additional reference devices and calibrated measurement fixture | Beta hardware coverage; physical latency claims remain unverified |
-| Independent authentication review and key rotation/recovery UI | Before wider public distribution |
-| Bundled virtual endpoint or product driver | Deferred; beta uses a user-installed cable or user-space sink |
-| Production Android Play signing (`com.maskarauder.micdrop`) | Before Google Play Store distribution; Apple Developer ID notarization, iOS App Store/TestFlight signing (D051), and Windows Azure Artifact Signing (D052) are active in CI |
+| Additional reference devices and calibrated measurement fixture | Post-launch hardware coverage; physical latency claims remain unverified |
+| Independent authentication review and key rotation/recovery UI | Open for future releases |
+| Bundled virtual endpoint or product driver | Deferred; uses a user-installed cable or user-space sink |
 | Physical Apple Silicon Mac and broader iPhone device coverage | `macos-26` CI passes; physical Mac Process Tap / BlackHole / sleep-wake checks and broader iPhone route/locked-screen/remote checks remain open |
 
 The native WebRTC revisions/audio module, Go rendezvous/control transport,
-virtual-cable beta strategy, MPL-2.0 license and donation-first model are already
-selected. See [licensing](../LICENSING.md), [architecture](../ARCHITECTURE.md) and
-[dependency provenance](../../third_party/). Earlier entries below/above retain
+virtual-cable strategy, MPL-2.0 license, CI signing across all four platforms
+(Windows Azure Artifact Signing, Apple Developer ID notarization, iOS App Store /
+TestFlight signing, and Google Play AAB upload signing), and funding model
+(voluntary Ko-fi donations plus one-time paid convenience builds on Google Play
+and the Apple App Store) are already selected and active. See
+[licensing](../LICENSING.md), [store publishing](../STORE_PUBLISHING.md),
+[architecture](../ARCHITECTURE.md), and
+[dependency provenance](../../third_party/). Earlier entries above retain
 their decision-time context; they do not reopen resolved choices.
 
 Record future changes with the decision ID, date, evidence, rejected alternatives, and migration implications. Requirement changes belong in [PRODUCT.md](PRODUCT.md); measured findings belong in benchmark reports.

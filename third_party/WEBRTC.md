@@ -154,9 +154,9 @@ xcframework are used only for symbolication and are never bundled. See
 [IOS.md](IOS.md) for the iPhone app's other dependencies.
 The upstream aggregate notices cover WebRTC and its
 included dependencies. The producer repository's build-script license alone is
-not the license for every linked component. MicDrop's own files use
-[MPL-2.0](../LICENSE); dependency review, accessible matching source, production
-signing and distribution remain release gates in [ROADMAP.md](../docs/ROADMAP.md).
+not the license for every linked component. MicDrop's own files use [MPL-2.0](../LICENSE); accessible matching source,
+dependency notice maintenance, and platform signing remain ongoing release
+requirements in [LICENSING.md](../docs/LICENSING.md) and [ROADMAP.md](../docs/ROADMAP.md).
 
 ## Remote renomination observation
 

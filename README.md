@@ -6,15 +6,11 @@ experimental Linux x64 and Apple Silicon macOS 14.2+ desktop and CLI host suppor
 
 **[Official Website](https://maskarauder.com/micdrop/)** · **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)** · **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)** · **[Latest Releases](https://github.com/maskarauder/MicDrop/releases)** · **[Setup & Audio Guides](https://maskarauder.com/guides/)** · **[Audio Tools](https://maskarauder.com/tools/)** · **[Privacy Policy](https://maskarauder.com/micdrop/privacy/)**
 
-**Status: public beta.** Windows and Android LAN/remote streaming have passed
-functional acceptance on tested hardware; the iPhone app has passed Apple CI and
-initial LAN duplex/mute checks, with broader physical route, locked-screen, and
-remote device testing still underway. The Linux x64 host (`micdrop-host` CLI and
-GTK3 `micdrop-host desktop` GUI) is verified against live PulseAudio/PipeWire
-loopback and Xvfb GTK3 UI contracts in CI, and the Apple Silicon macOS 14.2+ host
-(`MicDrop.app` and `micdrop-host`) is verified in `macos-26` CI (AppKit UI,
-bundle/signing, and WebRTC loopback) — **community feedback from physical Apple
-Silicon Mac hardware is actively requested** (see
+**Current release (`v0.1.0`):** Windows 11, Android ([Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)),
+and iPhone ([App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593))
+are publicly released. Linux x64 and Apple Silicon macOS 14.2+ desktop/CLI hosts
+remain **experimental** — physical Apple Silicon Mac hardware feedback is
+especially welcome (see
 [macOS desktop](docs/MACOS_DESKTOP.md#hardware-testing-status--feedback-wanted)).
 
 ## Features
@@ -34,17 +30,18 @@ Silicon Mac hardware is actively requested** (see
 ## Download & Quick Start
 
 Install MicDrop on Android from **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)**
-or on iPhone from the **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)**,
-and download matching desktop (or sideloadable mobile) packages from the latest
-release on the **[Releases page](https://github.com/maskarauder/MicDrop/releases)**:
+or on iPhone from the **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)**
+(one-time paid convenience builds with signed automatic updates that support
+development), and download the free matching desktop host (or optional
+sideloadable developer mobile builds) from the **[Releases page](https://github.com/maskarauder/MicDrop/releases)**:
 
 | Platform | Download | Notes |
 | --- | --- | --- |
-| **Windows 11 (x64)** | `MicDrop-*-windows-x64-setup.exe` or `MicDrop-*-windows-x64-portable.zip` | Per-user installer ([guide](docs/WINDOWS_INSTALLER.md)) or portable ZIP (Authenticode-signed when release signing is configured; see release notes) |
-| **Android 12+ (arm64)** | [Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop) or `MicDrop-*-android-arm64-dev.apk` | Install from Google Play (`com.maskarauder.micdrop`) or sideload the development APK ([guide](docs/ANDROID.md)); same-key updates keep your pairing |
-| **iPhone (iOS 17+ arm64)** | [App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593) or `MicDrop-*-ios-arm64-unsigned.ipa` | Install from the Apple App Store (`com.maskarauder.micdrop`), via TestFlight, or sideload with your Apple ID via Sideloadly / iloader ([guide](docs/DEVELOPMENT.md#install-on-iphone)) |
-| **macOS 14.2+ (Apple Silicon arm64)** | `MicDrop-*-macos-arm64-app.zip` or `MicDrop-*-macos-arm64-host.tar.gz` | Experimental AppKit `MicDrop.app` & CLI host ([guide](docs/MACOS_DESKTOP.md); Developer ID signed & Apple-notarized when configured); Apple Silicon hardware feedback welcome |
-| **Linux (x64)** | `MicDrop-*-linux-x64-host.tar.gz` | GTK3 desktop GUI & PipeWire/PulseAudio CLI host ([desktop guide](docs/LINUX_DESKTOP.md), [audio guide](docs/PLATFORM_AUDIO.md#linux-host)) and optional rendezvous service ([guide](docs/SERVICE_DEPLOYMENT.md)) |
+| **Windows 11 (x64)** | `MicDrop-*-windows-x64-setup.exe` or `MicDrop-*-windows-x64-portable.zip` | Per-user installer ([guide](docs/WINDOWS_INSTALLER.md)) or portable ZIP (Authenticode-signed; see release notes) |
+| **Android 12+ (arm64)** | [Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop) *(or `MicDrop-*-android-arm64-dev.apk`)* | Paid convenience build on Google Play (`com.maskarauder.micdrop`, automatic updates); free development APK on GitHub Releases (`com.maskarauder.micdrop.dev`, [guide](docs/ANDROID.md)) |
+| **iPhone (iOS 17+ arm64)** | [App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593) *(or `MicDrop-*-ios-arm64-unsigned.ipa`)* | Paid convenience build on the App Store (`MicDrop Audio`, automatic updates); free unsigned IPA on GitHub Releases for Apple ID self-signing ([guide](docs/DEVELOPMENT.md#install-on-iphone)) |
+| **macOS 14.2+ (Apple Silicon arm64)** | `MicDrop-*-macos-arm64-app.zip` or `MicDrop-*-macos-arm64-host.tar.gz` | **Experimental** AppKit `MicDrop.app` & CLI host ([guide](docs/MACOS_DESKTOP.md); Developer ID signed & Apple-notarized); Apple Silicon hardware feedback welcome |
+| **Linux (x64)** | `MicDrop-*-linux-x64-host.tar.gz` | **Experimental** GTK3 desktop GUI & PipeWire/PulseAudio CLI host ([desktop guide](docs/LINUX_DESKTOP.md), [audio guide](docs/PLATFORM_AUDIO.md#linux-host)) and optional rendezvous service ([guide](docs/SERVICE_DEPLOYMENT.md)) |
 
 ### Setup in 4 Steps
 
@@ -59,12 +56,12 @@ release on the **[Releases page](https://github.com/maskarauder/MicDrop/releases
      entry; [Linux guide](docs/LINUX_DESKTOP.md)).
 2. **Install on your phone:** Install MicDrop on Android from
    **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)**
-   (or sideload the matching development `.apk`;
-   [Android streaming guide](https://maskarauder.com/guides/stream-pc-audio-to-android/)),
+   ([Android streaming guide](https://maskarauder.com/guides/stream-pc-audio-to-android/)),
    or on iPhone from the
    **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)**
-   (or via TestFlight / sideloading the `.ipa` from the same release version;
-   [iPhone streaming guide](https://maskarauder.com/guides/stream-pc-audio-to-iphone/)).
+   ([iPhone streaming guide](https://maskarauder.com/guides/stream-pc-audio-to-iphone/)).
+   *(Developers and advanced users can also sideload the free matching `.apk` or
+   unsigned `.ipa` from GitHub Releases.)*
 3. **Pair your phone:** Open the **Phones** tab and click **Pair a phone** in
    the desktop app, scan the QR code (or paste the link) on your phone, verify
    the request ID, and click **Approve** on your computer.
@@ -131,22 +128,20 @@ macOS AppKit (`MicDrop.app`):
 
 ## Things to Know
 
-- **Package signing & platform prompts:** When cloud signing credentials are
-  configured on official `main` builds, Windows x64 packages are
+- **Package signing & platform prompts:** Official Windows x64 packages are
   **Authenticode-signed and timestamped** (newly issued certificates may still
   show a Windows SmartScreen download-reputation prompt on first run—*More info
-  → Run anyway*—until download reputation builds) and Apple Silicon macOS
-  packages (`MicDrop.app` and `micdrop-host`) are **Developer ID signed and
-  Apple-notarized**; builds without those credentials remain unsigned on Windows
-  and ad-hoc signed on macOS, while Linux x64 archives are unsigned. Check each
-  release's **Package signing** note and `MicDrop-*-build.json` manifests for
-  exact verified signing status. On mobile, the Android app is available on
-  **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)**
-  (with a separate `com.maskarauder.micdrop.dev` sideload APK on GitHub
-  Releases for development testing), and the iPhone app is available on the
-  **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)**
-  (with TestFlight or sideloading the unsigned IPA via a free Apple ID—which
-  requires refreshing every 7 days—available for development builds).
+  → Run anyway*—until download reputation builds), Apple Silicon macOS packages
+  (`MicDrop.app` and `micdrop-host`) are **Developer ID signed and
+  Apple-notarized**, and Linux x64 archives are unsigned. Check each release's
+  **Package signing** note and `MicDrop-*-build.json` manifests for exact
+  verified status (see [docs/RELEASING.md](docs/RELEASING.md) for CI signing
+  details). On mobile, the **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)**
+  (`com.maskarauder.micdrop`) and **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)**
+  (`MicDrop Audio`, `com.maskarauder.micdrop`) builds receive signed automatic
+  updates; the free GitHub Releases Android APK uses a separate
+  `com.maskarauder.micdrop.dev` package ID, and sideloading the free unsigned
+  iPhone IPA with a free Apple ID requires refreshing every 7 days.
 - **Bluetooth audio behavior:** Bluetooth headphones add device buffering delay,
   and using a classic Bluetooth headset's microphone can switch headphone
   playback to voice call quality depending on the headset and OS
@@ -165,17 +160,20 @@ macOS AppKit (`MicDrop.app`):
   [measuring audio latency honestly](https://maskarauder.com/guides/measure-audio-latency/),
   [docs/LATENCY.md](docs/LATENCY.md), and the [roadmap](docs/ROADMAP.md)).
 
-For step-by-step testing tips, battery/background settings (including
+For step-by-step testing checklists, battery/background settings (including
 [Android screen-off audio](https://maskarauder.com/guides/android-audio-stops-screen-off/)),
-and full user guides, see the [MicDrop website](https://maskarauder.com/micdrop/),
-the [beta testing guide](docs/BETA_TESTING.md), and the
+and full documentation, see the [MicDrop website](https://maskarauder.com/micdrop/),
+the [testing & troubleshooting guide](docs/BETA_TESTING.md), and the
 [documentation index](docs/README.md).
 
 ## Support MicDrop
 
-MicDrop is built by **[Maskarauder](https://maskarauder.com/)**. If you find it
-useful and want to support ongoing development, code-signing certificates, and
-store releases, you can chip in on Ko-fi:
+MicDrop is built by **[Maskarauder](https://maskarauder.com/)**. Purchasing the
+**[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)**
+or **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)**
+convenience build directly supports ongoing development, code-signing
+certificates, and store releases while giving you signed automatic updates. You
+can also chip in directly on Ko-fi:
 
 - **[Support MicDrop on Ko-fi (ko-fi.com/maskarauder)](https://ko-fi.com/maskarauder)**
 - **[Explore all audio guides & tools on maskarauder.com](https://maskarauder.com/guides/)**

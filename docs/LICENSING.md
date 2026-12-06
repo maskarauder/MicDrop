@@ -1,10 +1,13 @@
 # Licensing and funding
 
 Decision D048, accepted 2026-10-25: license first-party MicDrop code under the
-**Mozilla Public License 2.0 (MPL-2.0)**. Start with open source and voluntary
-donations via [Ko-fi](https://ko-fi.com/maskarauder); official paid downloads may
-follow as a convenient way to install and support the project. No in-app payment
-integration is bundled.
+**Mozilla Public License 2.0 (MPL-2.0)**. Source code, desktop host packages,
+and sideloadable developer mobile builds are free on GitHub Releases, supported
+by voluntary donations via [Ko-fi](https://ko-fi.com/maskarauder) and official
+one-time paid convenience builds on
+[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)
+and the [Apple App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593).
+No in-app payment integration, subscription, or advertising is bundled.
 
 ## Scope
 
@@ -29,11 +32,12 @@ explains the license; the license text controls.
 ## Distributing a build
 
 - Include `LICENSE` and `NOTICE`, plus the relevant third-party notices.
-  Windows portable/installer payloads and the rendezvous package carry them
-  beside the executable. Android copies the root files into APK assets and
-  displays them in **Open-source notices**. The iPhone app bundles them as
-  resources, shows them first in its **Open-source notices**, and the CI IPA
-  check rejects a bundle without them.
+  Windows portable/installer payloads, Linux and macOS host archives (plus
+  `MicDrop.app/Contents/Resources/`), and the rendezvous package carry them
+  beside the executable or inside the app bundle. Android copies the root files
+  into APK and Play AAB assets and displays them in **Open-source notices**. The
+  iPhone app bundles them as resources, shows them first in its **Open-source
+  notices**, and the CI IPA check rejects a bundle without them.
 - Make the corresponding MPL-covered source, including any modifications,
   available to recipients under MPL, and provide a working source location.
   Use the release tag or exact Git revision that produced the binary. Include
