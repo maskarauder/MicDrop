@@ -1,6 +1,7 @@
 // Color tokens, typography, the card and the button styles (`res/values/colors.xml`, `res/values/styles.xml`,
 // `res/color/button_surface.xml`, `res/color/button_primary.xml`, `res/drawable/settings_card.xml`).
 
+import MicDropCore
 import SwiftUI
 import UIKit
 
@@ -15,44 +16,63 @@ enum Theme {
     static let surface = color(0x2A3541)
     /// Card, toast and text field stroke (`#394551`).
     static let surfaceBorder = color(0x394551)
+    /// Text field background (`#1B222A`).
+    static let inputBackground = color(0x1B222A)
     /// Title, status title, expanded section headers, Connect, toggles and the text field tint (`#D4AC45`).
     static let accent = color(0xD4AC45)
     /// Body text and collapsed section headers (`#E9EEF2`).
     static let textPrimary = color(0xE9EEF2)
     /// Help, summaries, diagnostics and the invitation hint (`#BDC8D2`).
     static let textSecondary = color(0xBDC8D2)
-    /// Disabled text field text and hint, disabled route picker row (`#8F9EAE`).
-    static let textDisabled = color(0x8F9EAE)
-    /// Surface button fill (`control_surface`, `#8F9EAE`).
-    static let controlSurface = color(0x8F9EAE)
-    /// Disabled fill of both button styles (`control_disabled`, `#6F7E8E`).
-    static let controlDisabled = color(0x6F7E8E)
-    /// Button text (`on_control`, `#000000`).
-    static let onControl = color(0x000000)
+    /// Disabled text field text and hint, disabled buttons and route picker row (`#6E7E8E`).
+    static let textDisabled = color(0x6E7E8E)
+    /// Tonal secondary button fill (`control_surface`, `#344250`).
+    static let controlSurface = color(0x344250)
+    /// Tonal secondary button border (`control_surface_border`, `#465666`).
+    static let controlSurfaceBorder = color(0x465666)
+    /// Disabled fill of button styles (`control_disabled`, `#25303B`).
+    static let controlDisabled = color(0x25303B)
+    /// Disabled border of button styles (`control_disabled_border`, `#323F4D`).
+    static let controlDisabledBorder = color(0x323F4D)
+    /// Secondary button text (`on_control`, `#E9EEF2`).
+    static let onControl = color(0xE9EEF2)
+    /// Primary gold button text (`on_primary`, `#161C22`).
+    static let onPrimary = color(0x161C22)
     /// Pressed button overlay (`control_highlight`, `#33D4AC45`: the accent at alpha 0x33).
     static let controlHighlight = color(0xD4AC45, alpha: 0x33)
+    /// Destructive button fill (`destructive_surface`, `#3E272B`).
+    static let destructiveSurface = color(0x3E272B)
+    /// Destructive button border (`destructive_border`, `#7A4247`).
+    static let destructiveBorder = color(0x7A4247)
     /// Status title while ready, stopped, or in progress (`status_ready`, `#D4AC45`).
     static let statusReady = accent
     /// Status title while connected and streaming (`status_connected`, `#6AD49A`).
     static let statusConnected = color(0x6AD49A)
     /// Status title when connection or device selection needs attention (`status_attention`, `#F28B82`).
     static let statusAttention = color(0xF28B82)
+    /// Status badge tinted fills matching Android (`status_*_bg`).
+    static let statusReadyBackground = color(0xD4AC45, alpha: 0x24)
+    static let statusConnectedBackground = color(0x6AD49A, alpha: 0x24)
+    static let statusAttentionBackground = color(0xF28B82, alpha: 0x24)
+    /// Quick-toggle pill fills (`pill_active_bg`, `pill_inactive_bg`).
+    static let pillActiveBackground = color(0xD4AC45, alpha: 0x2B)
+    static let pillInactiveBackground = color(0x232D37)
 
     /// UIKit accent for `AVRoutePickerView.activeTintColor` and the volume slider.
     static let accentUIColor = uiColor(0xD4AC45)
 
     // MARK: Typography (Android sp → iOS points, scaled with Dynamic Type)
 
-    /// Title 28 sp → `.title` medium.
+    /// Title 26 sp → `.title` medium.
     static let titleFont = Font.title.weight(.medium)
-    /// Section header 17 sp → `.body`.
-    static let sectionHeaderFont = Font.body
+    /// Section header 16.5 sp → `.body` medium.
+    static let sectionHeaderFont = Font.body.weight(.medium)
     /// Status text 15 sp → `.subheadline`.
     static let statusTextFont = Font.subheadline
     /// Diagnostics 12 sp → `.caption` monospaced.
     static let diagnosticsFont = Font.system(.caption, design: .monospaced)
-    /// Status title 18 pt, scaled relative to `.title3` (use with `@ScaledMetric`).
-    static let statusTitleSize: CGFloat = 18
+    /// Status title 15 pt, scaled relative to `.subheadline` (use with `@ScaledMetric`).
+    static let statusTitleSize: CGFloat = 15
     /// Help / summary 14 pt, scaled relative to `.subheadline` (use with `@ScaledMetric`).
     static let helpSize: CGFloat = 14
     /// Minimum touch target (Android 48 dp → 44 pt).
@@ -62,9 +82,9 @@ enum Theme {
 
     static let cardCornerRadius: CGFloat = 12
 
-    // MARK: Buttons (`Widget.MicDrop.Button`)
+    // MARK: Buttons (`button_*_bg.xml`: 10 dp corners)
 
-    static let controlCornerRadius: CGFloat = 8
+    static let controlCornerRadius: CGFloat = 10
 
     private static func color(_ rgb: UInt32, alpha: UInt32 = 0xFF) -> Color {
         Color(uiColor: uiColor(rgb, alpha: alpha))
@@ -95,9 +115,7 @@ struct SettingsCardModifier: ViewModifier {
     }
 }
 
-/// "Help style" text: 14 pt relative to `.subheadline`, `textSecondary` by default, leading, wrapping. In a section
-/// body it is padded 4 pt above and 8 pt below (Android `help()`, `MainActivity.kt:532-536`); the subtitle and the
-/// section summaries pass `padded: false` and keep their own padding.
+/// "Help style" text: 14 pt relative to `.subheadline`, `textSecondary` by default, leading, wrapping.
 struct HelpText: View {
     let text: String
     let padded: Bool
@@ -117,63 +135,130 @@ struct HelpText: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, padded ? 4 : 0)
-            .padding(.bottom, padded ? 8 : 0)
+            .padding(.bottom, padded ? 6 : 0)
     }
 }
 
-/// A full-width button label with up to two lines of text and a 44 pt minimum height with the button styles'
-/// padding (Android buttons: not all caps, up to 2 lines, 48 dp).
-struct WideButtonLabel: View {
+/// Compact borderless accent link that opens an informational alert dialog.
+struct LearnMoreLink: View {
     let title: String
+    let detail: String
+    @State private var presented = false
 
-    init(_ title: String) {
+    init(title: String, detail: String) {
         self.title = title
+        self.detail = detail
     }
 
     var body: some View {
-        Text(title)
-            .lineLimit(2)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, minHeight: Theme.minimumTouchTarget - 16)
+        Button {
+            presented = true
+        } label: {
+            Label(Strings.learnMore, systemImage: "info.circle")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.accent)
+        }
+        .buttonStyle(.plain)
+        .frame(minHeight: Theme.minimumTouchTarget, alignment: .leading)
+        .alert(title, isPresented: $presented) {
+            Button(Strings.ok, role: .cancel) {}
+        } message: {
+            Text(detail)
+        }
     }
 }
 
-/// The app's full-width buttons other than Connect (`Widget.MicDrop.Button`, `res/color/button_surface.xml`):
-/// `controlSurface` fill, `onControl` text, `controlDisabled` fill while disabled. Section headers stay `.plain` and
-/// the Open Settings links `.borderless`.
+/// A full-width button label with an optional leading SF Symbol, up to two lines of text, and 44 pt touch target.
+struct WideButtonLabel: View {
+    let title: String
+    let systemImage: String?
+
+    init(_ title: String, systemImage: String? = nil) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.body.weight(.medium))
+            }
+            Text(title)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, minHeight: Theme.minimumTouchTarget - 16)
+    }
+}
+
+/// Tonal secondary buttons (`button_tonal_bg.xml`): dark slate fill, subtle border, light text.
 struct SurfaceButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        ControlButtonBody(configuration: configuration, fill: Theme.controlSurface)
+        ControlButtonBody(
+            configuration: configuration,
+            fill: Theme.controlSurface,
+            border: Theme.controlSurfaceBorder,
+            foreground: Theme.onControl,
+            pressedOverlay: Theme.controlHighlight
+        )
+        .font(.body.weight(.medium))
     }
 }
 
-/// Connect (`backgroundTintList = button_primary`, `MainActivity.kt:321-323`; `res/color/button_primary.xml`):
-/// `accent` fill, `onControl` semibold text, `controlDisabled` fill while disabled.
+/// Primary gold buttons (`button_primary_bg.xml`): `accent` fill, deep slate semibold text.
 struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        ControlButtonBody(configuration: configuration, fill: Theme.accent)
-            .font(.body.weight(.semibold))
+        ControlButtonBody(
+            configuration: configuration,
+            fill: Theme.accent,
+            border: nil,
+            foreground: Theme.onPrimary,
+            pressedOverlay: Theme.controlHighlight
+        )
+        .font(.body.weight(.semibold))
     }
 }
 
-/// The shared body of both button styles: 44 pt minimum height and 8 pt corners; while pressed, the
-/// `controlHighlight` overlay (`colorControlHighlight`) and a slight fade, which also shows on the gold fill. Reads
-/// `isEnabled` inside the button, where `.disabled` reaches it.
+/// Destructive buttons (`button_destructive_bg.xml`): subtle coral-tinted surface for Stop and Forget.
+struct DestructiveButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        ControlButtonBody(
+            configuration: configuration,
+            fill: Theme.destructiveSurface,
+            border: Theme.destructiveBorder,
+            foreground: Theme.statusAttention,
+            pressedOverlay: Theme.statusAttentionBackground
+        )
+        .font(.body.weight(.medium))
+    }
+}
+
+/// Shared button chrome: 44 pt minimum height, 10 pt corners, subtle border, and clear disabled styling.
 private struct ControlButtonBody: View {
     let configuration: ButtonStyleConfiguration
     let fill: Color
+    let border: Color?
+    let foreground: Color
+    let pressedOverlay: Color
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.controlCornerRadius, style: .continuous)
+        let activeBorder = isEnabled ? border : Theme.controlDisabledBorder
         configuration.label
-            .foregroundStyle(Theme.onControl)
+            .foregroundStyle(isEnabled ? foreground : Theme.textDisabled)
             .padding(.vertical, 8)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 14)
             .frame(minHeight: Theme.minimumTouchTarget)
             .background(shape.fill(isEnabled ? fill : Theme.controlDisabled))
-            .overlay(shape.fill(configuration.isPressed ? Theme.controlHighlight : Color.clear))
-            .opacity(configuration.isPressed ? 0.85 : 1)
+            .overlay {
+                if let activeBorder {
+                    shape.stroke(activeBorder, lineWidth: 1)
+                }
+            }
+            .overlay(shape.fill(configuration.isPressed ? pressedOverlay : Color.clear))
+            .opacity(configuration.isPressed ? 0.88 : 1)
             .contentShape(shape)
     }
 }

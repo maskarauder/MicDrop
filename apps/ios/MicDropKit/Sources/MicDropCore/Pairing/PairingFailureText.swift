@@ -4,23 +4,23 @@ import Foundation
 /// `PairingClient.kt:113-118`; and).
 public enum PairingFailureText {
     /// Start of enrollment (`SavedConnections.kt:188`).
-    public static let connecting = "Connecting securely to Windows for pairing…"
+    public static let connecting = "Connecting securely to your computer for pairing…"
     /// While a cancel is in progress (`SavedConnections.kt:233`).
     public static let cancelling = "Cancelling pairing…"
     /// Cancelled before the record was saved (`SavedConnections.kt:193`).
     public static let cancelled =
-        "Pairing cancelled. If Windows already approved this phone, remove it in the Windows app under Phones → Remove selected phone."
+        "Pairing cancelled. If your computer already approved this phone, remove it in the desktop app under Phones → Remove selected phone."
     /// HTTP 409/410, including window exhaustion (`SavedConnections.kt:211-212`).
     public static let windowEnded =
-        "Pairing window ended, was rejected, or another phone is pending. In the Windows app, open Phones → Pair a phone for a new invitation."
+        "Pairing ended, was rejected, or another phone is pending. In the desktop app, open Phones → Pair a phone for a new invitation."
     /// Appended to every other failure (`SavedConnections.kt:213-214`).
     public static let notSavedSuffix =
-        "Pairing was not saved. Windows may already have approved the phone; retry the same invitation while it is valid, or select Pair a phone in Windows for a new one."
+        "Pairing was not saved. Your computer may already have approved this phone; retry the same invitation while it is valid, or select Pair a phone in the desktop app for a new one."
     /// UI pre-flight: expired invitation (`MainActivity.kt:956-972`).
     public static let expiredInvitation =
-        "That pairing invitation expired. In the Windows app, open Phones → Pair a phone for a new one."
+        "That pairing invitation expired. In the desktop app, open Phones → Pair a phone for a new one."
     /// UI pre-flight: unparsable invitation (`MainActivity.kt:956-972`).
-    public static let invalidInvitation = "Paste the pairing invitation from the paired Windows host."
+    public static let invalidInvitation = "Paste the pairing invitation from the MicDrop desktop app."
     /// Brief notice accompanying an expired link or invitation (`strings.xml`).
     public static let expiredNotice = "This connection link has expired."
 

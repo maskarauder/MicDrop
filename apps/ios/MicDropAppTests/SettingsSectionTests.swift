@@ -30,4 +30,10 @@ final class SettingsSectionTests: XCTestCase {
             XCTAssertFalse(section.showsSummary("", expanded: true), "\(section)")
         }
     }
+
+    func testPairedConnectionAutoCollapsesUnlessUserToggled() {
+        XCTAssertTrue(SettingsSectionID.shouldAutoCollapseConnection(savedPaired: true, userToggled: false))
+        XCTAssertFalse(SettingsSectionID.shouldAutoCollapseConnection(savedPaired: false, userToggled: false))
+        XCTAssertFalse(SettingsSectionID.shouldAutoCollapseConnection(savedPaired: true, userToggled: true))
+    }
 }

@@ -12,7 +12,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         uid: "test-usb", type: MicrophoneKind.PortType.usbAudio, isInput: true)
     private static let headset = AudioPortDescriptor(
         uid: "test-hfp", type: MicrophoneKind.PortType.bluetoothHFP, isInput: true)
-    private static let silenced = "Silenced · microphone capture stopped"
+    private static let silenced = "Silenced · microphone stopped"
     private static let pin = OutputSelection(
         kind: .bluetooth, portType: RouteOutput.PortType.bluetoothA2DP, uid: "test-bluetooth-output")
 

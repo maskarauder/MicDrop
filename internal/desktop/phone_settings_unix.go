@@ -276,7 +276,7 @@ func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 	case !available:
 		message = strings.ReplaceAll(unavailable, "with Windows", "with MicDrop desktop")
 	case !device.Settings.Enabled:
-		message = "On the phone, enable ‘Allow Windows to change phone settings’ to allow changes here."
+		message = "On the phone, enable ‘Allow computer to change phone settings’ to allow changes here."
 	case e.awaiting || device.SettingsPending:
 		message = "Waiting for the phone to confirm the change…"
 	case stale:

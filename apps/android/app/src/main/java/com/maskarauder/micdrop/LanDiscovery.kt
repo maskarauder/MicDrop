@@ -41,15 +41,15 @@ internal class LanDiscovery private constructor(context: Context) {
         searching = true
         val task = Browse(generation)
         browser = task
-        emit("Looking for Windows hosts on your LAN…")
+        emit("Looking for computers on your local network…")
         main.postDelayed(timeout, 30_000)
         try { manager.discoverServices(DiscoveryRecord.TYPE, NsdManager.PROTOCOL_DNS_SD, task) }
         catch (_: SecurityException) {
             browser = null
-            finish("Android blocked LAN discovery. Check network access in Settings, or use QR/paste.")
+            finish("Android blocked local network discovery. Check network access in Settings, or use QR/paste.")
         } catch (_: RuntimeException) {
             browser = null
-            finish("LAN discovery could not start. Try again, or use QR/paste.")
+            finish("Local network discovery could not start. Try again, or use QR/paste.")
         }
     }
 
@@ -72,7 +72,7 @@ internal class LanDiscovery private constructor(context: Context) {
         watches.clear(); queue.clear()
         closing.forEach { it() }
         emit(if (message.startsWith("Search finished") && index.hosts().isEmpty())
-            "No Windows hosts found. Check the same LAN and Windows Private-network firewall access. QR or paste still work."
+            "No computers found. Check that both devices share the same Wi-Fi and firewall access is allowed. QR or paste still work."
             else message)
     }
 
@@ -117,7 +117,7 @@ internal class LanDiscovery private constructor(context: Context) {
             main.removeCallbacks(stopFallback)
             if (browser === this) {
                 browser = null
-                finish("Android could not start LAN discovery. Check network access, or use QR/paste.")
+                finish("Android could not start local network discovery. Check network access, or use QR/paste.")
             }
         } }
         override fun onDiscoveryStopped(type: String) { main.post {
@@ -149,7 +149,7 @@ internal class LanDiscovery private constructor(context: Context) {
         override fun onServiceLost(info: NsdServiceInfo) { main.post {
             if (!current()) return@post
             index.remove(key(info))?.let { watches.remove(it)?.invoke() }
-            emit("Looking for Windows hosts on your LAN…")
+            emit("Looking for computers on your local network…")
         } }
     }
 
@@ -159,19 +159,19 @@ internal class LanDiscovery private constructor(context: Context) {
             watches.remove(ticket)
             if (generation != epoch || !index.contains(ticket)) return
             index.remove(ticket.service)
-            emit("A Windows address could not be resolved. Try Find again, or use QR/paste.")
+            emit("A computer address could not be resolved. Try Find again, or use QR/paste.")
         }
         val callback = object : NsdManager.ServiceInfoCallback {
             override fun onServiceUpdated(resolved: NsdServiceInfo) {
                 if (generation != epoch || !index.contains(ticket)) return
                 val hosts = resolved.hostAddresses.filterIsInstance<Inet4Address>().take(8).mapNotNull { it.hostAddress }
                 index.update(ticket, DiscoveryRecord.parse(hosts, resolved.port, resolved.attributes))
-                emit("Select Windows below. Its identity will be checked when connecting.")
+                emit("Select your computer below. Its identity will be checked when connecting.")
             }
             override fun onServiceLost() {
                 if (generation != epoch || !index.contains(ticket)) return
                 index.update(ticket, emptyList())
-                emit("Looking for Windows hosts on your LAN…")
+                emit("Looking for computers on your local network…")
             }
             override fun onServiceInfoCallbackRegistrationFailed(code: Int) {
                 registrationFailed()
@@ -196,7 +196,7 @@ internal class LanDiscovery private constructor(context: Context) {
                     if (generation == epoch && index.contains(ticket)) {
                         val addresses = (resolved.host as? Inet4Address)?.hostAddress?.let { listOf(it) } ?: emptyList()
                         index.update(ticket, DiscoveryRecord.parse(addresses, resolved.port, resolved.attributes))
-                        emit("Select Windows below. Its identity will be checked when connecting.")
+                        emit("Select your computer below. Its identity will be checked when connecting.")
                     }
                     resolveNext(generation)
                 } }
@@ -204,7 +204,7 @@ internal class LanDiscovery private constructor(context: Context) {
                     legacyBusy = false
                     if (generation == epoch && index.contains(ticket)) {
                         index.remove(ticket.service)
-                        emit("A Windows address could not be resolved. Try Find again, or use QR/paste.")
+                        emit("A computer address could not be resolved. Try Find again, or use QR/paste.")
                     }
                     resolveNext(generation)
                 } }
