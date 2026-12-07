@@ -11,37 +11,41 @@ struct ActionBarView: View {
 
     var body: some View {
         let render = model.render
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Button {
-                    model.connectTapped()
-                } label: {
-                    WideButtonLabel(render.connectLabel)
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(!render.connectEnabled)
+        VStack(spacing: 0) {
+            Divider()
+                .overlay(Theme.surfaceBorder)
+            VStack(spacing: 8) {
+                HStack(spacing: 10) {
+                    Button {
+                        model.connectTapped()
+                    } label: {
+                        WideButtonLabel(render.connectLabel)
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(!render.connectEnabled)
 
-                Button {
-                    model.stopTapped()
-                } label: {
-                    WideButtonLabel(Strings.stop)
+                    Button {
+                        model.stopTapped()
+                    } label: {
+                        WideButtonLabel(Strings.stop)
+                    }
+                    .buttonStyle(DestructiveButtonStyle())
+                    .disabled(!render.stopEnabled)
                 }
-                .buttonStyle(SurfaceButtonStyle())
-                .disabled(!render.stopEnabled)
-            }
-            if render.pauseVisible {
-                Button {
-                    model.pauseTapped()
-                } label: {
-                    WideButtonLabel(render.pauseLabel)
+                if render.pauseVisible {
+                    Button {
+                        model.pauseTapped()
+                    } label: {
+                        WideButtonLabel(render.pauseLabel)
+                    }
+                    .buttonStyle(SurfaceButtonStyle())
+                    .disabled(!render.pauseEnabled)
                 }
-                .buttonStyle(SurfaceButtonStyle())
-                .disabled(!render.pauseEnabled)
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
         .background(Theme.appBackground)
     }
 }

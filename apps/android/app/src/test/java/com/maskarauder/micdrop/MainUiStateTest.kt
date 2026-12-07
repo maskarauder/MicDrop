@@ -6,14 +6,28 @@ import org.junit.Test
 
 class MainUiStateTest {
     @Test fun connectionSummaryHidesWhileExpandedAndOtherSectionsKeepTheirs() {
-        assertFalse(shouldShowSectionSummary("No saved connection. Paste a Windows link.", expanded = true, hideWhenExpanded = true))
-        assertTrue(shouldShowSectionSummary("No saved connection. Paste a Windows link.", expanded = false, hideWhenExpanded = true))
+        assertFalse(shouldShowSectionSummary("No saved connection. Scan a QR code or paste a pairing link.", expanded = true, hideWhenExpanded = true))
+        assertTrue(shouldShowSectionSummary("No saved connection. Scan a QR code or paste a pairing link.", expanded = false, hideWhenExpanded = true))
         assertFalse(shouldShowSectionSummary("   ", expanded = false, hideWhenExpanded = true))
 
-        assertTrue(shouldShowSectionSummary("Recovery window: 30 s · Connection and host controls", expanded = true, hideWhenExpanded = false))
+        assertTrue(shouldShowSectionSummary("Recovery window: 30 s · Connection and computer controls", expanded = true, hideWhenExpanded = false))
         assertTrue(shouldShowSectionSummary("MicDrop 0.1.0 · Reports and notices", expanded = true, hideWhenExpanded = false))
         assertTrue(shouldShowSectionSummary("MicDrop 0.1.0 · Reports and notices", expanded = false, hideWhenExpanded = false))
         assertFalse(shouldShowSectionSummary("", expanded = true, hideWhenExpanded = false))
+    }
+
+    @Test fun pairedConnectionAutoCollapsesUnlessRestoredOrUserToggled() {
+        assertTrue(shouldAutoCollapseConnection(savedPaired = true, userToggledConnection = false, hasRestoredState = false))
+        assertFalse(shouldAutoCollapseConnection(savedPaired = false, userToggledConnection = false, hasRestoredState = false))
+        assertFalse(shouldAutoCollapseConnection(savedPaired = true, userToggledConnection = true, hasRestoredState = false))
+        assertFalse(shouldAutoCollapseConnection(savedPaired = true, userToggledConnection = false, hasRestoredState = true))
+    }
+
+    @Test fun scanActionIsPrimaryOnlyWhenUnpairedAndEmpty() {
+        assertTrue(shouldEmphasizeScanAction(savedAvailable = false, entered = ""))
+        assertTrue(shouldEmphasizeScanAction(savedAvailable = false, entered = "   "))
+        assertFalse(shouldEmphasizeScanAction(savedAvailable = true, entered = ""))
+        assertFalse(shouldEmphasizeScanAction(savedAvailable = false, entered = "micdrop://pair/v1/example"))
     }
 
     @Test fun connectRequiresInvitationOrSavedConnectionWhenIdle() {

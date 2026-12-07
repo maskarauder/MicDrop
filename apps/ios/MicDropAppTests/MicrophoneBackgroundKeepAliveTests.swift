@@ -17,7 +17,7 @@ final class MicrophoneBackgroundKeepAliveTests: XCTestCase {
     /// The headset's HFP output (same uid), so the communication route matches during restoration.
     private static let headsetOutput = AudioPortDescriptor(
         uid: "test-hfp", type: MicrophoneKind.PortType.bluetoothHFP, isInput: false)
-    private static let silenced = "Silenced · microphone capture stopped"
+    private static let silenced = "Silenced · microphone stopped"
 
     private final class Session: MicrophoneRouting.SessionControl {
         let port: AudioPortDescriptor

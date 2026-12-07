@@ -4,44 +4,47 @@ import XCTest
 
 /// The phone-local opt-in of phone settings exchange v1 (D046) under **Advanced**.
 final class PhoneControlOptInStringsTests: XCTestCase {
-    /// Windows asks for exactly this option (`internal/desktop/phone_settings_windows.go:278`), so the label stays
-    /// Android's verbatim (`allow_windows_settings`, `strings.xml:23`).
-    func testTheLabelIsTheOneWindowsNames() {
-        XCTAssertEqual(Strings.allowWindowsSettings, "Allow Windows to change phone settings")
-        let windowsHint = "On the phone, enable ‘Allow Windows to change phone settings’ to allow changes here."
-        XCTAssertTrue(windowsHint.contains("‘" + Strings.allowWindowsSettings + "’"))
+    /// Desktop asks for exactly this option (`internal/desktop/phone_settings_windows.go`, `phone_settings_unix.go`),
+    /// so the label matches Android verbatim (`allow_windows_settings`, `strings.xml`).
+    func testTheLabelIsTheOneDesktopNames() {
+        XCTAssertEqual(Strings.allowWindowsSettings, "Allow computer to change phone settings")
+        let desktopHint = "On the phone, enable ‘Allow computer to change phone settings’ to allow changes here."
+        XCTAssertTrue(desktopHint.contains("‘" + Strings.allowWindowsSettings + "’"))
     }
 
-    /// Android's `windows_settings_help` (`strings.xml:24`) adapted to the iPhone: no volume control, the unmute rule
-    /// (a microphone already on during this connection, permission, and the background keep-alive), a media output
-    /// change applied at once, and the phone-local authorities; no Android wording.
+    /// Inline caption stays concise while the Learn more detail keeps every iPhone limit explicit; no Android wording.
     func testTheHelpStatesTheIPhoneLimits() {
-        let help = Strings.allowWindowsSettingsHelp
+        let summary = Strings.allowWindowsSettingsHelp
+        XCTAssertTrue(summary.contains("this iPhone"))
+        XCTAssertTrue(summary.contains("iOS does not allow volume control"))
+        XCTAssertFalse(summary.contains("Android"))
+
+        let details = Strings.allowWindowsSettingsDetails
         XCTAssertEqual(
-            help,
-            "While connected, your paired Windows host can adjust Audio and Advanced preferences, media output, "
-                + "Play desktop audio and microphone mute. Pairing and microphone consent stay on this iPhone. A "
-                + "media output change applies at once when desktop audio uses media output; other changes apply "
-                + "after Stop and Connect. Windows can unmute the microphone only after it has been on during this "
-                + "connection and while microphone access is allowed; while MicDrop is in the background, only if "
-                + "it was kept active while muted. iOS does not let apps set the iPhone volume. These controls are "
-                + "unavailable while paused or disconnected.")
+            details,
+            "While connected, your paired computer can adjust Audio and Advanced preferences, audio output, "
+                + "Play desktop audio, and microphone mute. Pairing and microphone consent stay on this iPhone. An "
+                + "audio output change applies at once when desktop audio uses media output; other changes apply "
+                + "after Stop and Connect. Your computer can unmute the microphone only after it has been on during "
+                + "this connection and while microphone access is allowed; while MicDrop is in the background, only "
+                + "if it was kept active while muted. iOS does not let apps set the iPhone volume. These controls "
+                + "are unavailable while paused or disconnected.")
         for phrase in [
-            "While connected, your paired Windows host can adjust Audio and Advanced preferences",
-            "media output, Play desktop audio and microphone mute.",
+            "While connected, your paired computer can adjust Audio and Advanced preferences",
+            "audio output, Play desktop audio, and microphone mute.",
             "Pairing and microphone consent stay on this iPhone.",
-            "A media output change applies at once when desktop audio uses media output;",
+            "An audio output change applies at once when desktop audio uses media output;",
             "other changes apply after Stop and Connect.", "iOS does not let apps set the iPhone volume.",
-            "Windows can unmute the microphone only after it has been on during this connection",
+            "Your computer can unmute the microphone only after it has been on during this connection",
             "while microphone access is allowed", "in the background, only if it was kept active while muted.",
             "These controls are unavailable while paused or disconnected.",
         ] {
-            XCTAssertTrue(help.contains(phrase), phrase)
+            XCTAssertTrue(details.contains(phrase), phrase)
         }
-        XCTAssertFalse(help.contains("Android"))
-        XCTAssertFalse(help.contains(" phone volume"), "Windows gets no volume control on the iPhone")
-        XCTAssertFalse(help.contains("this phone"))
-        XCTAssertFalse(help.contains("  "))
+        XCTAssertFalse(details.contains("Android"))
+        XCTAssertFalse(details.contains(" phone volume"), "Computer gets no volume control on the iPhone")
+        XCTAssertFalse(details.contains("this phone"))
+        XCTAssertFalse(details.contains("  "))
         XCTAssertFalse(Strings.allowWindowsSettingsSaveFailed.isEmpty)
     }
 }

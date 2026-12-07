@@ -13,6 +13,17 @@ internal fun shouldShowSectionSummary(
     hideWhenExpanded: Boolean,
 ): Boolean = summaryText.isNotBlank() && !(hideWhenExpanded && expanded)
 
+internal fun shouldAutoCollapseConnection(
+    savedPaired: Boolean,
+    userToggledConnection: Boolean,
+    hasRestoredState: Boolean,
+): Boolean = savedPaired && !userToggledConnection && !hasRestoredState
+
+internal fun shouldEmphasizeScanAction(
+    savedAvailable: Boolean,
+    entered: String,
+): Boolean = !savedAvailable && entered.isBlank()
+
 internal fun canConnectFromIdle(
     idle: Boolean,
     entered: String,

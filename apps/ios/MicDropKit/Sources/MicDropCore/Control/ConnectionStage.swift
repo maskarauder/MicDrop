@@ -21,13 +21,13 @@ public enum ConnectionStage: String, Sendable, Equatable, CaseIterable {
     public var label: String {
         switch self {
         case .waiting: return "Waiting for the previous session to stop"
-        case .pairing: return "Connecting securely to Windows"
+        case .pairing: return "Connecting securely to computer"
         case .audio: return "Initializing iPhone audio"
         case .codec: return "Selecting Opus"
-        case .offer: return "Applying the Windows offer"
+        case .offer: return "Applying the computer offer"
         case .answer: return "Creating the stereo answer"
         case .routes: return "Gathering local network routes"
-        case .submitting: return "Sending the answer to Windows"
+        case .submitting: return "Sending the answer to computer"
         case .playback: return "Receiving audio"
         case .inputRoute: return "Selecting microphone input"
         case .microphone: return "Sending phone microphone"

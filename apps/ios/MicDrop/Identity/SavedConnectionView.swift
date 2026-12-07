@@ -47,7 +47,7 @@ public struct SavedConnectionView: Equatable, Sendable {
     /// Verbatim store messages (`SavedConnections.kt`).
     public enum Messages {
         public static let loading = "Loading saved connection…"
-        public static let noSavedConnection = "No saved connection. Paste a Windows link."
+        public static let noSavedConnection = "No saved connection. Scan a QR code or paste a pairing link."
         public static let savedUnreadable = "Saved connection could not be read. Tap Forget and connect again."
         public static let savedOrIdentityUnreadable =
             "Saved connection or phone identity could not be read. Tap Forget before pairing again."
@@ -55,7 +55,7 @@ public struct SavedConnectionView: Equatable, Sendable {
             "Playback connected, but saving could not be confirmed. Reconnect still uses the previous entry in this app session."
         public static let forgetting = "Forgetting saved connection…"
         public static let forgotten =
-            "Saved connection and phone identity forgotten. Windows may still list the old phone; remove it in the Windows app under Phones → Remove selected phone."
+            "Saved connection and phone identity forgotten. Your computer may still list this phone; remove it in the desktop app under Phones → Remove selected phone."
         public static let forgetNotConfirmed = "Could not confirm removal. Tap Forget again."
         public static let pairingRefusedUnreadable =
             "The saved connection or identity is unreadable. Tap Forget before pairing again."
@@ -63,8 +63,8 @@ public struct SavedConnectionView: Equatable, Sendable {
         public static let pairingStarted = PairingFailureText.connecting
         public static let pairingCancelling = PairingFailureText.cancelling
         public static let pairingCancelled = PairingFailureText.cancelled
-        static let pairedSuffix = "\nSaved for this phone. Connect uses the audio and microphone options below."
-        static let linkExpired = "Link expired. Paste a new Windows link."
+        static let pairedSuffix = "\nSaved for this phone. Ready to connect."
+        static let linkExpired = "Link expired. Paste a new link from the desktop app."
     }
 
     /// `savedView(text)` (`SavedConnections.kt:55-65`).
@@ -84,16 +84,16 @@ public struct SavedConnectionView: Equatable, Sendable {
         if link.version.rawValue == 3 {
             let target = link.remote.map { "remote via \($0.displayHost)" } ?? address
             return SavedConnectionView(
-                message: "Paired Windows: \(target)" + Messages.pairedSuffix,
+                message: "Paired computer: \(target)" + Messages.pairedSuffix,
                 available: true, present: true, working: false, paired: true)
         }
         let expired = link.isExpired(now: now)
         let detail =
             expired
             ? Messages.linkExpired
-            : "Link expires \(formatExpiry(link.expiresAt)). Connect uses the audio options below."
+            : "Link expires \(formatExpiry(link.expiresAt)). Ready to connect."
         return SavedConnectionView(
-            message: "Saved Windows: \(address)\n" + detail,
+            message: "Saved computer: \(address)\n" + detail,
             available: !expired, present: true, working: false)
     }
 

@@ -19,23 +19,24 @@ class PairingTextTest {
     private val consoleWording = listOf("console", "Enter pair", "enter: approve", "use devices")
         .map { Regex("\\b$it\\b", RegexOption.IGNORE_CASE) }
 
-    @Test fun pairingInstructionsUseTheWindowsAppsPhonesPage() {
+    @Test fun pairingInstructionsUseTheDesktopAppsPhonesPage() {
         val strings = resources()
-        assertEquals("That pairing invitation expired. In the Windows app, open Phones → Pair a phone for a new one.",
+        assertEquals("That pairing invitation expired. In the desktop app, open Phones → Pair a phone for a new one.",
             strings["pairing_invitation_expired"])
-        assertEquals("Pairing window ended, was rejected, or another phone is pending. In the Windows app, open Phones → Pair a phone for a new invitation.",
+        assertEquals("Pairing ended, was rejected, or another phone is pending. In the desktop app, open Phones → Pair a phone for a new invitation.",
             strings["pairing_window_ended"])
-        assertEquals("Pairing was not saved. Windows may already have approved the phone; retry the same invitation while it is valid, or select Pair a phone in Windows for a new one.",
+        assertEquals("Pairing was not saved. Your computer may already have approved this phone; retry the same invitation while it is valid, or select Pair a phone in the desktop app for a new one.",
             strings["pairing_not_saved"])
-        assertEquals("Pairing cancelled. If Windows already approved this phone, remove it in the Windows app under Phones → Remove selected phone.",
+        assertEquals("Pairing cancelled. If your computer already approved this phone, remove it in the desktop app under Phones → Remove selected phone.",
             strings["pairing_cancelled"])
-        assertEquals("Saved connection and phone identity forgotten. Windows may still list the old phone; remove it in the Windows app under Phones → Remove selected phone.",
+        assertEquals("Saved connection and phone identity forgotten. Your computer may still list this phone; remove it in the desktop app under Phones → Remove selected phone.",
             strings["connection_forgotten"])
-        assertEquals("Waiting for Windows approval.\nRequest ID: 0123456789ab\nIn the Windows app, open Phones, check that this request ID matches, then select Approve.",
+        assertEquals("Waiting for approval on your computer.\nRequest ID: 0123456789ab\nIn the desktop app, open Phones, check that this request ID matches, then select Approve.",
             PairingClient.pendingText("0123456789ab"))
-        assertEquals("In the Windows app, open Phones → Pair a phone. Scan its QR code or paste the link, tap Connect, then approve the request in Windows. Keep MicDrop open to connect after approval. If you leave the app, tap Reconnect when you return. Need the desktop app? Get it at maskarauder.com/micdrop.",
+        assertEquals("In the MicDrop desktop app, open Phones → Pair a phone. Scan the QR code or paste the link, tap Connect, then approve on your computer.",
             strings["connection_help"])
-        assertEquals("Paste a Windows link or scan a pairing QR.", strings["invitation_required"])
+        assertEquals("Need the free desktop app? maskarauder.com/micdrop", strings["desktop_app_link"])
+        assertEquals("Scan a pairing QR code or paste a link first.", strings["invitation_required"])
     }
 
     @Test fun noShippedPairingTextSendsUsersToTheConsole() {

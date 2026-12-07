@@ -346,7 +346,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 			if err != nil {
 				fmt.Fprintln(stderr, "LAN discovery unavailable. QR/manual connections still work; check multicast and Private-network firewall access.")
 			} else {
-				fmt.Fprintln(stdout, "LAN discovery:", advertisement.Name, "(Android: Find Windows on LAN).")
+				fmt.Fprintln(stdout, "LAN discovery:", advertisement.Name, "(Phone: Find computer on Wi-Fi).")
 			}
 		} else {
 			fmt.Fprintln(stdout, "LAN discovery disabled. QR/manual connections remain available.")

@@ -12,7 +12,7 @@ enum MicrophoneStatusText {
     enum Action: String, CaseIterable, Sendable {
         case unmute = "Unmute"
         case mute = "Mute"
-        case resumeDuplex = "Resume duplex"
+        case resumeDuplex = "Resume listen & talk"
         /// Never produced on iOS (no FOCUS_MANUAL output pause); kept for parity.
         case resumeAudio = "Resume audio"
         case stop = "Stop"
@@ -47,9 +47,9 @@ enum MicrophoneStatusText {
             // iOS: route-neutral like `SessionPhase.label` (duplex also restores a selected media output here).
             return "Restoring selected audio device · \(playback ? "audio" : "microphone") paused"
         case .pausing:
-            return "Pausing duplex for phone audio"
+            return "Pausing listen & talk for phone audio"
         case .paused, .interrupted:
-            return "Duplex paused · microphone capture stopped"
+            return "Listen & talk paused · microphone stopped"
         default:
             break
         }
@@ -62,9 +62,9 @@ enum MicrophoneStatusText {
         }
         if view.muted {
             if playback && session.outputEnabled { return "Listening · microphone muted" }
-            return keptOpenForBackground && !playback ? Messages.mutedKeptOpen : "Silenced · microphone capture stopped"
+            return keptOpenForBackground && !playback ? Messages.mutedKeptOpen : "Silenced · microphone stopped"
         }
-        return playback && session.outputEnabled ? "Listening · sending \(label)" : "Sending \(label) to Windows"
+        return playback && session.outputEnabled ? "Listening · sending \(label)" : "Sending \(label) to computer"
     }
 
     /// Available actions (`A/MicrophoneService.kt:490-501`): Mute/Unmute iff `canSetMuted(!muted)`,
