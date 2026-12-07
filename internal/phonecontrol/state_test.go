@@ -105,7 +105,7 @@ func TestSnapshotAndPatchRejectInvalidValues(t *testing.T) {
 	}
 	good.Enabled = false
 	// The opt-in is named, not located: its section differs between phones.
-	if err := good.ValidateEdit(testEdit(good)); err == nil || !strings.Contains(err.Error(), "‘Allow Windows to change phone settings’ on the phone") {
+	if err := good.ValidateEdit(testEdit(good)); err == nil || !strings.Contains(err.Error(), "‘Allow computer to change phone settings’ on the phone") {
 		t.Fatal("phone opt-in bypassed or not named", err)
 	}
 }

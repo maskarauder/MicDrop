@@ -7,9 +7,9 @@ import XCTest
 /// registration failures; it replaces the adaptation.
 final class ConnectionFailureTests: XCTestCase {
     private static let badRequestDetail =
-        "Windows rejected a connection request. Copy the session report and check that both apps are up to date."
+        "Your computer rejected a connection request. Copy the session report and check that both apps are up to date."
     private static let forbiddenDetail =
-        "This phone is not approved on Windows, or its pairing was revoked. In the Windows app, open Phones → Pair a phone and pair again."
+        "This phone is not approved on your computer, or its pairing was revoked. In the desktop app, open Phones → Pair a phone and pair again."
 
     func testHTTP400UsesThePlatformNeutralText() {
         let detail = ConnectionFailure.httpDetail(status: 400, action: "Reconnect")
@@ -25,7 +25,7 @@ final class ConnectionFailureTests: XCTestCase {
         XCTAssertFalse(detail.contains("Open a new pairing window"), detail)
         XCTAssertEqual(
             ConnectionFailure.describe(stage: .pairing, error: HTTPFailure(403)),
-            "Connecting securely to Windows failed [HTTP_403].\n" + Self.forbiddenDetail)
+            "Connecting securely to computer failed [HTTP_403].\n" + Self.forbiddenDetail)
     }
 
     func testHTTP400IsDescribedWithTheSameDetailForSessionsAndPairing() {
@@ -34,7 +34,7 @@ final class ConnectionFailureTests: XCTestCase {
         XCTAssertTrue(playback.hasSuffix("failed [HTTP_400].\n" + Self.badRequestDetail), playback)
         XCTAssertEqual(playback, "Receiving audio failed [HTTP_400].\n" + Self.badRequestDetail)
         let pairing = ConnectionFailure.describe(stage: .pairing, error: HTTPFailure(400), action: "Connect")
-        XCTAssertEqual(pairing, "Connecting securely to Windows failed [HTTP_400].\n" + Self.badRequestDetail)
+        XCTAssertEqual(pairing, "Connecting securely to computer failed [HTTP_400].\n" + Self.badRequestDetail)
         XCTAssertEqual(ConnectionFailure.code(stage: .pairing, error: HTTPFailure(400)), "HTTP_400")
     }
 }

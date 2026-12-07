@@ -355,7 +355,7 @@ func TestDarwinDesktopControls(t *testing.T) {
 	phoneState.Settings, phoneState.UpdatedAt = phoneSettings, time.Now()
 	emit(Event{Kind: "phone_state", Session: 1, Connection: &phoneState})
 	wait(func() bool {
-		return strings.Contains(uiRead(idPhoneSettingsStatus), "Allow Windows") && !uiEnabledAt(idPhoneSettingsApply)
+		return strings.Contains(uiRead(idPhoneSettingsStatus), "Allow computer") && !uiEnabledAt(idPhoneSettingsApply)
 	})
 
 	phoneSettings = phonecontrol.CloneSnapshot(phoneSettings)
