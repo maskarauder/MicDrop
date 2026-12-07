@@ -28,6 +28,11 @@ enum SettingsSectionID: String, CaseIterable, Hashable, Sendable {
         !summary.allSatisfy(\.isWhitespace) && !(hidesSummaryWhenExpanded && expanded)
     }
 
+    /// Auto-collapse Connection setup on launch once a saved pairing is loaded, unless the user toggled it.
+    static func shouldAutoCollapseConnection(savedPaired: Bool, userToggled: Bool) -> Bool {
+        savedPaired && !userToggled
+    }
+
     /// `strings.xml:11,12,19,20,25`.
     var title: String {
         switch self {
@@ -47,22 +52,24 @@ struct SectionRequest: Equatable, Sendable {
     let serial: UInt64
 }
 
-/// Header button (`"<title>  ▾"` / `"<title>  ▸"`; accent while expanded, primary text while collapsed), the
-/// summary line (hidden while blank or while an expanded section repeats it in its body) and the body while
-/// expanded. Accessibility: header trait, label = title, value `Expanded` / `Collapsed`.
+/// Header button (title + right-aligned chevron; accent while expanded, primary text while collapsed),
+/// optional summary line, hairline divider, and body while expanded.
 struct SettingsSectionView<Content: View>: View {
     let section: SettingsSectionID
     let summary: String
     @Binding var expanded: Bool
+    let onUserToggle: ((Bool) -> Void)?
     let content: Content
 
     init(
         _ section: SettingsSectionID, summary: String, expanded: Binding<Bool>,
+        onUserToggle: ((Bool) -> Void)? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.section = section
         self.summary = summary
         self._expanded = expanded
+        self.onUserToggle = onUserToggle
         self.content = content()
     }
 
@@ -70,14 +77,20 @@ struct SettingsSectionView<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 expanded.toggle()
+                onUserToggle?(expanded)
             } label: {
-                // `expand`: accent while expanded, else primary text (`SettingsSection.kt:44`).
-                Text(Strings.sectionHeader(section.title, expanded: expanded))
-                    .font(Theme.sectionHeaderFont)
-                    .foregroundStyle(expanded ? Theme.accent : Theme.textPrimary)
-                    .frame(maxWidth: .infinity, minHeight: Theme.minimumTouchTarget, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .contentShape(Rectangle())
+                HStack(spacing: 8) {
+                    Text(section.title)
+                        .font(Theme.sectionHeaderFont)
+                        .foregroundStyle(expanded ? Theme.accent : Theme.textPrimary)
+                    Spacer(minLength: 8)
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(expanded ? Theme.accent : Theme.textSecondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: Theme.minimumTouchTarget + 4, alignment: .leading)
+                .padding(.horizontal, 14)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .background(Theme.surface)
@@ -85,19 +98,19 @@ struct SettingsSectionView<Content: View>: View {
             .accessibilityValue(expanded ? Strings.sectionExpanded : Strings.sectionCollapsed)
             .accessibilityAddTraits(.isHeader)
 
-            // Summary: padding 12/0/12/8 (`SettingsSection.kt:19-23`), gone while blank or hidden when expanded.
             if section.showsSummary(summary, expanded: expanded) {
                 HelpText(summary, padded: false)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 8)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 12)
             }
 
             if expanded {
-                // Body: padding 12/4/12/12 (`SettingsSection.kt:24-27`).
+                Divider()
+                    .overlay(Theme.surfaceBorder)
                 VStack(alignment: .leading, spacing: 10) {
                     content
                 }
-                .padding(EdgeInsets(top: 4, leading: 12, bottom: 12, trailing: 12))
+                .padding(EdgeInsets(top: 12, leading: 14, bottom: 14, trailing: 14))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

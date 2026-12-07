@@ -46,6 +46,10 @@ public struct ControlsRender: Equatable, Sendable {
     public var statusTitle = Strings.statusReady
     public var statusTone = StatusTone.ready
     public var statusText = ""
+    public var quickListenLabel = Strings.quickListenOn
+    public var quickListenActive = false
+    public var quickMicLabel = Strings.quickMicOff
+    public var quickMicActive = false
     public var outputActionVisible = false
     public var outputActionEnabled = false
     public var outputActionLabel = Strings.usePhoneSpeaker
@@ -67,6 +71,9 @@ public struct ControlsRender: Equatable, Sendable {
     public var connectionSummary = ""
     /// `saved.message` shown as the section's first text.
     public var savedMessage = ""
+    public var savedPaired = false
+    public var savedWorking = true
+    public var emphasizeScanAction = false
     public var invitationEnabled = false
     public var scanEnabled = false
     public var discoveryEnabled = false

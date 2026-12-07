@@ -60,7 +60,7 @@ internal class PairingAttempt {
 internal object PairingClient {
     // Not a resource: the pairing contract APK compiles this file without app resources.
     fun pendingText(id: String) =
-        "Waiting for Windows approval.\nRequest ID: $id\nIn the Windows app, open Phones, check that this request ID matches, then select Approve."
+        "Waiting for approval on your computer.\nRequest ID: $id\nIn the desktop app, open Phones, check that this request ID matches, then select Approve."
 
     fun enroll(context: android.content.Context, invitation: PairingInvitation, key: String, label: String, attempt: PairingAttempt,
                progress: (String) -> Unit): LanInvitation {
@@ -131,7 +131,7 @@ internal object PairingClient {
                 // a pin failure, rejection, or wrong protocol as legacy playback.
                 if (error is SSLException || error is HttpFailure && error.status !in listOf(429, 503)) throw error
                 if (direct && connection.remote != null) { direct = false; fallbackNow = true }
-                progress("Waiting for Windows. Pairing will retry within the approval window.")
+                progress("Waiting for your computer. Pairing will retry within the approval window.")
             } finally { request?.disconnect(); attempt.request = null; attempt.remoteRequest = null }
             if (fallbackNow) continue // Enrollment receipts are idempotent for this phone and secret.
             Thread.sleep(minOf(3000L, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1)))

@@ -45,8 +45,8 @@ class ConnectionFailureTest {
         assertTrue(message.contains("HTTP_401"))
         assertTrue(message.contains("new invitation"))
     }
-    @Test fun sendsRevokedPhoneToTheWindowsAppToPairAgain() {
-        assertEquals("Connecting securely to Windows failed [HTTP_403].\nThis phone is not approved on Windows, or its pairing was revoked. In the Windows app, open Phones → Pair a phone and pair again.",
+    @Test fun sendsRevokedPhoneToTheDesktopAppToPairAgain() {
+        assertEquals("Connecting securely to computer failed [HTTP_403].\nThis phone is not approved on your computer, or its pairing was revoked. In the desktop app, open Phones → Pair a phone and pair again.",
             ConnectionFailure.describe(ConnectionStage.PAIRING, HttpFailure(403)))
     }
 

@@ -223,6 +223,9 @@ public enum ControlsDeriver {
                 savedCandidate: host.matches(input.savedLink), enabled: idle)
         }
         r.savedMessage = input.saved.message
+        r.savedPaired = input.saved.paired
+        r.savedWorking = input.saved.working
+        r.emphasizeScanAction = !input.saved.available && isBlank(input.entered)
         r.forgetEnabled = idle && input.saved.present
         r.cancelPairingVisible = input.saved.pairing
         r.cancelPairingEnabled = input.saved.pairing
@@ -268,7 +271,12 @@ public enum ControlsDeriver {
         // MARK: Status card
         r.statusTitle = statusTitle(input, current: current, mode: mode)
         r.statusTone = statusTone(input, current: current, mode: mode)
-        let controls = [r.outputStateText, microphoneState].joined(separator: " · ")
+        r.quickListenActive = r.outputChecked && !showsPause
+        r.quickListenLabel =
+            !r.outputChecked ? Strings.quickListenOff : (showsPause ? Strings.quickListenPaused : Strings.quickListenOn)
+        r.quickMicActive = r.micChecked
+        r.quickMicLabel =
+            r.micChecked ? Strings.quickMicOn : (modeMicrophone ? Strings.quickMicMuted : Strings.quickMicOff)
         // Periodic diagnostics published as the message carry `" snapshot:"` (`MainActivity.kt:1330`).
         let message: String? = current.messageIsDiagnosticSnapshot ? nil : current.message
         if input.local {
@@ -283,7 +291,6 @@ public enum ControlsDeriver {
             let lines: [String?] = [
                 current.destination,
                 current.networkStatus,
-                controls,
                 (mode.hasPlayback && current.outputEnabled) ? current.outputPauseDetail : nil,
                 input.idleMessage ?? (current.phase == .playing ? nil : message),
             ]
@@ -292,8 +299,10 @@ public enum ControlsDeriver {
             r.statusText = idleMessage
         } else if current.phase == .ended {
             r.statusText = message.map(firstLine) ?? Strings.statusStopped
+        } else if input.saved.available {
+            r.statusText = firstLine(input.saved.message)
         } else {
-            r.statusText = Strings.statusIdle(controls: controls)
+            r.statusText = Strings.statusNotPaired
         }
         r.openSettingsVisible = input.settingsLinkSuggested
 
