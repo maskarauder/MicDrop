@@ -147,7 +147,7 @@ duplex. Focus, route and network interruptions use the bounded pause/recovery
 policies; recovery does not grant new microphone consent.
 
 By default, Mute immediately gates the ADM and stops AudioRecord (or iOS input capture). The optional
-[keep-capture-active setting](ADVANCED_SETTINGS.md#keep-microphone-capture-active-while-muted)
+[keep-capture-active setting](ADVANCED_SETTINGS.md#keep-microphone-active-while-muted)
 can retain an already authorized, verified capture while muted. In that mode
 the ADM supplies silence, the outgoing audio track is disabled, and Windows'
 authenticated microphone gate remains closed. The OS microphone indicator
@@ -160,7 +160,7 @@ after that acknowledgment, serialized with cancellation. Stop closes capture
 before `/stop` and native teardown. Capture, permissions and background behavior
 still require focused device verification across target hardware.
 
-Windows phone-setting changes require the phone-local **Allow Windows to change
+Windows phone-setting changes require the phone-local **Allow computer to change
 phone settings** opt-in, which is off by default. Commands are bounded, tied to
 the current session and settings revision, and expire without confirmation.
 Windows cannot grant phone permissions or start a new microphone session.

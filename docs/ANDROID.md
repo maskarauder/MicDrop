@@ -44,7 +44,7 @@ checks skipped with a reason.
 [Advanced settings](ADVANCED_SETTINGS.md) covers remote/LAN ordering, timeouts,
 microphone processing, and desktop control permission. Most connection settings
 are saved for the next explicit Stop/Connect. Desktop-originated changes require
-the phone's **Allow Windows to change phone settings** opt-in. Neither the
+the phone's **Allow computer to change phone settings** opt-in. Neither the
 desktop host nor saved preferences can grant Android permissions.
 
 With the opt-in on, the desktop host may change the settings the app advertises,
@@ -53,7 +53,7 @@ capture in the session and while microphone (and, for a Bluetooth input,
 Bluetooth) permission is granted; a Mute tapped while connecting withholds it
 until one unmute on the phone. A host Unmute or **Play desktop audio**
 change lasts only for the current session, while a host Mute is saved like
-the phone's own. **Keep microphone capture active while muted** is read once at
+the phone's own. **Keep microphone active while muted** is read once at
 the explicit Connect, so a desktop edit waits for the next Connect. A desktop
 media-output choice applies at once during playback and during duplex with the
 phone, wired or USB microphone, through the same verified switch as the app's

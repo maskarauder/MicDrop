@@ -13,8 +13,8 @@ private IPv4:
 .\windows-host.exe stream --host 192.168.1.20 --paired
 ```
 
-Windows prints `LAN discovery: MicDrop-…`. On the same LAN, tap **Find Windows on
-LAN** in Android. Select the saved Windows candidate and confirm **Connect**.
+Windows prints `LAN discovery: MicDrop-…`. On the same LAN, tap **Find computer
+on Wi-Fi** in Android. Select the saved computer and confirm **Connect**.
 Android checks the saved host identity through the existing TLS connection. A
 new address is remembered only after playback connects successfully. Ordinary
 Reconnect and notification Play then use that address. Neither restarting nor
@@ -28,7 +28,7 @@ The CLI requires `--host`. Neither host mode follows an address change while
 the listener is running. After the PC's address changes, restart
 with the new address and the same protected identity/state directory. On Android,
 Find can locate it without manually editing the saved address. The existing
-manual **Change Windows address** action and QR/paste flow remain available.
+manual **Change computer address** action and QR/paste flow remain available.
 
 ## Scope and network requirements
 
@@ -71,7 +71,7 @@ TLS or authorization optional.
 Android accepts exactly these TXT fields and supported versions. It rejects null
 or oversized values, malformed keys, noncanonical/private IPv4 violations and
 invalid ports. Names are not trusted labels. Results show a public key prefix
-and address; a saved-key match is explicitly called a **candidate** until TLS
+and address; a saved-key match (**Saved computer**) is only a hint until TLS
 succeeds. Duplicate endpoints are collapsed. The saved host key and client key
 are reused unchanged; an advertised key is never installed as trust. A forged
 matching hint can cause a failed connection attempt, but cannot authorize a

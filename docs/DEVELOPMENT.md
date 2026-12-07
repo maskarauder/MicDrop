@@ -95,7 +95,7 @@ ID in the same console. Scanning works offline; camera permission is optional fo
 manual entry. Maximize the console to keep the QR and its border visible.
 Later host starts need only `--paired`; Android Reconnect uses its saved identity.
 The paired listener advertises on the interface selected by `--host` by default.
-Android **Find Windows on LAN** can locate a saved host after an address change;
+Android **Find computer on Wi-Fi** can locate a saved host after an address change;
 `--no-discovery` disables advertisements. See [discovery setup and firewall notes](LAN_DISCOVERY.md).
 Use `devices` / `revoke <full-phone-key>` to remove approval. Existing
 `identity init` / `identity status` commands expose public identity information;
@@ -472,7 +472,7 @@ transport order, request deadlines and ICE restart limits. Changes apply to the
 next session. A remote link can use direct LAN only after pinned TLS verification
 of the saved Windows host. Custom setup/recovery windows require an exact host
 capability reply; older hosts retain their watchdog limits. The stream report
-shows requested and effective timing. **Advanced > Allow Windows to change phone
+shows requested and effective timing. **Advanced > Allow computer to change phone
 settings** (off by default, saved at once) lets the Windows desktop app change
 the iPhone's Audio and Advanced preferences for the next connection, switch
 **Audio output** live during playback and non-Bluetooth duplex sessions (and save

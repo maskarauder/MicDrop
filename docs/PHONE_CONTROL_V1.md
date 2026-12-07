@@ -2,7 +2,7 @@
 
 The paired phone remains the authority for its preferences, phone permissions,
 and microphone consent. Windows may display reported settings. Changes require
-the phone's **Allow Windows to change phone settings** option, off by default.
+the phone's **Allow computer to change phone settings** option, off by default.
 Pairing, credentials, permission grants, and beginning microphone capture remain
 phone-local operations. Volume control affects Android's current media/voice
 stream; mute changes apply only within an already authorized microphone session.
@@ -98,7 +98,7 @@ The next status response includes `phone_control_command`:
 ```
 
 Windows refuses an edit before sending it when the snapshot reports the opt-in
-off ("enable ‘Allow Windows to change phone settings’ on the phone first") or
+off ("enable ‘Allow computer to change phone settings’ on the phone first") or
 when the editor's base revision is stale. The phone then validates its local
 opt-in, current revision, all keys, types, ranges,
 choices and current session capabilities before applying any change. It accepts
@@ -144,7 +144,7 @@ also fit within 64 KiB, even when JSON values use escape sequences.
 
 The iPhone client (PR #40) implements this version with the same negotiation,
 snapshot, command validation order, acknowledgments, revision checks and bounds
-(D049). Its opt-in is **Advanced → Allow Windows to change phone settings**, as
+(D049). Its opt-in is **Advanced → Allow computer to change phone settings**, as
 on Android, off by default. It exposes 31 of Android's 33 keys: iOS has no
 public API to set the system volume, so the iPhone omits `live.volume`, and it
 omits Android-only `audio.le_stereo`. Windows can unmute the iPhone microphone

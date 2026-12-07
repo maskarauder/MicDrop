@@ -168,7 +168,7 @@ can add substantial delay outside MicDrop's network path.
 - Check that microphone mute and Stop silence the receiving app. Try the
   built-in phone microphone before a Bluetooth headset microphone.
 - Try desktop phone settings only after enabling the phone's
-  **Advanced → Allow Windows to change phone settings**. This is off by default.
+  **Advanced → Allow computer to change phone settings**. This is off by default.
   Settings marked for the next connection require Stop/Connect. On iPhone, iOS
   does not expose remote system-volume control or LE Audio microphone input, and
   wired device selections without persistent OS identifiers are not saved across
