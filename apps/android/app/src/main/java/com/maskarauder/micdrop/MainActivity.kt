@@ -87,6 +87,7 @@ open class MainActivity : ComponentActivity() {
     private lateinit var pauseButton: Button
     private lateinit var connectButton: Button
     private lateinit var scanButton: Button
+    private var scanButtonEmphasized: Boolean? = null
     private lateinit var scanStatusView: TextView
     private lateinit var discoveryButton: Button
     private lateinit var discoveryStatusView: TextView
@@ -665,25 +666,31 @@ open class MainActivity : ComponentActivity() {
         setOnClickListener { action() }
     }
     private fun stylePrimaryButton(view: Button) {
-        view.background = getDrawable(R.drawable.button_primary_bg)
+        view.background = getDrawable(R.drawable.button_primary_bg)?.mutate()
         view.backgroundTintList = null
         view.setTextColor(getColorStateList(R.color.button_primary_text))
         view.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         view.stateListAnimator = null
+        view.refreshDrawableState()
+        view.jumpDrawablesToCurrentState()
     }
     private fun styleTonalButton(view: Button) {
-        view.background = getDrawable(R.drawable.button_tonal_bg)
+        view.background = getDrawable(R.drawable.button_tonal_bg)?.mutate()
         view.backgroundTintList = null
         view.setTextColor(getColorStateList(R.color.button_tonal_text))
         view.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         view.stateListAnimator = null
+        view.refreshDrawableState()
+        view.jumpDrawablesToCurrentState()
     }
     private fun styleDestructiveButton(view: Button) {
-        view.background = getDrawable(R.drawable.button_destructive_bg)
+        view.background = getDrawable(R.drawable.button_destructive_bg)?.mutate()
         view.backgroundTintList = null
         view.setTextColor(getColorStateList(R.color.button_destructive_text))
         view.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         view.stateListAnimator = null
+        view.refreshDrawableState()
+        view.jumpDrawablesToCurrentState()
     }
     private fun applyButtonIcon(view: Button, iconRes: Int, tintColor: Int) {
         val icon = getDrawable(iconRes)?.mutate() ?: return
@@ -1765,7 +1772,10 @@ open class MainActivity : ComponentActivity() {
             }
             scanButton.isEnabled = idle
             val emphasizeScan = shouldEmphasizeScanAction(savedState.available, entered)
-            if (emphasizeScan) stylePrimaryButton(scanButton) else styleTonalButton(scanButton)
+            if (scanButtonEmphasized != emphasizeScan) {
+                scanButtonEmphasized = emphasizeScan
+                if (emphasizeScan) stylePrimaryButton(scanButton) else styleTonalButton(scanButton)
+            }
             applyButtonIcon(
                 scanButton,
                 R.drawable.ic_qr_code,
