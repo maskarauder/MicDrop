@@ -117,10 +117,10 @@ public struct PairingClient: Sendable {
     public static let retryableStatuses: Set<Int> = [429, 503]
 
     /// Retryable-error progress text (`PairingClient.kt:118`).
-    public static let retryText = "Waiting for Windows. Pairing will retry within the approval window."
+    public static let retryText = "Waiting for your computer. Pairing will retry within the approval window."
     /// Retry progress while iOS Local Network access may be blocked.
     public static let localNetworkRetryText =
-        "Waiting for Windows. Allow Local Network access for MicDrop if iOS asks. Pairing will retry within the approval window."
+        "Waiting for your computer. Allow Local Network access for MicDrop if iOS asks. Pairing will retry within the approval window."
 
     /// No-op lease (default when the caller does not need background time).
     public static let noLease: IterationLease = { return {} }
@@ -479,7 +479,7 @@ public struct PairingClient: Sendable {
 
     /// Pending progress text (`PairingClient.kt:109`).
     public static func pendingText(_ id: String) -> String {
-        "Waiting for Windows approval.\nRequest ID: \(id)\nIn the Windows app, open Phones, check that this request ID matches, then select Approve."
+        "Waiting for approval on your computer.\nRequest ID: \(id)\nIn the desktop app, open Phones, check that this request ID matches, then select Approve."
     }
 
     /// `localNetworkRetryText` after a Local Network denial, else `retryText`.

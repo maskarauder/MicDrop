@@ -27,7 +27,17 @@ struct MainView: View {
     @SceneStorage("section.microphone") private var microphoneExpanded = false
     @SceneStorage("section.advanced") private var advancedExpanded = false
     @SceneStorage("section.diagnostics") private var diagnosticsExpanded = false
+    @State private var userToggledConnection = false
+    @State private var autoCollapsedConnection = false
     @FocusState private var invitationFocused: Bool
+
+    private var isScreenshotMode: Bool {
+        #if DEBUG
+            return screenshotEnvironment != nil
+        #else
+            return false
+        #endif
+    }
 
     #if DEBUG
         init(model: MainViewModel, screenshotEnvironment: ScreenshotEnvironment? = nil) {
@@ -52,7 +62,8 @@ struct MainView: View {
                     VStack(spacing: 12) {
                         SettingsSectionView(
                             .connection, summary: model.render.connectionSummary,
-                            expanded: $connectionExpanded
+                            expanded: $connectionExpanded,
+                            onUserToggle: { _ in userToggledConnection = true }
                         ) {
                             ConnectionSectionView(model: model, invitationFocused: $invitationFocused)
                         }
@@ -167,6 +178,16 @@ struct MainView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.scenePhaseChanged(phase)
         }
+        .onChange(of: model.render.savedWorking, initial: true) { _, working in
+            guard !isScreenshotMode, !autoCollapsedConnection, !working else { return }
+            autoCollapsedConnection = true
+            if SettingsSectionID.shouldAutoCollapseConnection(
+                savedPaired: model.render.savedPaired,
+                userToggled: userToggledConnection
+            ) {
+                connectionExpanded = false
+            }
+        }
         // Media output list; iOS replaces Android's "Device missing?" button with a message that points to the picker
         // row (D042).
         .confirmationDialog(
@@ -272,15 +293,29 @@ struct MainView: View {
     }
 }
 
-/// Title (accent, `MainActivity.kt:295-300`) and subtitle.
+/// Brand badge + title (accent) and subtitle.
 struct HeaderView: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(Strings.appName)
-                .font(Theme.titleFont)
-                .foregroundStyle(Theme.accent)
-                .accessibilityAddTraits(.isHeader)
-            // `help(R.string.subtitle)` with its padding replaced by 0/0/0/12 (`MainActivity.kt:301`).
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Theme.surface)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(Theme.surfaceBorder, lineWidth: 1)
+                        )
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                }
+                .frame(width: 36, height: 36)
+                .accessibilityHidden(true)
+                Text(Strings.appName)
+                    .font(Theme.titleFont)
+                    .foregroundStyle(Theme.accent)
+                    .accessibilityAddTraits(.isHeader)
+            }
             HelpText(Strings.subtitle, padded: false)
                 .padding(.bottom, 12)
         }

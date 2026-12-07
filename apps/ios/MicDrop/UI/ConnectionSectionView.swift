@@ -9,6 +9,7 @@ import SwiftUI
 struct ConnectionSectionView: View {
     let model: MainViewModel
     var invitationFocused: FocusState<Bool>.Binding
+    @Environment(\.openURL) private var openURL
 
     init(model: MainViewModel, invitationFocused: FocusState<Bool>.Binding) {
         self.model = model
@@ -23,55 +24,50 @@ struct ConnectionSectionView: View {
                 HelpText(render.savedMessage)
                     .textSelection(.enabled)
             }
-            // 2. Connection help.
-            HelpText(Strings.connectionHelp)
-            // 3. Invitation field: never persisted, at most 4096 characters, no suggestions/autofill. Hint
-            // `textSecondary`, or `textDisabled` while disabled (`setHintTextColor`, `MainActivity.kt:358-359`).
-            TextField(
-                Strings.invitationHint, text: invitationBinding,
-                prompt: Text(Strings.invitationHint)
-                    .foregroundStyle(render.invitationEnabled ? Theme.textSecondary : Theme.textDisabled),
-                axis: .vertical
-            )
-            .lineLimit(1...3)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .keyboardType(.asciiCapable)
-            .textContentType(nil)
-            .privacySensitive()
-            .submitLabel(.done)
-            .focused(invitationFocused)
-            .foregroundStyle(render.invitationEnabled ? Theme.textPrimary : Theme.textDisabled)
-            .padding(10)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(
-                        model.invitationPrompt.isEmpty ? Theme.surfaceBorder : Theme.statusAttention,
-                        lineWidth: 1)
-            )
-            .disabled(!render.invitationEnabled)
-            if !model.invitationPrompt.isEmpty {
-                HelpText(model.invitationPrompt, padded: false, color: Theme.statusAttention)
-            }
-            // 4-5. Scan pairing QR and its status (+ Settings link after a camera denial).
+            // 2. Concise setup instructions + tappable link to the free desktop companion app.
+            HelpText(Strings.connectionHelp, padded: false)
             Button {
-                model.scanTapped()
+                if let url = URL(string: Strings.desktopAppURLString) {
+                    openURL(url)
+                }
             } label: {
-                WideButtonLabel(Strings.scanPairing)
+                Text(Strings.desktopAppLink)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.accent)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(SurfaceButtonStyle())
-            .disabled(!render.scanEnabled)
+            .buttonStyle(.plain)
+            .frame(minHeight: Theme.minimumTouchTarget, alignment: .leading)
+            // 3. Scan pairing QR: primary gold CTA when unpaired, tonal once paired or a link is entered.
+            if render.emphasizeScanAction {
+                Button {
+                    model.scanTapped()
+                } label: {
+                    WideButtonLabel(Strings.scanPairing, systemImage: "qrcode.viewfinder")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(!render.scanEnabled)
+            } else {
+                Button {
+                    model.scanTapped()
+                } label: {
+                    WideButtonLabel(Strings.scanPairing, systemImage: "qrcode.viewfinder")
+                }
+                .buttonStyle(SurfaceButtonStyle())
+                .disabled(!render.scanEnabled)
+            }
             if !model.scanStatus.isEmpty {
                 HelpText(model.scanStatus)
             }
             if model.scanSettingsVisible {
                 SettingsLinkButton { model.openSettingsTapped() }
             }
-            // 6-8. LAN discovery: button, status (+ Settings link while Local Network is blocked), rows.
+            // 4. Local network discovery: button, status (+ Settings link while Local Network is blocked), rows.
             Button {
                 model.findTapped()
             } label: {
-                WideButtonLabel(render.discoveryButtonLabel)
+                WideButtonLabel(render.discoveryButtonLabel, systemImage: "wifi")
             }
             .buttonStyle(SurfaceButtonStyle())
             .disabled(!render.discoveryEnabled)
@@ -90,17 +86,48 @@ struct ConnectionSectionView: View {
                 .buttonStyle(SurfaceButtonStyle())
                 .disabled(!row.enabled)
             }
-            // 9. Cancel pairing (only while pairing).
+            // 5. Manual invitation field: never persisted, at most 4096 characters, no suggestions/autofill.
+            TextField(
+                Strings.invitationHint, text: invitationBinding,
+                prompt: Text(Strings.invitationHint)
+                    .foregroundStyle(render.invitationEnabled ? Theme.textSecondary : Theme.textDisabled),
+                axis: .vertical
+            )
+            .lineLimit(1...3)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .keyboardType(.asciiCapable)
+            .textContentType(nil)
+            .privacySensitive()
+            .submitLabel(.done)
+            .focused(invitationFocused)
+            .foregroundStyle(render.invitationEnabled ? Theme.textPrimary : Theme.textDisabled)
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: Theme.controlCornerRadius, style: .continuous)
+                    .fill(Theme.inputBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.controlCornerRadius, style: .continuous)
+                    .stroke(
+                        model.invitationPrompt.isEmpty ? Theme.surfaceBorder : Theme.statusAttention,
+                        lineWidth: 1)
+            )
+            .disabled(!render.invitationEnabled)
+            if !model.invitationPrompt.isEmpty {
+                HelpText(model.invitationPrompt, padded: false, color: Theme.statusAttention)
+            }
+            // 6. Cancel pairing (only while pairing).
             if render.cancelPairingVisible {
                 Button {
                     model.cancelPairingTapped()
                 } label: {
                     WideButtonLabel(Strings.cancelPairing)
                 }
-                .buttonStyle(SurfaceButtonStyle())
+                .buttonStyle(DestructiveButtonStyle())
                 .disabled(!render.cancelPairingEnabled)
             }
-            // 10. Change Windows address (only when paired).
+            // 7. Change computer address (only when paired).
             if render.addressVisible {
                 Button {
                     model.changeAddressTapped()
@@ -110,13 +137,13 @@ struct ConnectionSectionView: View {
                 .buttonStyle(SurfaceButtonStyle())
                 .disabled(!render.addressEnabled)
             }
-            // 11. Forget saved connection.
+            // 8. Forget saved connection.
             Button {
                 model.forgetTapped()
             } label: {
                 WideButtonLabel(Strings.forgetConnection)
             }
-            .buttonStyle(SurfaceButtonStyle())
+            .buttonStyle(DestructiveButtonStyle())
             .disabled(!render.forgetEnabled)
         }
     }

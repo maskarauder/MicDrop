@@ -246,7 +246,7 @@ func TestWindowsDesktopControls(t *testing.T) {
 	phoneState.Settings, phoneState.UpdatedAt = phoneSettings, time.Now()
 	emit(Event{Kind: "phone_state", Session: 1, Connection: &phoneState})
 	wait(func() bool {
-		return strings.Contains(textAt(child(idPhoneSettingsStatus)), "Allow Windows") && !themeEnabled(child(idPhoneSettingsApply))
+		return strings.Contains(textAt(child(idPhoneSettingsStatus)), "Allow computer") && !themeEnabled(child(idPhoneSettingsApply))
 	})
 	phoneSettings = phonecontrol.CloneSnapshot(phoneSettings)
 	phoneSettings.Enabled = true

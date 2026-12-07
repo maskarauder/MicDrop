@@ -46,6 +46,9 @@
             XCTAssertEqual(connection.mainViewModel.render.connectLabel, Strings.reconnect)
             XCTAssertTrue(connection.mainViewModel.render.connectEnabled)
             XCTAssertTrue(connection.mainViewModel.render.addressVisible)
+            XCTAssertFalse(connection.mainViewModel.render.emphasizeScanAction)
+            XCTAssertEqual(connection.mainViewModel.render.quickListenLabel, Strings.quickListenOn)
+            XCTAssertEqual(connection.mainViewModel.render.quickMicLabel, Strings.quickMicOn)
             XCTAssertEqual(connection.mainViewModel.render.discoveryRows.count, 1)
             XCTAssertTrue(connection.mainViewModel.render.discoveryRows[0].savedCandidate)
 
@@ -56,7 +59,7 @@
             connected.activateIfNeeded()
             XCTAssertEqual(connected.mainViewModel.render.statusTitle, Strings.statusConnected)
             XCTAssertEqual(connected.mainViewModel.render.statusTone, .connected)
-            XCTAssertTrue(connected.mainViewModel.render.statusText.contains("Windows: 192.168.1.42:8443"))
+            XCTAssertTrue(connected.mainViewModel.render.statusText.contains("Computer: 192.168.1.42:8443"))
             XCTAssertTrue(connected.mainViewModel.render.statusText.contains("Network: Wi-Fi"))
             XCTAssertTrue(connected.mainViewModel.render.outputChecked)
             XCTAssertEqual(connected.mainViewModel.render.volumeLabel, "Media volume · 75%")

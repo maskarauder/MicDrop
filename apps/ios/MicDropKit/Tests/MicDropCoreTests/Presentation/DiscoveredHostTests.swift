@@ -15,15 +15,15 @@ final class DiscoveredHostTests: XCTestCase {
 
     func testRowLabelsDistinguishTheSavedCandidate() throws {
         let saved = try PresentationFixtures.savedLink()
-        XCTAssertEqual(host.rowLabel(saved: saved), "Saved Windows candidate \u{00B7} 192.168.1.20:9844")
-        XCTAssertEqual(host.rowLabel(saved: nil), "Windows \u{00B7} abababababab \u{00B7} 192.168.1.20:9844")
+        XCTAssertEqual(host.rowLabel(saved: saved), "Saved computer \u{00B7} 192.168.1.20:9844")
+        XCTAssertEqual(host.rowLabel(saved: nil), "Computer \u{00B7} abababababab \u{00B7} 192.168.1.20:9844")
         let other = try ConnectionLink.paired(
             host: "10.0.0.20", port: 9845, hostKey: PresentationFixtures.otherPin,
             clientKey: PresentationFixtures.client)
-        XCTAssertEqual(host.rowLabel(saved: other), "Windows \u{00B7} abababababab \u{00B7} 192.168.1.20:9844")
+        XCTAssertEqual(host.rowLabel(saved: other), "Computer \u{00B7} abababababab \u{00B7} 192.168.1.20:9844")
         XCTAssertEqual(
             PresentationFixtures.unknownHost.rowLabel(saved: saved),
-            "Windows \u{00B7} ffffffffffff \u{00B7} 192.168.1.30:9844")
+            "Computer \u{00B7} ffffffffffff \u{00B7} 192.168.1.30:9844")
     }
 
     func testMatchesOnlyTheExactSavedHostKey() throws {
