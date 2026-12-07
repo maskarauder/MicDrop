@@ -57,13 +57,24 @@ class PlayStoreScreenshotsTest {
         shell("settings put global transition_animation_scale 0")
         shell("settings put global animator_duration_scale 0")
         shell("settings put global sysui_demo_allowed 1")
-        shell("am broadcast -a com.android.systemui.demo -e command enter")
-        shell("am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0930")
+        // SystemUI drops demo commands until it has noticed the setting. Sent straight away,
+        // the first ones were sometimes lost and captures showed the real clock.
+        Thread.sleep(1_000)
+        listOf(
+            "enter",
+            "clock -e hhmm 0930",
+            "network -e mobile hide",
+            "network -e wifi hide",
+            "status -e bluetooth hide -e alarm hide -e zen hide -e volume hide",
+            "battery -e level 100 -e plugged false",
+            "notifications -e visible false"
+        ).forEach { shell("am broadcast -a com.android.systemui.demo -e command $it") }
+        // The Wi-Fi icon is drawn reliably only when it appears on its own, after the rest of
+        // the status bar has settled. Shown together with the other commands, it was missing
+        // from most captures on a freshly booted emulator.
+        Thread.sleep(1_000)
         shell("am broadcast -a com.android.systemui.demo -e command network -e wifi show -e level 4 -e fully true")
-        shell("am broadcast -a com.android.systemui.demo -e command network -e mobile hide")
-        shell("am broadcast -a com.android.systemui.demo -e command status -e bluetooth hide -e alarm hide -e zen hide -e volume hide")
-        shell("am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false")
-        shell("am broadcast -a com.android.systemui.demo -e command notifications -e visible false")
+        Thread.sleep(1_000)
 
         val launchIntent = Intent(targetContext, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
