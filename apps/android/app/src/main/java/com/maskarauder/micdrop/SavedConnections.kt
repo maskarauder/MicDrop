@@ -56,12 +56,12 @@ internal class SavedConnections private constructor(context: Context) {
     private fun savedView(text: String): SavedConnectionView {
         val invitation = LanInvitation.parse(text)
         if (invitation.version == 3) return SavedConnectionView(
-            "Paired Windows: ${invitation.remote?.let { "remote via ${URI(it.url).host}" } ?: "${invitation.host}:${invitation.port}"}\nSaved for this phone. Connect uses the audio and microphone options below.",
+            "Paired computer: ${invitation.remote?.let { "remote via ${URI(it.url).host}" } ?: "${invitation.host}:${invitation.port}"}\nSaved for this phone. Ready to connect.",
             available = true, present = true, working = false, paired = true)
         val expiry = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
             .format(Date(invitation.expiresAt * 1000))
-        return SavedConnectionView("Saved Windows: ${invitation.host}:${invitation.port}\n" +
-            if (invitation.expired()) "Link expired. Paste a new Windows link." else "Link expires $expiry. Connect uses the audio options below.",
+        return SavedConnectionView("Saved computer: ${invitation.host}:${invitation.port}\n" +
+            if (invitation.expired()) "Link expired. Paste a new link from the desktop app." else "Link expires $expiry. Ready to connect.",
             available = !invitation.expired(), present = true, working = false)
     }
 
@@ -102,11 +102,11 @@ internal class SavedConnections private constructor(context: Context) {
             } catch (_: FileNotFoundException) {
                 loaded = null
                 if (file.baseFile.exists()) SavedConnectionView("Saved connection could not be read. Tap Forget and connect again.", present = true, working = false, needsForget = true)
-                else SavedConnectionView("No saved connection. Paste a Windows link.",
+                else SavedConnectionView("No saved connection. Scan a QR code or paste a pairing link.",
                     present = try { AndroidIdentity.exists() } catch (_: Exception) { true }, working = false)
             } catch (_: PairingKeyUpgradeRequired) {
                 loaded = null
-                SavedConnectionView("Phone pairing key needs updating. Tap Forget saved connection, then connect with a new Windows pairing invitation.",
+                SavedConnectionView("Phone pairing key needs updating. Tap Forget saved connection, then connect with a new pairing invitation from the desktop app.",
                     present = true, working = false, needsForget = true)
             } catch (_: Exception) {
                 loaded = null
@@ -187,7 +187,7 @@ internal class SavedConnections private constructor(context: Context) {
         val previous = link
         val operation = ++revision
         val attempt = PairingAttempt(); pairingAttempt = attempt
-        publish(view.copy(message = "Connecting securely to Windows for pairing…", working = true, pairing = true,
+        publish(view.copy(message = "Connecting securely to your computer for pairing…", working = true, pairing = true,
             pairingFailureId = 0, pairingSuccessId = 0))
         worker.execute {
             var record: String? = null

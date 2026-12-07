@@ -50,7 +50,7 @@ struct ConnectionPolicyView: View {
                     Text("Connection order")
                 } footer: {
                     Text(
-                        "Applies to your next connection. Direct LAN is used only after verifying the saved Windows host."
+                        "Applies to your next connection. Direct LAN is used only after verifying your saved computer."
                     )
                 }
                 ForEach(ConnectionPreferences.Timeout.Group.allCases, id: \.self) { group in
@@ -147,9 +147,9 @@ struct ConnectionPolicyView: View {
     /// instead of Android (the host's missing-heartbeat limit is the confirmed recovery window plus 5 s,
     /// `internal/session/recovery.go:30-31`), then the legacy-host rule (`ConnectionPreferences.legacy`).
     private static let recoveryFooter: String =
-        "Windows must also be updated to extend its deadlines. Its missing-heartbeat limit follows the recovery "
+        "The desktop app must also be updated to extend its deadlines. Its missing-heartbeat limit follows the recovery "
         + "window plus 5 seconds. A longer window waits for connectivity; iOS still chooses when to leave Wi-Fi. "
-        + "Custom recovery and setup windows apply only after Windows confirms them; older hosts keep their "
+        + "Custom recovery and setup windows apply only after your computer confirms them; older hosts keep their "
         + "existing limits."
 
     private static let bluetoothRecoveryBounds: String =
@@ -169,7 +169,7 @@ struct ConnectionPolicyView: View {
         + "No microphone audio is sent while muted. The microphone indicator may stay on and battery use may "
         + "increase. Turning this off may allow iOS to suspend the session.\n\n"
         + "Applies immediately after Save, including to a running session the next time MicDrop goes to the "
-        + "background. It never starts a session or replaces microphone permission. Changes made from Windows "
+        + "background. It never starts a session or replaces microphone permission. Changes made from your computer "
         + "apply at your next connection."
 
     private var orderOptions: some View {

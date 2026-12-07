@@ -177,13 +177,13 @@ class PlaybackService : MediaLibraryService() {
             PausedPlayback.clear(this)
             link = text.trim(); fast = fastRecovery
             outputEnabled = enabledOutput
-            sessionState.setDestination(id, "Windows: ${invitation.host}:${invitation.port}")
+            sessionState.setDestination(id, "Computer: ${invitation.host}:${invitation.port}")
             pending = PendingConnection(id, text, fastRecovery, baseline, keepFocus, reconnect, resume)
             handler.removeCallbacks(startTimeout); handler.postDelayed(startTimeout, 10000)
             publish()
             triggerNotificationUpdate()
         } catch (_: Exception) {
-            finish(id, "The Windows connection is unavailable or expired. Paste its current link.", true)
+            finish(id, "The connection link is unavailable or expired. Paste a current link from the desktop app.", true)
         }
     }
 
@@ -272,7 +272,7 @@ class PlaybackService : MediaLibraryService() {
                 } })
             publish(); receiver?.start()
         } catch (_: Exception) {
-            finish(id, "Playback could not start. Open MicDrop and check the Windows link.", true)
+            finish(id, "Playback could not start. Open MicDrop and check the pairing link.", true)
         }
     }
 
@@ -487,7 +487,7 @@ class PlaybackService : MediaLibraryService() {
         destroyed = true
         if (sessionState.view.busy) sessionState.token?.let { id ->
             receiver?.close(StopReason.SERVICE); sessionState.stopping(id)
-            sessionState.finish(id, "Playback service ended. Use Reconnect after Windows finishes the stream.")
+            sessionState.finish(id, "Playback service ended. Use Reconnect after your computer finishes the stream.")
         }
         receiver = null; pending = null; link = null
         handler.removeCallbacksAndMessages(null)

@@ -111,7 +111,7 @@
                     session: SessionView(
                         phase: .playing,
                         message: "Streaming desktop audio and microphone.",
-                        destination: "Windows: \(Self.hostAddress):\(Self.hostPort)",
+                        destination: "Computer: \(Self.hostAddress):\(Self.hostPort)",
                         outputEnabled: true,
                         outputSelection: OutputSelection(),
                         networkStatus: "Network: Wi-Fi"),

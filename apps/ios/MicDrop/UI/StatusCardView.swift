@@ -3,13 +3,12 @@
 import MicDropCore
 import SwiftUI
 
-/// Status title (colored by status tone, heading), status text (wraps without a line limit, like Android dropped
-/// `maxLines = 5`), the optional output action (`Use iPhone speaker` / `Follow iPhone media output`) and the iOS-only
-/// `Open Settings` link shown after a denied permission or a Local Network block (iOS cannot re-prompt).
+/// Status badge (dot + tone-colored pill), status text, quick Listen/Mic toggle pills, optional output action,
+/// and the iOS-only `Open Settings` link shown after a denied permission or Local Network block.
 struct StatusCardView: View {
     let model: MainViewModel
 
-    @ScaledMetric(relativeTo: .title3) private var titleSize: CGFloat = Theme.statusTitleSize
+    @ScaledMetric(relativeTo: .subheadline) private var titleSize: CGFloat = Theme.statusTitleSize
 
     init(model: MainViewModel) {
         self.model = model
@@ -17,16 +16,52 @@ struct StatusCardView: View {
 
     var body: some View {
         let render = model.render
-        VStack(alignment: .leading, spacing: 6) {
-            Text(render.statusTitle)
-                .font(.system(size: titleSize))
-                .foregroundStyle(Self.titleColor(for: render.statusTone))
-                .accessibilityAddTraits(.isHeader)
-            Text(render.statusText)
-                .font(Theme.statusTextFont)
-                .foregroundStyle(Theme.textPrimary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+        let toneColor = Self.titleColor(for: render.statusTone)
+        let toneBackground = Self.badgeBackground(for: render.statusTone)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(toneColor)
+                    .frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
+                Text(render.statusTitle)
+                    .font(.system(size: titleSize, weight: .semibold))
+                    .foregroundStyle(toneColor)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(toneBackground))
+            .accessibilityAddTraits(.isHeader)
+
+            if !render.statusText.isEmpty {
+                Text(render.statusText)
+                    .font(Theme.statusTextFont)
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack(spacing: 10) {
+                QuickTogglePill(
+                    title: render.quickListenLabel,
+                    systemImage: render.outputChecked ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                    active: render.quickListenActive,
+                    enabled: render.outputToggleEnabled,
+                    accessibilityValue: render.outputStateText
+                ) {
+                    model.changeOutput(!render.outputChecked)
+                }
+                QuickTogglePill(
+                    title: render.quickMicLabel,
+                    systemImage: render.micChecked ? "mic.fill" : "mic.slash.fill",
+                    active: render.quickMicActive,
+                    enabled: render.micToggleEnabled,
+                    accessibilityValue: render.quickMicLabel
+                ) {
+                    model.changeMicrophone(!render.micChecked)
+                }
+            }
+
             if render.outputActionVisible {
                 Button {
                     model.statusOutputActionTapped()
@@ -35,14 +70,12 @@ struct StatusCardView: View {
                 }
                 .buttonStyle(SurfaceButtonStyle())
                 .disabled(!render.outputActionEnabled)
-                .padding(.top, 4)
             }
             if render.openSettingsVisible {
                 SettingsLinkButton { model.openSettingsTapped() }
             }
         }
-        // Padding 14/12/14/12 (left/top/right/bottom).
-        .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
+        .padding(EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14))
         .frame(maxWidth: .infinity, alignment: .leading)
         .settingsCard()
     }
@@ -53,6 +86,53 @@ struct StatusCardView: View {
         case .connected: return Theme.statusConnected
         case .attention: return Theme.statusAttention
         }
+    }
+
+    private static func badgeBackground(for tone: ControlsRender.StatusTone) -> Color {
+        switch tone {
+        case .ready: return Theme.statusReadyBackground
+        case .connected: return Theme.statusConnectedBackground
+        case .attention: return Theme.statusAttentionBackground
+        }
+    }
+}
+
+/// Interactive pill toggle for Listen and Mic inside the status card.
+private struct QuickTogglePill: View {
+    let title: String
+    let systemImage: String
+    let active: Bool
+    let enabled: Bool
+    let accessibilityValue: String
+    let action: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.controlCornerRadius, style: .continuous)
+        let activeFill = active ? Theme.pillActiveBackground : Theme.pillInactiveBackground
+        let fill = enabled ? activeFill : Theme.controlDisabled
+        let stroke = !enabled ? Theme.controlDisabledBorder : (active ? Theme.accent : Theme.surfaceBorder)
+        let textColor = !enabled ? Theme.textDisabled : (active ? Theme.textPrimary : Theme.textSecondary)
+        let iconColor = !enabled ? Theme.textDisabled : (active ? Theme.accent : Theme.textSecondary)
+
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(iconColor)
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(textColor)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: Theme.minimumTouchTarget)
+            .padding(.horizontal, 10)
+            .background(shape.fill(fill))
+            .overlay(shape.stroke(stroke, lineWidth: 1))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityValue(accessibilityValue)
     }
 }
 
