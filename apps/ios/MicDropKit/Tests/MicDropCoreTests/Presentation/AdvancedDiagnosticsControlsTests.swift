@@ -12,52 +12,52 @@ final class AdvancedDiagnosticsControlsTests: XCTestCase {
         XCTAssertEqual(Strings.advancedHelp, "Connection order and timeouts apply the next time you connect.")
         XCTAssertEqual(
             Strings.diagnosticsHelp,
-            "Copy a report when troubleshooting, or check playback on this iPhone without connecting to Windows.")
+            "Copy a report for troubleshooting, or test audio playback on this iPhone without connecting to a computer.")
         XCTAssertEqual(Strings.connectionSettings, "Connection settings")
         XCTAssertEqual(
             Strings.advancedSummary(recoverySeconds: "30"),
-            "Recovery window: 30 s \u{00B7} Connection and host controls")
+            "Recovery window: 30 s \u{00B7} Connection and computer controls")
         XCTAssertEqual(
             Strings.diagnosticsSummary(versionName: "0.1.0-dev"), "MicDrop 0.1.0-dev \u{00B7} Reports and notices")
         XCTAssertEqual(Strings.statusProbeRunning, "Tap Play click in Diagnostics. Stop ends the test.")
         XCTAssertEqual(Strings.stop, "Stop")
     }
 
-    /// reworded pairing guidance (`strings.xml:55`, `:80`, `:83`, `:87`), keeping the iOS Cancel.
-    func testThePairingGuidanceNamesTheWindowsApp() {
+    /// Platform-neutral pairing guidance across Windows, macOS, and Linux desktop apps.
+    func testThePairingGuidanceNamesTheDesktopApp() {
         XCTAssertEqual(
             Strings.connectionHelp,
-            "In the Windows app, open Phones \u{2192} Pair a phone. Scan its QR code or paste the link, tap Connect, "
-                + "then approve the request in Windows. Keep MicDrop open to connect after approval. If you leave "
-                + "the app, tap Reconnect when you return. Need the desktop app? Get it at maskarauder.com/micdrop.")
-        XCTAssertEqual(Strings.invitationRequired, "Paste a Windows link or scan a pairing QR.")
+            "In the MicDrop desktop app, open Phones \u{2192} Pair a phone. Scan the QR code or paste the link, "
+                + "tap Connect, then approve on your computer.")
+        XCTAssertEqual(Strings.desktopAppLink, "Need the free desktop app? maskarauder.com/micdrop")
+        XCTAssertEqual(Strings.invitationRequired, "Scan a pairing QR code or paste a link first.")
         XCTAssertEqual(
             Strings.discoveryPairFirst,
-            "In the Windows app, open Phones \u{2192} Pair a phone. Scan its QR code or paste the link, then tap "
-                + "Connect and approve the matching request in Windows. Finding a computer on your network does "
-                + "not pair it automatically.")
+            "In the MicDrop desktop app, open Phones \u{2192} Pair a phone. Scan its QR code or paste the link, then "
+                + "tap Connect and approve the request on your computer. Finding a computer on Wi-Fi does not pair "
+                + "it automatically.")
         XCTAssertEqual(
-            Strings.scanPrompt, "Scan the entire pairing QR in the Windows app. Cancel returns to manual entry.")
+            Strings.scanPrompt, "Scan the pairing QR code in the MicDrop desktop app. Cancel returns to manual entry.")
         XCTAssertEqual(
-            Strings.scanExpired, "That pairing QR expired. Select Pair a phone in Windows and scan the new code.")
+            Strings.scanExpired, "That pairing QR expired. Open Phones \u{2192} Pair a phone in the desktop app for a new code.")
         XCTAssertEqual(
             Strings.pairingInvitationExpired,
-            "That pairing invitation expired. In the Windows app, open Phones \u{2192} Pair a phone for a new one.")
+            "That pairing invitation expired. In the desktop app, open Phones \u{2192} Pair a phone for a new one.")
         XCTAssertEqual(
             PairingClient.pendingText("0123456789ab"),
-            "Waiting for Windows approval.\nRequest ID: 0123456789ab\n"
-                + "In the Windows app, open Phones, check that this request ID matches, then select Approve.")
+            "Waiting for approval on your computer.\nRequest ID: 0123456789ab\n"
+                + "In the desktop app, open Phones, check that this request ID matches, then select Approve.")
         XCTAssertEqual(
             PairingFailureText.cancelled,
-            "Pairing cancelled. If Windows already approved this phone, remove it in the Windows app under Phones \u{2192} Remove selected phone."
+            "Pairing cancelled. If your computer already approved this phone, remove it in the desktop app under Phones \u{2192} Remove selected phone."
         )
         XCTAssertEqual(
             PairingFailureText.windowEnded,
-            "Pairing window ended, was rejected, or another phone is pending. In the Windows app, open Phones \u{2192} Pair a phone for a new invitation."
+            "Pairing ended, was rejected, or another phone is pending. In the desktop app, open Phones \u{2192} Pair a phone for a new invitation."
         )
         XCTAssertEqual(
             PairingFailureText.notSavedSuffix,
-            "Pairing was not saved. Windows may already have approved the phone; retry the same invitation while it is valid, or select Pair a phone in Windows for a new one."
+            "Pairing was not saved. Your computer may already have approved this phone; retry the same invitation while it is valid, or select Pair a phone in the desktop app for a new one."
         )
         XCTAssertEqual(PairingFailureText.expiredInvitation, Strings.pairingInvitationExpired)
         for text in [
@@ -80,7 +80,7 @@ final class AdvancedDiagnosticsControlsTests: XCTestCase {
         for (milliseconds, seconds) in cases {
             let render = PresentationFixtures.derive { $0.recoveryWindowMs = milliseconds }
             XCTAssertEqual(
-                render.advancedSummary, "Recovery window: \(seconds) s \u{00B7} Connection and host controls",
+                render.advancedSummary, "Recovery window: \(seconds) s \u{00B7} Connection and computer controls",
                 "\(milliseconds) ms")
             XCTAssertEqual(
                 render.advancedSummary,
@@ -103,7 +103,7 @@ final class AdvancedDiagnosticsControlsTests: XCTestCase {
         XCTAssertEqual(input.recoveryWindowMs, 30_000)
         XCTAssertEqual(input.recoveryWindowMs, ConnectionPreferences()[.recovery])
         let render = ControlsDeriver.derive(input)
-        XCTAssertEqual(render.advancedSummary, "Recovery window: 30 s \u{00B7} Connection and host controls")
+        XCTAssertEqual(render.advancedSummary, "Recovery window: 30 s \u{00B7} Connection and computer controls")
         XCTAssertEqual(render.diagnosticsSummary, "MicDrop 0.1.0-dev \u{00B7} Reports and notices")
         XCTAssertEqual(render.buildLabel, "Build local")
     }
@@ -169,15 +169,21 @@ final class AdvancedDiagnosticsControlsTests: XCTestCase {
         let emptyIdle = PresentationFixtures.derive()
         XCTAssertTrue(emptyIdle.idle)
         XCTAssertFalse(emptyIdle.connectEnabled)
+        XCTAssertTrue(emptyIdle.emphasizeScanAction)
         XCTAssertEqual(emptyIdle.connectLabel, Strings.connect)
+        XCTAssertEqual(emptyIdle.statusText, Strings.statusNotPaired)
 
         let withInvitation = PresentationFixtures.derive { $0.entered = "micdrop://pair/v1/example" }
         XCTAssertTrue(withInvitation.connectEnabled)
+        XCTAssertFalse(withInvitation.emphasizeScanAction)
         XCTAssertEqual(withInvitation.connectLabel, Strings.connect)
 
         let withSaved = PresentationFixtures.derive { $0.saved = PresentationFixtures.pairedSaved }
         XCTAssertTrue(withSaved.connectEnabled)
+        XCTAssertFalse(withSaved.emphasizeScanAction)
+        XCTAssertTrue(withSaved.savedPaired)
         XCTAssertEqual(withSaved.connectLabel, Strings.reconnect)
+        XCTAssertEqual(withSaved.statusText, "Paired computer: 192.168.1.20:9844")
 
         let resumable = PresentationFixtures.derive { input in
             input.mic = PresentationFixtures.mic(.paused, mode: .duplex)

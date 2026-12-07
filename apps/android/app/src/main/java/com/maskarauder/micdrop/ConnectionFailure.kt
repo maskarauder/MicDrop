@@ -11,13 +11,13 @@ import javax.net.ssl.SSLException
 
 internal enum class ConnectionStage(val label: String) {
     WAITING("Waiting for the previous session to stop"),
-    PAIRING("Connecting securely to Windows"),
+    PAIRING("Connecting securely to computer"),
     AUDIO("Initializing Android audio"),
     CODEC("Selecting Opus"),
-    OFFER("Applying the Windows offer"),
+    OFFER("Applying the computer offer"),
     ANSWER("Creating the stereo answer"),
     ROUTES("Gathering local network routes"),
-    SUBMITTING("Sending the answer to Windows"),
+    SUBMITTING("Sending the answer to computer"),
     PLAYBACK("Receiving audio"),
     INPUT_ROUTE("Selecting microphone input"),
     MICROPHONE("Sending phone microphone")
@@ -63,15 +63,15 @@ internal object ConnectionFailure {
                 causes.filterIsInstance<MicrophoneRouteException>().first().problem.detail
             stage == ConnectionStage.INPUT_ROUTE -> "MICROPHONE_ROUTE" to MicrophoneRouteProblem.UNVERIFIED.detail
             causes.any { it is PairingKeyUpgradeRequired } || tls?.problem == TlsProblem.KEY_UPDATE -> "PAIRING_KEY_UPDATE" to
-                "This phone identity was created by an older build without TLS signing support. Tap Forget saved connection, then paste a new Windows pairing invitation and tap Connect."
+                "This phone identity was created by an older build without TLS signing support. Tap Forget saved connection, then paste a new pairing invitation from the desktop app and tap Connect."
             http != null -> "HTTP_${http.status}" to when (http.status) {
-                401 -> "The connection link was rejected. Paste a new invitation from the running Windows host."
-                403 -> "This phone is not approved on Windows, or its pairing was revoked. In the Windows app, open Phones → Pair a phone and pair again."
-                409, 410 -> "The session or link has ended. Use $reconnectAction if the link is still valid; otherwise restart Windows and paste its new link."
-                423 -> "Windows already has an active session or is finishing one. Stop it or wait for its timeout, then tap $reconnectAction. It can take up to 45 seconds after interrupted setup."
-                400 -> "Windows rejected a connection request. Copy the session report and check that both apps are up to date."
-                429, 503 -> "Windows is busy. Wait briefly, then try connecting again."
-                else -> "Windows could not complete this request. Check the Windows console, then try $reconnectAction."
+                401 -> "The connection link was rejected. Paste a new invitation from the running desktop app."
+                403 -> "This phone is not approved on your computer, or its pairing was revoked. In the desktop app, open Phones → Pair a phone and pair again."
+                409, 410 -> "The session or link has ended. Use $reconnectAction if the link is still valid; otherwise reopen the desktop app and paste a new link."
+                423 -> "Your computer already has an active session or is finishing one. Stop it or wait for its timeout, then tap $reconnectAction. It can take up to 45 seconds after interrupted setup."
+                400 -> "Your computer rejected a connection request. Copy the session report and check that both apps are up to date."
+                429, 503 -> "Your computer is busy. Wait briefly, then try connecting again."
+                else -> "Your computer could not complete this request. Check the desktop app, then try $reconnectAction."
             }
             causes.any { it is CertificateExpiredException || it is CertificateNotYetValidException } || tls?.problem == TlsProblem.CERTIFICATE_TIME ->
                 "CERTIFICATE_TIME" to "A secure connection certificate is outside its validity period. Check device clocks and the server certificate, then try connecting again."
@@ -82,16 +82,16 @@ internal object ConnectionFailure {
             causes.any { it is SignalingStreamEnded } ->
                 "NETWORK_IO" to "The secure signaling connection was interrupted. Check network access and try reconnecting."
             causes.any { it is ConnectException || it is NoRouteToHostException } ->
-                "HOST_UNREACHABLE" to "Cannot reach Windows. Check the displayed IP, the running host, Wi-Fi, and the Windows private-network firewall rule."
+                "HOST_UNREACHABLE" to "Cannot reach your computer. Check the displayed IP, the running desktop app, Wi-Fi, and your firewall rules."
             causes.any { it is SocketTimeoutException || it is TimeoutException } ->
                 "TIMEOUT" to if (stage == ConnectionStage.PAIRING)
-                    "Windows did not respond in time. Check its IP, Wi-Fi/client isolation, and firewall, then try connecting again."
-                else "This connection stage timed out. Check the Windows console and try connecting again."
+                    "Your computer did not respond in time. Check its IP, Wi-Fi/client isolation, and firewall, then try connecting again."
+                else "This connection stage timed out. Check the desktop app and try connecting again."
             causes.any { it is LinkageError } ->
                 "NATIVE_LOAD" to "The native audio library could not load. Reinstall the latest Android arm64 APK."
             causes.any { it is IOException } ->
-                "NETWORK_IO" to "The network connection stopped. Check the Windows host and network access, then try connecting again."
-            else -> "SETUP_FAILED" to "Audio connection setup failed. Report this stage and code, and the Windows console result, without the invitation."
+                "NETWORK_IO" to "The network connection stopped. Check the desktop app and network access, then try connecting again."
+            else -> "SETUP_FAILED" to "Audio connection setup failed. Report this stage and code, and the desktop app status, without the invitation."
         }
         val label = if (causes.any { it is SignalingRoutesUnavailable }) "Connection control"
             else if (tls != null || causes.any { it is SSLException || it is SignalingStreamEnded }) "Secure signaling" else stage.label

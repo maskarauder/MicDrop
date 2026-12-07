@@ -35,6 +35,7 @@ struct AdvancedSectionView: View {
             .id(model.phoneControlOptIn.saveAttempt)
             .frame(minHeight: Theme.minimumTouchTarget)
             HelpText(Strings.allowWindowsSettingsHelp)
+            LearnMoreLink(title: Strings.allowWindowsSettings, detail: Strings.allowWindowsSettingsDetails)
             if model.phoneControlOptIn.saveFailed {
                 HelpText(Strings.allowWindowsSettingsSaveFailed)
             }

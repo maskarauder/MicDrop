@@ -17,7 +17,7 @@ public enum ConnectionFailure {
     // MARK: Detail texts
 
     public static let keyUpdateDetail =
-        "This phone identity was created by an older build without TLS signing support. Tap Forget saved connection, then paste a new Windows pairing invitation and tap Connect."
+        "This phone identity was created by an older build without TLS signing support. Tap Forget saved connection, then paste a new pairing invitation from the desktop app and tap Connect."
     public static let certificateTimeDetail =
         "A secure connection certificate is outside its validity period. Check device clocks and the server certificate, then try connecting again."
     public static let tlsIdentityDetail =
@@ -30,40 +30,40 @@ public enum ConnectionFailure {
     public static let localNetworkDetail =
         "Allow Local Network access for MicDrop in Settings > Privacy & Security > Local Network, then try again."
     public static let hostUnreachableDetail =
-        "Cannot reach Windows. Check the displayed IP, the running host, Wi-Fi, and the Windows private-network firewall rule."
+        "Cannot reach your computer. Check the displayed IP, the running desktop app, Wi-Fi, and your firewall rules."
     public static let pairingTimeoutDetail =
-        "Windows did not respond in time. Check its IP, Wi-Fi/client isolation, and firewall, then try connecting again."
+        "Your computer did not respond in time. Check its IP, Wi-Fi/client isolation, and firewall, then try connecting again."
     public static let stageTimeoutDetail =
-        "This connection stage timed out. Check the Windows console and try connecting again."
+        "This connection stage timed out. Check the desktop app and try connecting again."
     /// Unreachable on iOS (WebRTC is linked); kept for completeness.
     public static let nativeLoadDetail = "The native audio library could not load. Reinstall the latest MicDrop build."
     public static let networkIODetail =
-        "The network connection stopped. Check the Windows host and network access, then try connecting again."
+        "The network connection stopped. Check the desktop app and network access, then try connecting again."
     public static let setupFailedDetail =
-        "Audio connection setup failed. Report this stage and code, and the Windows console result, without the invitation."
+        "Audio connection setup failed. Report this stage and code, and the desktop app status, without the invitation."
 
     /// HTTP detail texts (`:68-74`), verbatim; 400 is main's platform-neutral text (`:72`), which retires the
     /// adaptation for session, pairing and registration alike.
     public static func httpDetail(status: Int, action: String) -> String {
         switch status {
         case 401:
-            return "The connection link was rejected. Paste a new invitation from the running Windows host."
+            return "The connection link was rejected. Paste a new invitation from the running desktop app."
         case 403:
             return
-                "This phone is not approved on Windows, or its pairing was revoked. In the Windows app, open Phones → Pair a phone and pair again."
+                "This phone is not approved on your computer, or its pairing was revoked. In the desktop app, open Phones → Pair a phone and pair again."
         case 409, 410:
             return
-                "The session or link has ended. Use \(action) if the link is still valid; otherwise restart Windows and paste its new link."
+                "The session or link has ended. Use \(action) if the link is still valid; otherwise reopen the desktop app and paste a new link."
         case 423:
             return
-                "Windows already has an active session or is finishing one. Stop it or wait for its timeout, then tap \(action). It can take up to 45 seconds after interrupted setup."
+                "Your computer already has an active session or is finishing one. Stop it or wait for its timeout, then tap \(action). It can take up to 45 seconds after interrupted setup."
         case 400:
             return
-                "Windows rejected a connection request. Copy the session report and check that both apps are up to date."
+                "Your computer rejected a connection request. Copy the session report and check that both apps are up to date."
         case 429, 503:
-            return "Windows is busy. Wait briefly, then try connecting again."
+            return "Your computer is busy. Wait briefly, then try connecting again."
         default:
-            return "Windows could not complete this request. Check the Windows console, then try \(action)."
+            return "Your computer could not complete this request. Check the desktop app, then try \(action)."
         }
     }
 

@@ -61,7 +61,7 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     fun begin(id: String, destination: String): Boolean {
         if (view.active) return false
         resumeOnFocus = false; focusReturned = false; playAfterPause = false
-        token = id; view = SessionView(SessionPhase.CONNECTING, "Connecting securely to Windows…", destination = destination)
+        token = id; view = SessionView(SessionPhase.CONNECTING, "Connecting securely to your computer…", destination = destination)
         return true
     }
     fun update(id: String, phase: SessionPhase? = null, message: String? = null, diagnostics: String? = null,
@@ -83,7 +83,7 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     fun stopping(id: String): Boolean {
         if (token != id || !view.retained || view.phase == SessionPhase.STOPPING) return false
         resumeOnFocus = false; focusReturned = false; playAfterPause = false
-        view = view.copy(phase = SessionPhase.STOPPING, message = "Stopping locally and notifying Windows…")
+        view = view.copy(phase = SessionPhase.STOPPING, message = "Stopping locally and notifying your computer…")
         return true
     }
     fun finish(id: String, message: String, failed: Boolean = false, diagnostics: String? = null): Boolean {

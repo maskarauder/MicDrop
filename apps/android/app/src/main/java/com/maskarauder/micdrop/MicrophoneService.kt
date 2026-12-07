@@ -145,7 +145,7 @@ class MicrophoneService : Service() {
         if (requestedMode.playback && !requestedInput.kind.bluetooth)
             outputSelection = OutputDevices.refresh(this, outputSelection) ?: throw IllegalStateException("Output selection unavailable")
         val id = UUID.randomUUID().toString()
-        check(state.begin(id, "Windows: ${invitation.host}:${invitation.port}"))
+        check(state.begin(id, "Computer: ${invitation.host}:${invitation.port}"))
         mode = requestedMode
         input = requestedInput
         retainedLink = text; resumable = false
@@ -424,11 +424,11 @@ class MicrophoneService : Service() {
         val text = retainedLink ?: return
         try { beginConnection(text, mode, input, muted, !userRequested, resume = SessionResume.resumed(userRequested)) }
         catch (_: Exception) {
-            stop(StopReason.FAILURE, "Duplex could not resume. Check microphone permission and the selected input, then tap Connect again.")
+            stop(StopReason.FAILURE, "Listen & talk could not resume. Check microphone permission and the selected input, then tap Connect again.")
         }
     }
     private val interruptionTimeout = Runnable {
-        stop(StopReason.FOCUS, "Duplex pause ended after 5 minutes. Tap Connect to start again.")
+        stop(StopReason.FOCUS, "Listen & talk pause ended after 5 minutes. Tap Connect to start again.")
     }
     private fun expirePauseIfNeeded(): Boolean {
         if (!pauseWindow.expired(android.os.SystemClock.elapsedRealtime())) return false
@@ -481,8 +481,8 @@ class MicrophoneService : Service() {
         val failed = result.reason == StopReason.FAILURE || switchExpired
         val pausing = state.view.phase == SessionPhase.PAUSING && !failed
         val message = if (switchExpired) "Microphone change timed out. Capture stayed stopped. Tap Connect when ready."
-            else if (pausing) "Duplex paused for phone audio. " +
-            (if (state.resumeOnFocus) "Will resume when focus returns (up to 5 minutes)." else "Tap Resume duplex when ready (within 5 minutes).")
+            else if (pausing) "Listen & talk paused for phone audio. " +
+            (if (state.resumeOnFocus) "Will resume when focus returns (up to 5 minutes)." else "Tap Resume listen & talk when ready (within 5 minutes).")
             else result.message
         if (!state.finish(id, message, failed, end.diagnostics)) return
         receiver = null; changing = false
@@ -536,13 +536,13 @@ class MicrophoneService : Service() {
                 state.view.phase == SessionPhase.STOPPING -> if (mode.playback) "Stopping playback and microphone" else "Stopping microphone return"
                 state.view.phase == SessionPhase.SWITCHING -> "Changing audio device · audio gated"
                 state.view.phase == SessionPhase.ROUTE_RECOVERING -> "Restoring selected headset · ${if (mode.playback) "audio" else "microphone"} paused"
-                state.view.phase == SessionPhase.PAUSING -> "Pausing duplex for phone audio"
-                state.view.phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED) -> "Duplex paused · microphone capture stopped"
+                state.view.phase == SessionPhase.PAUSING -> "Pausing listen & talk for phone audio"
+                state.view.phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED) -> "Listen & talk paused · microphone stopped"
                 changing -> if (mode.playback) "Configuring playback and microphone" else "Configuring microphone return"
                 mode.playback && outputEnabled && outputPause != null -> "Playback paused · " +
                     (if (muted) "microphone muted" else "sending ${input.kind.label}")
-                muted -> if (mode.playback && outputEnabled) "Listening · microphone muted" else "Silenced · microphone capture stopped"
-                else -> if (mode.playback && outputEnabled) "Listening · sending ${input.kind.label}" else "Sending ${input.kind.label} to Windows"
+                muted -> if (mode.playback && outputEnabled) "Listening · microphone muted" else "Silenced · microphone stopped"
+                else -> if (mode.playback && outputEnabled) "Listening · sending ${input.kind.label}" else "Sending ${input.kind.label} to computer"
             }).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_SERVICE)
         if (MicrophoneView(state.view, muted, changing, mode).canSetMuted(!muted)) {
@@ -550,7 +550,7 @@ class MicrophoneService : Service() {
             builder.addAction(Notification.Action.Builder(null, if (muted) "Unmute" else "Mute", action(id, name, if (muted) 204 else 205)).build())
         }
         if (MicrophoneView(state.view, muted, changing, mode).canResume)
-            builder.addAction(Notification.Action.Builder(null, "Resume duplex", action(id, ACTION_RESUME, 207)).build())
+            builder.addAction(Notification.Action.Builder(null, "Resume listen & talk", action(id, ACTION_RESUME, 207)).build())
         if (state.view.active && outputFocusPause == OutputPause.FOCUS_MANUAL)
             builder.addAction(Notification.Action.Builder(null, "Resume audio", action(id, ACTION_RESUME_AUDIO, 208)).build())
         builder.addAction(Notification.Action.Builder(null, "Stop", action(id, ACTION_STOP, 206)).build())

@@ -244,7 +244,7 @@ final class RememberedDeviceControlsTests: XCTestCase {
                 + "Your current MicDrop choice stays saved.")
         XCTAssertEqual(
             Strings.routePickerIdlePinCaption,
-            "Your selected output stays saved. If a connected device is missing from Choose media output, "
+            "Your selected output stays saved. If a connected device is missing from Choose audio output, "
                 + "make it the iPhone output with the system picker, then choose it there.")
         XCTAssertEqual(
             Strings.routePickerPinnedCaption,

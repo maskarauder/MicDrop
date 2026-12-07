@@ -10,7 +10,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.ServiceConnection
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -21,11 +24,15 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -47,8 +54,12 @@ open class MainActivity : ComponentActivity() {
     private lateinit var scrollView: ScrollView
     private lateinit var contentLayout: LinearLayout
     private lateinit var statusCard: LinearLayout
+    private lateinit var statusBadge: LinearLayout
+    private lateinit var statusDot: View
     private lateinit var statusView: TextView
     private lateinit var statusTitle: TextView
+    private lateinit var quickListenButton: Button
+    private lateinit var quickMicButton: Button
     private lateinit var diagnosticsView: TextView
     private lateinit var outputEnabled: CheckBox
     private lateinit var microphoneEnabled: CheckBox
@@ -98,12 +109,22 @@ open class MainActivity : ComponentActivity() {
     private lateinit var savedConnections: SavedConnections
     private var savedState = SavedConnectionView()
     private var receivedSavedView = false
+    private var hasRestoredSectionState = false
+    private var userToggledConnection = false
+    private var autoCollapsedConnection = false
     private val pairingConnect = PairingConnectIntent()
     private val savedObserver: (SavedConnectionView) -> Unit = { state ->
         val newFailure = receivedSavedView && state.pairingFailureId != 0L && state.pairingFailureId != savedState.pairingFailureId
         receivedSavedView = true
         savedState = state
         savedView.text = state.message
+        savedView.visibility = if (state.message.isBlank()) View.GONE else View.VISIBLE
+        if (!autoCollapsedConnection && !state.working) {
+            autoCollapsedConnection = true
+            if (shouldAutoCollapseConnection(state.paired, userToggledConnection, hasRestoredSectionState)) {
+                connectionSection.expand(false)
+            }
+        }
         if (state.available && ::invitationInput.isInitialized) invitationInput.error = null
         updateControls()
         consumeApprovedPairing()
@@ -241,7 +262,7 @@ open class MainActivity : ComponentActivity() {
         }
         override fun onServiceDisconnected(name: ComponentName) {
             playback = null; pendingConnect = false
-            sessionObserver(SessionView(SessionPhase.ENDED, "Playback service disconnected. Wait for Windows to end the session, then use Reconnect."))
+            sessionObserver(SessionView(SessionPhase.ENDED, "Playback service disconnected. Wait for your computer to end the session, then use Reconnect."))
         }
     }
 
@@ -291,6 +312,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun createLayout(savedState: Bundle?) {
+        hasRestoredSectionState = savedState != null
         val spacing = dp(16)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -305,45 +327,111 @@ open class MainActivity : ComponentActivity() {
             }
         }
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { contentLayout = it }
-        content.addView(TextView(this).apply {
-            setText(R.string.title); textSize = 28f
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val brandBadge = ImageView(this).apply {
+            setImageResource(R.drawable.ic_brand_mark)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            background = GradientDrawable().apply {
+                setColor(getColor(R.color.surface))
+                setStroke(dp(1), getColor(R.color.surface_border))
+                cornerRadius = dp(10).toFloat()
+            }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        headerRow.addView(brandBadge, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) })
+        headerRow.addView(TextView(this).apply {
+            setText(R.string.title); textSize = 26f
             setTextColor(getColor(R.color.accent))
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             isAccessibilityHeading = true
         })
-        content.addView(help(R.string.subtitle).apply { setPadding(0, 0, 0, dp(12)) })
+        content.addView(headerRow)
+        content.addView(help(R.string.subtitle).apply { setPadding(0, dp(4), 0, dp(14)) })
+
         val status = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = getDrawable(R.drawable.settings_card)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setPadding(dp(14), dp(14), dp(14), dp(14))
         }.also { statusCard = it }
+        statusDot = View(this).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
         statusTitle = TextView(this).apply {
-            textSize = 18f; setTextColor(getColor(R.color.accent))
+            textSize = 14.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(getColor(R.color.accent))
             isAccessibilityHeading = true
         }
+        statusBadge = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(5), dp(12), dp(5))
+            addView(statusDot, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(7) })
+            addView(statusTitle)
+        }
+        status.addView(statusBadge, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         statusView = TextView(this).apply {
-            textSize = 15f; setTextColor(getColor(R.color.text_primary))
+            textSize = 15f
+            setTextColor(getColor(R.color.text_primary))
+            setPadding(0, dp(10), 0, 0)
         }
-        status.addView(statusTitle); status.addView(statusView)
+        status.addView(statusView)
+        val quickRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(12), 0, 0)
+        }
+        quickListenButton = Button(this).apply {
+            isAllCaps = false; textSize = 13.5f; minHeight = dp(44); minWidth = 0; maxLines = 1
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            stateListAnimator = null
+            setOnClickListener { if (outputEnabled.isEnabled) changeOutput(!outputEnabled.isChecked) }
+        }
+        quickMicButton = Button(this).apply {
+            isAllCaps = false; textSize = 13.5f; minHeight = dp(44); minWidth = 0; maxLines = 1
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            stateListAnimator = null
+            setOnClickListener { if (microphoneEnabled.isEnabled) changeMicrophone(!microphoneEnabled.isChecked) }
+        }
+        quickRow.addView(quickListenButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        quickRow.addView(quickMicButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        status.addView(quickRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         outputActionButton = button(R.string.use_phone_speaker) { changeOutputFromStatus() }.apply {
-            visibility = android.view.View.GONE
+            visibility = View.GONE
         }
-        status.addView(outputActionButton)
+        status.addView(outputActionButton, stackedButtonParams(top = dp(10)))
         content.addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        connectButton = button(R.string.connect) { connectSelected() }.apply {
-            backgroundTintList = getColorStateList(R.color.button_primary)
+
+        val actionBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10), 0, 0)
         }
-        stopButton = button(R.string.stop) { stopPlayback() }
-        actions.addView(connectButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
-        actions.addView(stopButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
-        root.addView(actions)
+        actionBar.addView(View(this).apply {
+            setBackgroundColor(getColor(R.color.surface_border))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { bottomMargin = dp(10) })
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        connectButton = button(R.string.connect) { connectSelected() }.also { stylePrimaryButton(it) }
+        stopButton = button(R.string.stop) { stopPlayback() }.also { styleDestructiveButton(it) }
+        actions.addView(connectButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
+        actions.addView(stopButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
+        actionBar.addView(actions)
         pauseButton = button(R.string.pause) { playback?.pauseFromActivity() }
-        root.addView(pauseButton)
+        actionBar.addView(pauseButton, stackedButtonParams(top = dp(8)))
+        root.addView(actionBar)
 
         val sections = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, 0) }
         connectionSection = SettingsSection(this, getString(R.string.connection_setup),
-            savedState?.getBoolean("section.connection") ?: true, hideSummaryWhenExpanded = true)
+            savedState?.getBoolean("section.connection") ?: true,
+            hideSummaryWhenExpanded = true,
+            onUserToggle = { userToggledConnection = true })
         outputSection = SettingsSection(this, getString(R.string.audio_output),
             savedState?.getBoolean("section.output") ?: false)
         microphoneSection = SettingsSection(this, getString(R.string.microphone),
@@ -354,29 +442,30 @@ open class MainActivity : ComponentActivity() {
             savedState?.getBoolean("section.diagnostics") ?: false)
         for (section in listOf(connectionSection, outputSection, microphoneSection, advancedSection, diagnosticsSection)) sections.addView(section)
 
-        savedView = help()
+        savedView = help().apply { visibility = View.GONE }
+        val desktopAppLink = linkButton(R.string.desktop_app_link) { openDesktopAppPage() }
+        scanButton = button(R.string.scan_pairing) { scanPairing() }
+        scanStatusView = help().apply { visibility = View.GONE }
         discoveryButton = button(R.string.find_windows) {
             if (discoveryView.searching) lanDiscovery.stop() else lanDiscovery.start(::renderDiscovery)
         }
-        discoveryStatusView = help()
+        discoveryStatusView = help().apply { visibility = View.GONE }
         discoveryList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scanButton = button(R.string.scan_pairing) { scanPairing() }
-        scanStatusView = help()
         invitationInput = EditText(this).apply {
             setHint(R.string.invitation_hint)
+            background = getDrawable(R.drawable.input_field_bg)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
             val states = arrayOf(intArrayOf(android.R.attr.state_enabled), intArrayOf())
             val disabled = getColor(R.color.text_disabled)
-            setTextColor(android.content.res.ColorStateList(states,
+            setTextColor(ColorStateList(states,
                 intArrayOf(getColor(R.color.text_primary), disabled)))
-            setHintTextColor(android.content.res.ColorStateList(states,
+            setHintTextColor(ColorStateList(states,
                 intArrayOf(getColor(R.color.text_secondary), disabled)))
-            backgroundTintList = android.content.res.ColorStateList(states,
-                intArrayOf(getColor(R.color.accent), disabled))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             maxLines = 3
             filters = arrayOf(android.text.InputFilter.LengthFilter(4096))
-            importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             isSaveEnabled = false
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -388,18 +477,29 @@ open class MainActivity : ComponentActivity() {
             })
         }
         cancelPairButton = button(R.string.cancel_pairing) { pairingConnect.cancel(); savedConnections.cancelPairing() }
+            .also { styleDestructiveButton(it) }
         addressButton = button(R.string.change_address) { changeAddress() }
         forgetButton = button(R.string.forget_connection) {
             pairingConnect.cancel()
             if (sessionView.phase == SessionPhase.PAUSED) playback?.stopFromActivity()
             PausedPlayback.clear(this@MainActivity)
             savedConnections.forget()
-        }
+        }.also { styleDestructiveButton(it) }
         connectionSection.body.apply {
-            addView(savedView); addView(help(R.string.connection_help))
-            addView(invitationInput); addView(scanButton); addView(scanStatusView)
-            addView(discoveryButton); addView(discoveryStatusView); addView(discoveryList)
-            addView(cancelPairButton); addView(addressButton); addView(forgetButton)
+            addView(savedView)
+            addView(help(R.string.connection_help))
+            addView(desktopAppLink)
+            addView(scanButton, stackedButtonParams(top = dp(6)))
+            addView(scanStatusView)
+            addView(discoveryButton, stackedButtonParams(top = dp(8)))
+            addView(discoveryStatusView)
+            addView(discoveryList)
+            addView(invitationInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10); bottomMargin = dp(2)
+            })
+            addView(cancelPairButton, stackedButtonParams(top = dp(8)))
+            addView(addressButton, stackedButtonParams(top = dp(8)))
+            addView(forgetButton, stackedButtonParams(top = dp(8)))
         }
 
         outputEnabled = CheckBox(this).apply {
@@ -424,8 +524,13 @@ open class MainActivity : ComponentActivity() {
             })
         }
         outputSection.body.apply {
-            addView(outputEnabled); addView(outputDeviceButton); addView(outputHelp)
-            addView(volumeLabel); addView(volume); addView(outputSettingsButton)
+            addView(outputEnabled)
+            addView(outputDeviceButton, stackedButtonParams(top = dp(4)))
+            addView(outputHelp)
+            addView(learnMoreLink(R.string.audio_output, R.string.output_help_details))
+            addView(volumeLabel)
+            addView(volume)
+            addView(outputSettingsButton, stackedButtonParams(top = dp(6)))
         }
 
         microphoneEnabled = CheckBox(this).apply {
@@ -457,7 +562,8 @@ open class MainActivity : ComponentActivity() {
             }
         }
         microphoneSection.body.apply {
-            addView(microphoneEnabled); addView(microphoneToggleHelp); addView(microphoneInputButton)
+            addView(microphoneEnabled); addView(microphoneToggleHelp)
+            addView(microphoneInputButton, stackedButtonParams(top = dp(4)))
             addView(microphoneInputHelp); addView(leStereoPlayback)
             addView(echoCancellation); addView(noiseReduction); addView(processingHelp)
         }
@@ -507,30 +613,37 @@ open class MainActivity : ComponentActivity() {
         clickButton = button(R.string.play_click) { localProbe?.playClick() }
         diagnosticsView = TextView(this).apply {
             textSize = 12f; setTextColor(getColor(R.color.text_secondary))
-            typeface = android.graphics.Typeface.MONOSPACE
+            typeface = Typeface.MONOSPACE
             setTextIsSelectable(true)
+            setPadding(0, dp(10), 0, dp(6))
         }
         advancedSection.body.apply {
             addView(help(R.string.advanced_help))
             addView(allowWindowsSettings)
             addView(help(R.string.windows_settings_help))
+            addView(learnMoreLink(R.string.allow_windows_settings, R.string.windows_settings_help_details))
             for (group in ConnectionSettingsGroup.entries) {
                 addView(Button(this@MainActivity).apply {
-                    text = group.label; isAllCaps = false; minHeight = dp(48)
+                    text = group.label; isAllCaps = false; minHeight = dp(48); minWidth = 0; maxLines = 2
+                    styleTonalButton(this)
                     setOnClickListener { ConnectionSettingsDialog.show(this@MainActivity, group) { updateControls() } }
-                })
+                }, stackedButtonParams(top = dp(8)))
             }
-            addView(keepMicrophoneActive); addView(help(R.string.keep_microphone_active_help))
+            addView(keepMicrophoneActive)
+            addView(help(R.string.keep_microphone_active_help))
+            addView(learnMoreLink(R.string.keep_microphone_active, R.string.keep_microphone_active_details))
             addView(fastRecovery)
         }
         diagnosticsSection.body.apply {
             addView(help(R.string.diagnostics_help))
             addView(help(R.string.build_label, BuildConfig.REVISION))
-            addView(copyButton); addView(crashButton)
-            addView(localButton); addView(clickButton)
+            addView(copyButton, stackedButtonParams(top = dp(4)))
+            addView(crashButton, stackedButtonParams(top = dp(8)))
+            addView(localButton, stackedButtonParams(top = dp(8)))
+            addView(clickButton, stackedButtonParams(top = dp(8)))
             addView(diagnosticsView)
-            addView(button(R.string.notices) { showNotices() })
-            addView(button(R.string.privacy_policy) { openPrivacyPolicy() })
+            addView(button(R.string.notices) { showNotices() }, stackedButtonParams(top = dp(8)))
+            addView(button(R.string.privacy_policy) { openPrivacyPolicy() }, stackedButtonParams(top = dp(8)))
         }
         content.addView(sections)
         scrollView = ScrollView(this).apply {
@@ -542,13 +655,77 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun stackedButtonParams(top: Int = dp(8)) =
+        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = top
+        }
     private fun button(label: Int, action: () -> Unit) = Button(this).apply {
         setText(label); isAllCaps = false; minHeight = dp(48); minWidth = 0; maxLines = 2
+        styleTonalButton(this)
         setOnClickListener { action() }
+    }
+    private fun stylePrimaryButton(view: Button) {
+        view.background = getDrawable(R.drawable.button_primary_bg)
+        view.backgroundTintList = null
+        view.setTextColor(getColorStateList(R.color.button_primary_text))
+        view.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        view.stateListAnimator = null
+    }
+    private fun styleTonalButton(view: Button) {
+        view.background = getDrawable(R.drawable.button_tonal_bg)
+        view.backgroundTintList = null
+        view.setTextColor(getColorStateList(R.color.button_tonal_text))
+        view.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        view.stateListAnimator = null
+    }
+    private fun styleDestructiveButton(view: Button) {
+        view.background = getDrawable(R.drawable.button_destructive_bg)
+        view.backgroundTintList = null
+        view.setTextColor(getColorStateList(R.color.button_destructive_text))
+        view.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        view.stateListAnimator = null
+    }
+    private fun applyButtonIcon(view: Button, iconRes: Int, tintColor: Int) {
+        val icon = getDrawable(iconRes)?.mutate() ?: return
+        val size = dp(18)
+        icon.setBounds(0, 0, size, size)
+        icon.setTint(tintColor)
+        view.setCompoundDrawablesRelative(icon, null, null, null)
+        view.compoundDrawablePadding = dp(8)
+    }
+    private fun linkButton(labelRes: Int, action: () -> Unit): TextView = TextView(this).apply {
+        setText(labelRes)
+        textSize = 14f
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setTextColor(getColor(R.color.accent))
+        gravity = Gravity.CENTER_VERTICAL
+        minHeight = dp(44)
+        setPadding(0, dp(6), dp(8), dp(6))
+        isClickable = true
+        isFocusable = true
+        val selectable = TypedValue()
+        if (theme.resolveAttribute(android.R.attr.selectableItemBackground, selectable, true)) {
+            setBackgroundResource(selectable.resourceId)
+        }
+        setOnClickListener { action() }
+    }
+    private fun learnMoreLink(titleRes: Int, detailRes: Int): TextView = linkButton(R.string.learn_more) {
+        AlertDialog.Builder(this).setTitle(titleRes)
+            .setMessage(detailRes)
+            .setPositiveButton(android.R.string.ok, null).show()
+    }.apply {
+        val icon = getDrawable(R.drawable.ic_info)?.mutate()
+        if (icon != null) {
+            val size = dp(16)
+            icon.setBounds(0, 0, size, size)
+            icon.setTint(getColor(R.color.accent))
+            setCompoundDrawablesRelative(icon, null, null, null)
+            compoundDrawablePadding = dp(6)
+        }
     }
     private fun help(label: Int? = null, vararg args: Any): TextView = TextView(this).apply {
         textSize = 14f; setTextColor(getColor(R.color.text_secondary))
-        setPadding(0, dp(4), 0, dp(8))
+        setPadding(0, dp(4), 0, dp(6))
         if (label != null) text = getString(label, *args)
     }
     private fun showNotices() {
@@ -562,15 +739,17 @@ open class MainActivity : ComponentActivity() {
             .setView(ScrollView(this).apply { addView(content) })
             .setPositiveButton(android.R.string.ok, null).show()
     }
-    private fun openPrivacyPolicy() {
-        val url = getString(R.string.privacy_policy_url)
+    private fun openExternalUrl(titleRes: Int, urlRes: Int) {
+        val url = getString(urlRes)
         val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
         runCatching { startActivity(intent) }.onFailure {
-            AlertDialog.Builder(this).setTitle(R.string.privacy_policy)
+            AlertDialog.Builder(this).setTitle(titleRes)
                 .setMessage(url)
                 .setPositiveButton(android.R.string.ok, null).show()
         }
     }
+    private fun openDesktopAppPage() = openExternalUrl(R.string.connection_setup, R.string.desktop_app_url)
+    private fun openPrivacyPolicy() = openExternalUrl(R.string.privacy_policy, R.string.privacy_policy_url)
 
     override fun onStart() {
         super.onStart()
@@ -648,12 +827,17 @@ open class MainActivity : ComponentActivity() {
         consumeApprovedPairing()
     }
 
+    private fun setStatusNote(view: TextView, text: CharSequence) {
+        view.text = text
+        view.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+    }
+
     private fun scanPairing() {
         if (!scanButton.isEnabled) return
         clearDiscovery()
-        scanStatusView.text = ""
+        setStatusNote(scanStatusView, "")
         if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)) {
-            scanStatusView.setText(R.string.scan_camera_unavailable)
+            setStatusNote(scanStatusView, getString(R.string.scan_camera_unavailable))
             showConnectionNotice(R.string.scan_camera_unavailable)
             return
         }
@@ -667,7 +851,7 @@ open class MainActivity : ComponentActivity() {
             .addExtra(Intents.Scan.SHOW_MISSING_CAMERA_PERMISSION_DIALOG, false)
         try { scanLauncher.launch(options) }
         catch (_: RuntimeException) {
-            scanStatusView.setText(R.string.scan_camera_unavailable)
+            setStatusNote(scanStatusView, getString(R.string.scan_camera_unavailable))
             showConnectionNotice(R.string.scan_camera_unavailable)
         }
     }
@@ -676,7 +860,7 @@ open class MainActivity : ComponentActivity() {
         val result = pendingScan ?: return
         pendingScan = null
         if (result.originalIntent?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true) {
-            scanStatusView.setText(R.string.scan_camera_denied)
+            setStatusNote(scanStatusView, getString(R.string.scan_camera_denied))
             return
         }
         val contents = result.contents ?: return // Back/cancel is not a connection failure.
@@ -685,7 +869,7 @@ open class MainActivity : ComponentActivity() {
         try {
             val invitation = PairingInvitation.parse(text)
             if (invitation.expired()) {
-                scanStatusView.setText(R.string.scan_expired)
+                setStatusNote(scanStatusView, getString(R.string.scan_expired))
                 showConnectionNotice(R.string.connection_link_expired)
                 return
             }
@@ -693,10 +877,10 @@ open class MainActivity : ComponentActivity() {
             // import saved credentials, start audio, or replace a pairing here.
             invitationInput.error = null
             invitationInput.setText(text)
-            scanStatusView.text = getString(R.string.scan_ready, invitation.host, invitation.port)
+            setStatusNote(scanStatusView, getString(R.string.scan_ready, invitation.host, invitation.port))
             showConnectionNotice(R.string.scan_complete)
         } catch (_: Exception) {
-            scanStatusView.setText(R.string.scan_invalid)
+            setStatusNote(scanStatusView, getString(R.string.scan_invalid))
             showConnectionNotice(R.string.scan_invalid)
         }
     }
@@ -775,17 +959,18 @@ open class MainActivity : ComponentActivity() {
         scrollView.isVerticalScrollBarEnabled = false
         invitationInput.error = null
         invitationInput.text.clear()
-        scanStatusView.text = ""
+        setStatusNote(scanStatusView, "")
         idleMessage = null
         pendingConnect = false
         pendingMicrophoneText = null; microphonePermissionReady = false
         pendingOutputPermission = null; outputPermissionReady = false
         pendingInputChoice = null; inputChoiceReady = false
+        autoCollapsedConnection = true
 
-        val pairedSummary = "Paired Windows: 192.168.1.42:8443\n" +
-            "Saved for this phone. Connect uses the audio and microphone options below."
+        val pairedSummary = "Paired computer: 192.168.1.42:8443\n" +
+            "Saved for this phone. Ready to connect."
         savedState = SavedConnectionView(pairedSummary, available = true, present = true, working = false, paired = true)
-        savedView.text = savedState.message
+        setStatusNote(savedView, savedState.message)
 
         selectedOutput = OutputSelection(); rememberedOutput = selectedOutput
         selectedMicrophone = MicrophoneSelection(); rememberedInput = selectedMicrophone
@@ -809,7 +994,7 @@ open class MainActivity : ComponentActivity() {
         localBaseline = null
         latestDiagnostics = null
         discoveryView = DiscoveryView()
-        discoveryStatusView.text = ""
+        setStatusNote(discoveryStatusView, "")
         discoveryButton.setText(R.string.find_windows)
         discoveryList.removeAllViews()
 
@@ -823,7 +1008,7 @@ open class MainActivity : ComponentActivity() {
             "connection" -> {
                 renderDiscovery(DiscoveryView(
                     searching = false,
-                    message = "Found 1 Windows host on your local network.",
+                    message = "Found 1 computer on your local network.",
                     hosts = listOf(DiscoveredHost("192.168.1.42", 8443,
                         "8a4f2c91e03bd715a6c40289f1b374e28a4f2c91e03bd715a6c40289f1b374e2"))
                 ))
@@ -834,7 +1019,7 @@ open class MainActivity : ComponentActivity() {
                     session = SessionView(
                         phase = SessionPhase.PLAYING,
                         message = "Streaming desktop audio and microphone.",
-                        destination = "Windows: 192.168.1.42:8443",
+                        destination = "Computer: 192.168.1.42:8443",
                         outputEnabled = true,
                         outputSelection = OutputSelection(),
                         networkStatus = "Network: Wi-Fi"
@@ -883,6 +1068,8 @@ open class MainActivity : ComponentActivity() {
                 outputSettingsButton.isEnabled = false
                 microphoneEnabled.isEnabled = false
                 microphoneInputButton.isEnabled = false
+                updateQuickPill(quickListenButton, R.drawable.ic_playback, R.string.quick_listen_on, active = true, enabled = false, stateDesc = getString(R.string.audio_on))
+                updateQuickPill(quickMicButton, R.drawable.ic_microphone, R.string.quick_mic_on, active = true, enabled = false, stateDesc = getString(R.string.microphone_on))
                 stopButton.isEnabled = true
                 clickButton.visibility = android.view.View.VISIBLE
                 clickButton.isEnabled = true
@@ -963,11 +1150,11 @@ open class MainActivity : ComponentActivity() {
             pendingOutputPermission != null || pendingConnect || savedState.working) return
         invitationInput.error = null
         clearDiscovery()
-        scanStatusView.text = ""
+        setStatusNote(scanStatusView, "")
         if (PairingInvitation.isPairingLink(text)) { pairWithWindows(text); return }
         try {
             if (LanInvitation.parse(text).expired()) {
-                showConnectionFailure("That connection link expired. Restart Windows and paste its new link.", R.string.connection_link_expired)
+                showConnectionFailure("That connection link expired. Reopen the desktop app and paste a new link.", R.string.connection_link_expired)
                 return
             }
         }
@@ -1201,7 +1388,7 @@ open class MainActivity : ComponentActivity() {
         if (!screenResumed || microphone == null) return
         if (LanInvitation.parse(text).version != 3) {
             connectionSection.expand(true)
-            showConnectionFailure("Pair with Windows before using microphone return."); return
+            showConnectionFailure("Pair with your computer before using microphone return."); return
         }
         if (preferences.needsInputSelection(selectedMicrophone)) {
             microphoneSection.expand(true)
@@ -1273,7 +1460,7 @@ open class MainActivity : ComponentActivity() {
             invitationInput.text.clear()
             updateControls()
         } catch (_: Exception) {
-            showConnectionFailure("Paste the pairing invitation from the paired Windows host.")
+            showConnectionFailure("Paste the pairing invitation from the MicDrop desktop app.")
         }
     }
 
@@ -1310,7 +1497,7 @@ open class MainActivity : ComponentActivity() {
 
     private fun renderDiscovery(view: DiscoveryView) {
         discoveryView = view
-        discoveryStatusView.text = view.message
+        setStatusNote(discoveryStatusView, view.message)
         discoveryButton.setText(if (view.searching) R.string.stop_discovery else R.string.find_windows)
         discoveryList.removeAllViews()
         val saved = savedConnections.connection()?.let { LanInvitation.parse(it) }
@@ -1318,8 +1505,10 @@ open class MainActivity : ComponentActivity() {
             discoveryList.addView(Button(this).apply {
                 text = if (host.matches(saved)) getString(R.string.discovered_saved, host.host, host.port)
                     else getString(R.string.discovered_host, host.keyHint.take(12), host.host, host.port)
+                isAllCaps = false; minHeight = dp(48); minWidth = 0; maxLines = 2
+                styleTonalButton(this)
                 setOnClickListener { selectDiscoveredHost(host) }
-            })
+            }, stackedButtonParams(top = dp(8)))
         }
         updateControls()
     }
@@ -1366,14 +1555,14 @@ open class MainActivity : ComponentActivity() {
         val connection = LanInvitation.parse(text)
         if (connection.version != 3) return
         val fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val host = EditText(this).apply { setText(connection.host); hint = "Windows private IPv4 address"; isSingleLine = true }
+        val host = EditText(this).apply { setText(connection.host); hint = "Computer private IPv4 address"; isSingleLine = true }
         val port = EditText(this).apply {
             setText(connection.port.toString()); hint = "Port"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
         }
         fields.addView(host); fields.addView(port)
-        AlertDialog.Builder(this).setTitle("Change Windows address")
-            .setMessage("Use the same paired Windows computer. Its identity will still be checked when connecting.")
+        AlertDialog.Builder(this).setTitle(R.string.change_address)
+            .setMessage("Use the same paired computer. Its identity will still be checked when connecting.")
             .setView(fields).setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton("Save address") { _, _ ->
                 if (sessionView.busy || microphoneView.ownsSession || pendingMicrophoneText != null ||
@@ -1538,16 +1727,16 @@ open class MainActivity : ComponentActivity() {
                 else getString(R.string.selected_microphone, inputTitle) +
                     (if (!microphoneView.ownsSession && !MicrophoneRouting.available(this, selection)) " (unavailable)" else "")
             microphoneInputHelp.text = when {
-                selection.leStereoRequested -> "LE Audio stereo playback selected. Changing input or profile briefly reconnects the stream. Echo cancellation is off."
-                selection.kind == MicrophoneKind.LE -> "LE Audio mono compatibility playback selected. Changing input or profile briefly reconnects the stream. Echo cancellation is off."
-                selection.kind == MicrophoneKind.SCO -> "This Bluetooth microphone uses mono voice playback. Choose the phone microphone for high-quality media listening; input changes briefly reconnect."
-                else -> "Input changes briefly reconnect the stream. Use headphones, or try microphone echo reduction when listening through the phone speaker."
+                selection.leStereoRequested -> "LE Audio stereo playback selected. Switching mics briefly reconnects; echo reduction is off."
+                selection.kind == MicrophoneKind.LE -> "LE Audio mono playback selected. Switching mics briefly reconnects; echo reduction is off."
+                selection.kind == MicrophoneKind.SCO -> "Classic Bluetooth headset mics use mono voice audio. Choose the phone mic for stereo listening."
+                else -> "Switching microphones briefly reconnects the stream. Use headphones, or try echo reduction when using the speaker."
             } + when {
-                choices == null -> "\nInput availability could not be checked. Tap Microphone input to retry."
-                choices.none { it.selection.kind == MicrophoneKind.LE } -> "\nNo LE Audio microphone route is currently available."
-                else -> "\nLE Audio microphone route available."
+                choices == null -> "\nCould not check microphone inputs. Tap Choose microphone input to retry."
+                choices.any { it.selection.kind == MicrophoneKind.LE } -> "\nLE Audio microphone available."
+                else -> ""
             }
-            leStereoPlayback.visibility = if (selection.kind == MicrophoneKind.LE) android.view.View.VISIBLE else android.view.View.GONE
+            leStereoPlayback.visibility = if (selection.kind == MicrophoneKind.LE) View.VISIBLE else View.GONE
             leStereoPlayback.isEnabled = microphoneInputButton.isEnabled && selection.kind == MicrophoneKind.LE
             leStereoPlayback.isChecked = selection.leStereo
             echoCancellation.isChecked = preferences.echoCancellation
@@ -1569,34 +1758,79 @@ open class MainActivity : ComponentActivity() {
                 microphoneReady = microphone != null,
             )
             connectButton.text = when {
-                resume -> "Resume duplex"
+                resume -> getString(R.string.resume_listen_and_talk)
                 pendingConnect || pairingConnect.pending || pendingMicrophoneText != null || pendingOutputPermission != null -> "Connecting…"
                 entered.isEmpty() && savedState.available -> "Reconnect"
                 else -> getString(R.string.connect)
             }
             scanButton.isEnabled = idle
+            val emphasizeScan = shouldEmphasizeScanAction(savedState.available, entered)
+            if (emphasizeScan) stylePrimaryButton(scanButton) else styleTonalButton(scanButton)
+            applyButtonIcon(
+                scanButton,
+                R.drawable.ic_qr_code,
+                getColor(when {
+                    !scanButton.isEnabled -> R.color.text_disabled
+                    emphasizeScan -> R.color.on_primary
+                    else -> R.color.on_control
+                })
+            )
             discoveryButton.isEnabled = idle
+            applyButtonIcon(
+                discoveryButton,
+                R.drawable.ic_wifi,
+                getColor(if (discoveryButton.isEnabled) R.color.on_control else R.color.text_disabled)
+            )
             for (i in 0 until discoveryList.childCount) discoveryList.getChildAt(i).isEnabled = idle
             forgetButton.isEnabled = idle && savedState.present
             cancelPairButton.isEnabled = savedState.pairing
-            cancelPairButton.visibility = if (savedState.pairing) android.view.View.VISIBLE else android.view.View.GONE
+            cancelPairButton.visibility = if (savedState.pairing) View.VISIBLE else View.GONE
             addressButton.isEnabled = idle && savedState.paired
-            addressButton.visibility = if (savedState.paired) android.view.View.VISIBLE else android.view.View.GONE
+            addressButton.visibility = if (savedState.paired) View.VISIBLE else View.GONE
             localButton.isEnabled = idle
             fastRecovery.isEnabled = idle
             keepMicrophoneActive.isEnabled = idle
             invitationInput.isEnabled = idle
             clickButton.isEnabled = localProbe != null
-            clickButton.visibility = if (localProbe != null) android.view.View.VISIBLE else android.view.View.GONE
+            clickButton.visibility = if (localProbe != null) View.VISIBLE else View.GONE
             copyButton.isEnabled = latestDiagnostics != null
             val canPause = !microphoneView.ownsSession && !pendingConnect && playback != null && sessionView.phase in
                 listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.SWITCHING, SessionPhase.INTERRUPTED, SessionPhase.PAUSING)
-            pauseButton.visibility = if (canPause) android.view.View.VISIBLE else android.view.View.GONE
+            pauseButton.visibility = if (canPause) View.VISIBLE else View.GONE
             pauseButton.isEnabled = canPause
             pauseButton.text = if (sessionView.phase == SessionPhase.INTERRUPTED) "Keep paused" else getString(R.string.pause)
             stopButton.isEnabled = pairingConnect.pending || savedState.pairing || pendingMicrophoneText != null || pendingInputChoice != null || pendingOutputPermission != null || local ||
                 (microphoneView.ownsSession && microphoneView.session.phase != SessionPhase.STOPPING && microphone != null) ||
                 (sessionView.retained && sessionView.phase != SessionPhase.STOPPING && playback != null)
+
+            updateQuickPill(
+                quickListenButton,
+                iconRes = R.drawable.ic_playback,
+                labelRes = when {
+                    !outputEnabled.isChecked -> R.string.quick_listen_off
+                    mode?.playback == true && current.outputPaused -> R.string.quick_listen_paused
+                    else -> R.string.quick_listen_on
+                },
+                active = outputEnabled.isChecked && !(mode?.playback == true && current.outputPaused),
+                enabled = outputEnabled.isEnabled,
+                stateDesc = getString(outputStateResource(current, mode)),
+            )
+            updateQuickPill(
+                quickMicButton,
+                iconRes = R.drawable.ic_microphone,
+                labelRes = when {
+                    microphoneEnabled.isChecked -> R.string.quick_mic_on
+                    mode?.microphone == true -> R.string.quick_mic_muted
+                    else -> R.string.quick_mic_off
+                },
+                active = microphoneEnabled.isChecked,
+                enabled = microphoneEnabled.isEnabled,
+                stateDesc = getString(when {
+                    microphoneEnabled.isChecked -> R.string.microphone_on
+                    mode?.microphone == true -> R.string.microphone_muted
+                    else -> R.string.microphone_off
+                }),
+            )
 
             connectionSection.summarize(savedState.message.lineSequence().firstOrNull().orEmpty())
             outputSection.summarize(getString(outputStateResource(current, mode)) + " · " +
@@ -1612,6 +1846,47 @@ open class MainActivity : ComponentActivity() {
             diagnosticsSection.summarize(getString(R.string.version_label, BuildConfig.VERSION_NAME))
             renderStatus(local, current, mode)
         } finally { renderingControls = false }
+    }
+
+    private fun updateQuickPill(
+        view: Button,
+        iconRes: Int,
+        labelRes: Int,
+        active: Boolean,
+        enabled: Boolean,
+        stateDesc: String,
+    ) {
+        view.setText(labelRes)
+        view.isEnabled = enabled
+        view.isSelected = active
+        view.stateDescription = stateDesc
+        val fillColor = when {
+            !enabled -> getColor(R.color.control_disabled)
+            active -> getColor(R.color.pill_active_bg)
+            else -> getColor(R.color.pill_inactive_bg)
+        }
+        val strokeColor = when {
+            !enabled -> getColor(R.color.control_disabled_border)
+            active -> getColor(R.color.accent)
+            else -> getColor(R.color.surface_border)
+        }
+        val textColor = when {
+            !enabled -> getColor(R.color.text_disabled)
+            active -> getColor(R.color.text_primary)
+            else -> getColor(R.color.text_secondary)
+        }
+        val iconColor = when {
+            !enabled -> getColor(R.color.text_disabled)
+            active -> getColor(R.color.accent)
+            else -> getColor(R.color.text_secondary)
+        }
+        view.background = GradientDrawable().apply {
+            setColor(fillColor)
+            setStroke(dp(1), strokeColor)
+            cornerRadius = dp(10).toFloat()
+        }
+        view.setTextColor(textColor)
+        applyButtonIcon(view, iconRes, iconColor)
     }
 
     private fun updateVolume() {
@@ -1631,12 +1906,18 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun applyStatusTone(tone: StatusTone) {
-        val colorRes = when (tone) {
-            StatusTone.READY -> R.color.status_ready
-            StatusTone.CONNECTED -> R.color.status_connected
-            StatusTone.ATTENTION -> R.color.status_attention
+        val (fgRes, bgRes) = when (tone) {
+            StatusTone.READY -> R.color.status_ready to R.color.status_ready_bg
+            StatusTone.CONNECTED -> R.color.status_connected to R.color.status_connected_bg
+            StatusTone.ATTENTION -> R.color.status_attention to R.color.status_attention_bg
         }
-        statusTitle.setTextColor(getColor(colorRes))
+        val fg = getColor(fgRes)
+        statusTitle.setTextColor(fg)
+        (statusDot.background as? GradientDrawable)?.setColor(fg)
+        statusBadge.background = GradientDrawable().apply {
+            setColor(getColor(bgRes))
+            cornerRadius = dp(999).toFloat()
+        }
     }
 
     private fun renderStatus(local: Boolean, current: SessionView, mode: StreamMode?) {
@@ -1647,7 +1928,7 @@ open class MainActivity : ComponentActivity() {
             pendingMicrophoneText != null -> "Microphone permission"
             pendingInputChoice != null -> "Input permission"
             pendingOutputPermission != null -> "Bluetooth output permission"
-            savedState.pairing -> "Pairing with Windows"
+            savedState.pairing -> "Pairing with computer"
             mode != null && idleMessage != null -> "Device selection needs attention"
             mode != null && current.phase == SessionPhase.PLAYING -> "Connected"
             mode != null -> current.phase.label
@@ -1664,10 +1945,6 @@ open class MainActivity : ComponentActivity() {
             phase = current.phase,
             idleMessage = idleMessage,
         ))
-        val controls = listOf(
-            getString(outputStateResource(current, mode)),
-            getString(if (microphoneEnabled.isChecked) R.string.microphone_on
-                else if (mode?.microphone == true) R.string.microphone_muted else R.string.microphone_off)).joinToString(" · ")
         val message = current.message.takeUnless { it.contains(" snapshot:") }
         statusView.text = when {
             local -> getString(R.string.local_output_status)
@@ -1675,12 +1952,13 @@ open class MainActivity : ComponentActivity() {
             pendingInputChoice != null -> "Allow the requested permissions to change input, or Stop to cancel."
             pendingOutputPermission != null -> "Allow Nearby devices access for the selected output, or Stop to cancel."
             savedState.pairing -> savedState.message
-            mode != null -> listOf(current.destination, current.networkStatus, controls,
+            mode != null -> listOf(current.destination, current.networkStatus,
                 current.outputPause?.takeIf { mode.playback && current.outputEnabled }?.detail,
                 idleMessage ?: message.takeUnless { current.phase == SessionPhase.PLAYING }).filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
             idleMessage != null -> idleMessage
             current.phase == SessionPhase.ENDED -> message?.lineSequence()?.firstOrNull() ?: "Stopped."
-            else -> "$controls\nConnect uses these options."
+            savedState.available -> savedState.message.lineSequence().firstOrNull().orEmpty()
+            else -> getString(R.string.status_not_paired)
         }
         val details = listOfNotNull(idleMessage, message.takeIf { current.phase == SessionPhase.ENDED }, latestDiagnostics)
             .distinct().joinToString("\n\n")

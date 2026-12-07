@@ -1,17 +1,28 @@
 <resources>
-  <!-- Match the Windows desktop palette; Windows COLORREF stores BGR, not RGB. -->
+  <!-- Match the desktop palette; Windows COLORREF stores BGR, not RGB. -->
   <color name="app_background">#202831</color>
   <color name="surface">#2A3541</color>
   <color name="surface_border">#394551</color>
   <color name="accent">#D4AC45</color>
   <color name="text_primary">#E9EEF2</color>
   <color name="text_secondary">#BDC8D2</color>
-  <color name="text_disabled">#8F9EAE</color>
-  <color name="control_surface">#8F9EAE</color>
-  <color name="control_disabled">#6F7E8E</color>
-  <color name="on_control">#000000</color>
+  <color name="text_disabled">#6E7E8E</color>
+  <color name="control_surface">#344250</color>
+  <color name="control_surface_border">#465666</color>
+  <color name="control_disabled">#25303B</color>
+  <color name="control_disabled_border">#323F4D</color>
+  <color name="on_control">#E9EEF2</color>
+  <color name="on_primary">#161C22</color>
   <color name="control_highlight">#33D4AC45</color>
+  <color name="destructive_surface">#3E272B</color>
+  <color name="destructive_border">#7A4247</color>
   <color name="status_ready">@color/accent</color>
   <color name="status_connected">#6AD49A</color>
   <color name="status_attention">#F28B82</color>
+  <color name="status_ready_bg">#24D4AC45</color>
+  <color name="status_connected_bg">#246AD49A</color>
+  <color name="status_attention_bg">#24F28B82</color>
+  <color name="pill_active_bg">#2BD4AC45</color>
+  <color name="pill_inactive_bg">#232D37</color>
+  <color name="input_background">#1B222A</color>
 </resources>

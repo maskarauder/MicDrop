@@ -284,7 +284,7 @@ final class SessionLifecycleTests: XCTestCase {
         XCTAssertEqual(session.token, "id")
         XCTAssertEqual(
             session.view,
-            SessionView(phase: .connecting, message: "Connecting securely to Windows…", destination: destination))
+            SessionView(phase: .connecting, message: "Connecting securely to your computer…", destination: destination))
         XCTAssertEqual(session.view.message, SessionLifecycle.Messages.connecting)
     }
 
@@ -602,15 +602,15 @@ final class SessionLifecycleTests: XCTestCase {
 
     func testLifecycleMessagesAreTheSpecifiedStrings() {
         typealias M = SessionLifecycle.Messages
-        XCTAssertEqual(M.connecting, "Connecting securely to Windows…")
-        XCTAssertEqual(M.stopping, "Stopping locally and notifying Windows…")
+        XCTAssertEqual(M.connecting, "Connecting securely to your computer…")
+        XCTAssertEqual(M.stopping, "Stopping locally and notifying your computer…")
         XCTAssertEqual(
             M.automaticPause, "Interrupted. Will resume when iOS ends the audio interruption (up to 5 minutes).")
         XCTAssertEqual(M.paused, "Paused. Play reconnects to live audio.")
         XCTAssertEqual(M.queuedPlay, "Play requested. Finishing the previous stream before reconnecting…")
         XCTAssertEqual(M.switchingMicrophone, "Changing microphone. Finishing the current stream before reconnecting…")
-        XCTAssertEqual(M.linkUnavailable, "The Windows connection is unavailable or expired. Paste its current link.")
-        XCTAssertEqual(M.playbackStartFailed, "Playback could not start. Open MicDrop and check the Windows link.")
+        XCTAssertEqual(M.linkUnavailable, "The connection link is unavailable or expired. Paste a current link from the desktop app.")
+        XCTAssertEqual(M.playbackStartFailed, "Playback could not start. Open MicDrop and check the pairing link.")
         XCTAssertEqual(M.backgroundStartDenied, "iOS could not start background playback. Open MicDrop and try Play.")
         XCTAssertEqual(M.startTimeout, "iOS did not make playback ready. Open MicDrop and try Reconnect.")
         XCTAssertEqual(M.audioBusy, "Audio is busy. Try again after other playback stops.")
@@ -620,21 +620,21 @@ final class SessionLifecycleTests: XCTestCase {
                 + "If iOS is hiding a connected device, use AirPlay & Bluetooth output… to make it the iPhone "
                 + "output (tap Stop first if a session is running or paused), then choose it.")
         XCTAssertEqual(Strings.outputReselect, M.outputReselect)
-        XCTAssertEqual(M.serviceEnded, "Playback service ended. Use Reconnect after Windows finishes the stream.")
+        XCTAssertEqual(M.serviceEnded, "Playback service ended. Use Reconnect after your computer finishes the stream.")
         XCTAssertEqual(
             M.backgroundSetupExpired,
             "iOS paused MicDrop in the background before audio started. Open MicDrop and tap Reconnect.")
         XCTAssertEqual(M.savedConnectionUnavailable, "Saved connection could not be loaded.")
-        XCTAssertEqual(M.duplexPauseExpired, "Duplex pause ended after 5 minutes. Tap Connect to start again.")
+        XCTAssertEqual(M.duplexPauseExpired, "Listen & talk pause ended after 5 minutes. Tap Connect to start again.")
         XCTAssertEqual(
             M.duplexResumeFailed,
-            "Duplex could not resume. Check microphone permission and the selected input, then tap Connect again.")
+            "Listen & talk could not resume. Check microphone permission and the selected input, then tap Connect again.")
         XCTAssertEqual(
             M.duplexPaused(automatic: true),
-            "Duplex paused for phone audio. Will resume when the interruption ends (up to 5 minutes).")
+            "Listen & talk paused for phone audio. Will resume when the interruption ends (up to 5 minutes).")
         XCTAssertEqual(
             M.duplexPaused(automatic: false),
-            "Duplex paused for phone audio. Tap Resume duplex when ready (within 5 minutes).")
+            "Listen & talk paused for phone audio. Tap Resume listen & talk when ready (within 5 minutes).")
     }
 
     // MARK: - Helpers

@@ -184,9 +184,9 @@ extension SessionLifecycle {
     /// text.
     public enum Messages {
         /// `begin` (`SessionLifecycle.kt:64`).
-        public static let connecting = "Connecting securely to Windows…"
+        public static let connecting = "Connecting securely to your computer…"
         /// `stopping` (`SessionLifecycle.kt:86`).
-        public static let stopping = "Stopping locally and notifying Windows…"
+        public static let stopping = "Stopping locally and notifying your computer…"
         /// Automatic pause (`SessionLifecycle.kt:111`, adapted for iOS).
         public static let automaticPause =
             "Interrupted. Will resume when iOS ends the audio interruption (up to 5 minutes)."
@@ -197,9 +197,9 @@ extension SessionLifecycle {
         /// Live microphone change (`SessionLifecycle.kt:80`).
         public static let switchingMicrophone = "Changing microphone. Finishing the current stream before reconnecting…"
         /// Invalid or expired link at `beginConnection` (`PlaybackService.kt:186`).
-        public static let linkUnavailable = "The Windows connection is unavailable or expired. Paste its current link."
+        public static let linkUnavailable = "The connection link is unavailable or expired. Paste a current link from the desktop app."
         /// `startTransport` failure and generic activation failure (`PlaybackService.kt:258`).
-        public static let playbackStartFailed = "Playback could not start. Open MicDrop and check the Windows link."
+        public static let playbackStartFailed = "Playback could not start. Open MicDrop and check the pairing link."
         /// Background start denied (`PlaybackService.kt:140`).
         public static let backgroundStartDenied = "iOS could not start background playback. Open MicDrop and try Play."
         /// 10 s start timeout (`PlaybackService.kt:410`).
@@ -215,24 +215,24 @@ extension SessionLifecycle {
             + "If iOS is hiding a connected device, use AirPlay & Bluetooth output… to make it the iPhone output "
             + "(tap Stop first if a session is running or paused), then choose it."
         /// Controller torn down while busy (`PlaybackService.kt:473`).
-        public static let serviceEnded = "Playback service ended. Use Reconnect after Windows finishes the stream."
+        public static let serviceEnded = "Playback service ended. Use Reconnect after your computer finishes the stream."
         /// iOS-only: background lease expired before audio started.
         public static let backgroundSetupExpired =
             "iOS paused MicDrop in the background before audio started. Open MicDrop and tap Reconnect."
         /// Media Play lookup failure/timeout (`PlaybackService.kt:278`).
         public static let savedConnectionUnavailable = "Saved connection could not be loaded."
         /// Duplex pause window expired (`MicrophoneService.kt:377`).
-        public static let duplexPauseExpired = "Duplex pause ended after 5 minutes. Tap Connect to start again."
+        public static let duplexPauseExpired = "Listen & talk pause ended after 5 minutes. Tap Connect to start again."
         /// Duplex resume failed (`MicrophoneService.kt:373`).
         public static let duplexResumeFailed =
-            "Duplex could not resume. Check microphone permission and the selected input, then tap Connect again."
+            "Listen & talk could not resume. Check microphone permission and the selected input, then tap Connect again."
 
         /// Duplex pausing finish (`MicrophoneService.kt:430-431`): automatic resume armed or not.
         public static func duplexPaused(automatic: Bool) -> String {
-            "Duplex paused for phone audio. "
+            "Listen & talk paused for phone audio. "
                 + (automatic
                     ? "Will resume when the interruption ends (up to 5 minutes)."
-                    : "Tap Resume duplex when ready (within 5 minutes).")
+                    : "Tap Resume listen & talk when ready (within 5 minutes).")
         }
     }
 }

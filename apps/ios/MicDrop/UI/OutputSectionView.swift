@@ -33,8 +33,9 @@ struct OutputSectionView: View {
             }
             .buttonStyle(SurfaceButtonStyle())
             .disabled(!render.outputDeviceEnabled)
-            // 3. Help.
+            // 3. Help + detailed routing rules via Learn more.
             HelpText(render.outputHelp)
+            LearnMoreLink(title: Strings.audioOutput, detail: Strings.outputHelpDetails)
             // 4-5. Volume label and the system volume slider (iOS cannot set the volume otherwise).
             HelpText(render.volumeLabel)
             SystemVolumeView()

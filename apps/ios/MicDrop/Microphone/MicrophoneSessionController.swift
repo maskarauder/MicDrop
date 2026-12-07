@@ -204,7 +204,7 @@ final class MicrophoneSessionController {
             selectedOutput = refreshed
         }
         let id = UUID().uuidString
-        guard lifecycle.begin(id, destination: "Windows: \(link.endpoint.host):\(link.endpoint.port)") else { return }
+        guard lifecycle.begin(id, destination: "Computer: \(link.endpoint.host):\(link.endpoint.port)") else { return }
         self.mode = mode
         self.input = input
         outputSelection = selectedOutput

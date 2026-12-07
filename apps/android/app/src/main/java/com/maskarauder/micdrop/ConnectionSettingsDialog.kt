@@ -25,7 +25,7 @@ internal object ConnectionSettingsDialog {
         }
         label("Saved for the next connection. Stop and Connect to apply. All times are in seconds; decimals are allowed.")
         if (group == ConnectionSettingsGroup.RECOVERY) {
-            label("Windows must also be updated to extend its deadlines. Its missing-heartbeat limit follows the recovery window plus 5 seconds. A longer window waits for connectivity; Android still chooses when to leave Wi-Fi.")
+            label("The desktop app must also be updated to extend its deadlines. Its missing-heartbeat limit follows the recovery window plus 5 seconds. A longer window waits for connectivity; Android still chooses when to leave Wi-Fi.")
         }
         if (group == ConnectionSettingsGroup.AUDIO) {
             label("How long to wait for the selected Bluetooth device to return. Audio stays gated until that device is verified. This is separate from network recovery and does not extend initial route verification or input-switch teardown.")

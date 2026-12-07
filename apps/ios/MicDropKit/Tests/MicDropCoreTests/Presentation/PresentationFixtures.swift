@@ -10,13 +10,13 @@ enum PresentationFixtures {
     static let client = String(repeating: "cd", count: 32)
     static let otherPin = String(repeating: "f", count: 64)
 
-    static let noSavedConnection = "No saved connection. Paste a Windows link."
+    static let noSavedConnection = "No saved connection. Scan a QR code or paste a pairing link."
     static let pairedMessage =
-        "Paired Windows: 192.168.1.20:9844\nSaved for this phone. Connect uses the audio and microphone options below."
+        "Paired computer: 192.168.1.20:9844\nSaved for this phone. Ready to connect."
     static let waitingMessage =
-        "Waiting for Windows approval.\nRequest ID: 0123456789ab\n"
-        + "In the Windows app, open Phones, check that this request ID matches, then select Approve."
-    static let destination = "Windows: 192.168.1.20:9844"
+        "Waiting for approval on your computer.\nRequest ID: 0123456789ab\n"
+        + "In the desktop app, open Phones, check that this request ID matches, then select Approve."
+    static let destination = "Computer: 192.168.1.20:9844"
 
     /// The saved store finished loading and holds nothing (`working == false`).
     static let emptySaved = ControlsInput.SavedState(message: noSavedConnection, working: false)

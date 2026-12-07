@@ -12,14 +12,14 @@ public enum Strings {
     // Updated Android strings cite `strings.xml:NN` and `MainActivity.kt:NNNN` lines at that revision.
 
     public static let appName = "MicDrop"  // (6, 7)
-    public static let subtitle = "Listen to Windows. Send your microphone back."  // (8)
+    public static let subtitle = "Listen to your computer. Send your microphone back."  // (8)
     public static let connectionSetup = "Connection setup"  // (9)
     public static let audioOutput = "Audio output"  // (10)
-    public static let chooseOutput = "Choose media output"  // (11)
+    public static let chooseOutput = "Choose audio output"  // (11)
     /// `selected_output` (12).
-    public static func selectedOutput(_ title: String) -> String { "Media output: \(title)" }
+    public static func selectedOutput(_ title: String) -> String { "Audio output: \(title)" }
     /// `next_media_output` (13).
-    public static func nextMediaOutput(_ title: String) -> String { "Media output after headset mic: \(title)" }
+    public static func nextMediaOutput(_ title: String) -> String { "Output after headset mic: \(title)" }
     /// `output_reselect` (14), iOS text: Android's "Device missing?" becomes the picker row and Stop (D042).
     public static let outputReselect = SessionLifecycle.Messages.outputReselect
     /// Message of the media output dialog, iOS port of `bluetooth_device_help` (`strings.xml:38`, D042): the
@@ -42,12 +42,15 @@ public enum Strings {
     /// `advanced_summary` (`strings.xml:22`); `recoverySeconds` is `ConnectionPreferences.seconds` of the saved
     /// recovery window (Android `ConnectionTimeout.seconds`, `MainActivity.kt:1388-1389`).
     public static func advancedSummary(recoverySeconds: String) -> String {
-        "Recovery window: \(recoverySeconds) s · Connection and host controls"
+        "Recovery window: \(recoverySeconds) s · Connection and computer controls"
     }
     public static let diagnostics = "Diagnostics"  // strings.xml:25
     /// `diagnostics_help` (`strings.xml:26`), ADAPTED ("this iPhone").
     public static let diagnosticsHelp =
-        "Copy a report when troubleshooting, or check playback on this iPhone without connecting to Windows."
+        "Copy a report for troubleshooting, or test audio playback on this iPhone without connecting to a computer."
+    public static let learnMore = "Learn more"
+    public static let desktopAppLink = "Need the free desktop app? maskarauder.com/micdrop"
+    public static let desktopAppURLString = "https://maskarauder.com/micdrop/"
     public static let sectionExpanded = "Expanded"  // (19)
     public static let sectionCollapsed = "Collapsed"  // (20)
     public static let enableAudio = "Play desktop audio"  // (21)
@@ -59,7 +62,7 @@ public enum Strings {
     public static let enableMicrophone = "Send microphone"  // (25)
     public static let pause = "Pause playback"  // (26)
     public static let cancelPairing = "Cancel pairing"  // (27)
-    public static let changeAddress = "Change Windows address"  // (28, MainActivity.kt:1069)
+    public static let changeAddress = "Change computer address"  // (28, MainActivity.kt:1069)
     public static let forgetConnection = "Forget saved connection"  // (29)
     /// Replaces `android_sound_settings` (30): the `AVRoutePickerView` row.
     public static let routePickerRow = "AirPlay & Bluetooth output…"
@@ -72,7 +75,7 @@ public enum Strings {
     /// iOS caption while no session is retained and a pinned output is the current route: the picker stays
     /// enabled without changing or erasing the remembered device (D042).
     public static let routePickerIdlePinCaption =
-        "Your selected output stays saved. If a connected device is missing from Choose media output, "
+        "Your selected output stays saved. If a connected device is missing from Choose audio output, "
         + "make it the iPhone output with the system picker, then choose it there."
     /// iOS caption while no session is retained and a pinned output is not the current route (for example one
     /// remembered from an earlier launch): the picker stays enabled so iOS can make that device the route.
@@ -102,21 +105,24 @@ public enum Strings {
     }
     // (39) connection_help, strings.xml:55
     public static let connectionHelp =
-        "In the Windows app, open Phones → Pair a phone. Scan its QR code or paste the link, tap Connect, then approve the request in Windows. Keep MicDrop open to connect after approval. If you leave the app, tap Reconnect when you return. Need the desktop app? Get it at maskarauder.com/micdrop."
-    /// `output_help` (40): text (10, adapted to 09).
+        "In the MicDrop desktop app, open Phones → Pair a phone. Scan the QR code or paste the link, tap Connect, then approve on your computer."
+    /// Concise inline `output_help` (`strings.xml`).
     public static let outputHelp =
+        "Mute desktop audio without disconnecting. Follows iPhone's active audio route unless you pick one above."
+    /// Detailed audio routing rules shown via Learn more.
+    public static let outputHelpDetails =
         "Turning this off silences desktop audio while keeping the connection open. On means playback is requested; paused means it is temporarily held. iPhone media output follows the system route; use AirPlay & Bluetooth output to change it. Losing Bluetooth pauses playback on iPhone-speaker fallback; the microphone keeps its current setting. Tap Use iPhone speaker for temporary speaker playback. When Bluetooth returns, iPhone media output resumes automatically. Follow iPhone media output remains available as a fallback. A device chosen in the output menu is only guarded: MicDrop pauses rather than play elsewhere."
     // (41)
     public static let headsetOutputHelp =
-        "Playback follows the selected headset microphone. The media output choice applies after switching to a phone, wired or USB microphone. Turning audio off silences it without changing the headset route."
+        "Playback follows your selected headset microphone. Turning audio off silences desktop audio without changing the headset device."
     // (42)
     public static let outputUnavailable =
-        "Desktop audio was not enabled when this session started. Stop, enable audio, and reconnect to add listening."
+        "Desktop audio was not enabled when this session started. Stop, enable audio, and reconnect to listen."
     // (43)
     public static let microphoneHelp =
-        "Turning this off during a microphone session mutes capture. Your choices are remembered; only an explicit Connect starts a new microphone session."
+        "Mute your microphone during a session, or choose whether to include it next time you tap Connect."
     public static let microphoneUnavailable =
-        "This session started without a microphone. Stop, enable Send microphone, and reconnect to use it."  // (44)
+        "This session started without a microphone. Stop, enable Send microphone, and reconnect to talk."  // (44)
     /// `microphone_reselect` (45); also the `requestMicrophone` failure.
     public static let microphoneReselect = "Choose your microphone input again before connecting."
     public static let microphoneUpdating = "Updating microphone…"  // (46)
@@ -127,49 +133,56 @@ public enum Strings {
     public static let microphoneOn = "Microphone on"  // (51)
     public static let microphoneMuted = "Microphone muted"  // (52)
     public static let microphoneOff = "Microphone off"  // (53)
-    public static let invitationHint = "Paste the Windows invitation"  // (55)
-    public static let invitationRequired = "Paste a Windows link or scan a pairing QR."
+    public static let quickListenOn = "Listen · On"
+    public static let quickListenPaused = "Listen · Paused"
+    public static let quickListenOff = "Listen · Off"
+    public static let quickMicOn = "Mic · On"
+    public static let quickMicMuted = "Mic · Muted"
+    public static let quickMicOff = "Mic · Off"
+    public static let statusNotPaired = "Scan a QR code or paste a link below to pair."
+    public static let invitationHint = "Or paste a pairing link"  // (55)
+    public static let invitationRequired = "Scan a pairing QR code or paste a link first."
     public static let connect = "Connect"  // (56)
-    public static let findWindows = "Find Windows on LAN"  // (57)
+    public static let findWindows = "Find computer on Wi-Fi"  // (57)
     public static let stopDiscovery = "Stop searching"  // (58)
     /// `discovered_saved` (59).
     public static func discoveredSaved(host: String, port: Int) -> String {
-        "Saved Windows candidate · \(host):\(port)"
+        "Saved computer · \(host):\(port)"
     }
     /// `discovered_host` (60); `keyPrefix` is the first 12 characters of the key hint.
     public static func discoveredHost(keyPrefix: String, host: String, port: Int) -> String {
-        "Windows · \(keyPrefix) · \(host):\(port)"
+        "Computer · \(keyPrefix) · \(host):\(port)"
     }
-    public static let discoveredConnectTitle = "Connect to saved Windows?"  // (61)
+    public static let discoveredConnectTitle = "Connect to saved computer?"  // (61)
     /// `discovered_connect_message` (62).
     public static func discoveredConnectMessage(host: String, port: Int) -> String {
-        "Try \(host):\(port) with your saved pairing. MicDrop checks the Windows identity before playing and remembers this address only after playback connects."
+        "Try \(host):\(port) with your saved pairing. MicDrop checks your computer's identity before playing and remembers this address after connecting."
     }
-    public static let discoveryPairTitle = "Pair with Windows first"  // (63)
+    public static let discoveryPairTitle = "Pair with your computer first"  // (63)
     // (64) discovery_pair_first, strings.xml:80
     public static let discoveryPairFirst =
-        "In the Windows app, open Phones → Pair a phone. Scan its QR code or paste the link, then tap Connect and approve the matching request in Windows. Finding a computer on your network does not pair it automatically."
+        "In the MicDrop desktop app, open Phones → Pair a phone. Scan its QR code or paste the link, then tap Connect and approve the request on your computer. Finding a computer on Wi-Fi does not pair it automatically."
     public static let discoveryPaste = "Paste invitation"  // (65)
     public static let scanPairing = "Scan pairing QR"  // (66)
     /// `scan_prompt` (67; `strings.xml:83`), ADAPTED (Cancel instead of Back).
-    public static let scanPrompt = "Scan the entire pairing QR in the Windows app. Cancel returns to manual entry."
+    public static let scanPrompt = "Scan the pairing QR code in the MicDrop desktop app. Cancel returns to manual entry."
     public static let scanCameraDenied =
-        "Camera access is only needed for scanning. You can paste the Windows link instead."  // (68)
-    public static let scanCameraUnavailable = "Camera unavailable. Paste the Windows link instead."  // (69)
+        "Camera access is only needed to scan QR codes. You can paste a pairing link instead."  // (68)
+    public static let scanCameraUnavailable = "Camera unavailable. Paste a pairing link instead."  // (69)
     public static let scanInvalid = "That QR code is not a valid MicDrop pairing invitation."  // (70)
     // (71) scan_expired, strings.xml:87
-    public static let scanExpired = "That pairing QR expired. Select Pair a phone in Windows and scan the new code."
+    public static let scanExpired = "That pairing QR expired. Open Phones → Pair a phone in the desktop app for a new code."
     public static let scanComplete = "Pairing invitation scanned. Tap Connect."  // (72)
     /// `scan_ready` (73).
     public static func scanReady(host: String, port: Int) -> String {
-        "Scanned Windows at \(host):\(port). Tap Connect, then approve the matching request in Windows."
+        "Scanned computer at \(host):\(port). Tap Connect, then approve the request on your computer."
     }
     public static let copyDiagnostics = "Copy last stream report"  // (74)
     public static let copyCrashDiagnostics = "Copy crash report"  // (75)
     public static let crashDiagnosticsCopied = "Crash diagnostics copied. Keep this report private."  // (76)
     public static let diagnosticsCopied = "Playback snapshot copied. Host address and invitation excluded."  // (77)
     // (78)
-    public static let invalidInvitation = "Paste the complete Windows pairing or connection link, then tap Connect."
+    public static let invalidInvitation = "Paste the complete pairing or connection link from the desktop app, then tap Connect."
     public static let connectionLinkExpired = "This connection link has expired."  // (79)
     public static let connectionFailed = "The connection failed. Check the connection status."  // (80)
     public static let notices = "Open-source notices"  // (81)
@@ -180,7 +193,7 @@ public enum Strings {
     public static let fastRecovery = "Faster recovery after audio interruptions"  // (85)
     // (86)
     public static let localOutputInstructions =
-        "Tap Play click and listen for the response. This audio-only test uses matching streaming output settings. Tap-to-sound includes touch and scheduling delay; it is not a calibrated latency measurement. Stop, then connect to Windows to include this baseline in the combined log."
+        "Tap Play click and listen for the response. This audio-only test uses matching streaming output settings. Tap-to-sound includes touch and scheduling delay; it is not a calibrated latency measurement. Stop, then connect to your computer to include this baseline in the combined log."
     public static let stop = "Stop"  // (87) stop, formerly stop_tone; strings.xml:103
     /// `focus_denied` (89); also the local-tool `AudioSessionOwner.tryAcquire()` failure.
     public static let focusDenied = "Audio is busy. Try again after other playback stops."
@@ -188,15 +201,15 @@ public enum Strings {
     public static let microphoneNoise = "Reduce microphone background noise"  // (3)
     // (4)
     public static let microphoneProcessingHelp =
-        "Choose before connecting. Echo reduction can help with phone-speaker playback; headphones are still recommended. These options process only the microphone."
+        "Choose before connecting. Applies to phone and wired/USB mics; headphones are still recommended."
     /// `microphone_processing_bluetooth` (5), ADAPTED.
     public static let microphoneProcessingBluetooth =
-        "Bluetooth microphone processing is managed by iOS and the headset. These options are retained for phone or wired/USB input."
+        "Bluetooth headset processing is managed by iOS and your headset. These options still apply to phone or wired/USB mics."
 
     // MARK: Hard-coded MainActivity texts
 
     public static let connectionLinkExpiredDetail =
-        "That connection link expired. Restart Windows and paste its new link."  // :701
+        "That connection link expired. Reopen the desktop app and paste a new link."  // :701
     /// `MainActivity.kt:725`, [10].
     public static let connectStartFailed = "MicDrop could not start playback. Keep MicDrop open and try Connect again."
     public static let microphoneDialogTitle = "Microphone input"  // :733
@@ -216,20 +229,20 @@ public enum Strings {
     /// `MainActivity.kt:742`, ADAPTED.
     public static let listInputsFailed =
         "iOS could not list microphone inputs. Check your headset connection and try again."
-    public static let pairBeforeMicrophone = "Pair with Windows before using microphone return."  // :899
+    public static let pairBeforeMicrophone = "Pair with your computer before using microphone return."  // :899
     // The record-permission denial text is `MicrophonePermissions.denial(kind:status:)` and the
     // "selected microphone is unavailable" text is `MicrophoneRouteProblem.unavailable.detail` (both 08).
     public static let microphoneStartFailed =
         "Microphone return could not start. Keep MicDrop open and check microphone permission."  // :951
     // :961
     public static let pairingInvitationExpired =
-        "That pairing invitation expired. In the Windows app, open Phones → Pair a phone for a new one."
-    public static let pairingInvitationInvalid = "Paste the pairing invitation from the paired Windows host."  // :971
+        "That pairing invitation expired. In the desktop app, open Phones → Pair a phone for a new one."
+    public static let pairingInvitationInvalid = "Paste the pairing invitation from the MicDrop desktop app."  // :971
     public static let connectionNeedsAttention = "Connection needs attention"  // :995
-    public static let addressHostHint = "Windows private IPv4 address"  // :1063
+    public static let addressHostHint = "Computer private IPv4 address"  // :1063
     public static let addressPortHint = "Port"  // :1065
     public static let changeAddressMessage =
-        "Use the same paired Windows computer. Its identity will still be checked when connecting."  // :1070
+        "Use the same paired computer. Its identity will still be checked when connecting."  // :1070
     public static let saveAddress = "Save address"  // :1072
     public static let addressInvalid = "Use a private IPv4 address and a port from 1 to 65535."  // :1080
     /// `MainActivity.kt:1099`; `uptimeMs` from `MonotonicClock.nowMs()`.
@@ -239,20 +252,20 @@ public enum Strings {
     public static let unavailableSuffix = " (unavailable)"  // :1202, :1227
     // :1229
     public static let inputHelpLEStereo =
-        "LE Audio stereo playback selected. Changing input or profile briefly reconnects the stream. Echo cancellation is off."
+        "LE Audio stereo playback selected. Switching mics briefly reconnects; echo reduction is off."
     // :1230
     public static let inputHelpLEMono =
-        "LE Audio mono compatibility playback selected. Changing input or profile briefly reconnects the stream. Echo cancellation is off."
+        "LE Audio mono playback selected. Switching mics briefly reconnects; echo reduction is off."
     // :1231
     public static let inputHelpSCO =
-        "This Bluetooth microphone uses mono voice playback. Choose the phone microphone for high-quality media listening; input changes briefly reconnect."
+        "Classic Bluetooth headset mics use mono voice audio. Choose the phone mic for stereo listening."
     // :1232
     public static let inputHelpDefault =
-        "Input changes briefly reconnect the stream. Use headphones, or try microphone echo reduction when listening through the phone speaker."
+        "Switching microphones briefly reconnects the stream. Use headphones, or try echo reduction when using the speaker."
     /// `MainActivity.kt:1234`. The two Android LE suffixes are omitted on iOS (ADAPTED).
     public static let inputHelpUncheckedSuffix =
-        "\nInput availability could not be checked. Tap Microphone input to retry."
-    public static let resumeDuplex = "Resume duplex"  // :1254
+        "\nCould not check microphone inputs. Tap Choose microphone input to retry."
+    public static let resumeDuplex = "Resume listen & talk"  // :1254
     public static let connecting = "Connecting…"  // :1255
     public static let reconnect = "Reconnect"  // :1256
     public static let keepPaused = "Keep paused"  // :1276
@@ -273,21 +286,18 @@ public enum Strings {
 
     // MARK: Advanced section: phone settings exchange v1 (D046; `MainActivity.kt:463-468`, `:499-511`)
 
-    /// The phone-local opt-in, verbatim (`allow_windows_settings`, `strings.xml:23`): Windows asks the user to
-    /// enable exactly this option (`internal/desktop/phone_settings_windows.go:278`).
-    public static let allowWindowsSettings = "Allow Windows to change phone settings"
-    /// `windows_settings_help` (`strings.xml:24`), ADAPTED: iOS has no public API to set the iPhone volume, so Windows
-    /// gets no volume control (Android's "phone volume" is dropped and a sentence says why), and a sentence adds the
-    /// unmute rule (`MicrophoneView.offersPhoneControlMute`): Windows unmutes only a microphone that was already on
-    /// during this connection, while access is allowed, and in the background only one already kept active while muted.
-    /// Android's "audio output" is named as the iPhone's two controls (media output and Play desktop audio), and a
-    /// media output change applies at once in a session that plays through media output (`PhoneOutputControl`; a
-    /// Bluetooth headset microphone or a microphone-only session keeps it for later). "this phone" reads "this iPhone".
+    /// The phone-local opt-in (`allow_windows_settings`, `strings.xml`): desktop asks the user to
+    /// enable exactly this option (`internal/desktop/phone_settings_windows.go`, `phone_settings_unix.go`).
+    public static let allowWindowsSettings = "Allow computer to change phone settings"
+    /// Concise inline caption (`windows_settings_help`), adapted to iPhone.
     public static let allowWindowsSettingsHelp =
-        "While connected, your paired Windows host can adjust Audio and Advanced preferences, media output, Play "
-        + "desktop audio and microphone mute. Pairing and microphone consent stay on this iPhone. A media output "
+        "Lets your paired computer adjust audio preferences, output, and mute while connected. Pairing and mic consent stay on this iPhone (iOS does not allow volume control)."
+    /// Full iPhone scope & unmute details shown via Learn more.
+    public static let allowWindowsSettingsDetails =
+        "While connected, your paired computer can adjust Audio and Advanced preferences, audio output, Play "
+        + "desktop audio, and microphone mute. Pairing and microphone consent stay on this iPhone. An audio output "
         + "change applies at once when desktop audio uses media output; other changes apply after Stop and Connect. "
-        + "Windows can unmute the microphone only after it has been on during this connection and while "
+        + "Your computer can unmute the microphone only after it has been on during this connection and while "
         + "microphone access is allowed; while MicDrop is in the background, only if it was kept active while muted. "
         + "iOS does not let apps set the iPhone volume. These controls are unavailable while paused or disconnected."
     /// iOS-only: the opt-in file could not be written, so the previous choice stays in effect.
@@ -302,7 +312,7 @@ public enum Strings {
     public static let statusConnecting = "Connecting"
     public static let statusMicrophonePermission = "Microphone permission"
     public static let statusInputPermission = "Input permission"
-    public static let statusPairing = "Pairing with Windows"
+    public static let statusPairing = "Pairing with computer"
     public static let statusDeviceAttention = "Device selection needs attention"
     public static let statusConnected = "Connected"
     public static let statusReady = "Ready"
@@ -317,33 +327,33 @@ public enum Strings {
     // MARK: LAN discovery (`LanDiscovery.kt`)
 
     public enum Discovery {
-        public static let looking = "Looking for Windows hosts on your LAN…"  // :44, :132, :154
+        public static let looking = "Looking for computers on your local network…"  // :44, :132, :154
         public static let previousStopping = "The previous search is stopping. Tap Find again in a moment."  // :36
         /// `FINISHED` (`LanDiscovery.kt:30`).
         public static let finished = "Search finished. Tap Find again to refresh. QR or paste also work."
         // :75
         public static let noneFound =
-            "No Windows hosts found. Check the same LAN and Windows Private-network firewall access. QR or paste still work."
+            "No computers found. Check that both devices share the same Wi-Fi and firewall access is allowed. QR or paste still work."
         public static let userStopped = "Search stopped. Tap Find again to refresh."  // :56
         public static let browserStopped = "Discovery stopped. Tap Find to try again."  // :112
-        public static let select = "Select Windows below. Its identity will be checked when connecting."  // :149, :179
+        public static let select = "Select your computer below. Its identity will be checked when connecting."  // :149, :179
         // :142
-        public static let unresolved = "A Windows address could not be resolved. Try Find again, or use QR/paste."
-        public static let startFailed = "LAN discovery could not start. Try again, or use QR/paste."  // :52
+        public static let unresolved = "A computer address could not be resolved. Try Find again, or use QR/paste."
+        public static let startFailed = "Local network discovery could not start. Try again, or use QR/paste."  // :52
         /// iOS `.failed(other)` (ADAPTED of `LanDiscovery.kt:105`).
-        public static let couldNotStart = "iOS could not start LAN discovery. Check network access, or use QR/paste."
+        public static let couldNotStart = "iOS could not start local network discovery. Check network access, or use QR/paste."
         /// iOS-only `.waiting(PolicyDenied)` text; sets `localNetworkBlocked`.
         public static let localNetworkPrompt =
-            "Allow Local Network access for MicDrop to find Windows. If you declined, turn it on in Settings, or use QR/paste."
+            "Allow Local Network access for MicDrop to find your computer. If you declined, turn it on in Settings, or use QR/paste."
         /// `BLOCKED` (ADAPTED of `LanDiscovery.kt:49`).
         public static let blocked =
-            "iOS blocked LAN discovery. Turn on Local Network access for MicDrop in Settings, or use QR/paste."
+            "iOS blocked local network discovery. Turn on Local Network access for MicDrop in Settings, or use QR/paste."
     }
 
     // MARK: Info.plist usage descriptions ([10]; written into Info.plist by the build owner)
 
     public enum UsageDescription {
-        public static let camera = "MicDrop uses the camera only to scan the Windows pairing QR code."
-        public static let localNetwork = "MicDrop finds and connects to your paired Windows computer on this network."
+        public static let camera = "MicDrop uses the camera only to scan the desktop pairing QR code."
+        public static let localNetwork = "MicDrop finds and connects to your paired computer on this network."
     }
 }
