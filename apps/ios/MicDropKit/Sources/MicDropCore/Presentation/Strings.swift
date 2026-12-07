@@ -165,13 +165,15 @@ public enum Strings {
     public static let discoveryPaste = "Paste invitation"  // (65)
     public static let scanPairing = "Scan pairing QR"  // (66)
     /// `scan_prompt` (67; `strings.xml:83`), ADAPTED (Cancel instead of Back).
-    public static let scanPrompt = "Scan the pairing QR code in the MicDrop desktop app. Cancel returns to manual entry."
+    public static let scanPrompt =
+        "Scan the pairing QR code in the MicDrop desktop app. Cancel returns to manual entry."
     public static let scanCameraDenied =
         "Camera access is only needed to scan QR codes. You can paste a pairing link instead."  // (68)
     public static let scanCameraUnavailable = "Camera unavailable. Paste a pairing link instead."  // (69)
     public static let scanInvalid = "That QR code is not a valid MicDrop pairing invitation."  // (70)
     // (71) scan_expired, strings.xml:87
-    public static let scanExpired = "That pairing QR expired. Open Phones → Pair a phone in the desktop app for a new code."
+    public static let scanExpired =
+        "That pairing QR expired. Open Phones → Pair a phone in the desktop app for a new code."
     public static let scanComplete = "Pairing invitation scanned. Tap Connect."  // (72)
     /// `scan_ready` (73).
     public static func scanReady(host: String, port: Int) -> String {
@@ -182,7 +184,8 @@ public enum Strings {
     public static let crashDiagnosticsCopied = "Crash diagnostics copied. Keep this report private."  // (76)
     public static let diagnosticsCopied = "Playback snapshot copied. Host address and invitation excluded."  // (77)
     // (78)
-    public static let invalidInvitation = "Paste the complete pairing or connection link from the desktop app, then tap Connect."
+    public static let invalidInvitation =
+        "Paste the complete pairing or connection link from the desktop app, then tap Connect."
     public static let connectionLinkExpired = "This connection link has expired."  // (79)
     public static let connectionFailed = "The connection failed. Check the connection status."  // (80)
     public static let notices = "Open-source notices"  // (81)
@@ -336,12 +339,15 @@ public enum Strings {
             "No computers found. Check that both devices share the same Wi-Fi and firewall access is allowed. QR or paste still work."
         public static let userStopped = "Search stopped. Tap Find again to refresh."  // :56
         public static let browserStopped = "Discovery stopped. Tap Find to try again."  // :112
-        public static let select = "Select your computer below. Its identity will be checked when connecting."  // :149, :179
+        // :149, :179
+        public static let select = "Select your computer below. Its identity will be checked when connecting."
         // :142
         public static let unresolved = "A computer address could not be resolved. Try Find again, or use QR/paste."
-        public static let startFailed = "Local network discovery could not start. Try again, or use QR/paste."  // :52
+        // :52
+        public static let startFailed = "Local network discovery could not start. Try again, or use QR/paste."
         /// iOS `.failed(other)` (ADAPTED of `LanDiscovery.kt:105`).
-        public static let couldNotStart = "iOS could not start local network discovery. Check network access, or use QR/paste."
+        public static let couldNotStart =
+            "iOS could not start local network discovery. Check network access, or use QR/paste."
         /// iOS-only `.waiting(PolicyDenied)` text; sets `localNetworkBlocked`.
         public static let localNetworkPrompt =
             "Allow Local Network access for MicDrop to find your computer. If you declined, turn it on in Settings, or use QR/paste."

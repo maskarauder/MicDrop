@@ -12,7 +12,8 @@ final class AdvancedDiagnosticsControlsTests: XCTestCase {
         XCTAssertEqual(Strings.advancedHelp, "Connection order and timeouts apply the next time you connect.")
         XCTAssertEqual(
             Strings.diagnosticsHelp,
-            "Copy a report for troubleshooting, or test audio playback on this iPhone without connecting to a computer.")
+            "Copy a report for troubleshooting, or test audio playback on this iPhone "
+                + "without connecting to a computer.")
         XCTAssertEqual(Strings.connectionSettings, "Connection settings")
         XCTAssertEqual(
             Strings.advancedSummary(recoverySeconds: "30"),
@@ -39,7 +40,8 @@ final class AdvancedDiagnosticsControlsTests: XCTestCase {
         XCTAssertEqual(
             Strings.scanPrompt, "Scan the pairing QR code in the MicDrop desktop app. Cancel returns to manual entry.")
         XCTAssertEqual(
-            Strings.scanExpired, "That pairing QR expired. Open Phones \u{2192} Pair a phone in the desktop app for a new code.")
+            Strings.scanExpired,
+            "That pairing QR expired. Open Phones \u{2192} Pair a phone in the desktop app for a new code.")
         XCTAssertEqual(
             Strings.pairingInvitationExpired,
             "That pairing invitation expired. In the desktop app, open Phones \u{2192} Pair a phone for a new one.")

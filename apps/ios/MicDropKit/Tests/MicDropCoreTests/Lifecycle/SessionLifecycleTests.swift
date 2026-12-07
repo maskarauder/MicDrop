@@ -389,7 +389,7 @@ final class SessionLifecycleTests: XCTestCase {
             XCTAssertEqual(session.stopping("s"), expected, "\(phase)")
             if expected {
                 XCTAssertEqual(session.view.phase, .stopping)
-                XCTAssertEqual(session.view.message, "Stopping locally and notifying Windows…")
+                XCTAssertEqual(session.view.message, "Stopping locally and notifying your computer…")
                 XCTAssertFalse(session.resumeOnFocus)
                 XCTAssertFalse(session.focusReturned)
                 XCTAssertFalse(session.playAfterPause)
@@ -609,7 +609,9 @@ final class SessionLifecycleTests: XCTestCase {
         XCTAssertEqual(M.paused, "Paused. Play reconnects to live audio.")
         XCTAssertEqual(M.queuedPlay, "Play requested. Finishing the previous stream before reconnecting…")
         XCTAssertEqual(M.switchingMicrophone, "Changing microphone. Finishing the current stream before reconnecting…")
-        XCTAssertEqual(M.linkUnavailable, "The connection link is unavailable or expired. Paste a current link from the desktop app.")
+        XCTAssertEqual(
+            M.linkUnavailable,
+            "The connection link is unavailable or expired. Paste a current link from the desktop app.")
         XCTAssertEqual(M.playbackStartFailed, "Playback could not start. Open MicDrop and check the pairing link.")
         XCTAssertEqual(M.backgroundStartDenied, "iOS could not start background playback. Open MicDrop and try Play.")
         XCTAssertEqual(M.startTimeout, "iOS did not make playback ready. Open MicDrop and try Reconnect.")
@@ -628,7 +630,8 @@ final class SessionLifecycleTests: XCTestCase {
         XCTAssertEqual(M.duplexPauseExpired, "Listen & talk pause ended after 5 minutes. Tap Connect to start again.")
         XCTAssertEqual(
             M.duplexResumeFailed,
-            "Listen & talk could not resume. Check microphone permission and the selected input, then tap Connect again.")
+            "Listen & talk could not resume. Check microphone permission and the selected input, "
+                + "then tap Connect again.")
         XCTAssertEqual(
             M.duplexPaused(automatic: true),
             "Listen & talk paused for phone audio. Will resume when the interruption ends (up to 5 minutes).")

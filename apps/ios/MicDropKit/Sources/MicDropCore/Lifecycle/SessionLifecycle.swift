@@ -197,7 +197,8 @@ extension SessionLifecycle {
         /// Live microphone change (`SessionLifecycle.kt:80`).
         public static let switchingMicrophone = "Changing microphone. Finishing the current stream before reconnecting…"
         /// Invalid or expired link at `beginConnection` (`PlaybackService.kt:186`).
-        public static let linkUnavailable = "The connection link is unavailable or expired. Paste a current link from the desktop app."
+        public static let linkUnavailable =
+            "The connection link is unavailable or expired. Paste a current link from the desktop app."
         /// `startTransport` failure and generic activation failure (`PlaybackService.kt:258`).
         public static let playbackStartFailed = "Playback could not start. Open MicDrop and check the pairing link."
         /// Background start denied (`PlaybackService.kt:140`).
@@ -215,7 +216,8 @@ extension SessionLifecycle {
             + "If iOS is hiding a connected device, use AirPlay & Bluetooth output… to make it the iPhone output "
             + "(tap Stop first if a session is running or paused), then choose it."
         /// Controller torn down while busy (`PlaybackService.kt:473`).
-        public static let serviceEnded = "Playback service ended. Use Reconnect after your computer finishes the stream."
+        public static let serviceEnded =
+            "Playback service ended. Use Reconnect after your computer finishes the stream."
         /// iOS-only: background lease expired before audio started.
         public static let backgroundSetupExpired =
             "iOS paused MicDrop in the background before audio started. Open MicDrop and tap Reconnect."

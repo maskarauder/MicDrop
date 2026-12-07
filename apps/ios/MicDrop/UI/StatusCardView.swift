@@ -108,7 +108,8 @@ private struct QuickTogglePill: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.controlCornerRadius, style: .continuous)
-        let fill = !enabled ? Theme.controlDisabled : (active ? Theme.pillActiveBackground : Theme.pillInactiveBackground)
+        let activeFill = active ? Theme.pillActiveBackground : Theme.pillInactiveBackground
+        let fill = enabled ? activeFill : Theme.controlDisabled
         let stroke = !enabled ? Theme.controlDisabledBorder : (active ? Theme.accent : Theme.surfaceBorder)
         let textColor = !enabled ? Theme.textDisabled : (active ? Theme.textPrimary : Theme.textSecondary)
         let iconColor = !enabled ? Theme.textDisabled : (active ? Theme.accent : Theme.textSecondary)
