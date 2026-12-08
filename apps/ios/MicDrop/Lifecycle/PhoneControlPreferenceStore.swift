@@ -1,7 +1,7 @@
 import Foundation
 import MicDropCore
 
-/// The phone-local opt-in "Allow Windows to change phone settings" (D046; Android `AppPhoneControlSettings`,
+/// The phone-local opt-in "Allow computer to change phone settings" (D046; Android `AppPhoneControlSettings`,
 /// `A/AppPhoneControl.kt:12-19`) in `Application Support/MicDrop/phone-control.json` (`{"allowWindows": Bool}`),
 /// with the protection and backup exclusion of `audio-settings.json`.
 ///
