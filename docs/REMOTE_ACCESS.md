@@ -241,10 +241,10 @@ accept it only if that expiry is 61 to 660 seconds ahead on their own clock. A
 computer or phone that is more than a minute behind the service, or nine minutes
 or more ahead of it, therefore refuses every response and remote ICE setup fails.
 Keep the server's time synchronized, and leave automatic date and time on for
-the PC and the phone. In the host's combined log this case is an `offer_failure`
-with code `ice_configuration_clock`; other failures to fetch the configuration
-keep `ice_configuration_unavailable`. The phones make the same check and do not
-report it separately.
+the computer and the phone. In the host's combined log this case is an
+`offer_failure` with code `ice_configuration_clock`; other failures to fetch the
+configuration keep `ice_configuration_unavailable`. The phones make the same
+check and do not report it separately.
 
 ## Connection diagnostics and validation
 

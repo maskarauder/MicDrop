@@ -85,8 +85,9 @@ curl.exe --http1.1 -i --max-time 10 https://signal.example.com:8443/v1/ice
 and token admission.
 
 Check that the server's clock is synchronized. The service stamps ICE credentials
-with its own time, and the apps refuse them when their clock and the server's are
-more than about a minute apart ([Remote access](REMOTE_ACCESS.md#connect-the-apps)):
+with its own time, and the host and the phone apps refuse them when their own clock
+is more than a minute behind the server's or nine minutes or more ahead of it
+([Remote access](REMOTE_ACCESS.md#connect-the-apps)):
 
 ```sh
 timedatectl show --property=NTPSynchronized --value
