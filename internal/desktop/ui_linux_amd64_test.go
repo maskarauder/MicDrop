@@ -347,6 +347,19 @@ func TestLinuxDesktopControls(t *testing.T) {
 		{idDeviceSettings, "device-settings", []int{idPhoneSettingsTitle, idPhoneSettingsGroup, idPhoneSettingsBack, idPhoneSettingsList, idPhoneFieldLabel, idPhoneFieldBool, idPhoneFieldEffect, idPhoneSettingsApply, idPhoneSettingsReload, idPhoneSettingsStatus}},
 	} {
 		uiClick(page.id)
+		// The tab of the open page is the pressed one: that is how a screen reader learns where it is.
+		// The phone settings editor is reached from Phones and has no tab, so there none is pressed.
+		for repeat := 0; repeat < 2; repeat++ {
+			for _, tab := range []int{idAudio, idConnection, idPhones, idOptions} {
+				if pressed := uiCheckedAt(tab); pressed != (tab == page.id) {
+					t.Fatalf("tab %d pressed=%v on page %s (click %d)", tab, pressed, page.name, repeat+1)
+				}
+			}
+			if page.id == idDeviceSettings {
+				break
+			}
+			uiClick(page.id) // a second click on the tab of the open page must leave it pressed
+		}
 		type rect struct{ id, x, y, w, h int }
 		var rects []rect
 		allIDs := append(append([]int(nil), headerFooterIDs...), page.controls...)

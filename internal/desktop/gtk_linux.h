@@ -18,6 +18,9 @@ enum {
   MD_KIND_SECTION = 10,
   MD_KIND_HINT = 11,
   MD_KIND_STATUS = 12,
+  // A button that selects a page. It is a toggle button, pressed while its page is
+  // open, so that assistive technology can tell which page that is.
+  MD_KIND_TAB = 13,
 };
 
 enum {
