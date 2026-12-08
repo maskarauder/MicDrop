@@ -184,7 +184,7 @@ creates no log. Stopping a session finalizes its log and releases media while
 keeping the listener available.
 
 The [Windows Options settings](WINDOWS_DESKTOP.md) control **Save connection logs** and
-**Keep newest connection logs**. A positive retention count (1–10000) prunes the
+**Maximum saved logs**. A positive retention count (1–10000) prunes the
 oldest recognizable MicDrop session files; 0 keeps all and is the default.
 Active logs are protected and may temporarily exceed the count. Disabling
 logging prevents new files, keeps existing files, and skips pruning. These

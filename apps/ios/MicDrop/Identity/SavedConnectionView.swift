@@ -55,7 +55,7 @@ public struct SavedConnectionView: Equatable, Sendable {
             "Playback connected, but saving could not be confirmed. Reconnect still uses the previous entry in this app session."
         public static let forgetting = "Forgetting saved connection…"
         public static let forgotten =
-            "Saved connection and phone identity forgotten. Your computer may still list this phone; remove it in the desktop app under Phones → Remove selected phone."
+            "Saved connection and phone identity forgotten. Your computer may still list this phone; remove it in the desktop app under Phones → Remove phone."
         public static let forgetNotConfirmed = "Could not confirm removal. Tap Forget again."
         public static let pairingRefusedUnreadable =
             "The saved connection or identity is unreadable. Tap Forget before pairing again."
