@@ -37,20 +37,23 @@ keytool -genkeypair \
   -dname "CN=MicDrop Upload, O=Maskarauder, C=US"
 ```
 
-Add these repository secrets in `maskarauder/MicDrop` (`Settings → Secrets and variables → Actions`):
+Add these secrets to the protected GitHub Environments in `maskarauder/MicDrop` (`Settings → Environments`):
 
-| Secret Name | Value |
-| :--- | :--- |
-| `MICDROP_ANDROID_UPLOAD_KEYSTORE_BASE64` | `base64 -w0 micdrop-upload.p12` (Linux) or `base64 -i micdrop-upload.p12 \| tr -d '\n'` (macOS) |
-| `MICDROP_ANDROID_UPLOAD_STORE_PASSWORD` | Your keystore password |
-| `MICDROP_ANDROID_UPLOAD_KEY_ALIAS` | `upload` |
-| `MICDROP_ANDROID_UPLOAD_KEY_PASSWORD` | Optional for PKCS12 (defaults to `MICDROP_ANDROID_UPLOAD_STORE_PASSWORD`) |
-| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64` | *(Optional, after first manual AAB upload)* Base64-encoded Google Cloud service-account JSON granted **Release manager** in Play Console |
+- **`release-signing`** (`main` branch only, no required reviewers): holds signing credentials used automatically on `push` to `main` and manual `workflow_dispatch` runs on `main`.
+- **`store-publish`** (`main` branch only, required reviewer approval): holds store-upload credentials used exclusively by `publish-play` (`build.yml`) and `publish-testflight` (`ios.yml`).
 
-Once `MICDROP_ANDROID_UPLOAD_*` secrets are set:
-- Every non-`pull_request` `Build and audio contracts` run (`push` to `main`, or `workflow_dispatch` with `upload_artifacts` enabled) builds, 16 KB-verifies, JAR-verifies, and uploads `app-release.aab` as the `android-play-aab` workflow artifact. (`pull_request` runs exercise signing with a disposable key without secrets and do not upload `android-play-aab`.)
+| Secret Name | GitHub Environment | Value |
+| :--- | :--- | :--- |
+| `MICDROP_ANDROID_UPLOAD_KEYSTORE_BASE64` | `release-signing` | `base64 -w0 micdrop-upload.p12` (Linux) or `base64 -i micdrop-upload.p12 \| tr -d '\n'` (macOS) |
+| `MICDROP_ANDROID_UPLOAD_STORE_PASSWORD` | `release-signing` | Your keystore password |
+| `MICDROP_ANDROID_UPLOAD_KEY_ALIAS` | `release-signing` | `upload` |
+| `MICDROP_ANDROID_UPLOAD_KEY_PASSWORD` | `release-signing` | Optional for PKCS12 (defaults to `MICDROP_ANDROID_UPLOAD_STORE_PASSWORD`) |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64` | `store-publish` | *(Optional, after first manual AAB upload)* Base64-encoded Google Cloud service-account JSON granted **Release manager** in Play Console |
+
+Once `MICDROP_ANDROID_UPLOAD_*` secrets are configured in `release-signing`:
+- Every non-`pull_request` `Build and audio contracts` run on **`refs/heads/main`** (`push` to `main`, or `workflow_dispatch` from `main` with `upload_artifacts` enabled) builds, 16 KB-verifies, JAR-verifies, and uploads `app-release.aab` as the `android-play-aab` workflow artifact. Pull requests and non-`main` branches receive no signing secrets, exercise signing with a disposable key, and do not upload `android-play-aab`.
 - **First upload:** Google Play Console requires the very first `.aab` of a new app to be uploaded manually in the Play Console web UI to enroll Play App Signing (completed for `0.1.0`).
-- **Subsequent uploads:** Trigger `Build and audio contracts` via `workflow_dispatch` with `play_track` set to `internal`, `alpha`, `beta`, or `production` (and `play_release_status` set to `completed` or `draft`).
+- **Subsequent uploads (`main` branch only):** Trigger `Build and audio contracts` via `workflow_dispatch` **from `main`** (`Use workflow from: Branch: main` / `--ref main`) with `play_track` set to `internal`, `alpha`, `beta`, or `production` (and `play_release_status` set to `completed` or `draft`). Dispatches with `play_track != none` from any other ref fail immediately before signing. Once all build and verification gates pass, `publish-play` pauses for required reviewer approval in the `store-publish` GitHub Environment before uploading to Google Play.
 
 ### 2.2 Store Listing Copy & Assets
 
@@ -115,7 +118,9 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are set:
 
 ### 3.1 Build, Signing & Automated Screenshots
 
-`ios.yml` (`iPhone app`) archives, signs (`Apple Distribution`), verifies `AppIcon.png` (`1024 × 1024`) + `PrivacyInfo.xcprivacy`, and uploads `com.maskarauder.micdrop` directly to **App Store Connect / TestFlight** when dispatched with `upload_testflight = true`. A signed TestFlight build can be attached directly to an iOS App Store version in App Store Connect without rebuilding (`0.1.0` build `7` is live on the App Store).
+`ios.yml` (`iPhone app`) archives, signs (`Apple Distribution`, using secrets scoped to the `main`-only `release-signing` GitHub Environment), and verifies `AppIcon.png` (`1024 × 1024`) + `PrivacyInfo.xcprivacy` on non-`pull_request` **`refs/heads/main`** runs. Pull requests and non-`main` branches receive no Apple signing secrets.
+
+To upload `com.maskarauder.micdrop` to **App Store Connect / TestFlight**, trigger `iPhone app` via `workflow_dispatch` **from `main`** (`Use workflow from: Branch: main` / `--ref main`) with `upload_testflight = true`. Dispatches with `upload_testflight = true` from any other ref fail immediately before signing. After the `ios` job verifies the signed IPA, a dedicated `publish-testflight` job pauses for required reviewer approval in the `store-publish` GitHub Environment (`APPLE_API_PRIVATE_KEY_BASE64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`), re-verifies the transferred IPA SHA-256 and signature, and uploads it via `xcrun altool`. A signed TestFlight build can be attached directly to an iOS App Store version in App Store Connect without rebuilding (`0.1.0` build `7` is live on the App Store).
 
 `ios-screenshots.yml` (`iPhone App Store screenshots`) automatically boots iOS Simulators on `xcode-27` (with a clean `9:41` status bar, full Wi-Fi/signal/battery, dark mode, and Debug-only deterministic scenes), captures 4 real UI screenshots (`01-connection-setup.png`, `02-connected-audio-output.png`, `03-microphone-controls.png`, `04-diagnostics-local-test.png`), converts them to strict alpha-free 24-bit RGB PNGs (`color_type=2`), validates dimensions and UI rendering via `tools/app_store_screenshots.py`, and uploads them as the **`ios-app-store-screenshots`** GitHub Actions artifact:
 - `iphone-6.3/*.png` (`1206 × 2622`, iPhone with Dynamic Island — medium display, required by App Store Connect)

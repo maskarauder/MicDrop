@@ -853,47 +853,79 @@ def prepare_ios(bundle_id):
 
 
 def upload_testflight(ipa_path):
-    state = _load_state()
     ipa_path = Path(ipa_path)
     if not ipa_path.is_file():
         raise FileNotFoundError(f"Signed IPA is missing: {ipa_path}")
-    if not state.get("can_upload_testflight"):
-        raise ValueError(
-            "TestFlight upload requires APPLE_API_PRIVATE_KEY_BASE64, APPLE_API_KEY_ID, and APPLE_API_ISSUER_ID"
-        )
 
-    child_env = dict(os.environ)
-    child_env["API_PRIVATE_KEYS_DIR"] = state["private_keys_dir"]
+    ephemeral_dir = None
+    if os.environ.get("MICDROP_APPLE_SIGNING_STATE", "").strip():
+        state = _load_state()
+        if not state.get("can_upload_testflight"):
+            raise ValueError(
+                "TestFlight upload requires APPLE_API_PRIVATE_KEY_BASE64, APPLE_API_KEY_ID, and APPLE_API_ISSUER_ID"
+            )
+        private_keys_dir = state["private_keys_dir"]
+        api_key_path = state["api_key_path"]
+        api_key_id = state["api_key_id"]
+        api_issuer_id = state["api_issuer_id"]
+    else:
+        ephemeral_dir = _make_work_dir()
+        try:
+            api_info = _stage_api_key(ephemeral_dir)
+            if not api_info:
+                raise ValueError(
+                    "TestFlight upload requires APPLE_API_PRIVATE_KEY_BASE64, APPLE_API_KEY_ID, and APPLE_API_ISSUER_ID"
+                )
+            private_keys_dir = api_info["private_keys_dir"]
+            api_key_path = api_info["api_key_path"]
+            api_key_id = api_info["api_key_id"]
+            api_issuer_id = api_info["api_issuer_id"]
+        except Exception:
+            shutil.rmtree(ephemeral_dir, ignore_errors=True)
+            raise
 
-    for action in ("--validate-app", "--upload-app"):
-        proc = run_tool(
-            [
-                "xcrun",
-                "altool",
-                action,
-                "-f",
-                ipa_path,
-                "--type",
-                "ios",
-                "--apiKey",
-                state["api_key_id"],
-                "--apiIssuer",
-                state["api_issuer_id"],
-                "--output-format",
-                "json",
-            ],
-            env=child_env,
-            timeout=900,
+    try:
+        sensitive = (
+            Path(api_key_path).read_text(encoding="utf-8").strip(),
+            _clean_env("APPLE_API_PRIVATE_KEY_BASE64"),
         )
-        if proc.stdout.strip():
-            try:
-                report = json.loads(proc.stdout)
-                errors = report.get("product-errors")
-                if errors:
-                    raise RuntimeError(f"xcrun altool {action} reported product-errors: {errors}")
-            except json.JSONDecodeError:
-                pass
-        print(f"Completed xcrun altool {action} for {ipa_path.name}")
+        child_env = dict(os.environ)
+        child_env["API_PRIVATE_KEYS_DIR"] = private_keys_dir
+
+        for action in ("--validate-app", "--upload-app"):
+            proc = run_tool(
+                [
+                    "xcrun",
+                    "altool",
+                    action,
+                    "-f",
+                    ipa_path,
+                    "--type",
+                    "ios",
+                    "--apiKey",
+                    api_key_id,
+                    "--apiIssuer",
+                    api_issuer_id,
+                    "--output-format",
+                    "json",
+                ],
+                redact=sensitive,
+                env=child_env,
+                timeout=900,
+            )
+            if proc.stdout.strip():
+                try:
+                    report = json.loads(proc.stdout)
+                    errors = report.get("product-errors")
+                    if errors:
+                        safe_errors = _redact(str(errors), sensitive)
+                        raise RuntimeError(f"xcrun altool {action} reported product-errors: {safe_errors}")
+                except json.JSONDecodeError:
+                    pass
+            print(f"Completed xcrun altool {action} for {ipa_path.name}")
+    finally:
+        if ephemeral_dir is not None:
+            shutil.rmtree(ephemeral_dir, ignore_errors=True)
 
 
 def cleanup():

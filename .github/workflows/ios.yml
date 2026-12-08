@@ -47,7 +47,7 @@ on:
         type: boolean
         default: true
       upload_testflight:
-        description: Upload signed iPhone IPA to App Store Connect / TestFlight (requires unique version/build number)
+        description: Upload signed iPhone IPA to App Store Connect / TestFlight (main branch only; requires store-publish approval and unique version/build number)
         type: boolean
         default: false
 
@@ -65,8 +65,15 @@ env:
 jobs:
   ios:
     name: iPhone app
+    environment: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'release-signing' || '' }}
     runs-on: xcode-27
     timeout-minutes: 60
+    outputs:
+      signed: ${{ steps.ios_signing.outputs.signed }}
+      signed-ipa-sha256: ${{ steps.ios_signed_identity.outputs.ipa_sha256 }}
+      revision: ${{ steps.ios_signed_identity.outputs.revision }}
+      marketing-version: ${{ steps.ios_signed_identity.outputs.marketing_version }}
+      build-number: ${{ steps.ios_signed_identity.outputs.build_number }}
     env:
       MICDROP_BUNDLE_ID: com.maskarauder.micdrop
       XCODE_RESOLVED: apps/ios/MicDrop.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
@@ -77,6 +84,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Require main branch for TestFlight publication
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_testflight == true && github.ref != 'refs/heads/main'
+        run: |
+          printf '::error::TestFlight publication (upload_testflight=true) must be dispatched from refs/heads/main (got %s).\n' "$GITHUB_REF"
+          exit 1
       - name: Select Xcode 27+ and verify runner tools
         run: |
           set -euo pipefail
@@ -326,15 +338,12 @@ jobs:
           retention-days: 7
       - name: Prepare iOS App Store signing
         id: ios_signing
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_DIST_P12_BASE64: ${{ secrets.APPLE_DIST_P12_BASE64 }}
           APPLE_DIST_P12_PASSWORD: ${{ secrets.APPLE_DIST_P12_PASSWORD }}
           APPLE_IOS_PROVISION_PROFILE_BASE64: ${{ secrets.APPLE_IOS_PROVISION_PROFILE_BASE64 }}
-          APPLE_API_PRIVATE_KEY_BASE64: ${{ secrets.APPLE_API_PRIVATE_KEY_BASE64 }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: python3 tools/apple_signing.py prepare-ios --bundle-id "$MICDROP_BUNDLE_ID"
       - name: Archive and export signed iPhone IPA
         id: archive
@@ -394,6 +403,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Verify signed iPhone IPA
+        id: ios_signed_identity
         if: steps.ios_signing.outputs.signed == 'true'
         run: |
           set -euo pipefail
@@ -405,6 +415,12 @@ jobs:
           codesign --verify --deep --strict --verbose=2 build/ios/signed-extracted/Payload/MicDrop.app
           codesign -dv --verbose=4 build/ios/signed-extracted/Payload/MicDrop.app 2>&1 | grep -E '^(Authority|TeamIdentifier|Identifier)='
           rm -rf build/ios/signed-extracted
+          {
+            echo "ipa_sha256=$(cut -d ' ' -f 1 build/ios/MicDrop-signed.ipa.sha256)"
+            echo "revision=$MICDROP_REVISION"
+            echo "marketing_version=$MICDROP_MARKETING_VERSION"
+            echo "build_number=$MICDROP_BUILD_NUMBER"
+          } >> "$GITHUB_OUTPUT"
       - name: Retain signed iPhone IPA
         id: ios_signed_ipa
         if: steps.ios_signing.outputs.signed == 'true'
@@ -417,23 +433,26 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           overwrite: true
-      - name: Upload signed iPhone IPA to TestFlight
-        id: testflight
-        if: github.event_name == 'workflow_dispatch' && inputs.upload_testflight == true
-        env:
-          SIGNED_READY: ${{ steps.ios_signing.outputs.signed }}
+      # This transfer is required even when optional build-output uploads are
+      # disabled: publication runs on a separate runner behind store-publish approval.
+      - name: Transfer verified signed IPA for gated TestFlight publication
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.upload_testflight == true && steps.ios_signing.outputs.signed == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ios-testflight-publish
+          path: build/ios/MicDrop-signed.ipa
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+      - name: Fail if TestFlight upload was requested without iOS signing secrets
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.upload_testflight == true && steps.ios_signing.outputs.signed != 'true'
         run: |
-          set -euo pipefail
-          if [ "$SIGNED_READY" != "true" ]; then
-            echo "::error::TestFlight upload was requested, but iOS App Store signing secrets are not configured."
-            exit 1
-          fi
-          python3 tools/apple_signing.py upload-testflight build/ios/MicDrop-signed.ipa
-      - name: Summarize signed iPhone IPA and TestFlight status
+          echo "::error::TestFlight upload was requested, but iOS App Store signing secrets are not configured."
+          exit 1
+      - name: Summarize signed iPhone IPA
         if: steps.ios_signing.outputs.signed == 'true'
         env:
           SIGNED_IPA_URL: ${{ steps.ios_signed_ipa.outputs.artifact-url }}
-          TESTFLIGHT_OUTCOME: ${{ steps.testflight.outcome }}
         run: |
           {
             echo
@@ -444,12 +463,62 @@ jobs:
             fi
             echo "SHA-256 \`$(cut -d' ' -f1 build/ios/MicDrop-signed.ipa.sha256)\` · version \`$MICDROP_MARKETING_VERSION ($MICDROP_BUILD_NUMBER)\` · bundle \`$MICDROP_BUNDLE_ID\`"
             echo
-            if [ "$TESTFLIGHT_OUTCOME" = "success" ]; then
-              echo "Uploaded to App Store Connect / TestFlight via \`xcrun altool\`."
-            else
-              echo "Signed App Store IPA verified (run \`workflow_dispatch\` with \`upload_testflight: true\` to submit to TestFlight)."
-            fi
+            echo "Signed App Store IPA verified (run \`workflow_dispatch\` on \`main\` with \`upload_testflight: true\` to submit to TestFlight via the \`store-publish\` environment)."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Remove runner Apple signing material
         if: always()
         run: python3 tools/apple_signing.py cleanup
+
+  publish-testflight:
+    name: Publish validated iPhone IPA to TestFlight
+    needs: [ios]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.upload_testflight == true
+    environment: store-publish
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      MICDROP_BUNDLE_ID: com.maskarauder.micdrop
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Download the verified signed IPA from this workflow run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ios-testflight-publish
+          path: build/testflight-publish
+      - name: Verify transferred IPA identity and signature
+        env:
+          EXPECTED_IPA_SHA256: ${{ needs.ios.outputs.signed-ipa-sha256 }}
+          EXPECTED_REVISION: ${{ needs.ios.outputs.revision }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_IPA_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo '::error::Missing verified iPhone IPA identity'; exit 1; }
+          printf '%s  %s\n' "$EXPECTED_IPA_SHA256" build/testflight-publish/MicDrop-signed.ipa | shasum -a 256 --check --strict
+          python3 tools/check_ios_bundle.py build/testflight-publish/MicDrop-signed.ipa \
+            --bundle-id "$MICDROP_BUNDLE_ID" --minimum-os 17.0 --revision "$EXPECTED_REVISION" --signed
+          rm -rf build/testflight-extracted
+          mkdir -p build/testflight-extracted
+          ditto -x -k build/testflight-publish/MicDrop-signed.ipa build/testflight-extracted
+          codesign --verify --deep --strict --verbose=2 build/testflight-extracted/Payload/MicDrop.app
+          rm -rf build/testflight-extracted
+      - name: Upload signed iPhone IPA to TestFlight
+        env:
+          APPLE_API_PRIVATE_KEY_BASE64: ${{ secrets.APPLE_API_PRIVATE_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: python3 tools/apple_signing.py upload-testflight build/testflight-publish/MicDrop-signed.ipa
+      - name: Summarize TestFlight publication
+        env:
+          IPA_SHA256: ${{ needs.ios.outputs.signed-ipa-sha256 }}
+          MARKETING_VERSION: ${{ needs.ios.outputs.marketing-version }}
+          BUILD_NUMBER: ${{ needs.ios.outputs.build-number }}
+        run: |
+          {
+            echo "### App Store Connect / TestFlight upload"
+            echo
+            echo "Uploaded \`MicDrop-signed.ipa\` (SHA-256 \`$IPA_SHA256\`, version \`$MARKETING_VERSION ($BUILD_NUMBER)\`, bundle \`$MICDROP_BUNDLE_ID\`) to App Store Connect / TestFlight via \`xcrun altool\`."
+          } >> "$GITHUB_STEP_SUMMARY"
