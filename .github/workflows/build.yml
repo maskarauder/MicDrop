@@ -153,7 +153,7 @@ jobs:
           fi
       - name: Validate retained artifact boundaries and retention
         run: python -m unittest discover -s tools -p 'test_store_artifact.py' -v
-      - name: Validate Defender positive-control event matching
+      - name: Validate Defender event matching and signature-update retry
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./tools/test_scan_windows.ps1
@@ -718,8 +718,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Relay and service race contracts
-        run: go test -race ./internal/rendezvous ./services/signaling
+      - name: Race detector on all Go packages
+        run: go test -race ./...
       - name: Validate Caddy certificate permissions and renewal
         run: |
           bash tools/ci_apt_install.sh install acl
@@ -772,7 +772,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/.android"
           echo "ANDROID_USER_HOME=$RUNNER_TEMP/.android" >> "$GITHUB_ENV"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          bash tools/ci_sdkmanager_install.sh "platforms;android-36" "build-tools;35.0.0" "platform-tools" "emulator"
+          # Includes the system image for the emulator step below (same API level, target and
+          # arch). That step would otherwise download it itself, without a retry.
+          bash tools/ci_sdkmanager_install.sh "platforms;android-36" "build-tools;35.0.0" "platform-tools" "emulator" \
+            "system-images;android-35;google_apis;x86_64"
       - name: Enable KVM permissions on Ubuntu runner
         run: |
           if [ -e /dev/kvm ] && { [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; }; then

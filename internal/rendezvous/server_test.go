@@ -8,6 +8,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha1"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -146,6 +147,45 @@ func TestTokensCannotCrossRoutesAndWaitIsBounded(t *testing.T) {
 	b := rawDial(t, h, c.Routes[1].ClientToken)
 	closed(t, a)
 	closed(t, b)
+	awaitEmpty(t, s)
+}
+
+// A client that arrives as the host's wait expires is told Ready, so the relay
+// must keep that host. The test holds the server lock across the expiry, pairs
+// the host the way match does for such a client, and expects the host to be
+// told Ready as well.
+func TestMatchAtWaitExpiryKeepsTheTunnel(t *testing.T) {
+	c := testConfig()
+	s, h := testService(t, c, func(s *Server) { s.waitTimeout = 50 * time.Millisecond })
+	socket := rawDial(t, h, c.Routes[0].HostToken)
+	route := s.principals[sha256.Sum256([]byte(c.Routes[0].HostToken))].route
+	deadline := time.After(3 * time.Second)
+	for {
+		s.mu.Lock()
+		if len(route.waiting[0]) == 1 {
+			break
+		}
+		s.mu.Unlock()
+		select {
+		case <-deadline:
+			t.Fatal("host never waited")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	// The lock stays held while the host's wait expires.
+	time.Sleep(3 * s.waitTimeout)
+	host := route.waiting[0][0]
+	route.waiting[0] = nil
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	client := &endpoint{ctx: ctx, cancel: cancel, ready: make(chan struct{}), data: make(chan relayMessage), principal: s.principals[sha256.Sum256([]byte(c.Routes[0].ClientToken))]}
+	host.peer, client.peer = client, host
+	close(host.ready)
+	close(client.ready)
+	s.mu.Unlock()
+	ready(t, socket)
+	cancel()
+	closed(t, socket)
 	awaitEmpty(t, s)
 }
 

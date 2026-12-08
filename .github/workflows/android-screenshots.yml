@@ -47,9 +47,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/.android"
           echo "ANDROID_USER_HOME=$RUNNER_TEMP/.android" >> "$GITHUB_ENV"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          # Includes the system image for the emulator step below (same API level, target and
+          # arch). That step would otherwise download it itself, without a retry.
           bash tools/ci_sdkmanager_install.sh \
             "platforms;android-36" "build-tools;35.0.0" \
-            "ndk;27.0.12077973" "platform-tools" "emulator"
+            "ndk;27.0.12077973" "platform-tools" "emulator" \
+            "system-images;android-35;google_apis;x86_64"
       - name: Fetch verified Android WebRTC
         run: python3 tools/fetch_webrtc.py android
       - name: Compile debug app and screenshot instrumentation APKs
@@ -94,5 +97,14 @@ jobs:
             apps/android/app/build/reports/androidTests/
             apps/android/app/build/outputs/androidTest-results/
           if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+      - name: Retain raw emulator screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-screenshots-raw
+          path: ${{ runner.temp }}/raw-screenshots/*.png
+          if-no-files-found: ignore
           retention-days: 7
           overwrite: true
