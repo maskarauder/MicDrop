@@ -32,9 +32,9 @@ func TestConnectionDetailsDoNotPresentOldMeasurementsAsLive(t *testing.T) {
 
 func TestUnavailablePhoneSettingsExplainTheCause(t *testing.T) {
 	const (
-		offline = "Phone settings are available only while this phone is connected. Resume or reconnect it to make changes."
-		older   = "This phone's MicDrop version can't share its settings with Windows. Update MicDrop on the phone, then connect again, to change its settings here."
-		waiting = "Waiting for the phone to share its current settings…"
+		offline = "Available only while connected. Resume or reconnect it to make changes."
+		older   = "Update MicDrop on the phone and reconnect to edit settings from this computer."
+		waiting = "Waiting for the phone to share its settings…"
 	)
 	now := time.Now()
 	settings, stale := &phonecontrol.Snapshot{}, now.Add(-11*time.Second)
@@ -61,6 +61,30 @@ func TestUnavailablePhoneSettingsExplainTheCause(t *testing.T) {
 		got := phoneSettingsUnavailableMessage(tc.device, tc.found, now)
 		if got != tc.want || (got == "") != (tc.found && phoneSettingsAvailable(tc.device, now)) || strings.Contains(got, "Android") {
 			t.Fatalf("%s: %q", tc.name, got)
+		}
+	}
+}
+
+func TestHostStatusToneReflectsLifecycleState(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		state Snapshot
+		want  int
+	}{
+		{"stopped", Snapshot{Phase: "stopped"}, statusToneNeutral},
+		{"stopping", Snapshot{Phase: "stopping"}, statusToneNeutral},
+		{"starting", Snapshot{Phase: "starting"}, statusToneReady},
+		{"ready", Snapshot{Phase: "ready"}, statusToneReady},
+		{"connecting", Snapshot{Phase: "ready", SessionState: "connecting"}, statusToneReady},
+		{"connected", Snapshot{Phase: "ready", SessionState: "connected"}, statusToneConnected},
+		{"paused", Snapshot{Phase: "ready", SessionState: "paused"}, statusToneAttention},
+		{"interrupted", Snapshot{Phase: "ready", SessionState: "interrupted"}, statusToneAttention},
+		{"reconnecting", Snapshot{Phase: "ready", SessionState: "reconnecting"}, statusToneAttention},
+		{"pending approval", Snapshot{Phase: "ready", Pending: Pending{ID: "req-1"}}, statusToneAttention},
+		{"failed", Snapshot{Phase: "stopped", Failed: true}, statusToneAttention},
+	} {
+		if got := hostStatusTone(tc.state); got != tc.want {
+			t.Fatalf("%s: got tone %d, want %d", tc.name, got, tc.want)
 		}
 	}
 }

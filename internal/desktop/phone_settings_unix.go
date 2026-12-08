@@ -271,16 +271,16 @@ func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 		return
 	}
 	stale := e.stale || e.session != state.Session || e.snapshot == nil || device.Settings == nil || device.Settings.Revision != e.snapshot.Revision
-	message := "Only the selected setting is sent. Microphone consent and phone permissions stay on the phone."
+	message := "Only this setting is sent; mic consent and phone permissions stay on the phone."
 	switch {
 	case !available:
-		message = strings.ReplaceAll(unavailable, "with Windows", "with MicDrop desktop")
+		message = unavailable
 	case !device.Settings.Enabled:
-		message = "On the phone, enable ‘Allow computer to change phone settings’ to allow changes here."
+		message = "Enable ‘Allow computer to change phone settings’ on the phone to edit here."
 	case e.awaiting || device.SettingsPending:
-		message = "Waiting for the phone to confirm the change…"
+		message = "Waiting for the phone to confirm…"
 	case stale:
-		message = "Settings changed or confirmation was not received. Reload before making another change."
+		message = "Settings changed or unconfirmed. Reload before making another change."
 	case device.SettingsMessage != "":
 		message = device.SettingsMessage
 	}

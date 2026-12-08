@@ -10,10 +10,15 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// COLORREF values use 0x00BBGGRR. Flat black labels stay readable even when a
-// control is disabled; the slate surface, rather than embossed text, shows that state.
+// COLORREF values use 0x00BBGGRR.
 type controlPalette struct {
-	Surface, Disabled, Text, DisabledText, Border, Accent, AccentText uint32
+	Surface, SurfacePressed, Card, Input, Disabled         uint32
+	Text, MutedText, DisabledText                          uint32
+	Border, InputBorder, Accent, AccentPressed, AccentText uint32
+	TabBg, TabActiveBg                                     uint32
+	DestructiveBg, DestructivePressed, DestructiveBorder   uint32
+	DestructiveText, ListSelect, ListSelectText            uint32
+	Connected, Attention                                   uint32
 }
 
 type themeMeasureItem struct {
@@ -66,9 +71,64 @@ func themeVisualStyle(hwnd uintptr, highContrast bool) {
 }
 
 func (u *desktopWindow) updateControlTheme() {
-	u.palette = controlPalette{Surface: 0xAE9E8F, Disabled: 0x8E7E6F, Text: 0, DisabledText: 0, Border: 0x514539, Accent: u.gold, AccentText: 0}
+	u.palette = controlPalette{
+		Surface:            0x504234, // #344250 tonal button
+		SurfacePressed:     0x42362B, // #2B3642
+		Card:               0x41352A, // #2A3541 elevated card surface
+		Input:              0x2A221B, // #1B222A inset input/list field
+		Disabled:           0x3B3025, // #25303B
+		Text:               0xF2EEE9, // #E9EEF2
+		MutedText:          0xD2C8BD, // #BDC8D2
+		DisabledText:       0x8E7E6E, // #6E7E8E
+		Border:             0x665646, // #465666 tonal button border
+		InputBorder:        0x514539, // #394551 card/input border
+		Accent:             u.gold,   // #D4AC45 primary gold
+		AccentPressed:      0x379BC2, // #C29B37
+		AccentText:         0x221C16, // #161C22
+		TabBg:              0x3B3026, // #26303B
+		TabActiveBg:        0x263235, // #353226 gold-tinted active tab
+		DestructiveBg:      0x2B273E, // #3E272B
+		DestructivePressed: 0x221E33, // #331E22
+		DestructiveBorder:  0x47427A, // #7A4247
+		DestructiveText:    0x828BF2, // #F28B82
+		ListSelect:         0x5C4835, // #35485C
+		ListSelectText:     0xFFFFFF,
+		Connected:          0x9AD46A, // #6AD49A
+		Attention:          0x828BF2, // #F28B82
+	}
 	if u.highContrast {
-		u.palette = controlPalette{Surface: themeSystemColor(15), Disabled: themeSystemColor(15), Text: themeSystemColor(18), DisabledText: themeSystemColor(17), Border: themeSystemColor(8), Accent: themeSystemColor(13), AccentText: themeSystemColor(14)}
+		bg := themeSystemColor(5)
+		btnFace := themeSystemColor(15)
+		btnText := themeSystemColor(18)
+		disabledText := themeSystemColor(17)
+		border := themeSystemColor(8)
+		accent := themeSystemColor(13)
+		accentText := themeSystemColor(14)
+		u.palette = controlPalette{
+			Surface:            btnFace,
+			SurfacePressed:     accent,
+			Card:               bg,
+			Input:              bg,
+			Disabled:           btnFace,
+			Text:               btnText,
+			MutedText:          btnText,
+			DisabledText:       disabledText,
+			Border:             border,
+			InputBorder:        border,
+			Accent:             accent,
+			AccentPressed:      accent,
+			AccentText:         accentText,
+			TabBg:              btnFace,
+			TabActiveBg:        accent,
+			DestructiveBg:      btnFace,
+			DestructivePressed: accent,
+			DestructiveBorder:  border,
+			DestructiveText:    btnText,
+			ListSelect:         accent,
+			ListSelectText:     accentText,
+			Connected:          accent,
+			Attention:          accent,
+		}
 	}
 	if u.hwnd != 0 {
 		dark := uint32(1)
@@ -145,6 +205,18 @@ func themeFrame(dc uintptr, area rect, color uint32) {
 	gdi32.NewProc("SetDCBrushColor").Call(dc, uintptr(color))
 	user32.NewProc("FrameRect").Call(dc, uintptr(unsafe.Pointer(&area)), brush)
 }
+func themeRoundedRect(dc uintptr, area rect, radius int, fillColor, borderColor uint32) {
+	saved, _, _ := gdi32.NewProc("SaveDC").Call(dc)
+	defer gdi32.NewProc("RestoreDC").Call(dc, saved)
+	brush, _, _ := gdi32.NewProc("GetStockObject").Call(18) // DC_BRUSH
+	pen, _, _ := gdi32.NewProc("GetStockObject").Call(19)   // DC_PEN
+	gdi32.NewProc("SelectObject").Call(dc, brush)
+	gdi32.NewProc("SelectObject").Call(dc, pen)
+	gdi32.NewProc("SetDCBrushColor").Call(dc, uintptr(fillColor))
+	gdi32.NewProc("SetDCPenColor").Call(dc, uintptr(borderColor))
+	r := uintptr(max(radius*2, 0))
+	gdi32.NewProc("RoundRect").Call(dc, uintptr(area.Left), uintptr(area.Top), uintptr(area.Right), uintptr(area.Bottom), r, r)
+}
 func themeInset(area rect, inset int) rect {
 	d := int32(inset)
 	return rect{area.Left + d, area.Top + d, area.Right - d, area.Bottom - d}
@@ -153,14 +225,20 @@ func themeEnabled(hwnd uintptr) bool {
 	value, _, _ := user32.NewProc("IsWindowEnabled").Call(hwnd)
 	return value != 0
 }
-func (u *desktopWindow) themeText(dc uintptr, area rect, text string, color uint32, flags uintptr) {
-	gdi32.NewProc("SelectObject").Call(dc, u.font)
+func (u *desktopWindow) themeTextFont(dc uintptr, area rect, text string, color uint32, flags uintptr, font uintptr) {
+	if font == 0 {
+		font = u.font
+	}
+	gdi32.NewProc("SelectObject").Call(dc, font)
 	gdi32.NewProc("SetBkMode").Call(dc, 1) // TRANSPARENT: never embossed.
 	setTextColor.Call(dc, uintptr(color))
 	wideText := wide(text)
 	user32.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(wideText)), ^uintptr(0), uintptr(unsafe.Pointer(&area)), flags|4|0x20|0x8000)
 	runtime.KeepAlive(wideText)
 	runtime.KeepAlive(&area)
+}
+func (u *desktopWindow) themeText(dc uintptr, area rect, text string, color uint32, flags uintptr) {
+	u.themeTextFont(dc, area, text, color, flags, u.font)
 }
 func themeItemText(hwnd uintptr, kind, index uint32) string {
 	if index == ^uint32(0) {
@@ -187,49 +265,110 @@ func (u *desktopWindow) drawControl(item *drawItem) bool {
 	}
 	saved, _, _ := gdi32.NewProc("SaveDC").Call(item.DC)
 	defer gdi32.NewProc("RestoreDC").Call(item.DC, saved)
-	background, foreground := u.palette.Surface, u.palette.Text
 	disabled := item.State&4 != 0 || !themeEnabled(item.Window)
 	selected := item.State&1 != 0
+	area := item.Rect
+	area.Left += int32(u.scale(8))
+	area.Right -= int32(u.scale(8))
 	if item.Type == 4 {
-		for page, id := range []int{idAudio, idConnection, idPhones, idOptions} {
-			selected = selected || int(item.ID) == id && u.page == page
+		id := int(item.ID)
+		c := u.controls[id]
+		activeTab := false
+		for page, tabID := range []int{idAudio, idConnection, idPhones, idOptions} {
+			if id == tabID && u.page == page {
+				activeTab = true
+			}
 		}
-	} else if item.Type == 3 && item.State&0x1000 != 0 {
+		background, border, foreground := u.palette.Surface, u.palette.Border, u.palette.Text
+		font := u.font
+		switch c.buttonRole {
+		case buttonRolePrimary:
+			background, border, foreground = u.palette.Accent, u.palette.Accent, u.palette.AccentText
+			font = u.boldFont
+			if selected {
+				background = u.palette.AccentPressed
+			}
+		case buttonRoleDestructive:
+			background, border, foreground = u.palette.DestructiveBg, u.palette.DestructiveBorder, u.palette.DestructiveText
+			font = u.boldFont
+			if selected {
+				background = u.palette.DestructivePressed
+			}
+		case buttonRoleTab:
+			if activeTab {
+				background, border, foreground = u.palette.TabActiveBg, u.palette.Accent, u.palette.Accent
+				if u.highContrast {
+					foreground = u.palette.AccentText
+				}
+				font = u.boldFont
+			} else {
+				background, border, foreground = u.palette.TabBg, u.palette.InputBorder, u.palette.MutedText
+				if selected {
+					background, foreground = u.palette.Surface, u.palette.Text
+				}
+			}
+		default:
+			if selected {
+				background = u.palette.SurfacePressed
+				if u.highContrast {
+					foreground = u.palette.AccentText
+				}
+			}
+		}
+		if disabled {
+			background, border, foreground = u.palette.Disabled, u.palette.InputBorder, u.palette.DisabledText
+			font = u.font
+		}
+		if u.highContrast {
+			themeFill(item.DC, item.Rect, background)
+			themeFrame(item.DC, item.Rect, border)
+		} else {
+			parentBg := u.background
+			if u.controlOnCard(id, c) {
+				parentBg = u.panel
+			}
+			themeFill(item.DC, item.Rect, parentBg)
+			themeRoundedRect(item.DC, item.Rect, u.scale(6), background, border)
+		}
+		flags := uintptr(1) // DT_CENTER; preserve actual control mnemonics.
+		if item.State&0x100 != 0 {
+			flags |= 0x100000 // DT_HIDEPREFIX.
+		}
+		u.themeTextFont(item.DC, area, textAt(item.Window), foreground, flags, font)
+		if item.State&0x10 != 0 && item.State&0x200 == 0 && !disabled {
+			focus := themeInset(item.Rect, u.scale(3))
+			if u.highContrast {
+				user32.NewProc("DrawFocusRect").Call(item.DC, uintptr(unsafe.Pointer(&focus)))
+			} else {
+				color := u.palette.Accent
+				if c.buttonRole == buttonRolePrimary {
+					color = u.palette.AccentText
+				}
+				themeFrame(item.DC, focus, color)
+			}
+		}
+		return true
+	}
+
+	if item.Type == 3 && item.State&0x1000 != 0 {
 		selected = false // Closed selection field; focus is shown on its frame.
 	}
+	background, foreground := u.palette.Input, u.palette.Text
 	if selected {
-		background, foreground = u.palette.Accent, u.palette.AccentText
+		background, foreground = u.palette.ListSelect, u.palette.ListSelectText
 	}
 	if disabled {
 		background, foreground = u.palette.Disabled, u.palette.DisabledText
 	}
 	themeFill(item.DC, item.Rect, background)
-	area := item.Rect
-	area.Left += int32(u.scale(5))
-	area.Right -= int32(u.scale(5))
-	flags := uintptr(0x800) // DT_NOPREFIX for literal device labels.
-	text := ""
-	if item.Type == 4 {
-		themeFrame(item.DC, item.Rect, u.palette.Border)
-		flags = 1 // DT_CENTER; preserve actual control mnemonics.
-		if item.State&0x100 != 0 {
-			flags |= 0x100000 // DT_HIDEPREFIX.
-		}
-		text = textAt(item.Window)
-	} else {
-		text = themeItemText(item.Window, item.Type, item.ItemID)
-	}
-	u.themeText(item.DC, area, text, foreground, flags)
+	text := themeItemText(item.Window, item.Type, item.ItemID)
+	u.themeText(item.DC, area, text, foreground, 0x800) // DT_NOPREFIX for literal device labels.
 	if item.State&0x10 != 0 && item.State&0x200 == 0 && !disabled {
-		focus := themeInset(item.Rect, u.scale(3))
+		focus := themeInset(item.Rect, u.scale(2))
 		if u.highContrast {
 			user32.NewProc("DrawFocusRect").Call(item.DC, uintptr(unsafe.Pointer(&focus)))
 		} else {
-			color := u.palette.Accent
-			if selected {
-				color = u.palette.Border
-			}
-			themeFrame(item.DC, focus, color)
+			themeFrame(item.DC, focus, u.palette.Accent)
 		}
 	}
 	return true
@@ -240,26 +379,33 @@ func (u *desktopWindow) drawCheckbox(hwnd, dc uintptr) {
 	defer gdi32.NewProc("RestoreDC").Call(dc, saved)
 	var area rect
 	getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&area)))
-	background, foreground := u.palette.Surface, u.palette.Text
-	if !themeEnabled(hwnd) {
-		background, foreground = u.palette.Disabled, u.palette.DisabledText
+	enabledControl := themeEnabled(hwnd)
+	background := u.palette.Card
+	foreground := u.palette.Text
+	if !enabledControl {
+		foreground = u.palette.DisabledText
 	}
 	themeFill(dc, area, background)
 	size := int32(u.scale(16))
 	top := (area.Bottom - size) / 2
-	box := rect{int32(u.scale(6)), top, int32(u.scale(6)) + size, top + size}
+	box := rect{int32(u.scale(2)), top, int32(u.scale(2)) + size, top + size}
 	if checked(hwnd) {
-		fill := u.palette.Accent
-		if !themeEnabled(hwnd) {
-			fill = background
+		fill, border, checkColor := u.palette.Accent, u.palette.Accent, u.palette.AccentText
+		if !enabledControl {
+			fill, border, checkColor = u.palette.Disabled, u.palette.InputBorder, u.palette.DisabledText
 		}
-		themeFill(dc, box, fill)
-		u.themeText(dc, box, "✓", foreground, 1|0x800)
+		themeRoundedRect(dc, box, u.scale(3), fill, border)
+		u.themeTextFont(dc, box, "✓", checkColor, 1|0x800, u.boldFont)
+	} else {
+		fill, border := u.palette.Input, u.palette.Border
+		if !enabledControl {
+			fill, border = u.palette.Disabled, u.palette.InputBorder
+		}
+		themeRoundedRect(dc, box, u.scale(3), fill, border)
 	}
-	themeFrame(dc, box, u.palette.Border)
 	label := area
-	label.Left = box.Right + int32(u.scale(7))
-	label.Right -= int32(u.scale(5))
+	label.Left = box.Right + int32(u.scale(8))
+	label.Right -= int32(u.scale(4))
 	uiState := send(hwnd, 0x129, 0, 0) // WM_QUERYUISTATE.
 	flags := uintptr(0)
 	if uiState&2 != 0 {
@@ -267,7 +413,7 @@ func (u *desktopWindow) drawCheckbox(hwnd, dc uintptr) {
 	}
 	u.themeText(dc, label, textAt(hwnd), foreground, flags)
 	if send(hwnd, 0xF2, 0, 0)&8 != 0 && uiState&1 == 0 { // BST_FOCUS.
-		focus := themeInset(area, u.scale(3))
+		focus := themeInset(area, u.scale(1))
 		themeFrame(dc, focus, u.palette.Accent)
 	}
 }
@@ -281,11 +427,11 @@ func (u *desktopWindow) drawComboFrame(hwnd, dc uintptr) {
 	}
 	saved, _, _ := gdi32.NewProc("SaveDC").Call(dc)
 	defer gdi32.NewProc("RestoreDC").Call(dc, saved)
-	background, foreground := u.palette.Surface, u.palette.Text
+	background, foreground := u.palette.Input, u.palette.MutedText
 	if !themeEnabled(hwnd) {
 		background, foreground = u.palette.Disabled, u.palette.DisabledText
 	} else if info.ButtonState&8 != 0 { // STATE_SYSTEM_PRESSED.
-		background, foreground = u.palette.Accent, u.palette.AccentText
+		background, foreground = u.palette.Surface, u.palette.Text
 	}
 	if info.ButtonState&0x8000 == 0 { // STATE_SYSTEM_INVISIBLE.
 		themeFill(dc, info.Button, background)
@@ -293,7 +439,12 @@ func (u *desktopWindow) drawComboFrame(hwnd, dc uintptr) {
 	}
 	var area rect
 	getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&area)))
-	themeFrame(dc, area, u.palette.Border)
+	innerColor := u.palette.Input
+	if !themeEnabled(hwnd) {
+		innerColor = u.palette.Disabled
+	}
+	themeFrame(dc, themeInset(area, 1), innerColor)
+	themeFrame(dc, area, u.palette.InputBorder)
 }
 
 func themeControlProcedure(hwnd uintptr, message uint32, wparam, lparam, subclassID, kind uintptr) uintptr {

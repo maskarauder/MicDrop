@@ -10,6 +10,27 @@ import (
 	"github.com/maskarauder/MicDrop/internal/phonecontrol"
 )
 
+const (
+	statusToneNeutral   = 0
+	statusToneReady     = 1
+	statusToneConnected = 2
+	statusToneAttention = 3
+)
+
+func hostStatusTone(state Snapshot) int {
+	switch {
+	case state.SessionState == "connected":
+		return statusToneConnected
+	case state.Failed || state.Pending.ID != "" ||
+		state.SessionState == "paused" || state.SessionState == "interrupted" || state.SessionState == "reconnecting":
+		return statusToneAttention
+	case state.Phase == "ready" || state.Phase == "starting" || state.SessionState == "connecting":
+		return statusToneReady
+	default:
+		return statusToneNeutral
+	}
+}
+
 func connectionStateLabel(state string) string {
 	switch state {
 	case "connected":
@@ -44,19 +65,19 @@ func phoneSettingsUnavailableMessage(device DeviceConnection, found bool, now ti
 	case found && phoneSettingsAvailable(device, now):
 		return ""
 	case !found || device.State != "connected":
-		return "Phone settings are available only while this phone is connected. Resume or reconnect it to make changes."
+		return "Available only while connected. Resume or reconnect it to make changes."
 	case !device.SettingsSupported:
-		return "This phone's MicDrop version can't share its settings with Windows. Update MicDrop on the phone, then connect again, to change its settings here."
+		return "Update MicDrop on the phone and reconnect to edit settings from this computer."
 	}
-	return "Waiting for the phone to share its current settings…"
+	return "Waiting for the phone to share its settings…"
 }
 
 func connectionMetricsLabel(device DeviceConnection, now time.Time) string {
 	if device.State != "connected" {
-		return connectionStateLabel(device.State) + " · Live statistics unavailable.\r\nEnd-to-end audio and microphone delay are not measured."
+		return connectionStateLabel(device.State) + " · Live statistics unavailable."
 	}
 	if !freshPhoneTime(device.MetricsAt, now) {
-		return "Waiting for current phone statistics.\r\nEnd-to-end audio and microphone delay are not measured."
+		return "Waiting for live phone statistics…"
 	}
 	number := func(value *float64) string {
 		if value == nil || math.IsNaN(*value) || math.IsInf(*value, 0) || *value < 0 {

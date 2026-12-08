@@ -76,10 +76,31 @@ const (
 	idPhoneSettingsBack
 )
 
+type labelRole int
+
+const (
+	labelRoleBody labelRole = iota
+	labelRoleTitle
+	labelRoleSection
+	labelRoleHint
+	labelRoleStatus
+)
+
+type buttonRole int
+
+const (
+	buttonRoleDefault buttonRole = iota
+	buttonRolePrimary
+	buttonRoleDestructive
+	buttonRoleTab
+)
+
 type control struct {
 	handle           uintptr
 	class            string
 	page, x, y, w, h int
+	labelRole        labelRole
+	buttonRole       buttonRole
 }
 type uiResult struct {
 	devices  []AudioDevice
@@ -90,35 +111,38 @@ type uiResult struct {
 	message  string
 }
 type desktopWindow struct {
-	hwnd, instance, icon                                    uintptr
-	controls                                                map[int]control
-	backend                                                 Backend
-	controller                                              *Controller
-	settings                                                Settings
-	directory                                               string
-	page, dpi                                               int
-	font, titleFont, backgroundBrush, panelBrush, goldBrush uintptr
-	background, panel, foreground, gold                     uint32
-	highContrast                                            bool
-	palette                                                 controlPalette
-	taskbarMessage                                          uint32
-	tray                                                    bool
-	trayStatus                                              string
-	busy, closing, destroyed, modal                         bool
-	jobs                                                    chan uiResult
-	closed                                                  chan struct{}
-	devices                                                 []AudioDevice
-	networks                                                []Network
-	captureIDs, microphoneIDs                               []string
-	phoneKeys                                               []string
-	phoneDisplay                                            string
-	deviceKeys                                              []string
-	deviceDisplay                                           string
-	phoneEditor                                             *phoneSettingsEditor
-	currentLink                                             string
-	qr                                                      [][]bool
-	lastRevision                                            uint64
-	labelID                                                 int
+	hwnd, instance, icon                uintptr
+	controls                            map[int]control
+	controlByHandle                     map[uintptr]int
+	backend                             Backend
+	controller                          *Controller
+	settings                            Settings
+	directory                           string
+	page, dpi, statusTone               int
+	font, boldFont, sectionFont         uintptr
+	smallFont, titleFont                uintptr
+	backgroundBrush, panelBrush         uintptr
+	background, panel, foreground, gold uint32
+	highContrast                        bool
+	palette                             controlPalette
+	taskbarMessage                      uint32
+	tray                                bool
+	trayStatus                          string
+	busy, closing, destroyed, modal     bool
+	jobs                                chan uiResult
+	closed                              chan struct{}
+	devices                             []AudioDevice
+	networks                            []Network
+	captureIDs, microphoneIDs           []string
+	phoneKeys                           []string
+	phoneDisplay                        string
+	deviceKeys                          []string
+	deviceDisplay                       string
+	phoneEditor                         *phoneSettingsEditor
+	currentLink                         string
+	qr                                  [][]bool
+	lastRevision                        uint64
+	labelID                             int
 }
 
 // Windows dispatches on the locked UI thread. A single desktop per user/session
@@ -183,7 +207,7 @@ func runWindow(backend Backend, directory string, background bool, className str
 		unregisterClass.Call(uintptr(unsafe.Pointer(wc.ClassName)), uintptr(instance))
 		runtime.KeepAlive(wc.ClassName)
 	}()
-	u := &desktopWindow{instance: uintptr(instance), icon: icon, backend: backend, controller: NewController(backend), settings: settings, directory: directory, controls: make(map[int]control), dpi: 96, jobs: make(chan uiResult, 1), closed: make(chan struct{}), labelID: 1000}
+	u := &desktopWindow{instance: uintptr(instance), icon: icon, backend: backend, controller: NewController(backend), settings: settings, directory: directory, controls: make(map[int]control), controlByHandle: make(map[uintptr]int), dpi: 96, jobs: make(chan uiResult, 1), closed: make(chan struct{}), labelID: 1000}
 	activeWindow = u
 	defer func() { activeWindow = nil; close(u.closed) }()
 	u.colors()
@@ -258,10 +282,49 @@ func runWindow(backend Backend, directory string, background bool, className str
 }
 func (u *desktopWindow) scale(n int) int { return n * u.dpi / 96 }
 func (u *desktopWindow) releaseGraphics() {
-	for _, object := range []uintptr{u.font, u.titleFont, u.backgroundBrush, u.panelBrush, u.goldBrush} {
+	for _, object := range []uintptr{u.font, u.boldFont, u.sectionFont, u.smallFont, u.titleFont, u.backgroundBrush, u.panelBrush} {
 		if object != 0 {
 			deleteObject.Call(object)
 		}
+	}
+}
+func (u *desktopWindow) controlOnCard(id int, c control) bool {
+	if c.page >= 0 {
+		return true
+	}
+	switch id {
+	case idTitle, idStatus, idDeviceCount, idDeviceList, idDeviceMetrics, idStart, idStop, idDeviceSettings:
+		return true
+	}
+	return false
+}
+func (u *desktopWindow) statusColor() uint32 {
+	if u.highContrast {
+		return u.gold
+	}
+	switch u.statusTone {
+	case statusToneConnected:
+		return u.palette.Connected
+	case statusToneReady:
+		return u.gold
+	case statusToneAttention:
+		return u.palette.Attention
+	default:
+		return u.palette.MutedText
+	}
+}
+func (u *desktopWindow) controlFont(c control) uintptr {
+	switch c.labelRole {
+	case labelRoleTitle:
+		return u.titleFont
+	case labelRoleSection:
+		return u.sectionFont
+	case labelRoleHint:
+		return u.smallFont
+	case labelRoleStatus:
+		return u.boldFont
+	default:
+		return u.font
 	}
 }
 func (u *desktopWindow) colors() {
@@ -285,35 +348,32 @@ func (u *desktopWindow) colors() {
 		u.foreground = uint32(fg)
 		u.gold = uint32(accent)
 	}
-	for _, p := range []*uintptr{&u.backgroundBrush, &u.panelBrush, &u.goldBrush} {
+	for _, p := range []*uintptr{&u.backgroundBrush, &u.panelBrush} {
 		if *p != 0 {
 			deleteObject.Call(*p)
 		}
 	}
 	u.backgroundBrush, _, _ = createBrush.Call(uintptr(u.background))
 	u.panelBrush, _, _ = createBrush.Call(uintptr(u.panel))
-	u.goldBrush, _, _ = createBrush.Call(uintptr(u.gold))
 	u.updateControlTheme()
 }
 func (u *desktopWindow) fonts() {
-	old, oldTitle := u.font, u.titleFont
+	old, oldBold, oldSection, oldSmall, oldTitle := u.font, u.boldFont, u.sectionFont, u.smallFont, u.titleFont
 	face := wide("Segoe UI")
-	u.font, _, _ = createFont.Call(uintptr(-int32(u.scale(15))), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(face)))
+	u.font, _, _ = createFont.Call(uintptr(-int32(u.scale(14))), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(face)))
+	u.boldFont, _, _ = createFont.Call(uintptr(-int32(u.scale(14))), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(face)))
+	u.sectionFont, _, _ = createFont.Call(uintptr(-int32(u.scale(16))), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(face)))
+	u.smallFont, _, _ = createFont.Call(uintptr(-int32(u.scale(13))), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(face)))
 	u.titleFont, _, _ = createFont.Call(uintptr(-int32(u.scale(25))), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(face)))
 	runtime.KeepAlive(face)
-	for id, c := range u.controls {
-		font := u.font
-		if id == idTitle {
-			font = u.titleFont
-		}
-		send(c.handle, 0x30, font, 1)
+	for _, c := range u.controls {
+		send(c.handle, 0x30, u.controlFont(c), 1)
 		u.resizeControl(c.handle, c.class)
 	}
-	if old != 0 {
-		deleteObject.Call(old)
-	}
-	if oldTitle != 0 {
-		deleteObject.Call(oldTitle)
+	for _, f := range []uintptr{old, oldBold, oldSection, oldSmall, oldTitle} {
+		if f != 0 {
+			deleteObject.Call(f)
+		}
 	}
 }
 func (u *desktopWindow) add(id int, class, title string, style uintptr, page, x, y, w, h int) error {
@@ -324,17 +384,32 @@ func (u *desktopWindow) add(id int, class, title string, style uintptr, page, x,
 	if hwnd == 0 {
 		return fmt.Errorf("create %s control: %w", class, err)
 	}
-	u.controls[id] = control{hwnd, class, page, x, y, w, h}
+	c := control{handle: hwnd, class: class, page: page, x: x, y: y, w: w, h: h}
+	u.controls[id] = c
+	u.controlByHandle[hwnd] = id
 	if err := u.themeControl(hwnd, class, style); err != nil {
 		return err
 	}
-	font := u.font
-	if id == idTitle {
-		font = u.titleFont
-	}
-	send(hwnd, 0x30, font, 0)
+	send(hwnd, 0x30, u.controlFont(c), 0)
 	u.resizeControl(hwnd, class)
 	return nil
+}
+func (u *desktopWindow) setLabelRole(id int, role labelRole) {
+	c, ok := u.controls[id]
+	if !ok {
+		return
+	}
+	c.labelRole = role
+	u.controls[id] = c
+	send(c.handle, 0x30, u.controlFont(c), 0)
+}
+func (u *desktopWindow) setButtonRole(id int, role buttonRole) {
+	c, ok := u.controls[id]
+	if !ok {
+		return
+	}
+	c.buttonRole = role
+	u.controls[id] = c
 }
 func (u *desktopWindow) build() error {
 	var first error
@@ -347,74 +422,117 @@ func (u *desktopWindow) build() error {
 		u.labelID++
 		add(u.labelID, "STATIC", text, 0, page, x, y, w, h)
 	}
-	button := func(id int, text string, page, x, y, w int) { add(id, "BUTTON", text, 0x10000|0xB, page, x, y, w, 30) }
+	section := func(text string, page, x, y, w, h int) {
+		u.labelID++
+		add(u.labelID, "STATIC", text, 0, page, x, y, w, h)
+		u.setLabelRole(u.labelID, labelRoleSection)
+	}
+	hint := func(text string, page, x, y, w, h int) {
+		u.labelID++
+		add(u.labelID, "STATIC", text, 0, page, x, y, w, h)
+		u.setLabelRole(u.labelID, labelRoleHint)
+	}
+	button := func(id int, text string, role buttonRole, page, x, y, w int) {
+		add(id, "BUTTON", text, 0x10000|0xB, page, x, y, w, 30)
+		u.setButtonRole(id, role)
+	}
 	combo := func(id, page, x, y, w int) {
 		add(id, "COMBOBOX", "", 0x10000|0x200000|3|0x10|0x200, page, x, y, w, 220)
 	}
-	add(idTitle, "STATIC", "MicDrop", 0, -1, 24, 18, 150, 36)
-	add(idStatus, "STATIC", "Stopped", 0, -1, 24, 59, 142, 66)
-	add(idDeviceCount, "STATIC", "0 devices connected", 0, -1, 180, 14, -276, 22)
-	add(idDeviceList, "LISTBOX", "", 0x10000|0x800000|0x200000|1|0x10|0x40, -1, 180, 40, -276, 52)
-	add(idDeviceMetrics, "STATIC", "Select a phone to view its connection.", 0, -1, 180, 96, -24, 36)
-	button(idStart, "&Start host", -1, -248, 28, 104)
-	button(idStop, "S&top host", -1, -132, 28, 108)
-	button(idDeviceSettings, "Device settings…", -1, -248, 70, 224)
-	button(idAudio, "&Audio", -1, 24, 106, 112)
-	button(idConnection, "&Connection", -1, 148, 106, 132)
-	button(idPhones, "&Phones", -1, 292, 106, 112)
-	button(idOptions, "&Options", -1, 416, 106, 112)
-	add(idMessage, "STATIC", "Choose your audio devices and LAN adapter, then save and start.", 0, -1, 24, -84, -24, 38)
-	button(idSave, "&Save settings", -1, 24, -40, 136)
-	button(idLogs, "Open &logs", -1, 172, -40, 120)
-	button(idExit, "E&xit", -1, -120, -40, 96)
-	label("Audio routing", 0, 24, 162, -24, 24)
-	label("&Desktop audio source", 0, 24, 204, -24, 22)
-	combo(idCapture, 0, 24, 232, -24)
-	label("The default output is selected when each phone session starts.", 0, 24, 269, -24, 24)
-	label("Phone &microphone destination", 0, 24, 314, -24, 22)
-	combo(idMicrophone, 0, 24, 342, -24)
-	label("Choose the virtual cable's playback endpoint (for example CABLE Input).\r\nIn Discord or another receiving app, choose the cable's recording endpoint (CABLE Output).", 0, 24, 380, -24, 56)
-	button(idRefreshAudio, "&Refresh devices", 0, 24, 454, 150)
-	button(idCableHelp, "Cable setup…", 0, 186, 454, 140)
-	label("&LAN adapter", 1, 24, 162, -24, 22)
-	combo(idNetwork, 1, 24, 190, -198)
-	button(idRefreshNetwork, "Refresh &network", 1, -182, 190, 158)
-	label("Control &port", 1, 24, 238, 120, 22)
-	add(idPort, "EDIT", strconv.Itoa(u.settings.Port), 0x10000|0x800000|0x2000, 1, 24, 266, 110, 28)
-	add(idRemote, "BUTTON", "Enable &remote connections", 0x10000|3, 1, 166, 263, -24, 30)
-	add(idRemoteStatus, "STATIC", "Reading remote configuration…", 0, 1, 24, 312, -24, 36)
-	button(idImport, "&Import remote config…", 1, 24, 358, 198)
-	button(idForget, "Forget remote config", 1, 234, 358, 192)
-	add(idStartup, "BUTTON", "Start host when I sign in to Windows", 0x10000|3, 3, 24, 180, -24, 28)
-	add(idNotifications, "BUTTON", "Show connection and pairing notifications", 0x10000|3, 3, 24, 222, -24, 28)
-	add(idSaveLogs, "BUTTON", "Save connection logs", 0x10000|3, 3, 24, 282, -24, 28)
-	label("Keep newest &connection logs (0 keeps all)", 3, 24, 326, -24, 24)
-	add(idLogRetention, "EDIT", strconv.Itoa(u.settings.LogRetention), 0x10000|0x800000|0x2000, 3, 24, 358, 110, 28)
-	label("A positive limit keeps the newest logs and deletes the oldest. Active logs are kept.\r\nTurning logging off keeps existing files. Save while the host is stopped.", 3, 24, 406, -24, 60)
-	button(idFirewall, "Windows Firewall…", 1, 24, 496, 192)
-	label("Approved phones", 2, 24, 162, -324, 24)
-	add(idPhoneList, "LISTBOX", "", 0x10000|0x800000|0x200000|1|0x10|0x40, 2, 24, 192, -324, 130)
-	button(idRemove, "Remove selected phone", 2, 24, 334, 220)
-	button(idPair, "&Pair a phone", 2, 24, 376, 160)
-	add(idPending, "EDIT", "No pending approval.", 0x10000|0x800000|0x200000|4|0x800|0x40, 2, 24, 418, -324, 60)
-	button(idApprove, "&Approve", 2, 24, 488, 110)
-	button(idReject, "&Reject", 2, 146, 488, 110)
-	label("Private pairing invitation", 2, -284, 162, 260, 24)
-	add(idQR, "STATIC", "", 0xD, 2, -284, 192, 260, 260)
-	button(idCopy, "Copy pairing link", 2, -284, 464, 260)
-	add(idExpiry, "STATIC", "Pairing is closed.", 0, 2, -284, 502, 260, 24)
-	add(idPhoneSettingsTitle, "STATIC", "Phone settings", 0, 4, 24, 162, -24, 26)
-	combo(idPhoneSettingsGroup, 4, 24, 200, 348)
-	button(idPhoneSettingsBack, "Back", 4, -142, 200, 118)
-	add(idPhoneSettingsList, "LISTBOX", "", 0x10000|0x800000|0x200000|1|0x10|0x40, 4, 24, 240, 348, 256)
-	add(idPhoneFieldLabel, "STATIC", "Select a setting.", 0, 4, 396, 240, -24, 64)
-	add(idPhoneFieldBool, "BUTTON", "Enabled", 0x10000|3, 4, 396, 312, -24, 30)
-	add(idPhoneFieldInt, "EDIT", "", 0x10000|0x800000, 4, 396, 312, 140, 28)
-	combo(idPhoneFieldChoice, 4, 396, 312, -24)
-	add(idPhoneFieldEffect, "STATIC", "", 0, 4, 396, 354, -24, 52)
-	button(idPhoneSettingsApply, "Apply setting", 4, 396, 414, 158)
-	button(idPhoneSettingsReload, "Reload", 4, 566, 414, 118)
-	add(idPhoneSettingsStatus, "STATIC", "", 0, 4, 396, 458, -24, 72)
+
+	// Persistent header card & navigation tabs.
+	add(idTitle, "STATIC", "MicDrop", 0, -1, 30, 18, 148, 32)
+	u.setLabelRole(idTitle, labelRoleTitle)
+	add(idStatus, "STATIC", "Stopped", 0, -1, 30, 54, 148, 74)
+	u.setLabelRole(idStatus, labelRoleStatus)
+	add(idDeviceCount, "STATIC", "0 devices connected", 0, -1, 188, 16, -268, 20)
+	add(idDeviceList, "LISTBOX", "", 0x10000|0x800000|0x200000|1|0x10|0x40, -1, 188, 38, -268, 52)
+	add(idDeviceMetrics, "STATIC", "Select a phone to view its connection.", 0, -1, 188, 96, -30, 38)
+	u.setLabelRole(idDeviceMetrics, labelRoleHint)
+	button(idStart, "&Start host", buttonRolePrimary, -1, -252, 20, 106)
+	button(idStop, "S&top host", buttonRoleDestructive, -1, -136, 20, 106)
+	button(idDeviceSettings, "Device settings…", buttonRoleDefault, -1, -252, 58, 222)
+
+	button(idAudio, "&Audio", buttonRoleTab, -1, 16, 152, 108)
+	button(idConnection, "&Connection", buttonRoleTab, -1, 132, 152, 124)
+	button(idPhones, "&Phones", buttonRoleTab, -1, 264, 152, 108)
+	button(idOptions, "&Options", buttonRoleTab, -1, 380, 152, 108)
+
+	// Persistent footer.
+	add(idMessage, "STATIC", "Select your audio devices and LAN adapter, then start the host.", 0, -1, 18, -76, -18, 26)
+	u.setLabelRole(idMessage, labelRoleHint)
+	button(idSave, "&Save settings", buttonRolePrimary, -1, 16, -42, 136)
+	button(idLogs, "Open &logs", buttonRoleDefault, -1, 164, -42, 120)
+	button(idExit, "E&xit", buttonRoleDefault, -1, -112, -42, 96)
+
+	// Page 0: Audio.
+	section("Audio routing", 0, 34, 208, -34, 24)
+	label("&Desktop audio source", 0, 34, 244, -34, 20)
+	combo(idCapture, 0, 34, 268, -34)
+	hint("Uses the current default output when a phone connects.", 0, 34, 304, -34, 22)
+	label("Phone &microphone destination", 0, 34, 344, -34, 20)
+	combo(idMicrophone, 0, 34, 368, -34)
+	hint("Select your virtual cable playback endpoint (e.g. CABLE Input); pick its recording end in voice apps.", 0, 34, 404, -34, 36)
+	button(idRefreshAudio, "&Refresh devices", buttonRoleDefault, 0, 34, 454, 148)
+	button(idCableHelp, "Cable setup…", buttonRoleDefault, 0, 194, 454, 136)
+
+	// Page 1: Connection.
+	section("Local network", 1, 34, 208, -34, 24)
+	label("&LAN adapter", 1, 34, 240, -34, 20)
+	combo(idNetwork, 1, 34, 264, -206)
+	button(idRefreshNetwork, "Refresh &network", buttonRoleDefault, 1, -194, 264, 160)
+	label("Control &port", 1, 34, 308, 120, 20)
+	add(idPort, "EDIT", strconv.Itoa(u.settings.Port), 0x10000|0x800000|0x2000, 1, 34, 332, 112, 28)
+	button(idFirewall, "Windows Firewall…", buttonRoleDefault, 1, 162, 331, 176)
+	section("Remote access", 1, 34, 384, -34, 24)
+	add(idRemote, "BUTTON", "Enable &remote connections", 0x10000|3, 1, 34, 416, -34, 26)
+	add(idRemoteStatus, "STATIC", "Reading remote configuration…", 0, 1, 34, 448, -34, 34)
+	u.setLabelRole(idRemoteStatus, labelRoleHint)
+	button(idImport, "&Import remote config…", buttonRoleDefault, 1, 34, 490, 196)
+	button(idForget, "Forget remote config", buttonRoleDestructive, 1, 242, 490, 184)
+
+	// Page 2: Phones.
+	section("Approved phones", 2, 34, 208, -312, 24)
+	add(idPhoneList, "LISTBOX", "", 0x10000|0x800000|0x200000|1|0x10|0x40, 2, 34, 236, -312, 114)
+	button(idPair, "&Pair a phone", buttonRolePrimary, 2, 34, 358, 144)
+	button(idRemove, "Remove phone", buttonRoleDestructive, 2, 190, 358, 152)
+	section("Pending approval", 2, 34, 402, -312, 22)
+	add(idPending, "EDIT", "No pending approval.", 0x10000|0x800000|0x200000|4|0x800|0x40, 2, 34, 430, -312, 68)
+	button(idApprove, "&Approve", buttonRolePrimary, 2, 34, 508, 110)
+	button(idReject, "&Reject", buttonRoleDestructive, 2, 156, 508, 110)
+	section("Pairing invitation", 2, -282, 208, 248, 24)
+	add(idQR, "STATIC", "", 0xD, 2, -282, 236, 248, 248)
+	button(idCopy, "Copy pairing link", buttonRoleDefault, 2, -282, 494, 248)
+	add(idExpiry, "STATIC", "Pairing is closed.", 0, 2, -282, 532, 248, 22)
+	u.setLabelRole(idExpiry, labelRoleHint)
+
+	// Page 3: Options.
+	section("Startup && notifications", 3, 34, 208, -34, 24)
+	add(idStartup, "BUTTON", "Start host when I sign in to Windows", 0x10000|3, 3, 34, 240, -34, 26)
+	add(idNotifications, "BUTTON", "Show connection and pairing notifications", 0x10000|3, 3, 34, 276, -34, 26)
+	section("Connection logs", 3, 34, 324, -34, 24)
+	add(idSaveLogs, "BUTTON", "Save connection logs", 0x10000|3, 3, 34, 356, -34, 26)
+	label("Maximum saved &logs (0 keeps all)", 3, 34, 394, -34, 22)
+	add(idLogRetention, "EDIT", strconv.Itoa(u.settings.LogRetention), 0x10000|0x800000|0x2000, 3, 34, 420, 112, 28)
+	hint("Prunes oldest logs above the limit; active and existing files are kept.", 3, 34, 458, -34, 36)
+
+	// Page 4: Phone settings editor.
+	add(idPhoneSettingsTitle, "STATIC", "Phone settings", 0, 4, 34, 208, -162, 26)
+	u.setLabelRole(idPhoneSettingsTitle, labelRoleSection)
+	button(idPhoneSettingsBack, "Back", buttonRoleDefault, 4, -146, 206, 112)
+	combo(idPhoneSettingsGroup, 4, 34, 246, 332)
+	add(idPhoneSettingsList, "LISTBOX", "", 0x10000|0x800000|0x200000|1|0x10|0x40, 4, 34, 284, 332, 266)
+	add(idPhoneFieldLabel, "STATIC", "Select a setting.", 0, 4, 388, 246, -34, 44)
+	u.setLabelRole(idPhoneFieldLabel, labelRoleSection)
+	add(idPhoneFieldBool, "BUTTON", "Enabled", 0x10000|3, 4, 388, 298, -34, 28)
+	add(idPhoneFieldInt, "EDIT", "", 0x10000|0x800000, 4, 388, 298, 140, 28)
+	combo(idPhoneFieldChoice, 4, 388, 298, -34)
+	add(idPhoneFieldEffect, "STATIC", "", 0, 4, 388, 336, -34, 44)
+	u.setLabelRole(idPhoneFieldEffect, labelRoleHint)
+	button(idPhoneSettingsApply, "Apply setting", buttonRolePrimary, 4, 388, 392, 148)
+	button(idPhoneSettingsReload, "Reload", buttonRoleDefault, 4, 548, 392, 112)
+	add(idPhoneSettingsStatus, "STATIC", "", 0, 4, 388, 436, -34, 114)
+	u.setLabelRole(idPhoneSettingsStatus, labelRoleHint)
 	if first != nil {
 		return first
 	}
@@ -438,9 +556,6 @@ func (u *desktopWindow) layout() {
 	width, height := int(area.Right)*96/u.dpi, int(area.Bottom)*96/u.dpi
 	for _, c := range u.controls {
 		x, y, w, h := c.x, c.y, c.w, c.h
-		if y >= 106 {
-			y += 46 // Persistent device header above every page.
-		}
 		if x < 0 {
 			x = width + x
 		}
@@ -465,12 +580,11 @@ func (u *desktopWindow) selectPage(page int) {
 	}
 	for i, id := range []int{idAudio, idConnection, idPhones, idOptions} {
 		text := []string{"&Audio", "&Connection", "&Phones", "&Options"}[i]
-		if i == page {
-			text = "• " + text
-		}
 		setText(u.controls[id].handle, text)
+		invalidateRect.Call(u.controls[id].handle, 0, 1)
 	}
 	u.phoneEditorVisibility()
+	invalidateRect.Call(u.hwnd, 0, 1)
 }
 func (u *desktopWindow) show() { showWindow.Call(u.hwnd, 9); setForeground.Call(u.hwnd) }
 func (u *desktopWindow) preferences() (Settings, error) {
@@ -512,7 +626,7 @@ func (u *desktopWindow) save() error {
 		return err
 	}
 	u.settings = s
-	setText(u.controls[idMessage].handle, "Settings saved. Existing paired phones are unchanged.")
+	setText(u.controls[idMessage].handle, "Settings saved.")
 	return nil
 }
 func (u *desktopWindow) work(fn func() uiResult) {
@@ -681,6 +795,10 @@ func (u *desktopWindow) tick() {
 	if textAt(u.controls[idStatus].handle) != state.Status {
 		setText(u.controls[idStatus].handle, state.Status)
 	}
+	if tone := hostStatusTone(state); tone != u.statusTone {
+		u.statusTone = tone
+		invalidateRect.Call(u.controls[idStatus].handle, 0, 1)
+	}
 	if state.Revision != u.lastRevision {
 		u.lastRevision = state.Revision
 		if state.Message != "" {
@@ -800,18 +918,18 @@ func (u *desktopWindow) action(id int) {
 			return
 		}
 		u.work(func() uiResult {
-			return uiResult{err: u.backend.ImportRemote(path), message: "Remote configuration imported. Enable remote connections and save to use it."}
+			return uiResult{err: u.backend.ImportRemote(path), message: "Remote config imported. Enable remote connections and save."}
 		})
 	case idForget:
 		if state.Phase != "stopped" || u.busy {
 			return
 		}
-		if u.askConfirm("Remove this PC's remote configuration? LAN pairing is kept. Remote access will need another configuration import.") {
+		if u.askConfirm("Remove remote configuration? Paired phones stay on LAN; remote access will require re-importing a config.") {
 			if u.closing || u.destroyed || u.busy || u.controller.Snapshot().Phase != "stopped" {
 				return
 			}
 			u.work(func() uiResult {
-				return uiResult{err: u.backend.ForgetRemote(), message: "Remote configuration removed. Disable remote connections to use LAN only."}
+				return uiResult{err: u.backend.ForgetRemote(), message: "Remote config removed."}
 			})
 		}
 	case idStartup:
@@ -883,7 +1001,7 @@ func (u *desktopWindow) action(id int) {
 	case idCableHelp:
 		if !u.modal {
 			u.modal = true
-			helpText := wide("Install a virtual audio cable separately, then restart Windows if its installer requests it.\r\n\r\nChoose its playback endpoint here (usually CABLE Input). In Discord or your recording app, choose its recording endpoint (usually CABLE Output). Keep Windows 'Listen to this device' off.\r\n\r\nDesktop playback works with microphone return disabled. MicDrop does not install or bundle a driver.")
+			helpText := wide("1. Install a virtual audio cable separately (restart Windows if prompted).\r\n2. Select its playback endpoint here (usually CABLE Input).\r\n3. Select its recording endpoint (usually CABLE Output) in Discord or your voice app.\r\n4. Keep Windows 'Listen to this device' turned off.\r\n\r\nDesktop playback works with microphone return disabled. MicDrop does not bundle a driver.")
 			helpTitle := wide("Microphone return setup")
 			messageBox.Call(u.hwnd, uintptr(unsafe.Pointer(helpText)), uintptr(unsafe.Pointer(helpTitle)), 0x40)
 			runtime.KeepAlive(helpText)
@@ -982,24 +1100,41 @@ func (u *desktopWindow) trayMenu() {
 }
 func (u *desktopWindow) drawQR(item *drawItem) {
 	if u.qr == nil {
-		fillRect.Call(item.DC, uintptr(unsafe.Pointer(&item.Rect)), u.panelBrush)
-		setTextColor.Call(item.DC, uintptr(u.foreground))
-		setBackgroundColor.Call(item.DC, uintptr(u.panel))
-		hint := wide("Pair a phone to show\r\nits private QR code.")
-		user32.NewProc("DrawTextW").Call(item.DC, uintptr(unsafe.Pointer(hint)), ^uintptr(0), uintptr(unsafe.Pointer(&item.Rect)), 1|4|0x10)
+		if u.highContrast {
+			fillRect.Call(item.DC, uintptr(unsafe.Pointer(&item.Rect)), u.panelBrush)
+			themeFrame(item.DC, item.Rect, u.palette.InputBorder)
+		} else {
+			themeFill(item.DC, item.Rect, u.panel)
+			themeRoundedRect(item.DC, item.Rect, u.scale(8), u.palette.Input, u.palette.InputBorder)
+		}
+		area := themeInset(item.Rect, u.scale(18))
+		area.Top += int32(u.scale(84))
+		gdi32.NewProc("SelectObject").Call(item.DC, u.smallFont)
+		gdi32.NewProc("SetBkMode").Call(item.DC, 1) // TRANSPARENT
+		setTextColor.Call(item.DC, uintptr(u.palette.MutedText))
+		hint := wide("Click Pair a phone to generate\r\na private QR code.")
+		user32.NewProc("DrawTextW").Call(item.DC, uintptr(unsafe.Pointer(hint)), ^uintptr(0), uintptr(unsafe.Pointer(&area)), 1|0x10|0x800)
 		runtime.KeepAlive(hint)
 		return
 	}
+	if u.highContrast {
+		fillRect.Call(item.DC, uintptr(unsafe.Pointer(&item.Rect)), u.panelBrush)
+		themeFrame(item.DC, item.Rect, u.palette.InputBorder)
+	} else {
+		themeFill(item.DC, item.Rect, u.panel)
+		themeRoundedRect(item.DC, item.Rect, u.scale(8), u.palette.Input, u.palette.InputBorder)
+	}
+	pad := themeInset(item.Rect, u.scale(8))
 	white, _, _ := gdi32.NewProc("GetStockObject").Call(0)
 	black, _, _ := gdi32.NewProc("GetStockObject").Call(4)
-	fillRect.Call(item.DC, uintptr(unsafe.Pointer(&item.Rect)), white)
+	fillRect.Call(item.DC, uintptr(unsafe.Pointer(&pad)), white)
 	size := len(u.qr)
-	scale := min(int(item.Rect.Right-item.Rect.Left), int(item.Rect.Bottom-item.Rect.Top)) / size
+	scale := min(int(pad.Right-pad.Left), int(pad.Bottom-pad.Top)) / size
 	if scale < 1 {
 		return
 	}
-	x := int(item.Rect.Left) + (int(item.Rect.Right-item.Rect.Left)-size*scale)/2
-	y := int(item.Rect.Top) + (int(item.Rect.Bottom-item.Rect.Top)-size*scale)/2
+	x := int(pad.Left) + (int(pad.Right-pad.Left)-size*scale)/2
+	y := int(pad.Top) + (int(pad.Bottom-pad.Top)-size*scale)/2
 	for row, values := range u.qr {
 		for col, dark := range values {
 			if dark {
@@ -1083,22 +1218,45 @@ func desktopProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uint
 		var r rect
 		getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
 		fillRect.Call(wparam, uintptr(unsafe.Pointer(&r)), u.backgroundBrush)
-		line := rect{int32(u.scale(24)), int32(u.scale(136)), r.Right - int32(u.scale(24)), int32(u.scale(138))}
-		fillRect.Call(wparam, uintptr(unsafe.Pointer(&line)), u.goldBrush)
+		if !u.highContrast && r.Right > int32(u.scale(60)) && r.Bottom > int32(u.scale(260)) {
+			headerCard := rect{int32(u.scale(16)), int32(u.scale(10)), r.Right - int32(u.scale(16)), int32(u.scale(142))}
+			themeRoundedRect(wparam, headerCard, u.scale(10), u.panel, u.palette.InputBorder)
+			contentCard := rect{int32(u.scale(16)), int32(u.scale(192)), r.Right - int32(u.scale(16)), r.Bottom - int32(u.scale(86))}
+			themeRoundedRect(wparam, contentCard, u.scale(10), u.panel, u.palette.InputBorder)
+		}
 		return 1
 	case 0x138, 0x133, 0x134, 0x135:
-		foreground, background, brush := u.foreground, u.background, u.backgroundBrush
-		if lparam == u.controls[idTitle].handle || lparam == u.controls[idStatus].handle {
-			foreground = u.gold
-		}
-		if message == 0x133 || message == 0x134 || lparam == u.controls[idPending].handle || lparam == u.controls[idPhoneFieldInt].handle || (lparam == u.controls[idPort].handle || lparam == u.controls[idLogRetention].handle) {
-			foreground, background = u.palette.Text, u.palette.Surface
+		id, known := u.controlByHandle[lparam]
+		c := u.controls[id]
+		isField := message == 0x133 || message == 0x134 || (known && (c.class == "EDIT" || c.class == "LISTBOX"))
+		if isField {
+			foreground, background := u.palette.Text, u.palette.Input
 			available, _, _ := user32.NewProc("IsWindowEnabled").Call(lparam)
-			if available == 0 || ((lparam == u.controls[idPort].handle || lparam == u.controls[idLogRetention].handle) && u.controller.Snapshot().Phase != "stopped") {
+			if available == 0 {
 				foreground, background = u.palette.DisabledText, u.palette.Disabled
+			} else if message == 0x138 && c.class == "EDIT" {
+				foreground, background = u.palette.MutedText, u.palette.Disabled
 			}
-			brush, _, _ = gdi32.NewProc("GetStockObject").Call(18) // DC_BRUSH
+			brush, _, _ := gdi32.NewProc("GetStockObject").Call(18) // DC_BRUSH
 			gdi32.NewProc("SetDCBrushColor").Call(wparam, uintptr(background))
+			setTextColor.Call(wparam, uintptr(foreground))
+			setBackgroundColor.Call(wparam, uintptr(background))
+			return brush
+		}
+		background, brush := u.background, u.backgroundBrush
+		if !u.highContrast && known && u.controlOnCard(id, c) {
+			background, brush = u.panel, u.panelBrush
+		}
+		foreground := u.foreground
+		if known {
+			switch c.labelRole {
+			case labelRoleTitle:
+				foreground = u.gold
+			case labelRoleStatus:
+				foreground = u.statusColor()
+			case labelRoleHint:
+				foreground = u.palette.MutedText
+			}
 		}
 		setTextColor.Call(wparam, uintptr(foreground))
 		setBackgroundColor.Call(wparam, uintptr(background))
