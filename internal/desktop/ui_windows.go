@@ -13,6 +13,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/maskarauder/MicDrop/internal/updater"
 	"github.com/maskarauder/MicDrop/internal/version"
 	qrcode "github.com/skip2/go-qrcode"
 	"golang.org/x/sys/windows"
@@ -74,6 +75,12 @@ const (
 	idPhoneSettingsApply
 	idPhoneSettingsReload
 	idPhoneSettingsBack
+	idCheckUpdates
+	idCheckUpdatesNow
+	idUpdateStatus
+	idUpdateBannerText
+	idUpdateBannerAction
+	idUpdateBannerDismiss
 )
 
 type labelRole int
@@ -116,6 +123,8 @@ type desktopWindow struct {
 	controlByHandle                     map[uintptr]int
 	backend                             Backend
 	controller                          *Controller
+	updates                             *updateManager
+	updateBannerVisible                 bool
 	settings                            Settings
 	directory                           string
 	page, dpi, statusTone               int
@@ -207,13 +216,13 @@ func runWindow(backend Backend, directory string, background bool, className str
 		unregisterClass.Call(uintptr(unsafe.Pointer(wc.ClassName)), uintptr(instance))
 		runtime.KeepAlive(wc.ClassName)
 	}()
-	u := &desktopWindow{instance: uintptr(instance), icon: icon, backend: backend, controller: NewController(backend), settings: settings, directory: directory, controls: make(map[int]control), controlByHandle: make(map[uintptr]int), dpi: 96, jobs: make(chan uiResult, 1), closed: make(chan struct{}), labelID: 1000}
+	u := &desktopWindow{instance: uintptr(instance), icon: icon, backend: backend, controller: NewController(backend), updates: newUpdateManager(backend), settings: settings, directory: directory, controls: make(map[int]control), controlByHandle: make(map[uintptr]int), dpi: 96, jobs: make(chan uiResult, 1), closed: make(chan struct{}), labelID: 1000}
 	activeWindow = u
-	defer func() { activeWindow = nil; close(u.closed) }()
+	defer func() { u.updates.Close(); activeWindow = nil; close(u.closed) }()
 	u.colors()
 	defer u.releaseGraphics()
 	windowTitle := wide("MicDrop " + version.Current().Version)
-	hwnd, _, callErr := createWindow.Call(0x10000, uintptr(unsafe.Pointer(wc.ClassName)), uintptr(unsafe.Pointer(windowTitle)), 0xCF0000|0x02000000, 0x80000000, 0x80000000, 860, 700, 0, 0, uintptr(instance), 0)
+	hwnd, _, callErr := createWindow.Call(0x10000, uintptr(unsafe.Pointer(wc.ClassName)), uintptr(unsafe.Pointer(windowTitle)), 0xCF0000|0x02000000, 0x80000000, 0x80000000, 880, 750, 0, 0, uintptr(instance), 0)
 	runtime.KeepAlive(wc.ClassName)
 	runtime.KeepAlive(windowTitle)
 	if hwnd == 0 {
@@ -236,7 +245,7 @@ func runWindow(backend Backend, directory string, background bool, className str
 	u.taskbarMessage = uint32(message)
 	var work rect
 	systemParameters.Call(0x30, 0, uintptr(unsafe.Pointer(&work)), 0)
-	width, height := u.scale(860), u.scale(700)
+	width, height := u.scale(880), u.scale(750)
 	if work.Right > work.Left {
 		width = min(width, int(work.Right-work.Left)-24)
 		height = min(height, int(work.Bottom-work.Top)-24)
@@ -250,6 +259,7 @@ func runWindow(backend Backend, directory string, background bool, className str
 	setTimer.Call(hwnd, 1, 250, 0)
 	defer killTimer.Call(hwnd, 1)
 	u.refresh()
+	u.updates.StartAutoCheck(settings.CheckUpdates, updateAutoCheckDelay)
 	if background {
 		if u.tray {
 			showWindow.Call(hwnd, 0)
@@ -440,6 +450,13 @@ func (u *desktopWindow) build() error {
 		add(id, "COMBOBOX", "", 0x10000|0x200000|3|0x10|0x200, page, x, y, w, 220)
 	}
 
+	// Collapsible top update banner (page -2; visible only when an update is available).
+	add(idUpdateBannerText, "STATIC", "", 0, -2, 30, 18, -278, 20)
+	add(idUpdateBannerAction, "BUTTON", "Download update", 0x10000|0xB, -2, -266, 14, 152, 28)
+	u.setButtonRole(idUpdateBannerAction, buttonRolePrimary)
+	add(idUpdateBannerDismiss, "BUTTON", "Later", 0x10000|0xB, -2, -104, 14, 74, 28)
+	u.setButtonRole(idUpdateBannerDismiss, buttonRoleDefault)
+
 	// Persistent header card & navigation tabs.
 	add(idTitle, "STATIC", "MicDrop", 0, -1, 30, 18, 148, 32)
 	u.setLabelRole(idTitle, labelRoleTitle)
@@ -507,14 +524,19 @@ func (u *desktopWindow) build() error {
 	u.setLabelRole(idExpiry, labelRoleHint)
 
 	// Page 3: Options.
-	section("Startup && notifications", 3, 34, 208, -34, 24)
-	add(idStartup, "BUTTON", "Start host when I sign in to Windows", 0x10000|3, 3, 34, 240, -34, 26)
-	add(idNotifications, "BUTTON", "Show connection and pairing notifications", 0x10000|3, 3, 34, 276, -34, 26)
-	section("Connection logs", 3, 34, 324, -34, 24)
-	add(idSaveLogs, "BUTTON", "Save connection logs", 0x10000|3, 3, 34, 356, -34, 26)
-	label("Maximum saved &logs (0 keeps all)", 3, 34, 394, -34, 22)
-	add(idLogRetention, "EDIT", strconv.Itoa(u.settings.LogRetention), 0x10000|0x800000|0x2000, 3, 34, 420, 112, 28)
-	hint("Prunes oldest logs above the limit; active and existing files are kept.", 3, 34, 458, -34, 36)
+	section("Startup && notifications", 3, 34, 206, -34, 22)
+	add(idStartup, "BUTTON", "Start host when I sign in to Windows", 0x10000|3, 3, 34, 234, -34, 24)
+	add(idNotifications, "BUTTON", "Show connection, pairing, and update notifications", 0x10000|3, 3, 34, 262, -34, 24)
+	section("Connection logs", 3, 34, 298, -34, 22)
+	add(idSaveLogs, "BUTTON", "Save connection logs", 0x10000|3, 3, 34, 326, -34, 24)
+	label("Maximum saved &logs (0 keeps all)", 3, 34, 354, -34, 20)
+	add(idLogRetention, "EDIT", strconv.Itoa(u.settings.LogRetention), 0x10000|0x800000|0x2000, 3, 34, 376, 112, 28)
+	hint("Prunes oldest logs above the limit; active and existing files are kept.", 3, 34, 408, -34, 22)
+	section("Updates", 3, 34, 442, -34, 22)
+	add(idCheckUpdates, "BUTTON", "Check for updates automatically", 0x10000|3, 3, 34, 470, -34, 24)
+	button(idCheckUpdatesNow, "Check for &updates", buttonRoleDefault, 3, 34, 500, 160)
+	add(idUpdateStatus, "STATIC", "", 0, 3, 206, 505, -34, 22)
+	u.setLabelRole(idUpdateStatus, labelRoleHint)
 
 	// Page 4: Phone settings editor.
 	add(idPhoneSettingsTitle, "STATIC", "Phone settings", 0, 4, 34, 208, -162, 26)
@@ -539,6 +561,7 @@ func (u *desktopWindow) build() error {
 	check(u.controls[idRemote].handle, u.settings.Remote)
 	check(u.controls[idNotifications].handle, u.settings.Notifications)
 	check(u.controls[idSaveLogs].handle, u.settings.SaveLogs)
+	check(u.controls[idCheckUpdates].handle, u.settings.CheckUpdates)
 	startup, err := startupEnabled()
 	if err != nil {
 		setText(u.controls[idMessage].handle, "Windows startup preference could not be read.")
@@ -554,6 +577,10 @@ func (u *desktopWindow) layout() {
 	var area rect
 	getClientRect.Call(u.hwnd, uintptr(unsafe.Pointer(&area)))
 	width, height := int(area.Right)*96/u.dpi, int(area.Bottom)*96/u.dpi
+	offset := 0
+	if u.updateBannerVisible {
+		offset = updateBannerHeight
+	}
 	for _, c := range u.controls {
 		x, y, w, h := c.x, c.y, c.w, c.h
 		if x < 0 {
@@ -561,6 +588,8 @@ func (u *desktopWindow) layout() {
 		}
 		if y < 0 {
 			y = height + y
+		} else if c.page != -2 {
+			y += offset
 		}
 		if w < 0 {
 			w = width - x + w
@@ -573,7 +602,11 @@ func (u *desktopWindow) selectPage(page int) {
 	u.page = page
 	for _, c := range u.controls {
 		mode := uintptr(0)
-		if c.page < 0 || c.page == page {
+		if c.page == -2 {
+			if u.updateBannerVisible {
+				mode = 5
+			}
+		} else if c.page < 0 || c.page == page {
 			mode = 5
 		}
 		showWindow.Call(c.handle, mode)
@@ -610,6 +643,7 @@ func (u *desktopWindow) preferences() (Settings, error) {
 	s.Remote = checked(u.controls[idRemote].handle)
 	s.Notifications = checked(u.controls[idNotifications].handle)
 	s.SaveLogs = checked(u.controls[idSaveLogs].handle)
+	s.CheckUpdates = checked(u.controls[idCheckUpdates].handle)
 	retention, err := strconv.Atoi(strings.TrimSpace(textAt(u.controls[idLogRetention].handle)))
 	if err != nil {
 		return s, errors.New("enter a connection log limit from 0 to 10000; 0 keeps all")
@@ -776,7 +810,7 @@ func (u *desktopWindow) tick() {
 		return
 	}
 	editable := stopped && !u.busy && !u.closing
-	for _, id := range []int{idStart, idSave, idCapture, idMicrophone, idRefreshAudio, idNetwork, idRefreshNetwork, idRemote, idImport, idForget, idNotifications, idSaveLogs} {
+	for _, id := range []int{idStart, idSave, idCapture, idMicrophone, idRefreshAudio, idNetwork, idRefreshNetwork, idRemote, idImport, idForget, idNotifications, idSaveLogs, idCheckUpdates} {
 		enabled(u.controls[id].handle, editable)
 	}
 	// Read-only preserves selectable, flat text while still preventing edits
@@ -860,6 +894,46 @@ func (u *desktopWindow) tick() {
 		if u.settings.Notifications {
 			u.notify(notice)
 		}
+	}
+	u.syncUpdate()
+}
+func (u *desktopWindow) syncUpdate() {
+	if u.updates == nil {
+		return
+	}
+	snap := u.updates.Snapshot()
+	if textAt(u.controls[idUpdateStatus].handle) != snap.StatusText {
+		setText(u.controls[idUpdateStatus].handle, snap.StatusText)
+	}
+	enabled(u.controls[idCheckUpdatesNow].handle, !u.closing && !snap.Checking && !snap.Installing)
+	if snap.BannerVisible {
+		if textAt(u.controls[idUpdateBannerText].handle) != snap.BannerText {
+			setText(u.controls[idUpdateBannerText].handle, snap.BannerText)
+		}
+		if textAt(u.controls[idUpdateBannerAction].handle) != snap.ActionLabel {
+			setText(u.controls[idUpdateBannerAction].handle, snap.ActionLabel)
+		}
+		enabled(u.controls[idUpdateBannerAction].handle, !u.closing && !snap.Installing)
+		enabled(u.controls[idUpdateBannerDismiss].handle, !u.closing && !snap.Installing)
+	}
+	if snap.BannerVisible != u.updateBannerVisible {
+		u.updateBannerVisible = snap.BannerVisible
+		mode := uintptr(0)
+		if u.updateBannerVisible {
+			mode = 5
+		}
+		for _, c := range u.controls {
+			if c.page == -2 {
+				showWindow.Call(c.handle, mode)
+			}
+		}
+		u.layout()
+	}
+	if note := u.updates.TakeNotice(); note != nil && u.settings.Notifications {
+		u.notify(*note)
+	}
+	if err := u.updates.TakeError(); err != nil {
+		u.showErr(err)
 	}
 }
 func (u *desktopWindow) action(id int) {
@@ -1008,8 +1082,52 @@ func (u *desktopWindow) action(id int) {
 			runtime.KeepAlive(helpTitle)
 			u.modal = false
 		}
+	case idCheckUpdatesNow:
+		if u.updates != nil {
+			u.updates.CheckNow()
+		}
+	case idUpdateBannerDismiss:
+		if u.updates != nil {
+			u.updates.Dismiss()
+		}
+	case idUpdateBannerAction:
+		if u.updates == nil {
+			return
+		}
+		snap := u.updates.Snapshot()
+		if snap.Available == nil || snap.Installing {
+			return
+		}
+		if snap.CanInstall {
+			if state.Session != 0 {
+				u.showErr(errors.New("disconnect or stop the active phone session before installing an update"))
+				return
+			}
+			if !u.askConfirm("Download and install MicDrop " + snap.Available.Version + "?\r\n\r\nMicDrop will verify the installer's SHA-256 checksum and code signature before launching it. Settings and paired phones are preserved.") {
+				return
+			}
+			if u.closing || u.destroyed {
+				return
+			}
+			state = u.controller.Snapshot()
+			if state.Session != 0 {
+				u.showErr(errors.New("disconnect or stop the active phone session before installing an update"))
+				return
+			}
+			if state.Phase != "stopped" {
+				u.controller.Stop()
+			}
+			u.updates.StartInstall(*snap.Available)
+		} else {
+			if err := updater.ValidateReleaseURL(snap.Available.PageURL); err != nil {
+				u.showErr(err)
+				return
+			}
+			u.showErr(shellOpen(u.hwnd, snap.Available.PageURL))
+		}
 	case idExit:
 		u.closing = true
+		u.updates.Close()
 		u.controller.Stop()
 	}
 	u.tick()
@@ -1219,9 +1337,15 @@ func desktopProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uint
 		getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
 		fillRect.Call(wparam, uintptr(unsafe.Pointer(&r)), u.backgroundBrush)
 		if !u.highContrast && r.Right > int32(u.scale(60)) && r.Bottom > int32(u.scale(260)) {
-			headerCard := rect{int32(u.scale(16)), int32(u.scale(10)), r.Right - int32(u.scale(16)), int32(u.scale(142))}
+			offset := 0
+			if u.updateBannerVisible {
+				offset = updateBannerHeight
+				bannerCard := rect{int32(u.scale(16)), int32(u.scale(10)), r.Right - int32(u.scale(16)), int32(u.scale(46))}
+				themeRoundedRect(wparam, bannerCard, u.scale(8), u.palette.TabActiveBg, u.palette.Accent)
+			}
+			headerCard := rect{int32(u.scale(16)), int32(u.scale(10 + offset)), r.Right - int32(u.scale(16)), int32(u.scale(142 + offset))}
 			themeRoundedRect(wparam, headerCard, u.scale(10), u.panel, u.palette.InputBorder)
-			contentCard := rect{int32(u.scale(16)), int32(u.scale(192)), r.Right - int32(u.scale(16)), r.Bottom - int32(u.scale(86))}
+			contentCard := rect{int32(u.scale(16)), int32(u.scale(192 + offset)), r.Right - int32(u.scale(16)), r.Bottom - int32(u.scale(86))}
 			themeRoundedRect(wparam, contentCard, u.scale(10), u.panel, u.palette.InputBorder)
 		}
 		return 1
@@ -1241,6 +1365,13 @@ func desktopProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uint
 			gdi32.NewProc("SetDCBrushColor").Call(wparam, uintptr(background))
 			setTextColor.Call(wparam, uintptr(foreground))
 			setBackgroundColor.Call(wparam, uintptr(background))
+			return brush
+		}
+		if !u.highContrast && known && c.page == -2 {
+			brush, _, _ := gdi32.NewProc("GetStockObject").Call(18) // DC_BRUSH
+			gdi32.NewProc("SetDCBrushColor").Call(wparam, uintptr(u.palette.TabActiveBg))
+			setTextColor.Call(wparam, uintptr(u.palette.Text))
+			setBackgroundColor.Call(wparam, uintptr(u.palette.TabActiveBg))
 			return brush
 		}
 		background, brush := u.background, u.backgroundBrush

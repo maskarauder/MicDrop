@@ -360,6 +360,7 @@ static char* mdDupUTF8(NSString* s) {
 @end
 
 @interface MicDropFlippedView : NSView
+@property(nonatomic, assign) int bannerOffset;
 @end
 
 @implementation MicDropFlippedView
@@ -379,8 +380,19 @@ static char* mdDupUTF8(NSString* s) {
 
   CGFloat width = self.bounds.size.width;
   CGFloat height = self.bounds.size.height;
-  if (!mdHighContrast() && width > 60.0 && height > 260.0) {
-    NSRect headerRect = NSMakeRect(16.0, 10.0, width - 32.0, 132.0);
+  CGFloat offset = self.bannerOffset > 0 ? (CGFloat)self.bannerOffset : 0.0;
+  if (!mdHighContrast() && width > 60.0 && height > 260.0 + offset) {
+    if (offset > 0.0) {
+      NSRect bannerRect = NSMakeRect(16.0, 10.0, width - 32.0, 36.0);
+      NSBezierPath* bannerCard = [NSBezierPath bezierPathWithRoundedRect:bannerRect xRadius:8.0 yRadius:8.0];
+      [mdColorRGB(0x35, 0x32, 0x26) setFill];
+      [bannerCard fill];
+      [mdGoldColor() setStroke];
+      [bannerCard setLineWidth:1.0];
+      [bannerCard stroke];
+    }
+
+    NSRect headerRect = NSMakeRect(16.0, 10.0 + offset, width - 32.0, 132.0);
     NSBezierPath* headerCard = [NSBezierPath bezierPathWithRoundedRect:headerRect xRadius:10.0 yRadius:10.0];
     [mdPanelColor() setFill];
     [headerCard fill];
@@ -388,7 +400,7 @@ static char* mdDupUTF8(NSString* s) {
     [headerCard setLineWidth:1.0];
     [headerCard stroke];
 
-    NSRect contentRect = NSMakeRect(16.0, 192.0, width - 32.0, MAX(40.0, height - 278.0));
+    NSRect contentRect = NSMakeRect(16.0, 192.0 + offset, width - 32.0, MAX(40.0, height - 278.0 - offset));
     NSBezierPath* contentCard = [NSBezierPath bezierPathWithRoundedRect:contentRect xRadius:10.0 yRadius:10.0];
     [mdPanelColor() setFill];
     [contentCard fill];
@@ -1141,6 +1153,7 @@ void md_ui_layout(void) {
     NSRect bounds = gApp.contentView.bounds;
     int width = (int)bounds.size.width;
     int height = (int)bounds.size.height;
+    int offset = gApp.contentView.bannerOffset > 0 ? gApp.contentView.bannerOffset : 0;
     for (MicDropControlEntry* entry in [gApp.controls objectEnumerator]) {
       int x = entry.x;
       int y = entry.y;
@@ -1151,6 +1164,8 @@ void md_ui_layout(void) {
       }
       if (y < 0) {
         y = height + y;
+      } else if (entry.page != -2) {
+        y += offset;
       }
       if (w < 0) {
         w = width - x + w;
@@ -1176,11 +1191,33 @@ void md_ui_select_page(int page) {
     if (gApp == nil) {
       return;
     }
+    BOOL bannerVisible = (gApp.contentView != nil && gApp.contentView.bannerOffset > 0);
     for (MicDropControlEntry* entry in [gApp.controls objectEnumerator]) {
-      BOOL show = (entry.page < 0 || entry.page == page);
+      BOOL show = NO;
+      if (entry.page == -2) {
+        show = bannerVisible;
+      } else {
+        show = (entry.page < 0 || entry.page == page);
+      }
       entry.view.hidden = !show;
     }
     [gApp.contentView setNeedsDisplay:YES];
+  }
+}
+
+void md_ui_set_banner_offset(int offset) {
+  @autoreleasepool {
+    if (gApp == nil || gApp.contentView == nil) {
+      return;
+    }
+    int clamped = offset > 0 ? offset : 0;
+    gApp.contentView.bannerOffset = clamped;
+    for (MicDropControlEntry* entry in [gApp.controls objectEnumerator]) {
+      if (entry.page == -2) {
+        entry.view.hidden = (clamped <= 0);
+      }
+    }
+    md_ui_layout();
   }
 }
 
@@ -1648,6 +1685,19 @@ int md_ui_open_path(const char* path) {
       return 0;
     }
     return [[NSWorkspace sharedWorkspace] openURL:url] ? 1 : 0;
+  }
+}
+
+int md_ui_open_url(const char* url) {
+  @autoreleasepool {
+    if (url == NULL || strncmp(url, "https://", 8) != 0) {
+      return 0;
+    }
+    NSURL* target = [NSURL URLWithString:mdString(url)];
+    if (target == nil || ![target.scheme isEqualToString:@"https"]) {
+      return 0;
+    }
+    return [[NSWorkspace sharedWorkspace] openURL:target] ? 1 : 0;
   }
 }
 

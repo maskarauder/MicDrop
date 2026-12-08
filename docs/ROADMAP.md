@@ -47,8 +47,9 @@ established by those results.
   before making wider compatibility or performance claims.
 
 Multiple simultaneous phones, Intel macOS or Linux arm64 desktop targets, a
-bundled audio driver, and automatic desktop host updates remain future
-decisions. First-party licensing is MPL-2.0: desktop hosts, source code, and
+bundled audio driver, and in-app auto-installers on macOS/Linux (beyond the
+built-in release update banner and verified Windows in-app installer updater)
+remain future decisions. First-party licensing is MPL-2.0: desktop hosts, source code, and
 sideloadable developer mobile builds are free on GitHub Releases, while the
 Google Play and Apple App Store apps are one-time paid convenience builds with
 signed automatic updates (alongside voluntary donations via Ko-fi; see

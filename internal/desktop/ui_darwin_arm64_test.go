@@ -12,11 +12,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/maskarauder/MicDrop/internal/phonecontrol"
+	"github.com/maskarauder/MicDrop/internal/updater"
 )
 
 var darwinMainThread = make(chan func(), 4)
@@ -280,7 +282,7 @@ func TestDarwinDesktopControls(t *testing.T) {
 		{idDeviceSettings, "device-settings"},
 	} {
 		uiClick(page.id)
-		for _, id := range []int{idSave, idLogs, idExit, idMessage, idExpiry, idDeviceCount, idDeviceList, idDeviceMetrics, idDeviceSettings, idPhoneSettingsStatus} {
+		for _, id := range []int{idSave, idLogs, idExit, idMessage, idExpiry, idDeviceCount, idDeviceList, idDeviceMetrics, idDeviceSettings, idPhoneSettingsStatus, idCheckUpdates, idCheckUpdatesNow, idUpdateStatus} {
 			var x, y, w, h, winW, winH int
 			var ok bool
 			uiDo(func() {
@@ -417,13 +419,165 @@ func TestDarwinDesktopControls(t *testing.T) {
 	if !uiCheckedAt(idSaveLogs) {
 		t.Fatal("logging did not default on")
 	}
+	if !uiCheckedAt(idCheckUpdates) {
+		t.Fatal("automatic update checks did not default on")
+	}
 	uiDo(func() { uiSetText(idLogRetention, "3") })
 	uiClick(idSaveLogs)
+	uiClick(idCheckUpdates)
 	uiClick(idSave)
 	saved, err := LoadSettings(directory)
-	if err != nil || saved.SaveLogs || saved.LogRetention != 3 {
+	if err != nil || saved.SaveLogs || saved.LogRetention != 3 || saved.CheckUpdates {
 		t.Fatalf("unexpected saved settings: %+v err=%v", saved, err)
 	}
+}
+
+func TestDarwinUpdateBannerAndCheck(t *testing.T) {
+	prevDelay := updateAutoCheckDelay
+	updateAutoCheckDelay = 0
+	defer func() { updateAutoCheckDelay = prevDelay }()
+
+	started := make(chan struct{}, 1)
+	var checks atomic.Int32
+	finished := make(chan error, 1)
+	release := &updater.Release{
+		Version: "0.9.9",
+		PageURL: updater.ReleasePageBaseURL + "0.9.9",
+	}
+	backend := Backend{
+		Run: func(ctx context.Context, _ Settings, _ <-chan Command, emit func(Event)) error {
+			emit(Event{Kind: "ready", Message: "LAN control ready (test host)"})
+			started <- struct{}{}
+			<-ctx.Done()
+			return nil
+		},
+		Devices: func() ([]AudioDevice, error) {
+			return []AudioDevice{{ID: "speaker", Name: "MacBook Pro Speakers (test fixture)", Default: true}}, nil
+		},
+		RemoteStatus: func() (string, error) { return "No remote configuration imported", nil },
+		CheckUpdate: func(_ context.Context, _ bool) (*updater.Release, error) {
+			checks.Add(1)
+			return release, nil
+		},
+	}
+
+	directory := t.TempDir()
+	settings := Defaults()
+	settings.Notifications = false
+	if err := SaveSettings(directory, settings); err != nil {
+		t.Fatal(err)
+	}
+
+	darwinMainThread <- func() {
+		finished <- runWindow(backend, directory, true, true)
+	}
+
+	select {
+	case <-started:
+	case err := <-finished:
+		t.Fatalf("macOS update test window did not start: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("macOS update test window startup timed out")
+	}
+
+	uiDo := func(fn func()) {
+		done := make(chan struct{})
+		uiTestQueue <- func() {
+			fn()
+			close(done)
+		}
+		wakeTestQueue()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out dispatching onto AppKit main thread")
+		}
+	}
+	uiRead := func(id int) string {
+		var out string
+		uiDo(func() { out = uiTextAt(id) })
+		return out
+	}
+	uiClick := func(id int) {
+		uiDo(func() { triggerControlForTest(id, 0) })
+	}
+	bannerVisible := func() bool {
+		var visible bool
+		uiDo(func() { visible = activeWindow != nil && activeWindow.updateBannerVisible })
+		return visible
+	}
+	wait := func(condition func() bool) {
+		t.Helper()
+		end := time.Now().Add(5 * time.Second)
+		for !condition() {
+			if time.Now().After(end) {
+				t.Fatal("macOS update UI did not reach expected state")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+
+	wait(func() bool { return bannerVisible() })
+	defer func() {
+		uiClick(idExit)
+		select {
+		case err := <-finished:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("macOS update test Quit did not finish cleanup")
+		}
+	}()
+
+	if !strings.Contains(uiRead(idUpdateBannerText), "0.9.9") {
+		t.Fatalf("unexpected banner text: %q", uiRead(idUpdateBannerText))
+	}
+	if got := uiRead(idUpdateBannerAction); got != "Download update" {
+		t.Fatalf("banner action label = %q, want Download update", got)
+	}
+
+	uiClick(idOptions)
+	var titleYWithBanner int
+	for _, id := range []int{idUpdateBannerText, idUpdateBannerAction, idUpdateBannerDismiss, idTitle, idCheckUpdates, idCheckUpdatesNow, idUpdateStatus, idSave, idExit} {
+		var x, y, w, h, winW, winH int
+		var ok bool
+		uiDo(func() { ok, x, y, w, h, winW, winH = controlBoundsForTest(id) })
+		if !ok || x < 0 || y < 0 || x+w > winW || y+h > winH {
+			t.Fatalf("control %d outside client bounds with banner: (%d,%d,%d,%d) in %dx%d", id, x, y, w, h, winW, winH)
+		}
+		if id == idTitle {
+			titleYWithBanner = y
+		}
+	}
+	if previewDir := os.Getenv("MICDROP_DESKTOP_PREVIEW_DIR"); previewDir != "" {
+		if err := os.MkdirAll(previewDir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		pngPath := filepath.Join(previewDir, "update-banner.png")
+		var captured bool
+		uiDo(func() { captured = capturePNGForTest(pngPath) })
+		if !captured {
+			t.Fatalf("failed to capture preview %s", pngPath)
+		}
+	}
+
+	uiClick(idUpdateBannerAction)
+	if got := uiRead(idMessage); got != release.PageURL {
+		t.Fatalf("headless banner action message = %q, want %q", got, release.PageURL)
+	}
+
+	uiClick(idUpdateBannerDismiss)
+	wait(func() bool { return !bannerVisible() })
+	var titleYDismissed int
+	uiDo(func() { _, _, titleYDismissed, _, _, _, _ = controlBoundsForTest(idTitle) })
+	if titleYWithBanner-titleYDismissed != updateBannerHeight {
+		t.Fatalf("title Y shift = %d, want %d (with=%d dismissed=%d)", titleYWithBanner-titleYDismissed, updateBannerHeight, titleYWithBanner, titleYDismissed)
+	}
+
+	beforeManual := checks.Load()
+	uiClick(idCheckUpdatesNow)
+	wait(func() bool { return checks.Load() > beforeManual && bannerVisible() })
 }
 
 func TestDarwinApplicationShouldTerminateDefersUntilStopped(t *testing.T) {

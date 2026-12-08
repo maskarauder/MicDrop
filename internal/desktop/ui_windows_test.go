@@ -15,12 +15,14 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf16"
 	"unsafe"
 
 	"github.com/maskarauder/MicDrop/internal/phonecontrol"
+	"github.com/maskarauder/MicDrop/internal/updater"
 	"golang.org/x/sys/windows"
 )
 
@@ -189,7 +191,7 @@ func TestWindowsDesktopControls(t *testing.T) {
 			send(hwnd, 0x111, uintptr(page.id), 0)
 			var client rect
 			getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client)))
-			for _, id := range []int{idSave, idLogs, idExit, idMessage, idExpiry, idDeviceCount, idDeviceList, idDeviceMetrics, idDeviceSettings, idPhoneSettingsStatus} {
+			for _, id := range []int{idSave, idLogs, idExit, idMessage, idExpiry, idDeviceCount, idDeviceList, idDeviceMetrics, idDeviceSettings, idPhoneSettingsStatus, idCheckUpdates, idCheckUpdatesNow, idUpdateStatus} {
 				var bounds rect
 				user32.NewProc("GetWindowRect").Call(child(id), uintptr(unsafe.Pointer(&bounds)))
 				user32.NewProc("MapWindowPoints").Call(0, hwnd, uintptr(unsafe.Pointer(&bounds)), 2)
@@ -303,13 +305,160 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if !checked(child(idSaveLogs)) {
 		t.Fatal("logging did not default on")
 	}
+	if !checked(child(idCheckUpdates)) {
+		t.Fatal("automatic update checks did not default on")
+	}
 	setText(child(idLogRetention), "3")
 	send(child(idSaveLogs), 0xF5, 0, 0)
+	send(child(idCheckUpdates), 0xF5, 0, 0)
 	send(hwnd, 0x111, uintptr(idSave), 0)
 	saved, err := LoadSettings(directory)
-	if err != nil || saved.SaveLogs || saved.LogRetention != 3 {
+	if err != nil || saved.SaveLogs || saved.LogRetention != 3 || saved.CheckUpdates {
 		t.Fatal(saved, err)
 	}
+}
+
+func TestWindowsUpdateBannerAndCheck(t *testing.T) {
+	prevDelay := updateAutoCheckDelay
+	updateAutoCheckDelay = 0
+	defer func() { updateAutoCheckDelay = prevDelay }()
+
+	class := fmt.Sprintf("MicDrop.Desktop.UpdateTest.%d.%d", os.Getpid(), time.Now().UnixNano())
+	started := make(chan struct{}, 1)
+	var checks atomic.Int32
+	finished := make(chan error, 1)
+	release := &updater.Release{
+		Version:     "0.9.9",
+		PageURL:     updater.ReleasePageBaseURL + "0.9.9",
+		AssetName:   "MicDrop-0.9.9-windows-x64-setup.exe",
+		AssetURL:    updater.ReleaseDownloadBaseURL + "0.9.9/MicDrop-0.9.9-windows-x64-setup.exe",
+		AssetBytes:  1024,
+		AssetSHA256: strings.Repeat("a", 64),
+	}
+	backend := Backend{
+		Run: func(ctx context.Context, _ Settings, _ <-chan Command, emit func(Event)) error {
+			emit(Event{Kind: "ready", Message: "LAN control ready (test host)"})
+			started <- struct{}{}
+			<-ctx.Done()
+			return nil
+		},
+		Devices: func() ([]AudioDevice, error) {
+			return []AudioDevice{{ID: "speaker", Name: "Speakers (test fixture)", Default: true}}, nil
+		},
+		RemoteStatus: func() (string, error) { return "No remote configuration imported", nil },
+		CanInstall:   true,
+		CheckUpdate: func(_ context.Context, _ bool) (*updater.Release, error) {
+			checks.Add(1)
+			return release, nil
+		},
+		InstallUpdate: func(_ context.Context, _ updater.Release, _ func(string)) error {
+			return nil
+		},
+	}
+
+	directory := t.TempDir()
+	settings := Defaults()
+	settings.Notifications = false
+	if err := SaveSettings(directory, settings); err != nil {
+		t.Fatal(err)
+	}
+	go func() { finished <- runWindow(backend, directory, true, class) }()
+
+	select {
+	case <-started:
+	case err := <-finished:
+		t.Fatalf("update test window did not start: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("update test window startup timed out")
+	}
+	classPtr := wide(class)
+	hwnd, _, _ := findWindow.Call(uintptr(unsafe.Pointer(classPtr)), 0)
+	runtime.KeepAlive(classPtr)
+	if hwnd == 0 {
+		t.Fatal("owned update test window missing")
+	}
+	send(hwnd, wmShow, 0, 0)
+	defer func() {
+		postMessage.Call(hwnd, 0x111, uintptr(idExit), 0)
+		select {
+		case err := <-finished:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("update test desktop Exit did not finish cleanup")
+		}
+	}()
+
+	child := func(id int) uintptr {
+		h, _, _ := user32.NewProc("GetDlgItem").Call(hwnd, uintptr(id))
+		if h == 0 {
+			t.Fatalf("missing native control %d", id)
+		}
+		return h
+	}
+	isVisible := func(id int) bool {
+		v, _, _ := user32.NewProc("IsWindowVisible").Call(child(id))
+		return v != 0
+	}
+	boundsOf := func(id int) rect {
+		var b rect
+		user32.NewProc("GetWindowRect").Call(child(id), uintptr(unsafe.Pointer(&b)))
+		user32.NewProc("MapWindowPoints").Call(0, hwnd, uintptr(unsafe.Pointer(&b)), 2)
+		return b
+	}
+	wait := func(condition func() bool) {
+		t.Helper()
+		end := time.Now().Add(5 * time.Second)
+		for !condition() {
+			if time.Now().After(end) {
+				t.Fatal("Windows update UI did not reach expected state")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+
+	wait(func() bool { return isVisible(idUpdateBannerText) })
+	if !strings.Contains(textAt(child(idUpdateBannerText)), "0.9.9") {
+		t.Fatalf("unexpected banner text: %q", textAt(child(idUpdateBannerText)))
+	}
+	if got := textAt(child(idUpdateBannerAction)); got != "Install update" {
+		t.Fatalf("banner action label = %q, want Install update", got)
+	}
+	if !strings.Contains(textAt(child(idUpdateStatus)), "0.9.9") {
+		t.Fatalf("unexpected options update status: %q", textAt(child(idUpdateStatus)))
+	}
+
+	send(hwnd, 0x111, uintptr(idOptions), 0)
+	var client rect
+	getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client)))
+	for _, id := range []int{idUpdateBannerText, idUpdateBannerAction, idUpdateBannerDismiss, idTitle, idCheckUpdates, idCheckUpdatesNow, idUpdateStatus, idSave, idExit} {
+		b := boundsOf(id)
+		if b.Left < 0 || b.Top < 0 || b.Right > client.Right || b.Bottom > client.Bottom {
+			t.Fatalf("control %d outside client bounds with banner visible: %+v in %+v", id, b, client)
+		}
+	}
+	bannerBottom := boundsOf(idUpdateBannerAction).Bottom
+	titleWithBanner := boundsOf(idTitle).Top
+	if titleWithBanner <= bannerBottom {
+		t.Fatalf("header title (%d) overlaps update banner bottom (%d)", titleWithBanner, bannerBottom)
+	}
+	if target := os.Getenv("MICDROP_DESKTOP_PREVIEW_DIR"); target != "" {
+		if err := captureWindow(hwnd, target, "update-banner"); err != nil {
+			t.Error(err)
+		}
+	}
+
+	send(hwnd, 0x111, uintptr(idUpdateBannerDismiss), 0)
+	wait(func() bool { return !isVisible(idUpdateBannerText) })
+	titleDismissed := boundsOf(idTitle).Top
+	if titleDismissed >= titleWithBanner {
+		t.Fatalf("header title did not shift back up after dismiss: withBanner=%d dismissed=%d", titleWithBanner, titleDismissed)
+	}
+
+	beforeManual := checks.Load()
+	send(hwnd, 0x111, uintptr(idCheckUpdatesNow), 0)
+	wait(func() bool { return checks.Load() > beforeManual && isVisible(idUpdateBannerText) })
 }
 
 func captureWindow(hwnd uintptr, directory, name string) error {

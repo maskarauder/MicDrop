@@ -694,6 +694,7 @@ typedef struct {
   void* active_native_dialog;
   void* qr_surface;
   int qr_size;
+  int banner_offset;
   MdControlEntry* controls;
 } MdAppState;
 
@@ -934,15 +935,25 @@ static gboolean mdOnRootDraw(void* widget, void* cr, gpointer user_data) {
   gGtk.cairo_rectangle(cr, 0.0, 0.0, width, height);
   gGtk.cairo_fill(cr);
 
-  if (width > 60.0 && height > 290.0) {
-    mdRoundedRect(cr, 16.5, 10.5, width - 33.0, 131.0, 10.0);
+  double offset = gApp.banner_offset > 0 ? (double)gApp.banner_offset : 0.0;
+  if (width > 60.0 && height > 290.0 + offset) {
+    if (offset > 0.0) {
+      mdRoundedRect(cr, 16.5, 10.5, width - 33.0, 35.0, 8.0);
+      gGtk.cairo_set_source_rgb(cr, 0x35 / 255.0, 0x32 / 255.0, 0x26 / 255.0);
+      gGtk.cairo_fill_preserve(cr);
+      gGtk.cairo_set_source_rgb(cr, 0xD4 / 255.0, 0xAC / 255.0, 0x45 / 255.0);
+      gGtk.cairo_set_line_width(cr, 1.0);
+      gGtk.cairo_stroke(cr);
+    }
+
+    mdRoundedRect(cr, 16.5, 10.5 + offset, width - 33.0, 131.0, 10.0);
     gGtk.cairo_set_source_rgb(cr, 0x2A / 255.0, 0x35 / 255.0, 0x41 / 255.0);
     gGtk.cairo_fill_preserve(cr);
     gGtk.cairo_set_source_rgb(cr, 0x39 / 255.0, 0x45 / 255.0, 0x51 / 255.0);
     gGtk.cairo_set_line_width(cr, 1.0);
     gGtk.cairo_stroke(cr);
 
-    mdRoundedRect(cr, 16.5, 192.5, width - 33.0, height - 279.0, 10.0);
+    mdRoundedRect(cr, 16.5, 192.5 + offset, width - 33.0, height - 279.0 - offset, 10.0);
     gGtk.cairo_set_source_rgb(cr, 0x2A / 255.0, 0x35 / 255.0, 0x41 / 255.0);
     gGtk.cairo_fill_preserve(cr);
     gGtk.cairo_set_source_rgb(cr, 0x39 / 255.0, 0x45 / 255.0, 0x51 / 255.0);
@@ -1437,6 +1448,7 @@ int md_app_init(const char* window_title, int headless_test, int start_id, int s
   uintptr_t gen = __atomic_add_fetch(&gApp.generation, 1, __ATOMIC_SEQ_CST);
   gApp.quit_requested = 0;
   gApp.loop_running = 0;
+  gApp.banner_offset = 0;
   gApp.active_dialog = NULL;
   gApp.active_native_dialog = NULL;
 
@@ -1606,6 +1618,7 @@ void md_app_cleanup(void) {
   __atomic_store_n(&gApp.initialized, 0, __ATOMIC_RELEASE);
   gApp.tray_available = 0;
   gApp.test_indicator_present = 0;
+  gApp.banner_offset = 0;
   gApp.active_dialog = NULL;
   gApp.active_native_dialog = NULL;
   if (gApp.timer_id != 0) {
@@ -1894,6 +1907,7 @@ void md_ui_layout(void) {
   gGtk.gtk_widget_get_allocation(gApp.fixed, &alloc);
   int width = alloc.width >= 860 ? alloc.width : 880;
   int height = alloc.height >= 700 ? alloc.height : 720;
+  int offset = gApp.banner_offset > 0 ? gApp.banner_offset : 0;
 
   for (MdControlEntry* e = gApp.controls; e != NULL; e = e->next) {
     int x = e->x;
@@ -1905,6 +1919,8 @@ void md_ui_layout(void) {
     }
     if (y < 0) {
       y = height + y;
+    } else if (e->page != -2) {
+      y += offset;
     }
     if (w < 0) {
       w = width - x + w;
@@ -1926,12 +1942,30 @@ void md_ui_select_page(int page) {
     return;
   }
   for (MdControlEntry* e = gApp.controls; e != NULL; e = e->next) {
-    int show = (e->page < 0 || e->page == page) ? 1 : 0;
+    int show = 0;
+    if (e->page == -2) {
+      show = gApp.banner_offset > 0 ? 1 : 0;
+    } else {
+      show = (e->page < 0 || e->page == page) ? 1 : 0;
+    }
     gGtk.gtk_widget_set_visible(e->outer, show);
   }
   if (gApp.fixed != NULL) {
     gGtk.gtk_widget_queue_draw(gApp.fixed);
   }
+}
+
+void md_ui_set_banner_offset(int offset) {
+  if (!gApp.initialized) {
+    return;
+  }
+  gApp.banner_offset = offset > 0 ? offset : 0;
+  for (MdControlEntry* e = gApp.controls; e != NULL; e = e->next) {
+    if (e->page == -2) {
+      gGtk.gtk_widget_set_visible(e->outer, gApp.banner_offset > 0 ? 1 : 0);
+    }
+  }
+  md_ui_layout();
 }
 
 void md_ui_set_visible(int id, int visible) {
@@ -2546,6 +2580,18 @@ int md_ui_open_path(const char* path) {
     gGtk.g_error_free(err);
   }
   gGtk.g_free(uri);
+  return ok ? 1 : 0;
+}
+
+int md_ui_open_url(const char* url) {
+  if (!gGtk.loaded || url == NULL || strncmp(url, "https://", 8) != 0) {
+    return 0;
+  }
+  GError* err = NULL;
+  gboolean ok = gGtk.g_app_info_launch_default_for_uri(url, NULL, &err);
+  if (err != NULL) {
+    gGtk.g_error_free(err);
+  }
   return ok ? 1 : 0;
 }
 

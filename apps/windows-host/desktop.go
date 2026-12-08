@@ -14,6 +14,7 @@ import (
 	"github.com/maskarauder/MicDrop/internal/desktop"
 	"github.com/maskarauder/MicDrop/internal/pairing"
 	"github.com/maskarauder/MicDrop/internal/session"
+	"github.com/maskarauder/MicDrop/internal/updater"
 	windowsaudio "github.com/maskarauder/MicDrop/native/platform/windows"
 )
 
@@ -140,7 +141,11 @@ func desktopAudioDevices() ([]desktop.AudioDevice, error) {
 	return result, nil
 }
 func desktopBackend(directory string) desktop.Backend {
+	updateClient := updater.NewClient(directory)
 	return desktop.Backend{
+		CheckUpdate:   updateClient.Check,
+		InstallUpdate: updateClient.DownloadAndInstall,
+		CanInstall:    updater.CanInstall(),
 		Run: func(ctx context.Context, settings desktop.Settings, commands <-chan desktop.Command, emit func(desktop.Event)) error {
 			if err := ctx.Err(); err != nil {
 				return err

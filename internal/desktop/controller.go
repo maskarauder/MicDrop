@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/maskarauder/MicDrop/internal/phonecontrol"
+	"github.com/maskarauder/MicDrop/internal/updater"
 )
 
 type Command struct {
@@ -32,11 +33,14 @@ type Event struct {
 	Connection   *DeviceConnection
 }
 type Backend struct {
-	Run          func(context.Context, Settings, <-chan Command, func(Event)) error
-	Devices      func() ([]AudioDevice, error)
-	RemoteStatus func() (string, error)
-	ImportRemote func(string) error
-	ForgetRemote func() error
+	Run           func(context.Context, Settings, <-chan Command, func(Event)) error
+	Devices       func() ([]AudioDevice, error)
+	RemoteStatus  func() (string, error)
+	ImportRemote  func(string) error
+	ForgetRemote  func() error
+	CheckUpdate   func(context.Context, bool) (*updater.Release, error)
+	InstallUpdate func(context.Context, updater.Release, func(string)) error
+	CanInstall    bool
 }
 type Notice struct {
 	Title, Message string

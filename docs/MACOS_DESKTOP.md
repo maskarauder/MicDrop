@@ -21,7 +21,7 @@
   - **Audio:** Select `Default macOS output` or a specific CoreAudio output endpoint for desktop playback capture, and select `Disabled — desktop playback only` or a user-space virtual audio cable (such as BlackHole 2ch) for phone microphone return.
   - **Connection:** Explicit private IPv4 LAN adapter picker, control port (`9844` default), opt-in remote connections toggle, `Import remote config…` (`NSOpenPanel`), `Forget remote config`, and `macOS Firewall…` shortcut.
   - **Phones:** Approved phone list with revocation, private one-time QR code invitation (rendered with nearest-neighbor Retina crispness), `Copy pairing link`, and request-ID verification (`Approve` / `Reject`).
-  - **Options:** Opt-in per-user login startup (`~/Library/LaunchAgents/com.maskarauder.micdrop.host.plist` running `MicDrop desktop --background` in the `Aqua` session), macOS Notification Center alerts (`UNUserNotificationCenter`), and connection log retention controls.
+  - **Options:** Opt-in per-user login startup (`~/Library/LaunchAgents/com.maskarauder.micdrop.host.plist` running `MicDrop desktop --background` in the `Aqua` session), macOS Notification Center alerts (`UNUserNotificationCenter`), connection log retention controls, and default-on automatic update checks (once every 24 hours against GitHub Releases `release-manifest.json`, with a manual **Check for updates** button, dismissible top update banner opening the verified release page, and one-time notification per version).
   - **Phone Settings Editor:** Live/Audio/Advanced remote phone settings editing with revision locking and explicit `Reload` protection on concurrent phone-side changes.
 - **App Bundle Icon & Menu Bar (`NSStatusItem`):**
   - Bundles `AppIcon.icns` (`apps/windows-host/resources/AppIcon.icns`, verified by `tools/generate_apple_icons.py check`) as `Contents/Resources/AppIcon.icns` for Finder and Dock, while the menu bar `NSStatusItem` uses standard macOS SF Symbols (`mic`, `mic.fill`, `waveform`) in template mode with `Open MicDrop`, `Start host` / `Stop host`, and `Quit MicDrop`.
@@ -29,7 +29,7 @@
 
 ## Files and State Locations
 
-- **Desktop preferences, lock & logs:** `~/Library/Application Support/MicDrop/desktop-v1.json`, `desktop.lock`, and `~/Library/Application Support/MicDrop/logs/`.
+- **Desktop preferences, lock, update cache & logs:** `~/Library/Application Support/MicDrop/desktop-v1.json`, `desktop.lock`, `update-check.json`, and `~/Library/Application Support/MicDrop/logs/`.
 - **Host identity, paired phones & remote config:** `~/Library/Application Support/MicDrop/identity/` and `~/Library/Application Support/MicDrop/keystore/` (mode `0700` directories, `0600` AES-256-GCM keystore envelope + `flock`).
 - **Optional login LaunchAgent:** `~/Library/LaunchAgents/com.maskarauder.micdrop.host.plist` (created only when `Start host when I sign in to macOS` is enabled; removed when unchecked).
 
