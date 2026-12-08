@@ -99,3 +99,12 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
           overwrite: true
+      - name: Retain raw emulator screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-screenshots-raw
+          path: ${{ runner.temp }}/raw-screenshots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
