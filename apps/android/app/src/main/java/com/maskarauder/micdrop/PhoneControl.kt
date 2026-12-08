@@ -62,7 +62,7 @@ internal class PhoneControlSession {
         if (history.size >= 1024) return reject("Settings update limit reached. Stop and Connect to make more changes.")
         if (command.keys != setOf("id", "base_revision", "changes")) return reject("Unsupported settings command.")
         val snapshot = current()
-        if (!snapshot.enabled) return reject("Allow Windows settings changes on the phone first.")
+        if (!snapshot.enabled) return reject("Enable ‘Allow computer to change phone settings’ on the phone first.")
         if (command["base_revision"] != snapshot.revision) return reject("Phone settings changed. Reload and try again.")
         val changes = command["changes"] as? Map<*, *> ?: return reject("Invalid settings changes.")
         if (changes.isEmpty() || changes.size > 64) return reject("Invalid settings changes.")

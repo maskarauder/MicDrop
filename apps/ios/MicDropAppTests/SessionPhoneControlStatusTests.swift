@@ -252,7 +252,7 @@ final class SessionPhoneControlStatusTests: XCTestCase {
         for secret in tokens + [PhoneControlFixture.id(42), snapshot.string("revision")] {
             XCTAssertFalse(report.contains(secret))
         }
-        for word in ["phone_control", "Synthetic", "Allow Windows", "Saved. Next-connection", "(saved"] {
+        for word in ["phone_control", "Synthetic", "Allow computer", "Saved. Next-connection", "(saved"] {
             XCTAssertFalse(report.contains(word), word)
         }
     }

@@ -4,7 +4,7 @@ import XCTest
 
 @testable import MicDrop
 
-/// **Advanced > Allow Windows to change phone settings** (phone settings exchange v1, D046): the toggle's
+/// **Advanced > Allow computer to change phone settings** (phone settings exchange v1, D046): the toggle's
 /// model over `PhoneControlPreferenceStore`, and its effect on the running session's settings snapshot.
 final class PhoneControlOptInTests: XCTestCase {
     private typealias Fixture = PhoneControlFixture

@@ -83,7 +83,7 @@ final class PhoneControlAdapter: @unchecked Sendable {
     /// wires the shared stores and the app's device lists (`AppEnvironment`); tests inject temporary stores and
     /// fixed lists. Every member is called on the main actor only.
     struct Environment {
-        /// "Allow Windows to change phone settings" (`PhoneControlPreferenceStore`), read for every snapshot and
+        /// "Allow computer to change phone settings" (`PhoneControlPreferenceStore`), read for every snapshot and
         /// again before a command is applied.
         var allowWindows: @MainActor () -> Bool
         var audio: @MainActor () -> AudioPreferences
