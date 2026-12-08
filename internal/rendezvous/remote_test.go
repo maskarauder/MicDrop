@@ -106,6 +106,11 @@ func TestICEExpiryOutsideTheWindowIsPutDownToTheClock(t *testing.T) {
 	if err := other.Validate(stamped.Add(-2*time.Minute), true); err == nil || errors.Is(err, ErrICEClock) {
 		t.Fatal("a response with another defect was put down to the clock")
 	}
+	missing := value
+	missing.ExpiresAt = 0 // what a response without expires_at decodes to
+	if err := missing.Validate(stamped, true); err == nil || errors.Is(err, ErrICEClock) {
+		t.Fatal("a response without an expiry was put down to the clock")
+	}
 
 	c := testConfig()
 	c.TURN = &TURNConfig{URLs: []string{"turn:relay.example.test:3478?transport=udp"}, SharedSecret: NewToken()}

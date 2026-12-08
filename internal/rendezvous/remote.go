@@ -165,7 +165,8 @@ func (c *ICECache) Get(ctx context.Context) (ICEConfiguration, error) {
 
 func (c ICEConfiguration) Validate(now time.Time, force bool) error {
 	invalid := errors.New("invalid ICE configuration")
-	if c.Version != 1 || len(c.Servers) > 8 {
+	// No clock produces an expiry of zero or less; that is a response without one.
+	if c.Version != 1 || c.ExpiresAt <= 0 || len(c.Servers) > 8 {
 		return invalid
 	}
 	count, turnCount := 0, 0
