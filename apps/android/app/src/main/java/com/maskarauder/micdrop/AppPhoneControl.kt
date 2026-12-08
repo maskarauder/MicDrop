@@ -124,7 +124,7 @@ internal class AppPhoneControl(private val context: Context, private val binding
         bool("audio.fast_recovery", "Fast buffer recovery", options.fastRecovery)
         bool("audio.echo_cancellation", "Microphone echo reduction (phone / wired input)", options.echoCancellation)
         bool("audio.noise_reduction", "Microphone noise reduction (phone / wired input)", options.noiseReduction)
-        bool("audio.keep_microphone_active", "Keep microphone capture active while muted", options.keepMicrophoneActive)
+        bool("audio.keep_microphone_active", "Keep microphone active while muted", options.keepMicrophoneActive)
         bool("audio.le_stereo", "LE Audio stereo playback", options.leStereo)
 
         // Choices expose opaque session-local handles, never Bluetooth addresses.

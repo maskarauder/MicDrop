@@ -18,7 +18,9 @@ class PhoneControlTest {
         val current = snapshot()
         val update = command(current, mapOf("audio.fast_recovery" to false))
         var calls = 0
-        assertEquals("rejected", PhoneControlSession().receive(update, { snapshot(false) }) { calls++ }?.status)
+        val disabled = PhoneControlSession().receive(update, { snapshot(false) }) { calls++ }
+        assertEquals("rejected", disabled?.status)
+        assertEquals("Enable ‘Allow computer to change phone settings’ on the phone first.", disabled?.message)
         assertEquals("rejected", PhoneControlSession().receive(update, { snapshot(value = false) }) { calls++ }?.status)
         assertEquals(0, calls)
         assertNotEquals(current.revision, snapshot(false).revision)

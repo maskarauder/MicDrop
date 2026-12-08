@@ -10,6 +10,8 @@ final class PhoneControlOptInStringsTests: XCTestCase {
         XCTAssertEqual(Strings.allowWindowsSettings, "Allow computer to change phone settings")
         let desktopHint = "On the phone, enable ‘Allow computer to change phone settings’ to allow changes here."
         XCTAssertTrue(desktopHint.contains("‘" + Strings.allowWindowsSettings + "’"))
+        // The desktop also shows the phone's refusal of an edit while the option is off; it names the option alike.
+        XCTAssertTrue(PhoneControlSession.disabledText.contains("‘" + Strings.allowWindowsSettings + "’"))
     }
 
     /// Inline caption stays concise while the Learn more detail keeps every iPhone limit explicit; no Android wording.

@@ -258,6 +258,9 @@ func TestTimeoutRequiresNewSnapshotAndOptOutCancels(t *testing.T) {
 	if state.Command(later.Add(time.Second)) != nil {
 		t.Fatal("opt-out did not cancel delivery")
 	}
+	if _, _, message := state.View(later.Add(time.Second)); !strings.Contains(message, "‘Allow computer to change phone settings’") {
+		t.Fatal("opt-out not explained by naming the phone opt-in", message)
+	}
 	if _, err := state.Queue(testEdit(snapshot), later.Add(time.Second)); err == nil {
 		t.Fatal("opt-out still accepted edits")
 	}
