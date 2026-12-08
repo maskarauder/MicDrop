@@ -50,7 +50,8 @@ does not identify which installer action caused a detection.
   metadata. Ship only the allowlisted runtime, notices and current guides.
 - Sign the project's Windows executables, DLL, uninstaller and final installer
   consistently via Microsoft Azure Artifact Signing (`tools/windows_signing.py`)
-  on `main` and `workflow_dispatch` builds:
+  on non-`pull_request` `refs/heads/main` builds (`push` to `main` and
+  `workflow_dispatch` on `main`, using the `release-signing` GitHub Environment):
   1. Sign `MicDrop.exe` and `micdrop_rtc.dll` in `build/host` before packaging so
      portable and installer copies share identical signed bytes.
   2. Sign `MicDrop-maintenance.exe` inside `tools/build_windows_installer.ps1`
@@ -63,8 +64,9 @@ does not identify which installer action caused a detection.
      unsigned so test runs consume zero cloud-signing quota.
   4. Verify all Authenticode chains and timestamps (`signtool.exe verify /pa /tw`)
      before Microsoft Defender scanning and record signer provenance in
-     `tools/draft_release.py`. Pull-request and fork builds receive no `AZURE_*`
-     secrets and fall back cleanly to unsigned development packages.
+     `tools/draft_release.py`. Pull-request, fork, and non-`main` branch builds
+     receive no `AZURE_*` secrets and fall back cleanly to unsigned development
+     packages.
 - Retain the exact tested installer for distribution. Do not rebuild or modify
   it after approval and keep the portable/runtime bytes tied to that candidate.
 - Test fresh install, upgrade with the app running, launch, repair and uninstall
@@ -84,9 +86,10 @@ trusted publisher.
 
 ## CI Azure Artifact Signing configuration
 
-`build.yml` reads repository secrets only on non-`pull_request` runs (`push` to
-`main` and `workflow_dispatch`) and wipes ephemeral tokens/secrets under
-`if: always()`:
+`build.yml` binds the `main`-only `release-signing` GitHub Environment and
+reads Azure signing secrets only on non-`pull_request` runs on `refs/heads/main`
+(`push` to `main` and `workflow_dispatch` on `main`), wiping ephemeral
+tokens/secrets under `if: always()`:
 
 | Secret | Required | Purpose |
 | --- | --- | --- |
@@ -95,7 +98,7 @@ trusted publisher.
 | `AZURE_SIGNING_ENDPOINT` | Yes | Regional HTTPS Artifact Signing URI ending in `.codesigning.azure.net` (for example `https://eus.codesigning.azure.net`) |
 | `AZURE_SIGNING_ACCOUNT` | Yes | Azure Artifact Signing account resource name |
 | `AZURE_SIGNING_CERT_PROFILE` | Yes | Public Trust certificate profile name |
-| `AZURE_CLIENT_SECRET` | Only without OIDC | Optional Entra client secret; omit when using a GitHub Actions OIDC federated credential (`repo:maskarauder/MicDrop:ref:refs/heads/main`) |
+| `AZURE_CLIENT_SECRET` | Only without OIDC | Optional Entra client secret; omit when using a GitHub Actions OIDC federated credential (`repo:maskarauder/MicDrop:environment:release-signing`) |
 | `AZURE_SIGNING_PUBLISHER` | Optional | Display publisher name for Inno Setup `AppPublisher` / `VersionInfoCompany` (defaults to `Noah Seymour`) |
 
 `tools/windows_signing.py` pins and SHA-256-verifies Microsoft's official
