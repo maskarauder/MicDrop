@@ -679,6 +679,9 @@ encoded/decoded stereo and duplex WebRTC round trips across all three desktop OS
 standalone rendezvous service and systemd verification and the Android arm64 dev APK and
 Google Play release AAB (`:app:testReleaseUnitTest`, `:app:bundleRelease`, `:app:lintVitalRelease`)
 builds, lint, and JVM contracts.
+The rendezvous job also runs every Go package's tests under the race detector
+(`go test -race ./...`). It has no display, so the Linux desktop GUI tests skip there
+and run in the host job instead.
 A separate API 35 KVM emulator job on `ubuntu-24.04` checks Android Keystore signing
 and Conscrypt mutual TLS. Linux checks the known-offset measurement fixtures in an
 isolated Python virtual environment. Windows, Linux (`linux-x64-host`:
