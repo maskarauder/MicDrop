@@ -439,6 +439,11 @@ func (u *desktopWindow) drawComboFrame(hwnd, dc uintptr) {
 	}
 	var area rect
 	getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&area)))
+	innerColor := u.palette.Input
+	if !themeEnabled(hwnd) {
+		innerColor = u.palette.Disabled
+	}
+	themeFrame(dc, themeInset(area, 1), innerColor)
 	themeFrame(dc, area, u.palette.InputBorder)
 }
 

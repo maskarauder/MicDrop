@@ -507,7 +507,7 @@ func (u *desktopWindow) build() error {
 	u.setLabelRole(idExpiry, labelRoleHint)
 
 	// Page 3: Options.
-	section("Startup & notifications", 3, 34, 208, -34, 24)
+	section("Startup && notifications", 3, 34, 208, -34, 24)
 	add(idStartup, "BUTTON", "Start host when I sign in to Windows", 0x10000|3, 3, 34, 240, -34, 26)
 	add(idNotifications, "BUTTON", "Show connection and pairing notifications", 0x10000|3, 3, 34, 276, -34, 26)
 	section("Connection logs", 3, 34, 324, -34, 24)

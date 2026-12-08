@@ -1030,6 +1030,7 @@ int md_ui_add_control(int controlID, int kind, const char* title, int page, int 
         NSScrollView* scroll = [[NSScrollView alloc] initWithFrame:initialFrame];
         scroll.hasVerticalScroller = YES;
         scroll.hasHorizontalScroller = NO;
+        scroll.autohidesScrollers = YES;
         scroll.scrollerStyle = NSScrollerStyleOverlay;
         scroll.drawsBackground = YES;
         scroll.backgroundColor = mdInputColor();
@@ -1072,6 +1073,7 @@ int md_ui_add_control(int controlID, int kind, const char* title, int page, int 
         NSScrollView* scroll = [[NSScrollView alloc] initWithFrame:initialFrame];
         scroll.hasVerticalScroller = YES;
         scroll.hasHorizontalScroller = NO;
+        scroll.autohidesScrollers = YES;
         scroll.scrollerStyle = NSScrollerStyleOverlay;
         scroll.drawsBackground = YES;
         scroll.backgroundColor = mdInputColor();
