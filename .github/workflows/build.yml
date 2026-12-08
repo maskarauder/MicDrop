@@ -365,6 +365,17 @@ jobs:
           "$HOST_BIN" doctor
           "$HOST_BIN" rtc-check
           "$HOST_BIN" tone --output build/ci-tone.wav --duration 25ms
+      - name: Install PulseAudio for the live Linux audio check
+        if: runner.os == 'Linux'
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Kept out of the five-minute check below. On a slow mirror these packages (34 MB)
+          # took longer than that to download, and the check timed out before it began.
+          if ! command -v pulseaudio >/dev/null 2>&1 || ! command -v pactl >/dev/null 2>&1; then
+            bash tools/ci_apt_install.sh install pulseaudio pulseaudio-utils
+          fi
       - name: Verify live Linux PulseAudio loopback and virtual cable audio
         if: runner.os == 'Linux'
         timeout-minutes: 5
@@ -373,9 +384,8 @@ jobs:
           set -euo pipefail
           HOST_BIN="./build/host-extracted/MicDrop-linux-x64-host/micdrop-host"
           test -x "$HOST_BIN"
-          if ! command -v pulseaudio >/dev/null 2>&1 || ! command -v pactl >/dev/null 2>&1; then
-            bash tools/ci_apt_install.sh install pulseaudio pulseaudio-utils
-          fi
+          command -v pulseaudio >/dev/null
+          command -v pactl >/dev/null
           PA_DIR="$RUNNER_TEMP/micdrop-pulse"
           mkdir -m 700 -p "$PA_DIR/runtime" "$PA_DIR/state"
           export XDG_RUNTIME_DIR="$PA_DIR/runtime"
