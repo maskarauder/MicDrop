@@ -190,7 +190,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case <-ctx.Done():
 		return
 	case <-wait.C:
-		return
+		// A peer can match this endpoint at the instant its wait expires, and
+		// that peer is then told Ready. A matched endpoint must carry on.
+		if s.expire(e) {
+			return
+		}
 	}
 	if !s.write(e, websocket.MessageText, []byte(Ready)) {
 		return
@@ -235,6 +239,18 @@ func (s *Server) match(e *endpoint) {
 	if e.ctx.Err() == nil {
 		r.waiting[e.principal.role] = append(r.waiting[e.principal.role], e)
 	}
+}
+
+// expire withdraws e when its wait ends unmatched and reports whether it did.
+// Cancelling under the lock keeps match from pairing an endpoint that is leaving.
+func (s *Server) expire(e *endpoint) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e.peer != nil {
+		return false
+	}
+	e.cancel()
+	return true
 }
 
 func (s *Server) detach(e *endpoint) {
