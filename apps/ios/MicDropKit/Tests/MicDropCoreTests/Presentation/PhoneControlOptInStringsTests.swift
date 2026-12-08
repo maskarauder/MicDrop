@@ -8,7 +8,7 @@ final class PhoneControlOptInStringsTests: XCTestCase {
     /// so the label matches Android verbatim (`allow_windows_settings`, `strings.xml`).
     func testTheLabelIsTheOneDesktopNames() {
         XCTAssertEqual(Strings.allowWindowsSettings, "Allow computer to change phone settings")
-        let desktopHint = "On the phone, enable ‘Allow computer to change phone settings’ to allow changes here."
+        let desktopHint = "Enable ‘Allow computer to change phone settings’ on the phone to edit here."
         XCTAssertTrue(desktopHint.contains("‘" + Strings.allowWindowsSettings + "’"))
     }
 

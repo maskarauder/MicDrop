@@ -9,7 +9,7 @@ public enum PairingFailureText {
     public static let cancelling = "Cancelling pairing…"
     /// Cancelled before the record was saved (`SavedConnections.kt:193`).
     public static let cancelled =
-        "Pairing cancelled. If your computer already approved this phone, remove it in the desktop app under Phones → Remove selected phone."
+        "Pairing cancelled. If your computer already approved this phone, remove it in the desktop app under Phones → Remove phone."
     /// HTTP 409/410, including window exhaustion (`SavedConnections.kt:211-212`).
     public static let windowEnded =
         "Pairing ended, was rejected, or another phone is pending. In the desktop app, open Phones → Pair a phone for a new invitation."
