@@ -73,6 +73,13 @@ func (c RemoteConfig) Invitation(connection string) string {
 	return "micdrop://remote/v1/" + base64.RawURLEncoding.EncodeToString(b)
 }
 
+// ErrICEClock reports an ICE response that is valid in every respect except that
+// its expiry is outside the window this computer accepts. The service stamps
+// expires_at with its own time plus CredentialLifetime, so the usual cause is
+// that the two clocks disagree: this computer is more than a minute behind the
+// service, or about nine minutes or more ahead of it.
+var ErrICEClock = errors.New("remote ICE credentials are outside the accepted time window")
+
 // ICECache keeps short-lived credentials off disk and limits issuance across
 // reconnects. A failed refresh is never replaced by stale or public defaults.
 type ICECache struct {
@@ -81,6 +88,7 @@ type ICECache struct {
 	client      *http.Client
 	value       ICEConfiguration
 	nextAttempt time.Time
+	clock       bool // the last refresh failed with ErrICEClock
 	now         func() time.Time
 }
 
@@ -103,9 +111,12 @@ func (c *ICECache) Get(ctx context.Context) (ICEConfiguration, error) {
 		return c.value, nil
 	}
 	if now.Before(c.nextAttempt) {
+		if c.clock {
+			return ICEConfiguration{}, ErrICEClock
+		}
 		return ICEConfiguration{}, errors.New("remote ICE configuration temporarily unavailable")
 	}
-	c.nextAttempt = now.Add(30 * time.Second)
+	c.nextAttempt, c.clock = now.Add(30*time.Second), false
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	client := c.client
@@ -138,7 +149,14 @@ func (c *ICECache) Get(ctx context.Context) (ICEConfiguration, error) {
 	var value ICEConfiguration
 	d := json.NewDecoder(strings.NewReader(string(b)))
 	d.DisallowUnknownFields()
-	if d.Decode(&value) != nil || d.Decode(new(any)) != io.EOF || value.Validate(now, c.config.ForceRelay) != nil {
+	if d.Decode(&value) != nil || d.Decode(new(any)) != io.EOF {
+		return ICEConfiguration{}, errors.New("invalid remote ICE configuration (forced relay requires TURN)")
+	}
+	if err := value.Validate(now, c.config.ForceRelay); err != nil {
+		if errors.Is(err, ErrICEClock) {
+			c.clock = true
+			return ICEConfiguration{}, ErrICEClock
+		}
 		return ICEConfiguration{}, errors.New("invalid remote ICE configuration (forced relay requires TURN)")
 	}
 	c.value = value
@@ -147,7 +165,7 @@ func (c *ICECache) Get(ctx context.Context) (ICEConfiguration, error) {
 
 func (c ICEConfiguration) Validate(now time.Time, force bool) error {
 	invalid := errors.New("invalid ICE configuration")
-	if c.Version != 1 || c.ExpiresAt <= now.Add(time.Minute).Unix() || c.ExpiresAt > now.Add(CredentialLifetime+time.Minute).Unix() || len(c.Servers) > 8 {
+	if c.Version != 1 || len(c.Servers) > 8 {
 		return invalid
 	}
 	count, turnCount := 0, 0
@@ -173,6 +191,10 @@ func (c ICEConfiguration) Validate(now time.Time, force bool) error {
 	}
 	if count > 8 || (force && turnCount == 0) {
 		return invalid
+	}
+	// Checked last, so that only a response with nothing else wrong is put down to the clock.
+	if c.ExpiresAt <= now.Add(time.Minute).Unix() || c.ExpiresAt > now.Add(CredentialLifetime+time.Minute).Unix() {
+		return ErrICEClock
 	}
 	return nil
 }

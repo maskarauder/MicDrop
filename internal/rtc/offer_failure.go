@@ -25,6 +25,9 @@ func DescribeOfferFailure(err error) OfferFailure {
 		err = setup.cause
 		switch setup.stage {
 		case "ice_configuration_fetch":
+			if errors.Is(err, ErrICEClock) {
+				return OfferFailure{Stage: setup.stage, Code: "ice_configuration_clock", Message: "Remote ICE credentials do not fit this computer's clock. Check the date and time here and on the rendezvous service."}
+			}
 			return OfferFailure{Stage: setup.stage, Code: "ice_configuration_unavailable", Message: "Remote ICE configuration could not be retrieved."}
 		case "ice_configuration_apply":
 			return OfferFailure{Stage: setup.stage, Code: "ice_configuration_rejected", Message: "Native WebRTC could not apply the ICE configuration."}
