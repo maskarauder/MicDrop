@@ -679,6 +679,9 @@ encoded/decoded stereo and duplex WebRTC round trips across all three desktop OS
 standalone rendezvous service and systemd verification and the Android arm64 dev APK and
 Google Play release AAB (`:app:testReleaseUnitTest`, `:app:bundleRelease`, `:app:lintVitalRelease`)
 builds, lint, and JVM contracts.
+The rendezvous job also runs every Go package's tests under the race detector
+(`go test -race ./...`). It has no display, so the Linux desktop GUI tests skip there
+and run in the host job instead.
 A separate API 35 KVM emulator job on `ubuntu-24.04` checks Android Keystore signing
 and Conscrypt mutual TLS. Linux checks the known-offset measurement fixtures in an
 isolated Python virtual environment. Windows, Linux (`linux-x64-host`:
@@ -739,7 +742,9 @@ The test file is never executed or included in an artifact. The custom scan uses
 `-DisableRemediation` to ignore drive exclusions for this scan and preserve
 evidence; any detection, scan error, unavailable scanner, failed update or failed
 positive control blocks the harness upload. Package SHA-256 hashes must also
-remain unchanged throughout the scan.
+remain unchanged throughout the scan. The signature update is tried up to three
+times, 20 seconds apart, because a fresh runner sometimes cannot reach the update
+service yet or is still running another installation.
 
 The separate `windows-defender-scan` artifact retains the JSON result, file hashes,
 engine/platform/signature versions and scanner output for 30 days on `main` pushes,

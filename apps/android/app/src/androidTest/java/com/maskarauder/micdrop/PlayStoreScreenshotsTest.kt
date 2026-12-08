@@ -5,10 +5,13 @@ import android.Manifest
 import android.content.Intent
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.util.Log
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -20,6 +23,48 @@ class PlayStoreScreenshotsTest {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         return ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use { stream ->
             stream.readBytes().toString(Charsets.UTF_8)
+        }
+    }
+
+    private fun focusedWindow(): String =
+        shell("dumpsys window").lineSequence().map { it.trim() }
+            .filter { it.startsWith("mCurrentFocus=") || it.startsWith("mFocusedApp=") }
+            .distinct().joinToString(" ")
+
+    // "Wait" keeps the app that an "isn't responding" prompt is about. The broadcast below
+    // would force-close that app instead, and when it is the launcher the navigation bar
+    // is missing from the next capture.
+    private fun pressWaitOnNotRespondingPrompt(): Boolean {
+        val root = InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow ?: return false
+        val wait = root.findAccessibilityNodeInfosByViewId("android:id/aerr_wait").firstOrNull() ?: return false
+        return wait.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
+    // A system dialog over the app takes the activity's window focus and dims the screen
+    // behind it; the emulator's "Pixel Launcher isn't responding" prompt has spoiled CI
+    // captures that way. Close such dialogs and wait for the focus to return.
+    private fun awaitWindowFocus(activity: MainActivity, fileName: String) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val deadline = SystemClock.elapsedRealtime() + 10_000L
+        var focused = false
+        var closedDialogs = false
+        while (true) {
+            instrumentation.runOnMainSync { focused = activity.hasWindowFocus() }
+            if (focused || SystemClock.elapsedRealtime() >= deadline) break
+            val covering = if (closedDialogs) "" else focusedWindow()
+            val pressedWait = pressWaitOnNotRespondingPrompt()
+            if (!pressedWait) shell("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
+            if (!closedDialogs) {
+                val how = if (pressedWait) "Pressed Wait on" else "Broadcast CLOSE_SYSTEM_DIALOGS for"
+                Log.w("PlayStoreScreenshots", "$how the window covering MicDrop before $fileName: $covering")
+                closedDialogs = true
+            }
+            Thread.sleep(500)
+        }
+        if (!focused) fail("Another window still covers MicDrop before $fileName: ${focusedWindow()}")
+        if (closedDialogs) {
+            instrumentation.waitForIdleSync()
+            Thread.sleep(350)
         }
     }
 
@@ -57,13 +102,24 @@ class PlayStoreScreenshotsTest {
         shell("settings put global transition_animation_scale 0")
         shell("settings put global animator_duration_scale 0")
         shell("settings put global sysui_demo_allowed 1")
-        shell("am broadcast -a com.android.systemui.demo -e command enter")
-        shell("am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0930")
+        // SystemUI drops demo commands until it has noticed the setting. Sent straight away,
+        // the first ones were sometimes lost and captures showed the real clock.
+        Thread.sleep(1_000)
+        listOf(
+            "enter",
+            "clock -e hhmm 0930",
+            "network -e mobile hide",
+            "network -e wifi hide",
+            "status -e bluetooth hide -e alarm hide -e zen hide -e volume hide",
+            "battery -e level 100 -e plugged false",
+            "notifications -e visible false"
+        ).forEach { shell("am broadcast -a com.android.systemui.demo -e command $it") }
+        // The Wi-Fi icon is drawn reliably only when it appears on its own, after the rest of
+        // the status bar has settled. Shown together with the other commands, it was missing
+        // from most captures on a freshly booted emulator.
+        Thread.sleep(1_000)
         shell("am broadcast -a com.android.systemui.demo -e command network -e wifi show -e level 4 -e fully true")
-        shell("am broadcast -a com.android.systemui.demo -e command network -e mobile hide")
-        shell("am broadcast -a com.android.systemui.demo -e command status -e bluetooth hide -e alarm hide -e zen hide -e volume hide")
-        shell("am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false")
-        shell("am broadcast -a com.android.systemui.demo -e command notifications -e visible false")
+        Thread.sleep(1_000)
 
         val launchIntent = Intent(targetContext, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -94,6 +150,7 @@ class PlayStoreScreenshotsTest {
             instrumentation.runOnMainSync { launched.finalizeDebugScreenshotScene(scene) }
             instrumentation.waitForIdleSync()
             Thread.sleep(350)
+            awaitWindowFocus(launched, fileName)
 
             val remotePath = "$outputDir/$fileName"
             shell("screencap -p $remotePath")

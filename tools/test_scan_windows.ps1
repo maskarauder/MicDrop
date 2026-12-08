@@ -1,4 +1,4 @@
-# Pure event-correlation tests: no Defender settings, scans, or EICAR files.
+# Pure event-correlation and update-retry tests: no Defender settings, scans, or EICAR files.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $tokens = $null
@@ -45,3 +45,51 @@ foreach ($event in @(
 $script:events = @()
 if ($null -ne (Find-PositiveControlEvent $archive $since)) { throw 'Missing evidence was accepted.' }
 Write-Host 'All 8 Defender event-correlation cases passed.'
+
+# Signature-update retry: load just that function and stand in for the scanner and the wait.
+$updateFunction = $ast.Find({ param($node)
+    $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+    $node.Name -eq 'Update-DefenderSignatures'
+}, $true)
+if ($null -eq $updateFunction) { throw 'Signature-update retry was not found.' }
+Invoke-Expression $updateFunction.Extent.Text
+
+$script:exitCodes = @()
+$script:labels = @()
+$script:waits = @()
+function Invoke-Defender([string] $Label, [string[]] $Arguments) {
+    $script:labels += $Label
+    $exitCode = $script:exitCodes[0]
+    $script:exitCodes = @($script:exitCodes | Select-Object -Skip 1)
+    return [pscustomobject]@{ ExitCode = $exitCode; Text = '' }
+}
+function Start-Sleep { param([int] $Seconds) $script:waits += $Seconds }
+function Reset-UpdateCase([int[]] $ExitCodes) {
+    $script:exitCodes = @($ExitCodes)
+    $script:labels = @()
+    $script:waits = @()
+}
+
+Reset-UpdateCase @(0)
+Update-DefenderSignatures
+if (($script:labels -join ',') -ne 'signature-update' -or $script:waits.Count -ne 0) {
+    throw 'A signature update that succeeded at once was retried.'
+}
+
+Reset-UpdateCase @(2, 2, 0)
+Update-DefenderSignatures
+if (($script:labels -join ',') -ne 'signature-update,signature-update-2,signature-update-3') {
+    throw "Unexpected signature-update attempts: $($script:labels -join ',')"
+}
+if (($script:waits -join ',') -ne '20,20') { throw "Unexpected signature-update waits: $($script:waits -join ',')" }
+
+Reset-UpdateCase @(2, 2, 2)
+$failure = $null
+try { Update-DefenderSignatures } catch { $failure = $_.Exception.Message }
+if ($failure -ne 'Defender signature update failed (exit 2).') {
+    throw "Three failed signature updates did not stop the scan: $failure"
+}
+if ($script:labels.Count -ne 3 -or $script:waits.Count -ne 2) {
+    throw 'The signature update was not attempted exactly three times.'
+}
+Write-Host 'All 3 Defender signature-update retry cases passed.'
