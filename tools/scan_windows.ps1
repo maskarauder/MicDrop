@@ -116,6 +116,21 @@ function Invoke-Defender([string] $Label, [string[]] $Arguments) {
     return [pscustomobject]@{ ExitCode = $exitCode; Text = ($output -join "`n") }
 }
 
+function Update-DefenderSignatures([int] $Attempts = 3, [int] $DelaySeconds = 20) {
+    # A fresh runner sometimes cannot reach the update service yet, or is still running
+    # another installation (seen: hr 0x80072ee2 and 0x80070652). A later attempt succeeds.
+    for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
+        $label = if ($attempt -eq 1) { 'signature-update' } else { "signature-update-$attempt" }
+        $update = Invoke-Defender $label @('-SignatureUpdate')
+        if ($update.ExitCode -eq 0) { return }
+        if ($attempt -lt $Attempts) {
+            Write-Host "Defender signature update attempt $attempt of $Attempts failed (exit $($update.ExitCode)); retrying in $DelaySeconds seconds."
+            Start-Sleep -Seconds $DelaySeconds
+        }
+    }
+    throw "Defender signature update failed (exit $($update.ExitCode))."
+}
+
 function Get-Inventory([string[]] $Targets) {
     for ($index = 0; $index -lt $Targets.Count; $index++) {
         $item = Get-Item -LiteralPath $Targets[$index] -Force
@@ -168,8 +183,7 @@ try {
 
     # Ignore exclusions for the explicit package scans, without weakening the
     # persistent VM's real-time protection or changing its preferences.
-    $update = Invoke-Defender 'signature-update' @('-SignatureUpdate')
-    if ($update.ExitCode -ne 0) { throw "Defender signature update failed (exit $($update.ExitCode))." }
+    Update-DefenderSignatures
     $status = Get-MpComputerStatus
     $signatureTime = $status.AntivirusSignatureLastUpdated.ToUniversalTime()
     $report.scanner = [ordered]@{
