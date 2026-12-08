@@ -82,7 +82,18 @@ curl.exe --http1.1 -i --max-time 10 https://signal.example.com:8443/v1/ice
 ```
 
 **HTTP 401 Unauthorized is expected**, and establishes DNS/TCP/TLS reachability
-and token admission. Then use the saved remote invitation for one playback or
+and token admission.
+
+Check that the server's clock is synchronized. The service stamps ICE credentials
+with its own time, and the host and the phone apps refuse them when their own clock
+is more than a minute behind the server's or nine minutes or more ahead of it
+([Remote access](REMOTE_ACCESS.md#connect-the-apps)):
+
+```sh
+timedatectl show --property=NTPSynchronized --value
+```
+
+`yes` is expected. Then use the saved remote invitation for one playback or
 duplex connection and Stop/reconnect. No fresh pairing/export should be needed.
 Close SSH and reconnect to confirm the service is still active; no reboot is
 needed just to test the installation. Verify boot persistence on the next

@@ -235,6 +235,17 @@ On iPhone, selecting a discovered LAN host replaces the saved remote route with
 a LAN-only link; on Android, selecting a discovered LAN host updates the LAN
 address/port while preserving the saved remote route.
 
+The clocks have to agree. Each `/v1/ice` response is stamped to expire ten
+minutes after the time on the service's clock, and the host and both phones
+accept it only if that expiry is 61 to 660 seconds ahead on their own clock. A
+computer or phone that is more than a minute behind the service, or nine minutes
+or more ahead of it, therefore refuses every response and remote ICE setup fails.
+Keep the server's time synchronized, and leave automatic date and time on for
+the computer and the phone. In the host's combined log this case is an
+`offer_failure` with code `ice_configuration_clock`; other failures to fetch the
+configuration keep `ice_configuration_unavailable`. The phones make the same
+check and do not report it separately.
+
 ## Connection diagnostics and validation
 
 Connection reports distinguish signaling transport from the selected ICE media

@@ -9,6 +9,11 @@ type ICEConfig struct {
 }
 type ICEProvider func(localSignaling bool) (ICEConfig, error)
 
+// ErrICEClock is what an ICEProvider returns when the service's credentials are
+// well formed but their lifetime does not fit this computer's clock.
+// DescribeOfferFailure reports that case under its own code.
+var ErrICEClock = errors.New("ICE credentials are outside the accepted time window")
+
 // Configuration is refreshed before each offer, including recovery. Providers
 // must bound network work and never log credentials. A remote-capable host may
 // omit external ICE on a direct offer unless its forced-relay policy requires it.

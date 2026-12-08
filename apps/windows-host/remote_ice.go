@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+
 	"github.com/maskarauder/MicDrop/internal/rendezvous"
 	"github.com/maskarauder/MicDrop/internal/rtc"
 )
@@ -13,6 +15,9 @@ func remoteICEProvider(forceRelay bool, fetch func() (rendezvous.ICEConfiguratio
 		}
 		value, err := fetch()
 		if err != nil {
+			if errors.Is(err, rendezvous.ErrICEClock) {
+				return rtc.ICEConfig{}, rtc.ErrICEClock
+			}
 			return rtc.ICEConfig{}, err
 		}
 		for _, server := range value.Servers {

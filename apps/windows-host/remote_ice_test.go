@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/maskarauder/MicDrop/internal/rendezvous"
+	"github.com/maskarauder/MicDrop/internal/rtc"
 )
 
 func TestDirectICEWorksWithoutServiceButForcedRelayDoesNotBypassIt(t *testing.T) {
@@ -26,5 +27,14 @@ func TestDirectICEWorksWithoutServiceButForcedRelayDoesNotBypassIt(t *testing.T)
 		if _, err = provider(false); err == nil || calls != before+1 {
 			t.Fatal("rendezvous recovery did not refresh remote ICE")
 		}
+	}
+}
+
+func TestClockFailureKeepsItsMeaningAcrossTheAdapter(t *testing.T) {
+	provider := remoteICEProvider(true, func() (rendezvous.ICEConfiguration, error) {
+		return rendezvous.ICEConfiguration{}, rendezvous.ErrICEClock
+	})
+	if _, err := provider(false); !errors.Is(err, rtc.ErrICEClock) {
+		t.Fatal("clock failure lost between the rendezvous client and WebRTC")
 	}
 }

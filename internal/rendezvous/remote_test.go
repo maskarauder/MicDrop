@@ -84,6 +84,66 @@ func TestICECacheUsesBoundedFreshCredentials(t *testing.T) {
 	}
 }
 
+func TestICEExpiryOutsideTheWindowIsPutDownToTheClock(t *testing.T) {
+	// The service stamps its own time plus CredentialLifetime. Shift only this side's clock.
+	stamped := time.Unix(1_800_000_000, 0)
+	value := ICEConfiguration{Version: 1, ExpiresAt: stamped.Add(CredentialLifetime).Unix(), Servers: []ICEServer{
+		{URLs: []string{"turn:relay.example.test:3478?transport=udp"}, Username: "user", Credential: "secret"},
+	}}
+	for _, tc := range []struct {
+		shift time.Duration
+		clock bool
+	}{
+		{-61 * time.Second, true}, {-60 * time.Second, false}, {0, false}, {539 * time.Second, false}, {540 * time.Second, true},
+	} {
+		err := value.Validate(stamped.Add(tc.shift), true)
+		if tc.clock != errors.Is(err, ErrICEClock) || (!tc.clock && err != nil) {
+			t.Fatalf("clock shifted by %v: %v", tc.shift, err)
+		}
+	}
+	other := value
+	other.Servers = nil
+	if err := other.Validate(stamped.Add(-2*time.Minute), true); err == nil || errors.Is(err, ErrICEClock) {
+		t.Fatal("a response with another defect was put down to the clock")
+	}
+	missing := value
+	missing.ExpiresAt = 0 // what a response without expires_at decodes to
+	if err := missing.Validate(stamped, true); err == nil || errors.Is(err, ErrICEClock) {
+		t.Fatal("a response without an expiry was put down to the clock")
+	}
+
+	c := testConfig()
+	c.TURN = &TURNConfig{URLs: []string{"turn:relay.example.test:3478?transport=udp"}, SharedSecret: NewToken()}
+	fresh := func() *ICECache { // a service of its own each time, so its issuance limit stays out of the way
+		_, server := testService(t, c, nil)
+		config := remoteFixture(c, server.URL)
+		config.ForceRelay = true
+		return NewICECache(config, server.Client())
+	}
+	for _, shift := range []time.Duration{-2 * time.Minute, 10 * time.Minute} {
+		cache := fresh()
+		cache.now = func() time.Time { return time.Now().Add(shift) }
+		for attempt := 0; attempt < 3; attempt++ {
+			if attempt == 2 {
+				cache.nextAttempt = time.Time{} // the retry limit has passed: the service is asked again
+			}
+			// Attempt 1 is inside the retry limit and must still give the reason.
+			if _, err := cache.Get(context.Background()); !errors.Is(err, ErrICEClock) {
+				t.Fatalf("clock shifted by %v, attempt %d: %v", shift, attempt, err)
+			}
+		}
+	}
+	cache := fresh()
+	cache.now = func() time.Time { return time.Now().Add(-2 * time.Minute) }
+	if _, err := cache.Get(context.Background()); !errors.Is(err, ErrICEClock) {
+		t.Fatal(err)
+	}
+	cache.now = time.Now
+	if _, err := cache.Get(context.Background()); err != nil {
+		t.Fatal("credentials refused after the clock was corrected:", err)
+	}
+}
+
 func TestOutboundListenerServesRepeatedPairedHTTPAndCancelsIdleAccept(t *testing.T) {
 	c := testConfig()
 	service, relay := testService(t, c, nil)
