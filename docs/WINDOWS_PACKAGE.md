@@ -44,7 +44,7 @@ quality. Remote access requires separate rendezvous/TURN setup; it is optional
 and is not needed for LAN playback. There is no automatic updater for the
 Windows desktop host.
 
-Windows **Device settings…** requires the phone's **Advanced → Allow Windows to
+Windows **Device settings…** requires the phone's **Advanced → Allow computer to
 change phone settings** opt-in. Controls cannot grant phone OS permissions or
 start an unauthorized microphone session, and iOS does not expose remote
 system-volume control. Settings marked for the next connection require

@@ -140,7 +140,7 @@ does not enumerate inactive Bluetooth devices that Android omits from its audio
 device lists; when an inactive headset is omitted, use the foreground system
 output picker or Bluetooth settings fallback.
 
-## Keep microphone capture active while muted
+## Keep microphone active while muted
 
 This checkbox is **off by default**, preserving Android's existing stop-capture
 behavior. Enable it before the next microphone-only or duplex connection to keep
@@ -179,7 +179,7 @@ same sheet, and its copy report prints it on its own line rather than in
 use the route's `AVAudioSessionPortDescription.uid`, and wired ports are not
 remembered. See the [iPhone app guide](DEVELOPMENT.md#iphone-app).
 
-## Allow Windows to change phone settings
+## Allow computer to change phone settings
 
 This **Advanced** checkbox is **off by default** and stays a phone-local choice.
 While it is off, Windows still sees the phone's current settings and live

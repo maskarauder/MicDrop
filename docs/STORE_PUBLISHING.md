@@ -184,7 +184,7 @@ MicDrop is a local Wi-Fi companion audio utility that pairs directly with the fr
 
 HOW TO TEST WITHOUT A PAIRED COMPUTER (ON-DEVICE):
 1. Open MicDrop on iPhone and expand all five sections (Connection setup, Audio output, Microphone, Advanced, Diagnostics).
-2. In Connection setup, tap "Scan pairing QR" to verify Camera permission handling, or "Find Windows on LAN" to verify Local Network (_micdrop._tcp Bonjour) discovery.
+2. In Connection setup, tap "Scan pairing QR" to verify Camera permission handling, or "Find computer on Wi-Fi" to verify Local Network (_micdrop._tcp Bonjour) discovery.
 3. Expand "Diagnostics", tap "Start local output test", and tap "Play click" to verify real-time native audio engine initialization and output playback directly on the iPhone. Tap "Stop" to end the test.
 4. In Diagnostics, tap "Open-source notices" and "Privacy policy" to verify bundled notices and policy access.
 

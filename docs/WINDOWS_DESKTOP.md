@@ -132,9 +132,9 @@ With matching updated Windows and phone builds, connect the phone and select
 its row, then choose **Device settings…** (double-clicking the row also opens
 the editor). The Live, Audio and Advanced groups display the phone's current
 saved preferences and available controls. To permit changes, enable
-**Advanced → Allow Windows to change phone settings** on Android or iPhone.
+**Advanced → Allow computer to change phone settings** on Android or iPhone.
 This is off by default and remains a phone-local choice; while it is off, the
-editor's status line reads "On the phone, enable ‘Allow Windows to change phone
+editor's status line reads "On the phone, enable ‘Allow computer to change phone
 settings’ to allow changes here.", its value controls and **Apply setting** stay
 disabled, and **Reload** stays available. The message names the option directly
 so it stays concise across mobile platforms. While changes are allowed, the
@@ -142,7 +142,7 @@ status line reads "Only the selected setting is sent. Microphone consent and
 phone permissions stay on the phone." Select a setting, edit its value, and
 choose **Apply setting**; wait for the phone's confirmation. An edit that
 reaches the host just after the phone turned the option off is refused with
-"enable ‘Allow Windows to change phone settings’ on the phone first".
+"enable ‘Allow computer to change phone settings’ on the phone first".
 
 The **Device settings…** button is enabled only while the connected phone has a
 current settings snapshot; the editor itself says why a phone's settings are

@@ -86,7 +86,7 @@ new Windows host pin; use the fresh pairing invitation to obtain approval again.
 The `devices` console command above lists phone fingerprints. The separate
 `windows-host.exe devices` command lists Windows audio endpoints.
 
-Android **Change Windows address** updates only the private IPv4/port.
+Android **Change computer address** updates only the private IPv4/port.
 The saved Windows key stays pinned; this does not authorize a different computer.
 Android **Forget saved connection** clears its saved host, phone signing identity
 and paused-resume ticket. Windows may still list the old public key; remove it
