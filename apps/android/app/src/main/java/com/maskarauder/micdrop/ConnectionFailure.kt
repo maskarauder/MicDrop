@@ -24,6 +24,10 @@ internal enum class ConnectionStage(val label: String) {
 }
 
 internal class HttpFailure(val status: Int) : IOException()
+// The server's STUN / TURN configuration with nothing wrong except an expiry outside the window this phone's
+// clock accepts. It replaces a failed require(), so it stays an IllegalArgumentException: not retried, and
+// session_exception to the computer. Only describe() tells it apart.
+internal class IceClockFailure : IllegalArgumentException()
 internal class PairingKeyUpgradeRequired : java.security.GeneralSecurityException()
 // These error types stay platform-independent with the shared failure mapper,
 // which is also compiled by the isolated pairing contract APK.
@@ -75,6 +79,8 @@ internal object ConnectionFailure {
             }
             causes.any { it is CertificateExpiredException || it is CertificateNotYetValidException } || tls?.problem == TlsProblem.CERTIFICATE_TIME ->
                 "CERTIFICATE_TIME" to "A secure connection certificate is outside its validity period. Check device clocks and the server certificate, then try connecting again."
+            causes.any { it is IceClockFailure } ->
+                "ICE_CONFIGURATION_CLOCK" to "The STUN / TURN configuration from the rendezvous server is outside the time window this phone accepts. Check the date and time on this phone and on the server, then try connecting again."
             tls?.problem == TlsProblem.IDENTITY || causes.any { it is java.security.cert.CertificateException || it is javax.net.ssl.SSLPeerUnverifiedException } ->
                 "TLS_IDENTITY" to "The secure connection identity could not be verified. Check the saved connection and server certificate before trying again."
             causes.any { it is SSLException } ->

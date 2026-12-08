@@ -28,6 +28,20 @@ final class ConnectionFailureTests: XCTestCase {
             "Connecting securely to computer failed [HTTP_403].\n" + Self.forbiddenDetail)
     }
 
+    func testAClockMismatchOnICECredentialsHasItsOwnCodeAndStaysAFatalSetupFailure() {
+        let error = ICEProtocolError.clockMismatch
+        XCTAssertEqual(ConnectionFailure.code(stage: .pairing, error: error), "ICE_CONFIGURATION_CLOCK")
+        XCTAssertEqual(
+            ConnectionFailure.describe(stage: .pairing, error: error),
+            "Connecting securely to computer failed [ICE_CONFIGURATION_CLOCK].\n" + ConnectionFailure.iceClockDetail)
+        XCTAssertTrue(ConnectionFailure.iceClockDetail.contains("date and time on this phone and on the server"))
+        // Everything else about it is what it was while it was `invalidConfiguration`.
+        XCTAssertFalse(ConnectionFailure.retryableStatus(error))
+        XCTAssertEqual(SessionFailure.from(error), .sessionException)
+        XCTAssertEqual(
+            ConnectionFailure.code(stage: .pairing, error: ICEProtocolError.invalidConfiguration), "SETUP_FAILED")
+    }
+
     func testHTTP400IsDescribedWithTheSameDetailForSessionsAndPairing() {
         XCTAssertEqual(ConnectionFailure.code(stage: .playback, error: HTTPFailure(400)), "HTTP_400")
         let playback = ConnectionFailure.describe(stage: .playback, error: HTTPFailure(400))

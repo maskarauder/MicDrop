@@ -244,7 +244,9 @@ Keep the server's time synchronized, and leave automatic date and time on for
 the computer and the phone. In the host's combined log this case is an
 `offer_failure` with code `ice_configuration_clock`; other failures to fetch the
 configuration keep `ice_configuration_unavailable`. The phones make the same
-check and do not report it separately.
+check and show it as `ICE_CONFIGURATION_CLOCK`. They ask for the configuration
+before they ask the host for an offer, so when the server's clock is the one
+that is wrong, the phone reports it and the host logs nothing.
 
 ## Connection diagnostics and validation
 

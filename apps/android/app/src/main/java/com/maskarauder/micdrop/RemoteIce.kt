@@ -62,7 +62,6 @@ internal object RemoteIce {
             val json = JSONObject(String(bytes, Charsets.UTF_8))
             require(json.length() == 3 && json.getInt("version") == 1)
             val expiry = json.getLong("expires_at")
-            require(expiry in (now + 61)..(now + 660))
             val list = json.getJSONArray("ice_servers"); require(list.length() <= 8)
             val result = mutableListOf<PeerConnection.IceServer>()
             var turnFound = false
@@ -89,6 +88,8 @@ internal object RemoteIce {
                     require(result.size <= 8)
                 }
             }
+            // Judged after the servers, so that only a response with nothing else wrong is put down to the clock.
+            iceExpiryFault(expiry, now, remote.forceRelay && !turnFound)?.let { throw it }
             if (remote.forceRelay && !turnFound) throw IOException("Forced relay requires TURN on the server")
             budget(); expires = expiry; servers = result; hasTurn = turnFound; nextAttempt = 0L
             return result
@@ -96,6 +97,18 @@ internal object RemoteIce {
             throw SignalingTlsFailure.wrap(error, TlsLayer.ICE_SERVICE)
         } finally { request.disconnect(); active(null) }
     }
+}
+
+/**
+ * The server stamps expires_at ten minutes after its own clock, and this phone accepts 61 to 660 seconds ahead of
+ * its own. An expiry outside that means the two clocks disagree: IceClockFailure. Two cases keep the plain failure
+ * that every such expiry used to get: zero or less, which is no time at all, and forced relay without a TURN
+ * server, where the response is unusable whatever the clocks say. Null when the expiry fits.
+ */
+internal fun iceExpiryFault(expiry: Long, now: Long, turnMissing: Boolean): IllegalArgumentException? = when {
+    expiry in (now + 61)..(now + 660) -> null
+    expiry > 0 && !turnMissing -> IceClockFailure()
+    else -> IllegalArgumentException()
 }
 
 private fun java.io.InputStream.readNBytesBounded(max: Int, checkpoint: () -> Unit): ByteArray {

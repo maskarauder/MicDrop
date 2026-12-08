@@ -57,6 +57,16 @@ class ConnectionFailureTest {
         assertFalse(message.contains("secret"))
     }
 
+    @Test fun namesTheClockWhenTurnCredentialsDoNotFitItAndKeepsTheFailureFatal() {
+        val error = ExecutionException(IceClockFailure())
+        assertEquals("Connecting securely to computer failed [ICE_CONFIGURATION_CLOCK].\nThe STUN / TURN configuration from the rendezvous server is outside the time window this phone accepts. Check the date and time on this phone and on the server, then try connecting again.",
+            ConnectionFailure.describe(ConnectionStage.PAIRING, error))
+        // Everything else about it is what it was while it was a plain failed requirement.
+        assertFalse(ConnectionFailure.retryableStatus(error))
+        assertEquals(SessionFailure.SESSION_EXCEPTION, SessionFailure.from(error))
+        assertTrue(ConnectionFailure.describe(ConnectionStage.PAIRING, IllegalArgumentException()).contains("SETUP_FAILED"))
+    }
+
     @Test fun distinguishesReachabilityTimeoutAndNativeLoad() {
         for ((error, code) in listOf(ConnectException("secret-ip") to "HOST_UNREACHABLE",
             SocketTimeoutException("secret-token") to "TIMEOUT", UnsatisfiedLinkError("secret-path") to "NATIVE_LOAD")) {

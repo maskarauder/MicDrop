@@ -20,6 +20,8 @@ public enum ConnectionFailure {
         "This phone identity was created by an older build without TLS signing support. Tap Forget saved connection, then paste a new pairing invitation from the desktop app and tap Connect."
     public static let certificateTimeDetail =
         "A secure connection certificate is outside its validity period. Check device clocks and the server certificate, then try connecting again."
+    public static let iceClockDetail =
+        "The STUN / TURN configuration from the rendezvous server is outside the time window this phone accepts. Check the date and time on this phone and on the server, then try connecting again."
     public static let tlsIdentityDetail =
         "The secure connection identity could not be verified. Check the saved connection and server certificate before trying again."
     public static let tlsConnectionDetail =
@@ -215,6 +217,9 @@ public enum ConnectionFailure {
         }
         if tls?.problem == .certificateTime {
             return ("CERTIFICATE_TIME", certificateTimeDetail)
+        }
+        if chain.contains(where: { ($0 as? ICEProtocolError) == ICEProtocolError.clockMismatch }) {
+            return ("ICE_CONFIGURATION_CLOCK", iceClockDetail)
         }
         if tls?.problem == .identity {
             return ("TLS_IDENTITY", tlsIdentityDetail)
