@@ -15,6 +15,24 @@ enum {
   MD_KIND_MULTILINE = 7,
   MD_KIND_LIST = 8,
   MD_KIND_QR = 9,
+  MD_KIND_SECTION = 10,
+  MD_KIND_HINT = 11,
+  MD_KIND_STATUS = 12,
+};
+
+enum {
+  MD_STYLE_DEFAULT = 0,
+  MD_STYLE_PRIMARY = 1,
+  MD_STYLE_DESTRUCTIVE = 2,
+  MD_STYLE_TAB = 3,
+  MD_STYLE_TAB_ACTIVE = 4,
+};
+
+enum {
+  MD_TONE_NEUTRAL = 0,
+  MD_TONE_READY = 1,
+  MD_TONE_CONNECTED = 2,
+  MD_TONE_ATTENTION = 3,
 };
 
 enum {
@@ -38,6 +56,8 @@ int md_ui_add_control(int id, int kind, const char* title, int page, int x, int 
 void md_ui_layout(void);
 void md_ui_select_page(int page);
 void md_ui_set_visible(int id, int visible);
+void md_ui_set_button_style(int id, int style);
+void md_ui_set_status_tone(int id, int tone);
 
 void md_ui_set_text(int id, const char* text);
 char* md_ui_copy_text(int id);
