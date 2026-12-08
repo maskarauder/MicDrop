@@ -636,7 +636,7 @@ alongside or replaces the old app and requires re-pairing once). Re-sideload wit
 and bundle ID to refresh or update in place; this keeps settings, the saved connection and the pairing
 identity, so the desktop host needs no new approval. A different Apple ID or a changed bundle ID needs
 **Forget saved connection** and re-pairing, and the old phone key should be removed on the desktop host
-(`Phones → Remove selected phone` in the desktop app, or `devices`, then `revoke <full-phone-key>`
+(`Phones → Remove phone` in the desktop app, or `devices`, then `revoke <full-phone-key>`
 in the console). Deleting the app removes its data; the next install
 starts without the old pairing, and the host still needs removal for the old key.
 

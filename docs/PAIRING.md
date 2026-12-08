@@ -11,7 +11,7 @@ documents the developer console and protocol.
 For these console commands, use the developer harness from [Development](DEVELOPMENT.md),
 with its matching Android APK. The Windows desktop app provides the same
 approval and removal under **Phones → Pair a phone**, **Approve** and
-**Remove selected phone**; since 2026-10-27 both phones' pairing and
+**Remove phone**; since 2026-10-27 both phones' pairing and
 not-approved messages name those controls rather than console commands, while
 the console host's own text is unchanged. Start the Windows host in an
 interactive PowerShell window, using this PC's private IPv4 address:

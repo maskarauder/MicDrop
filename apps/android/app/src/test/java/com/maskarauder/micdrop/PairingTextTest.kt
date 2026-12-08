@@ -27,9 +27,9 @@ class PairingTextTest {
             strings["pairing_window_ended"])
         assertEquals("Pairing was not saved. Your computer may already have approved this phone; retry the same invitation while it is valid, or select Pair a phone in the desktop app for a new one.",
             strings["pairing_not_saved"])
-        assertEquals("Pairing cancelled. If your computer already approved this phone, remove it in the desktop app under Phones → Remove selected phone.",
+        assertEquals("Pairing cancelled. If your computer already approved this phone, remove it in the desktop app under Phones → Remove phone.",
             strings["pairing_cancelled"])
-        assertEquals("Saved connection and phone identity forgotten. Your computer may still list this phone; remove it in the desktop app under Phones → Remove selected phone.",
+        assertEquals("Saved connection and phone identity forgotten. Your computer may still list this phone; remove it in the desktop app under Phones → Remove phone.",
             strings["connection_forgotten"])
         assertEquals("Waiting for approval on your computer.\nRequest ID: 0123456789ab\nIn the desktop app, open Phones, check that this request ID matches, then select Approve.",
             PairingClient.pendingText("0123456789ab"))

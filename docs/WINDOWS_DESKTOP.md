@@ -63,7 +63,7 @@ live in `%LOCALAPPDATA%\MicDrop\logs`. **Open logs** opens that folder. Existing
 CLI logs in `diagnostics-private` are left in place.
 
 **Options → Save connection logs** enables/disables new combined session files.
-**Keep newest connection logs** accepts 1–10000; 0 keeps all and is the default
+**Maximum saved logs** accepts 1–10000; 0 keeps all and is the default
 for existing settings. A positive limit deletes the oldest recognizable MicDrop session
 files when the host starts and as sessions change. Active logs are protected and
 may temporarily exceed the limit. Turning logging off keeps existing files and
@@ -134,12 +134,12 @@ the editor). The Live, Audio and Advanced groups display the phone's current
 saved preferences and available controls. To permit changes, enable
 **Advanced → Allow computer to change phone settings** on Android or iPhone.
 This is off by default and remains a phone-local choice; while it is off, the
-editor's status line reads "On the phone, enable ‘Allow computer to change phone
-settings’ to allow changes here.", its value controls and **Apply setting** stay
+editor's status line reads "Enable ‘Allow computer to change phone settings’ on
+the phone to edit here.", its value controls and **Apply setting** stay
 disabled, and **Reload** stays available. The message names the option directly
 so it stays concise across mobile platforms. While changes are allowed, the
-status line reads "Only the selected setting is sent. Microphone consent and
-phone permissions stay on the phone." Select a setting, edit its value, and
+status line reads "Only this setting is sent; mic consent and phone permissions
+stay on the phone." Select a setting, edit its value, and
 choose **Apply setting**; wait for the phone's confirmation. An edit that
 reaches the host just after the phone turned the option off is refused with
 "enable ‘Allow computer to change phone settings’ on the phone first".
@@ -147,15 +147,14 @@ reaches the host just after the phone turned the option off is refused with
 The **Device settings…** button is enabled only while the connected phone has a
 current settings snapshot; the editor itself says why a phone's settings are
 unavailable. A phone that is not connected (paused, interrupted, reconnecting
-or offline) shows "Phone settings are available only while this phone is
-connected. Resume or reconnect it to make changes." A connected phone whose
+or offline) shows "Available only while connected. Resume or reconnect it to
+make changes." A connected phone whose
 MicDrop predates phone settings exchange v1 (no `X-MicDrop-Phone-Control`
-header on its offer) shows "This phone's MicDrop version can't share its
-settings with Windows. Update MicDrop on the phone, then connect again, to
-change its settings here."; such a phone keeps streaming. A connected,
+header on its offer) shows "Update MicDrop on the phone and reconnect to edit
+settings from this computer."; such a phone keeps streaming. A connected,
 supporting phone that has not sent a current snapshot yet, or whose last
 snapshot is older than ten seconds, shows "Waiting for the phone to share its
-current settings…".
+settings…".
 
 Live controls adjust Android's media/voice volume, desktop-audio output, and mute
 within an already authorized microphone session. Unmute is offered only after
@@ -166,8 +165,8 @@ own Mute. The phone's media output is a live control in playback sessions and
 in duplex with a built-in, wired or USB microphone: the phone switches at once
 through its own verified route switch and saves the choice like a local one.
 When an input switch changes that effect, the phone's settings revision
-changes, so the editor reports "Settings changed or confirmation was not
-received. Reload before making another change." and needs **Reload** before
+changes, so the editor reports "Settings changed or unconfirmed. Reload before
+making another change." and needs **Reload** before
 the next edit. Other audio/routing preferences, initial/recovery ordering and
 Advanced timeouts are marked for the next connection: save them, then
 explicitly Stop and Connect on the phone; the keep-microphone option is read
