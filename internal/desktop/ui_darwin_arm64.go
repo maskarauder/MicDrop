@@ -122,6 +122,7 @@ type desktopWindow struct {
 	currentLink                string
 	qr                         [][]bool
 	lastRevision               uint64
+	statusTone                 int
 	labelID                    int
 }
 
@@ -369,6 +370,14 @@ func uiSetVisible(id int, yes bool) {
 	C.md_ui_set_visible(C.int(id), v)
 }
 
+func uiSetButtonStyle(id, style int) {
+	C.md_ui_set_button_style(C.int(id), C.int(style))
+}
+
+func uiSetStatusTone(id, tone int) {
+	C.md_ui_set_status_tone(C.int(id), C.int(tone))
+}
+
 func uiSetMaxLength(id, maxLen int) {
 	C.md_ui_set_max_length(C.int(id), C.int(maxLen))
 }
@@ -438,91 +447,105 @@ func (u *desktopWindow) build() error {
 		u.labelID++
 		add(u.labelID, C.MD_KIND_LABEL, text, page, x, y, w, h)
 	}
-	button := func(id int, text string, page, x, y, w int) {
-		add(id, C.MD_KIND_BUTTON, text, page, x, y, w, 32)
+	section := func(text string, page, x, y, w, h int) {
+		u.labelID++
+		add(u.labelID, C.MD_KIND_SECTION, text, page, x, y, w, h)
+	}
+	hint := func(text string, page, x, y, w, h int) {
+		u.labelID++
+		add(u.labelID, C.MD_KIND_HINT, text, page, x, y, w, h)
+	}
+	button := func(id int, text string, style, page, x, y, w int) {
+		add(id, C.MD_KIND_BUTTON, text, page, x, y, w, 30)
+		uiSetButtonStyle(id, style)
 	}
 	combo := func(id, page, x, y, w int) {
 		add(id, C.MD_KIND_POPUP, "", page, x, y, w, 28)
 	}
 
-	// Persistent header & navigation bar.
-	add(idTitle, C.MD_KIND_TITLE, "MicDrop", -1, 24, 18, 148, 32)
-	add(idStatus, C.MD_KIND_LABEL, "Stopped", -1, 24, 54, 148, 64)
-	add(idDeviceCount, C.MD_KIND_LABEL, "0 devices connected", -1, 184, 16, -268, 22)
-	add(idDeviceList, C.MD_KIND_LIST, "", -1, 184, 40, -268, 54)
-	add(idDeviceMetrics, C.MD_KIND_LABEL, "Select a phone to view its connection.", -1, 184, 98, -24, 38)
-	button(idStart, "Start host", -1, -252, 24, 108)
-	button(idStop, "Stop host", -1, -132, 24, 108)
-	button(idDeviceSettings, "Device settings…", -1, -252, 62, 228)
+	// Persistent header card & navigation tabs.
+	add(idTitle, C.MD_KIND_TITLE, "MicDrop", -1, 30, 18, 148, 32)
+	add(idStatus, C.MD_KIND_STATUS, "Stopped", -1, 30, 54, 148, 74)
+	add(idDeviceCount, C.MD_KIND_LABEL, "0 devices connected", -1, 188, 16, -268, 20)
+	add(idDeviceList, C.MD_KIND_LIST, "", -1, 188, 38, -268, 52)
+	add(idDeviceMetrics, C.MD_KIND_HINT, "Select a phone to view its connection.", -1, 188, 96, -30, 38)
+	button(idStart, "Start host", C.MD_STYLE_PRIMARY, -1, -252, 20, 106)
+	button(idStop, "Stop host", C.MD_STYLE_DESTRUCTIVE, -1, -136, 20, 106)
+	button(idDeviceSettings, "Device settings…", C.MD_STYLE_DEFAULT, -1, -252, 58, 222)
 
-	button(idAudio, "Audio", -1, 24, 150, 116)
-	button(idConnection, "Connection", -1, 148, 150, 136)
-	button(idPhones, "Phones", -1, 292, 150, 116)
-	button(idOptions, "Options", -1, 416, 150, 116)
+	button(idAudio, "Audio", C.MD_STYLE_TAB, -1, 16, 152, 108)
+	button(idConnection, "Connection", C.MD_STYLE_TAB, -1, 132, 152, 124)
+	button(idPhones, "Phones", C.MD_STYLE_TAB, -1, 264, 152, 108)
+	button(idOptions, "Options", C.MD_STYLE_TAB, -1, 380, 152, 108)
 
 	// Persistent footer.
-	add(idMessage, C.MD_KIND_LABEL, "Choose your audio devices and LAN adapter, then save and start.", -1, 24, -86, -24, 38)
-	button(idSave, "Save settings", -1, 24, -42, 140)
-	button(idLogs, "Open logs", -1, 176, -42, 124)
-	button(idExit, "Quit", -1, -124, -42, 100)
+	add(idMessage, C.MD_KIND_HINT, "Select your audio devices and LAN adapter, then start the host.", -1, 18, -76, -18, 26)
+	button(idSave, "Save settings", C.MD_STYLE_PRIMARY, -1, 16, -42, 136)
+	button(idLogs, "Open logs", C.MD_STYLE_DEFAULT, -1, 164, -42, 120)
+	button(idExit, "Quit", C.MD_STYLE_DEFAULT, -1, -112, -42, 96)
 
 	// Page 0: Audio.
-	label("Audio routing", 0, 24, 206, -24, 22)
-	label("Desktop audio source", 0, 24, 240, -24, 20)
-	combo(idCapture, 0, 24, 264, -24)
-	label("macOS 14.2+ System Audio Recording permission is requested when a phone session starts.", 0, 24, 298, -24, 22)
-	label("Phone microphone destination", 0, 24, 336, -24, 20)
-	combo(idMicrophone, 0, 24, 360, -24)
-	label("Choose a virtual audio cable's output device (for example BlackHole 2ch).\nIn Discord, Zoom, or another receiving app, choose that same virtual cable as the microphone input.", 0, 24, 394, -24, 44)
-	button(idRefreshAudio, "Refresh devices", 0, 24, 452, 156)
-	button(idCableHelp, "Audio setup…", 0, 192, 452, 148)
+	section("Audio routing", 0, 34, 208, -34, 24)
+	label("Desktop audio source", 0, 34, 244, -34, 20)
+	combo(idCapture, 0, 34, 268, -34)
+	hint("System Audio Recording permission is requested when a phone connects.", 0, 34, 304, -34, 22)
+	label("Phone microphone destination", 0, 34, 344, -34, 20)
+	combo(idMicrophone, 0, 34, 368, -34)
+	hint("Select a virtual cable (e.g. BlackHole 2ch) here and as the microphone input in voice apps.", 0, 34, 404, -34, 36)
+	button(idRefreshAudio, "Refresh devices", C.MD_STYLE_DEFAULT, 0, 34, 454, 148)
+	button(idCableHelp, "Audio setup…", C.MD_STYLE_DEFAULT, 0, 194, 454, 136)
 
 	// Page 1: Connection.
-	label("LAN adapter", 1, 24, 206, -24, 20)
-	combo(idNetwork, 1, 24, 230, -200)
-	button(idRefreshNetwork, "Refresh network", 1, -184, 228, 160)
-	label("Control port", 1, 24, 276, 120, 20)
-	add(idPort, C.MD_KIND_EDIT, strconv.Itoa(u.settings.Port), 1, 24, 300, 112, 26)
-	add(idRemote, C.MD_KIND_CHECKBOX, "Enable remote connections", 1, 164, 300, -24, 26)
-	add(idRemoteStatus, C.MD_KIND_LABEL, "Reading remote configuration…", 1, 24, 342, -24, 38)
-	button(idImport, "Import remote config…", 1, 24, 390, 204)
-	button(idForget, "Forget remote config", 1, 240, 390, 196)
-	button(idFirewall, "macOS Firewall…", 1, 24, 446, 196)
+	section("Local network", 1, 34, 208, -34, 24)
+	label("LAN adapter", 1, 34, 240, -34, 20)
+	combo(idNetwork, 1, 34, 264, -206)
+	button(idRefreshNetwork, "Refresh network", C.MD_STYLE_DEFAULT, 1, -194, 263, 160)
+	label("Control port", 1, 34, 308, 120, 20)
+	add(idPort, C.MD_KIND_EDIT, strconv.Itoa(u.settings.Port), 1, 34, 332, 112, 26)
+	button(idFirewall, "macOS Firewall…", C.MD_STYLE_DEFAULT, 1, 162, 330, 176)
+	section("Remote access", 1, 34, 384, -34, 24)
+	add(idRemote, C.MD_KIND_CHECKBOX, "Enable remote connections", 1, 34, 416, -34, 26)
+	add(idRemoteStatus, C.MD_KIND_HINT, "Reading remote configuration…", 1, 34, 448, -34, 34)
+	button(idImport, "Import remote config…", C.MD_STYLE_DEFAULT, 1, 34, 490, 196)
+	button(idForget, "Forget remote config", C.MD_STYLE_DESTRUCTIVE, 1, 242, 490, 184)
 
 	// Page 2: Phones.
-	label("Approved phones", 2, 24, 206, -324, 22)
-	add(idPhoneList, C.MD_KIND_LIST, "", 2, 24, 232, -324, 128)
-	button(idRemove, "Remove selected phone", 2, 24, 370, 224)
-	button(idPair, "Pair a phone", 2, 24, 410, 164)
-	add(idPending, C.MD_KIND_MULTILINE, "No pending approval.", 2, 24, 450, -324, 68)
-	button(idApprove, "Approve", 2, 24, 528, 112)
-	button(idReject, "Reject", 2, 148, 528, 112)
-	label("Private pairing invitation", 2, -284, 206, 260, 22)
-	add(idQR, C.MD_KIND_QR, "", 2, -284, 232, 260, 260)
-	button(idCopy, "Copy pairing link", 2, -284, 502, 260)
-	add(idExpiry, C.MD_KIND_LABEL, "Pairing is closed.", 2, -284, 540, 260, 24)
+	section("Approved phones", 2, 34, 208, -312, 24)
+	add(idPhoneList, C.MD_KIND_LIST, "", 2, 34, 236, -312, 114)
+	button(idPair, "Pair a phone", C.MD_STYLE_PRIMARY, 2, 34, 358, 144)
+	button(idRemove, "Remove phone", C.MD_STYLE_DESTRUCTIVE, 2, 190, 358, 152)
+	section("Pending approval", 2, 34, 402, -312, 22)
+	add(idPending, C.MD_KIND_MULTILINE, "No pending approval.", 2, 34, 430, -312, 68)
+	button(idApprove, "Approve", C.MD_STYLE_PRIMARY, 2, 34, 508, 110)
+	button(idReject, "Reject", C.MD_STYLE_DESTRUCTIVE, 2, 156, 508, 110)
+	section("Pairing invitation", 2, -282, 208, 248, 24)
+	add(idQR, C.MD_KIND_QR, "", 2, -282, 236, 248, 248)
+	button(idCopy, "Copy pairing link", C.MD_STYLE_DEFAULT, 2, -282, 494, 248)
+	add(idExpiry, C.MD_KIND_HINT, "Pairing is closed.", 2, -282, 532, 248, 22)
 
 	// Page 3: Options.
-	add(idStartup, C.MD_KIND_CHECKBOX, "Start host when I sign in to macOS", 3, 24, 214, -24, 26)
-	add(idNotifications, C.MD_KIND_CHECKBOX, "Show connection and pairing notifications", 3, 24, 252, -24, 26)
-	add(idSaveLogs, C.MD_KIND_CHECKBOX, "Save connection logs", 3, 24, 300, -24, 26)
-	label("Keep newest connection logs (0 keeps all)", 3, 24, 340, -24, 22)
-	add(idLogRetention, C.MD_KIND_EDIT, strconv.Itoa(u.settings.LogRetention), 3, 24, 366, 112, 26)
-	label("A positive limit keeps the newest logs and deletes the oldest. Active logs are kept.\nTurning logging off keeps existing files. Save while the host is stopped.", 3, 24, 404, -24, 56)
+	section("Startup & notifications", 3, 34, 208, -34, 24)
+	add(idStartup, C.MD_KIND_CHECKBOX, "Start host when I sign in to macOS", 3, 34, 240, -34, 26)
+	add(idNotifications, C.MD_KIND_CHECKBOX, "Show connection and pairing notifications", 3, 34, 276, -34, 26)
+	section("Connection logs", 3, 34, 324, -34, 24)
+	add(idSaveLogs, C.MD_KIND_CHECKBOX, "Save connection logs", 3, 34, 356, -34, 26)
+	label("Maximum saved logs (0 keeps all)", 3, 34, 394, -34, 22)
+	add(idLogRetention, C.MD_KIND_EDIT, strconv.Itoa(u.settings.LogRetention), 3, 34, 420, 112, 26)
+	hint("Prunes oldest logs above the limit; active and existing files are kept.", 3, 34, 458, -34, 36)
 
 	// Page 4: Phone settings editor.
-	add(idPhoneSettingsTitle, C.MD_KIND_LABEL, "Phone settings", 4, 24, 206, -24, 24)
-	combo(idPhoneSettingsGroup, 4, 24, 240, 348)
-	button(idPhoneSettingsBack, "Back", 4, -144, 238, 120)
-	add(idPhoneSettingsList, C.MD_KIND_LIST, "", 4, 24, 280, 348, 260)
-	add(idPhoneFieldLabel, C.MD_KIND_LABEL, "Select a setting.", 4, 396, 280, -24, 54)
-	add(idPhoneFieldBool, C.MD_KIND_CHECKBOX, "Enabled", 4, 396, 342, -24, 28)
-	add(idPhoneFieldInt, C.MD_KIND_EDIT, "", 4, 396, 342, 140, 26)
-	combo(idPhoneFieldChoice, 4, 396, 342, -24)
-	add(idPhoneFieldEffect, C.MD_KIND_LABEL, "", 4, 396, 380, -24, 48)
-	button(idPhoneSettingsApply, "Apply setting", 4, 396, 438, 158)
-	button(idPhoneSettingsReload, "Reload", 4, 566, 438, 118)
-	add(idPhoneSettingsStatus, C.MD_KIND_LABEL, "", 4, 396, 482, -24, 76)
+	add(idPhoneSettingsTitle, C.MD_KIND_SECTION, "Phone settings", 4, 34, 208, -162, 26)
+	button(idPhoneSettingsBack, "Back", C.MD_STYLE_DEFAULT, 4, -146, 206, 112)
+	combo(idPhoneSettingsGroup, 4, 34, 246, 332)
+	add(idPhoneSettingsList, C.MD_KIND_LIST, "", 4, 34, 284, 332, 266)
+	add(idPhoneFieldLabel, C.MD_KIND_SECTION, "Select a setting.", 4, 388, 246, -34, 44)
+	add(idPhoneFieldBool, C.MD_KIND_CHECKBOX, "Enabled", 4, 388, 298, -34, 28)
+	add(idPhoneFieldInt, C.MD_KIND_EDIT, "", 4, 388, 298, 140, 26)
+	combo(idPhoneFieldChoice, 4, 388, 298, -34)
+	add(idPhoneFieldEffect, C.MD_KIND_HINT, "", 4, 388, 336, -34, 44)
+	button(idPhoneSettingsApply, "Apply setting", C.MD_STYLE_PRIMARY, 4, 388, 392, 148)
+	button(idPhoneSettingsReload, "Reload", C.MD_STYLE_DEFAULT, 4, 548, 392, 112)
+	add(idPhoneSettingsStatus, C.MD_KIND_HINT, "", 4, 388, 436, -34, 114)
 
 	if first != nil {
 		return first
@@ -544,11 +567,11 @@ func (u *desktopWindow) selectPage(page int) {
 	u.page = page
 	C.md_ui_select_page(C.int(page))
 	for i, id := range []int{idAudio, idConnection, idPhones, idOptions} {
-		text := []string{"Audio", "Connection", "Phones", "Options"}[i]
+		style := C.MD_STYLE_TAB
 		if i == page {
-			text = "• " + text
+			style = C.MD_STYLE_TAB_ACTIVE
 		}
-		uiSetText(id, text)
+		uiSetButtonStyle(id, style)
 	}
 	u.phoneEditorVisibility()
 }
@@ -597,7 +620,7 @@ func (u *desktopWindow) save() error {
 		return err
 	}
 	u.settings = s
-	uiSetText(idMessage, "Settings saved. Existing paired phones are unchanged.")
+	uiSetText(idMessage, "Settings saved.")
 	return nil
 }
 
@@ -829,6 +852,10 @@ func (u *desktopWindow) tick() {
 	if uiTextAt(idStatus) != state.Status {
 		uiSetText(idStatus, state.Status)
 	}
+	if tone := hostStatusTone(state); tone != u.statusTone {
+		u.statusTone = tone
+		uiSetStatusTone(idStatus, tone)
+	}
 	if state.Revision != u.lastRevision {
 		u.lastRevision = state.Revision
 		if state.Message != "" {
@@ -957,18 +984,18 @@ func (u *desktopWindow) action(id int) {
 			return
 		}
 		u.work(func() uiResult {
-			return uiResult{err: u.backend.ImportRemote(path), message: "Remote configuration imported. Enable remote connections and save to use it."}
+			return uiResult{err: u.backend.ImportRemote(path), message: "Remote config imported. Enable remote connections and save."}
 		})
 	case idForget:
 		if state.Phase != "stopped" || u.busy {
 			return
 		}
-		if u.askConfirm("Remove this Mac's remote configuration? LAN pairing is kept. Remote access will need another configuration import.") {
+		if u.askConfirm("Remove remote configuration? Paired phones stay on LAN; remote access will require re-importing a config.") {
 			if u.closing || u.destroyed || u.busy || u.controller.Snapshot().Phase != "stopped" {
 				return
 			}
 			u.work(func() uiResult {
-				return uiResult{err: u.backend.ForgetRemote(), message: "Remote configuration removed. Disable remote connections to use LAN only."}
+				return uiResult{err: u.backend.ForgetRemote(), message: "Remote config removed."}
 			})
 		}
 	case idStartup:
@@ -1052,11 +1079,15 @@ func (u *desktopWindow) action(id int) {
 	case idCableHelp:
 		if !u.modal && !u.headlessTest {
 			u.modal = true
-			cTitle := C.CString("macOS audio and virtual microphone setup")
+			cTitle := C.CString("Audio and virtual microphone setup")
 			cMsg := C.CString(
-				"Desktop audio capture uses macOS 14.2+ CoreAudio Process Taps. When a phone connects for the first time, allow MicDrop under System Settings > Privacy & Security > Screen & System Audio Recording.\n\n" +
-					"For phone microphone return, install a user-space virtual audio cable separately (for example BlackHole 2ch). Choose that virtual cable here as the Phone microphone destination, and select the same virtual cable as the microphone input in Discord, Zoom, or your voice app.\n\n" +
-					"Desktop playback works with microphone return disabled. MicDrop does not install or bundle an audio driver.")
+				"Desktop audio:\n" +
+					"Allow MicDrop under System Settings > Privacy & Security > Screen & System Audio Recording when prompted on first connection.\n\n" +
+					"Phone microphone (optional):\n" +
+					"1. Install a virtual audio cable separately (e.g. BlackHole 2ch).\n" +
+					"2. Select it here as Phone microphone destination.\n" +
+					"3. Select the same virtual cable as microphone input in Discord, Zoom, or your voice app.\n\n" +
+					"MicDrop does not bundle an audio driver.")
 			C.md_ui_show_info(cTitle, cMsg)
 			C.free(unsafe.Pointer(cTitle))
 			C.free(unsafe.Pointer(cMsg))

@@ -15,54 +15,81 @@ static BOOL mdHighContrast(void) {
   return [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldIncreaseContrast];
 }
 
+static NSColor* mdColorRGB(uint8_t r, uint8_t g, uint8_t b) {
+  return [NSColor colorWithSRGBRed:(CGFloat)r / 255.0
+                             green:(CGFloat)g / 255.0
+                              blue:(CGFloat)b / 255.0
+                             alpha:1.0];
+}
+
 static NSColor* mdBackgroundColor(void) {
   if (mdHighContrast()) {
     return [NSColor windowBackgroundColor];
   }
-  return [NSColor colorWithSRGBRed:(CGFloat)0x20 / 255.0
-                             green:(CGFloat)0x28 / 255.0
-                              blue:(CGFloat)0x31 / 255.0
-                             alpha:1.0];
+  return mdColorRGB(0x20, 0x28, 0x31);
 }
 
 static NSColor* mdPanelColor(void) {
   if (mdHighContrast()) {
     return [NSColor controlBackgroundColor];
   }
-  return [NSColor colorWithSRGBRed:(CGFloat)0x2A / 255.0
-                             green:(CGFloat)0x35 / 255.0
-                              blue:(CGFloat)0x41 / 255.0
-                             alpha:1.0];
+  return mdColorRGB(0x2A, 0x35, 0x41);
+}
+
+static NSColor* mdInputColor(void) {
+  if (mdHighContrast()) {
+    return [NSColor textBackgroundColor];
+  }
+  return mdColorRGB(0x1B, 0x22, 0x2A);
 }
 
 static NSColor* mdBorderColor(void) {
   if (mdHighContrast()) {
     return [NSColor separatorColor];
   }
-  return [NSColor colorWithSRGBRed:(CGFloat)0x3B / 255.0
-                             green:(CGFloat)0x49 / 255.0
-                              blue:(CGFloat)0x58 / 255.0
-                             alpha:1.0];
+  return mdColorRGB(0x39, 0x45, 0x51);
 }
 
 static NSColor* mdForegroundColor(void) {
   if (mdHighContrast()) {
     return [NSColor labelColor];
   }
-  return [NSColor colorWithSRGBRed:(CGFloat)0xE9 / 255.0
-                             green:(CGFloat)0xEE / 255.0
-                              blue:(CGFloat)0xF2 / 255.0
-                             alpha:1.0];
+  return mdColorRGB(0xE9, 0xEE, 0xF2);
+}
+
+static NSColor* mdMutedColor(void) {
+  if (mdHighContrast()) {
+    return [NSColor secondaryLabelColor];
+  }
+  return mdColorRGB(0xBD, 0xC8, 0xD2);
 }
 
 static NSColor* mdGoldColor(void) {
   if (mdHighContrast()) {
     return [NSColor controlAccentColor];
   }
-  return [NSColor colorWithSRGBRed:(CGFloat)0xD4 / 255.0
-                             green:(CGFloat)0xAC / 255.0
-                              blue:(CGFloat)0x45 / 255.0
-                             alpha:1.0];
+  return mdColorRGB(0xD4, 0xAC, 0x45);
+}
+
+static NSColor* mdConnectedColor(void) {
+  if (mdHighContrast()) {
+    return [NSColor controlAccentColor];
+  }
+  return mdColorRGB(0x6A, 0xD4, 0x9A);
+}
+
+static NSColor* mdAttentionColor(void) {
+  if (mdHighContrast()) {
+    return [NSColor systemRedColor];
+  }
+  return mdColorRGB(0xF2, 0x8B, 0x82);
+}
+
+static NSColor* mdListSelectColor(void) {
+  if (mdHighContrast()) {
+    return [NSColor selectedContentBackgroundColor];
+  }
+  return mdColorRGB(0x35, 0x48, 0x5C);
 }
 
 static NSString* mdString(const char* text) {
@@ -172,7 +199,7 @@ static char* mdDupUTF8(NSString* s) {
   NSBezierPath* card = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 0.5, 0.5)
                                                        xRadius:8.0
                                                        yRadius:8.0];
-  [mdPanelColor() setFill];
+  [mdInputColor() setFill];
   [card fill];
   [mdBorderColor() setStroke];
   [card setLineWidth:1.0];
@@ -197,12 +224,12 @@ static char* mdDupUTF8(NSString* s) {
   style.alignment = NSTextAlignmentCenter;
   style.lineBreakMode = NSLineBreakByWordWrapping;
   NSDictionary* attrs = @{
-    NSFontAttributeName : [NSFont systemFontOfSize:13.0 weight:NSFontWeightRegular],
-    NSForegroundColorAttributeName : mdForegroundColor(),
+    NSFontAttributeName : [NSFont systemFontOfSize:12.0 weight:NSFontWeightRegular],
+    NSForegroundColorAttributeName : mdMutedColor(),
     NSParagraphStyleAttributeName : style,
   };
-  NSString* text = @"Start pairing to create a private QR code";
-  NSRect textArea = NSInsetRect(self.bounds, 20.0, 0.0);
+  NSString* text = @"Click Pair a phone to generate\na private QR code.";
+  NSRect textArea = NSInsetRect(self.bounds, 18.0, 0.0);
   NSRect measured = [text boundingRectWithSize:NSMakeSize(textArea.size.width, textArea.size.height)
                                        options:NSStringDrawingUsesLineFragmentOrigin
                                     attributes:attrs];
@@ -211,6 +238,124 @@ static char* mdDupUTF8(NSString* s) {
                               textArea.size.width,
                               measured.size.height + 4.0);
   [text drawInRect:drawBox withAttributes:attrs];
+}
+@end
+
+@interface MicDropButton : NSButton
+@property(nonatomic, assign) int mdStyle;
+@end
+
+@implementation MicDropButton
+- (void)setMdStyle:(int)mdStyle {
+  if (_mdStyle != mdStyle) {
+    _mdStyle = mdStyle;
+    [self setNeedsDisplay:YES];
+  }
+}
+
+- (void)setEnabled:(BOOL)enabled {
+  [super setEnabled:enabled];
+  [self setNeedsDisplay:YES];
+}
+
+- (void)setHighlighted:(BOOL)highlighted {
+  [super setHighlighted:highlighted];
+  [self setNeedsDisplay:YES];
+}
+
+- (void)drawRect:(NSRect)dirtyRect {
+  if (mdHighContrast()) {
+    [super drawRect:dirtyRect];
+    if (self.mdStyle == MD_STYLE_TAB_ACTIVE) {
+      [[NSColor controlAccentColor] setFill];
+      NSRectFill(NSMakeRect(6.0, self.bounds.size.height - 3.0, MAX(0.0, self.bounds.size.width - 12.0), 2.0));
+    }
+    return;
+  }
+
+  NSColor* fill = mdColorRGB(0x34, 0x42, 0x50);
+  NSColor* border = mdColorRGB(0x46, 0x56, 0x66);
+  NSColor* textColor = mdForegroundColor();
+  NSFontWeight weight = NSFontWeightMedium;
+
+  if (!self.isEnabled) {
+    fill = mdColorRGB(0x25, 0x30, 0x3B);
+    border = mdColorRGB(0x32, 0x3F, 0x4D);
+    textColor = mdColorRGB(0x6E, 0x7E, 0x8E);
+    weight = NSFontWeightRegular;
+  } else {
+    switch (self.mdStyle) {
+      case MD_STYLE_PRIMARY:
+        fill = self.isHighlighted ? mdColorRGB(0xC2, 0x9B, 0x37) : mdGoldColor();
+        border = fill;
+        textColor = mdColorRGB(0x16, 0x1C, 0x22);
+        weight = NSFontWeightSemibold;
+        break;
+      case MD_STYLE_DESTRUCTIVE:
+        fill = self.isHighlighted ? mdColorRGB(0x33, 0x1E, 0x22) : mdColorRGB(0x3E, 0x27, 0x2B);
+        border = mdColorRGB(0x7A, 0x42, 0x47);
+        textColor = mdAttentionColor();
+        weight = NSFontWeightSemibold;
+        break;
+      case MD_STYLE_TAB:
+        fill = self.isHighlighted ? mdColorRGB(0x2F, 0x3C, 0x4A) : mdColorRGB(0x26, 0x30, 0x3B);
+        border = mdBorderColor();
+        textColor = self.isHighlighted ? mdForegroundColor() : mdMutedColor();
+        weight = NSFontWeightMedium;
+        break;
+      case MD_STYLE_TAB_ACTIVE:
+        fill = mdColorRGB(0x35, 0x32, 0x26);
+        border = mdGoldColor();
+        textColor = mdGoldColor();
+        weight = NSFontWeightSemibold;
+        break;
+      default:
+        if (self.isHighlighted) {
+          fill = mdColorRGB(0x2B, 0x36, 0x42);
+        }
+        break;
+    }
+  }
+
+  NSRect rect = NSInsetRect(self.bounds, 0.5, 0.5);
+  NSBezierPath* path = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:7.0 yRadius:7.0];
+  [fill setFill];
+  [path fill];
+  [border setStroke];
+  [path setLineWidth:1.0];
+  [path stroke];
+
+  NSMutableParagraphStyle* style = [[NSMutableParagraphStyle alloc] init];
+  style.alignment = NSTextAlignmentCenter;
+  style.lineBreakMode = NSLineBreakByTruncatingTail;
+  NSDictionary* attrs = @{
+    NSFontAttributeName : [NSFont systemFontOfSize:13.0 weight:weight],
+    NSForegroundColorAttributeName : textColor,
+    NSParagraphStyleAttributeName : style,
+  };
+  NSString* title = self.title ?: @"";
+  NSSize textSize = [title sizeWithAttributes:attrs];
+  NSRect drawRect = NSMakeRect(8.0,
+                               (self.bounds.size.height - textSize.height) * 0.5 - 0.5,
+                               MAX(0.0, self.bounds.size.width - 16.0),
+                               textSize.height + 2.0);
+  [title drawInRect:drawRect withAttributes:attrs];
+}
+@end
+
+@interface MicDropRowView : NSTableRowView
+@end
+
+@implementation MicDropRowView
+- (void)drawSelectionInRect:(NSRect)dirtyRect {
+  if (mdHighContrast()) {
+    [super drawSelectionInRect:dirtyRect];
+    return;
+  }
+  if (self.selectionHighlightStyle != NSTableViewSelectionHighlightStyleNone) {
+    [mdListSelectColor() setFill];
+    NSRectFill(self.bounds);
+  }
 }
 @end
 
@@ -234,18 +379,22 @@ static char* mdDupUTF8(NSString* s) {
 
   CGFloat width = self.bounds.size.width;
   CGFloat height = self.bounds.size.height;
-  if (width > 40.0 && height > 240.0) {
-    NSRect headerRect = NSMakeRect(14.0, 10.0, width - 28.0, 132.0);
-    NSBezierPath* headerCard = [NSBezierPath bezierPathWithRoundedRect:headerRect xRadius:8.0 yRadius:8.0];
+  if (!mdHighContrast() && width > 60.0 && height > 260.0) {
+    NSRect headerRect = NSMakeRect(16.0, 10.0, width - 32.0, 132.0);
+    NSBezierPath* headerCard = [NSBezierPath bezierPathWithRoundedRect:headerRect xRadius:10.0 yRadius:10.0];
     [mdPanelColor() setFill];
     [headerCard fill];
     [mdBorderColor() setStroke];
     [headerCard setLineWidth:1.0];
     [headerCard stroke];
 
-    [mdGoldColor() setFill];
-    NSRectFill(NSMakeRect(24.0, 190.0, width - 48.0, 2.0));
-    NSRectFill(NSMakeRect(24.0, height - 96.0, width - 48.0, 2.0));
+    NSRect contentRect = NSMakeRect(16.0, 192.0, width - 32.0, MAX(40.0, height - 278.0));
+    NSBezierPath* contentCard = [NSBezierPath bezierPathWithRoundedRect:contentRect xRadius:10.0 yRadius:10.0];
+    [mdPanelColor() setFill];
+    [contentCard fill];
+    [mdBorderColor() setStroke];
+    [contentCard setLineWidth:1.0];
+    [contentCard stroke];
   }
 }
 @end
@@ -272,6 +421,12 @@ static char* mdDupUTF8(NSString* s) {
   return (NSInteger)self.items.count;
 }
 
+- (nullable NSTableRowView*)tableView:(NSTableView*)tableView rowViewForRow:(NSInteger)row {
+  (void)tableView;
+  (void)row;
+  return [[MicDropRowView alloc] initWithFrame:NSZeroRect];
+}
+
 - (nullable NSView*)tableView:(NSTableView*)tableView
            viewForTableColumn:(nullable NSTableColumn*)tableColumn
                           row:(NSInteger)row {
@@ -288,7 +443,7 @@ static char* mdDupUTF8(NSString* s) {
     label.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightRegular];
     label.textColor = mdForegroundColor();
     label.lineBreakMode = NSLineBreakByTruncatingTail;
-    label.frame = NSMakeRect(6, 3, 188, 18);
+    label.frame = NSMakeRect(8, 3, 184, 18);
     label.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin | NSViewMaxYMargin;
     [cell addSubview:label];
     cell.textField = label;
@@ -788,31 +943,46 @@ int md_ui_add_control(int controlID, int kind, const char* title, int page, int 
 
     switch (kind) {
       case MD_KIND_TITLE:
-      case MD_KIND_LABEL: {
+      case MD_KIND_SECTION:
+      case MD_KIND_LABEL:
+      case MD_KIND_HINT:
+      case MD_KIND_STATUS: {
         NSTextField* label = [NSTextField wrappingLabelWithString:text];
         label.frame = initialFrame;
         label.editable = NO;
         label.selectable = NO;
         label.bezeled = NO;
         label.drawsBackground = NO;
-        label.textColor = mdForegroundColor();
         if (kind == MD_KIND_TITLE) {
           label.font = [NSFont systemFontOfSize:24.0 weight:NSFontWeightSemibold];
           label.textColor = mdGoldColor();
+        } else if (kind == MD_KIND_SECTION) {
+          label.font = [NSFont systemFontOfSize:15.0 weight:NSFontWeightSemibold];
+          label.textColor = mdForegroundColor();
+        } else if (kind == MD_KIND_HINT) {
+          label.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightRegular];
+          label.textColor = mdMutedColor();
+        } else if (kind == MD_KIND_STATUS) {
+          label.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold];
+          label.textColor = mdMutedColor();
         } else {
-          label.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightRegular];
+          label.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightMedium];
+          label.textColor = mdForegroundColor();
         }
         entry.textField = label;
         entry.view = label;
         break;
       }
       case MD_KIND_BUTTON: {
-        NSButton* btn = [NSButton buttonWithTitle:text
-                                           target:gApp
-                                           action:@selector(handleControlAction:)];
-        btn.frame = initialFrame;
+        MicDropButton* btn = [[MicDropButton alloc] initWithFrame:initialFrame];
+        [btn setButtonType:NSButtonTypeMomentaryPushIn];
+        btn.title = text;
+        btn.target = gApp;
+        btn.action = @selector(handleControlAction:);
         btn.bezelStyle = NSBezelStyleRounded;
+        btn.bordered = mdHighContrast();
         btn.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightMedium];
+        btn.mdStyle = MD_STYLE_DEFAULT;
         btn.tag = controlID;
         entry.button = btn;
         entry.view = btn;
@@ -824,7 +994,6 @@ int md_ui_add_control(int controlID, int kind, const char* title, int page, int 
                                             action:@selector(handleControlAction:)];
         cb.frame = initialFrame;
         cb.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightRegular];
-        cb.contentTintColor = mdGoldColor();
         cb.tag = controlID;
         entry.button = cb;
         entry.view = cb;
@@ -849,7 +1018,7 @@ int md_ui_add_control(int controlID, int kind, const char* title, int page, int 
         tf.bezeled = YES;
         tf.bezelStyle = NSTextFieldSquareBezel;
         tf.drawsBackground = YES;
-        tf.backgroundColor = mdPanelColor();
+        tf.backgroundColor = mdInputColor();
         tf.textColor = mdForegroundColor();
         tf.usesSingleLineMode = YES;
         tf.tag = controlID;
@@ -861,9 +1030,19 @@ int md_ui_add_control(int controlID, int kind, const char* title, int page, int 
         NSScrollView* scroll = [[NSScrollView alloc] initWithFrame:initialFrame];
         scroll.hasVerticalScroller = YES;
         scroll.hasHorizontalScroller = NO;
-        scroll.borderType = NSLineBorder;
+        scroll.scrollerStyle = NSScrollerStyleOverlay;
         scroll.drawsBackground = YES;
-        scroll.backgroundColor = mdPanelColor();
+        scroll.backgroundColor = mdInputColor();
+        if (mdHighContrast()) {
+          scroll.borderType = NSLineBorder;
+        } else {
+          scroll.borderType = NSNoBorder;
+          scroll.wantsLayer = YES;
+          scroll.layer.cornerRadius = 6.0;
+          scroll.layer.borderWidth = 1.0;
+          scroll.layer.borderColor = mdBorderColor().CGColor;
+          scroll.layer.masksToBounds = YES;
+        }
 
         NSTextView* tv = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, initialFrame.size.width, initialFrame.size.height)];
         tv.minSize = NSMakeSize(0.0, initialFrame.size.height);
@@ -873,13 +1052,14 @@ int md_ui_add_control(int controlID, int kind, const char* title, int page, int 
         tv.autoresizingMask = NSViewWidthSizable;
         tv.textContainer.containerSize = NSMakeSize(initialFrame.size.width, FLT_MAX);
         tv.textContainer.widthTracksTextView = YES;
+        tv.textContainerInset = NSMakeSize(8.0, 8.0);
         tv.editable = NO;
         tv.selectable = YES;
         tv.richText = NO;
         tv.drawsBackground = YES;
-        tv.backgroundColor = mdPanelColor();
-        tv.textColor = mdForegroundColor();
-        tv.font = [NSFont monospacedSystemFontOfSize:12.0 weight:NSFontWeightRegular];
+        tv.backgroundColor = mdInputColor();
+        tv.textColor = mdMutedColor();
+        tv.font = [NSFont systemFontOfSize:12.5 weight:NSFontWeightRegular];
         tv.string = text;
         scroll.documentView = tv;
 
@@ -892,14 +1072,26 @@ int md_ui_add_control(int controlID, int kind, const char* title, int page, int 
         NSScrollView* scroll = [[NSScrollView alloc] initWithFrame:initialFrame];
         scroll.hasVerticalScroller = YES;
         scroll.hasHorizontalScroller = NO;
-        scroll.borderType = NSLineBorder;
+        scroll.scrollerStyle = NSScrollerStyleOverlay;
         scroll.drawsBackground = YES;
-        scroll.backgroundColor = mdPanelColor();
+        scroll.backgroundColor = mdInputColor();
+        if (mdHighContrast()) {
+          scroll.borderType = NSLineBorder;
+        } else {
+          scroll.borderType = NSNoBorder;
+          scroll.wantsLayer = YES;
+          scroll.layer.cornerRadius = 6.0;
+          scroll.layer.borderWidth = 1.0;
+          scroll.layer.borderColor = mdBorderColor().CGColor;
+          scroll.layer.masksToBounds = YES;
+        }
 
         NSTableView* table = [[NSTableView alloc] initWithFrame:initialFrame];
         table.headerView = nil;
-        table.rowHeight = 24.0;
-        table.backgroundColor = mdPanelColor();
+        table.rowHeight = 25.0;
+        table.intercellSpacing = NSMakeSize(0.0, 0.0);
+        table.style = NSTableViewStylePlain;
+        table.backgroundColor = mdInputColor();
         table.allowsEmptySelection = YES;
         table.allowsMultipleSelection = NO;
         table.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
@@ -966,7 +1158,7 @@ void md_ui_layout(void) {
       }
       entry.view.frame = NSMakeRect((CGFloat)x, (CGFloat)y, (CGFloat)w, (CGFloat)h);
       if (entry.tableView != nil && entry.tableView.tableColumns.count > 0) {
-        CGFloat colW = (CGFloat)w - 18.0;
+        CGFloat colW = (CGFloat)w;
         if (colW < 40.0) {
           colW = 40.0;
         }
@@ -995,6 +1187,38 @@ void md_ui_set_visible(int controlID, int visible) {
     MicDropControlEntry* entry = mdEntry(controlID);
     if (entry != nil) {
       entry.view.hidden = (visible == 0);
+    }
+  }
+}
+
+void md_ui_set_button_style(int controlID, int style) {
+  @autoreleasepool {
+    MicDropControlEntry* entry = mdEntry(controlID);
+    if (entry != nil && [entry.button isKindOfClass:[MicDropButton class]]) {
+      ((MicDropButton*)entry.button).mdStyle = style;
+    }
+  }
+}
+
+void md_ui_set_status_tone(int controlID, int tone) {
+  @autoreleasepool {
+    MicDropControlEntry* entry = mdEntry(controlID);
+    if (entry == nil || entry.textField == nil) {
+      return;
+    }
+    switch (tone) {
+      case MD_TONE_CONNECTED:
+        entry.textField.textColor = mdConnectedColor();
+        break;
+      case MD_TONE_READY:
+        entry.textField.textColor = mdGoldColor();
+        break;
+      case MD_TONE_ATTENTION:
+        entry.textField.textColor = mdAttentionColor();
+        break;
+      default:
+        entry.textField.textColor = mdMutedColor();
+        break;
     }
   }
 }

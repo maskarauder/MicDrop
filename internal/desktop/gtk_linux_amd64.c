@@ -787,7 +787,11 @@ static void mdInstallCss(int high_contrast) {
   }
   const char* layout_only_css =
       ".micdrop-slot, .micdrop-slot viewport { background-color: transparent; border: none; box-shadow: none; padding: 0; margin: 0; }\n"
+      ".micdrop-section { font-size: 15px; font-weight: 600; }\n"
+      ".micdrop-hint { font-size: 12px; }\n"
+      ".micdrop-status { font-weight: 600; }\n"
       ".micdrop-root button { min-height: 0; min-width: 0; padding: 2px 10px; }\n"
+      ".micdrop-root button.micdrop-btn-tab-active { font-weight: 700; border-width: 2px; }\n"
       ".micdrop-root entry { min-height: 0; min-width: 0; padding: 2px 8px; }\n"
       ".micdrop-root combobox button { min-height: 0; min-width: 0; padding: 2px 8px; }\n"
       ".micdrop-root checkbutton { min-height: 0; min-width: 0; padding: 0; }\n"
@@ -796,49 +800,87 @@ static void mdInstallCss(int high_contrast) {
   const char* dark_css =
       ".micdrop-window, .micdrop-root { background-color: #202831; color: #E9EEF2; }\n"
       ".micdrop-slot, .micdrop-slot viewport { background-color: transparent; border: none; box-shadow: none; padding: 0; margin: 0; }\n"
-      ".micdrop-label { color: #E9EEF2; font-size: 13px; background-color: transparent; }\n"
-      ".micdrop-title { color: #D4AC45; font-size: 22px; font-weight: 600; background-color: transparent; }\n"
+      ".micdrop-title { color: #D4AC45; font-size: 22px; font-weight: 700; background-color: transparent; }\n"
+      ".micdrop-section { color: #E9EEF2; font-size: 15px; font-weight: 600; background-color: transparent; }\n"
+      ".micdrop-label { color: #E9EEF2; font-size: 13px; font-weight: 500; background-color: transparent; }\n"
+      ".micdrop-hint { color: #BDC8D2; font-size: 12px; font-weight: 400; background-color: transparent; }\n"
+      ".micdrop-status { color: #BDC8D2; font-size: 13px; font-weight: 600; background-color: transparent; }\n"
+      ".micdrop-status.micdrop-tone-neutral { color: #BDC8D2; }\n"
+      ".micdrop-status.micdrop-tone-ready { color: #D4AC45; }\n"
+      ".micdrop-status.micdrop-tone-connected { color: #6AD49A; }\n"
+      ".micdrop-status.micdrop-tone-attention { color: #F28B82; }\n"
       ".micdrop-root button {\n"
       "  min-height: 0; min-width: 0; padding: 2px 10px;\n"
-      "  background-image: none; background-color: #2E3B49;\n"
-      "  color: #E9EEF2; border: 1px solid #48596B; border-radius: 6px;\n"
+      "  background-image: none; background-color: #344250;\n"
+      "  color: #E9EEF2; border: 1px solid #465666; border-radius: 7px;\n"
       "  font-size: 13px; font-weight: 500; box-shadow: none; text-shadow: none;\n"
       "}\n"
-      ".micdrop-root button:hover { background-color: #384758; border-color: #D4AC45; }\n"
-      ".micdrop-root button:active { background-color: #25303C; }\n"
-      ".micdrop-root button:disabled { background-color: #242E38; color: #7C8B99; border-color: #33404D; opacity: 0.85; }\n"
+      ".micdrop-root button:hover { background-color: #3E4F60; border-color: #5A6D80; }\n"
+      ".micdrop-root button:active { background-color: #2B3642; }\n"
+      ".micdrop-root button.micdrop-btn-primary {\n"
+      "  background-color: #D4AC45; border-color: #D4AC45; color: #161C22; font-weight: 600;\n"
+      "}\n"
+      ".micdrop-root button.micdrop-btn-primary:hover { background-color: #E0BA57; border-color: #E0BA57; }\n"
+      ".micdrop-root button.micdrop-btn-primary:active { background-color: #C29B37; border-color: #C29B37; }\n"
+      ".micdrop-root button.micdrop-btn-destructive {\n"
+      "  background-color: #3E272B; border-color: #7A4247; color: #F28B82; font-weight: 600;\n"
+      "}\n"
+      ".micdrop-root button.micdrop-btn-destructive:hover { background-color: #4E2F34; border-color: #9A5359; }\n"
+      ".micdrop-root button.micdrop-btn-destructive:active { background-color: #331E22; }\n"
+      ".micdrop-root button.micdrop-btn-tab {\n"
+      "  background-color: #26303B; border-color: #394551; color: #BDC8D2; font-weight: 500;\n"
+      "}\n"
+      ".micdrop-root button.micdrop-btn-tab:hover { background-color: #2F3C4A; color: #E9EEF2; }\n"
+      ".micdrop-root button.micdrop-btn-tab-active {\n"
+      "  background-color: #353226; border-color: #D4AC45; color: #D4AC45; font-weight: 600;\n"
+      "}\n"
+      ".micdrop-root button.micdrop-btn-tab-active:hover { background-color: #3F3B2C; border-color: #D4AC45; color: #D4AC45; }\n"
+      ".micdrop-root button:disabled,\n"
+      ".micdrop-root button.micdrop-btn-primary:disabled,\n"
+      ".micdrop-root button.micdrop-btn-destructive:disabled {\n"
+      "  background-color: #25303B; color: #6E7E8E; border-color: #323F4D; font-weight: 400; opacity: 1.0;\n"
+      "}\n"
       ".micdrop-root entry {\n"
       "  min-height: 0; min-width: 0; padding: 2px 8px;\n"
-      "  background-image: none; background-color: #2A3541; color: #E9EEF2;\n"
-      "  border: 1px solid #3B4958; border-radius: 5px; caret-color: #E9EEF2; font-size: 13px;\n"
+      "  background-image: none; background-color: #1B222A; color: #E9EEF2;\n"
+      "  border: 1px solid #394551; border-radius: 6px; caret-color: #E9EEF2; font-size: 13px;\n"
       "}\n"
-      ".micdrop-readonly { opacity: 0.72; }\n"
+      ".micdrop-readonly { background-color: #25303B; color: #BDC8D2; opacity: 0.88; }\n"
       ".micdrop-root checkbutton { min-height: 0; min-width: 0; padding: 0; color: #E9EEF2; font-size: 13px; }\n"
       ".micdrop-root checkbutton label { color: #E9EEF2; font-size: 13px; }\n"
-      ".micdrop-root checkbutton:disabled label { color: #7C8B99; }\n"
+      ".micdrop-root checkbutton:disabled label { color: #6E7E8E; }\n"
       ".micdrop-root checkbutton check {\n"
       "  -gtk-icon-source: none; min-width: 14px; min-height: 14px;\n"
-      "  background-image: none; background-color: #2A3541; border: 1px solid #48596B; border-radius: 4px; color: #202831;\n"
+      "  background-image: none; background-color: #1B222A; border: 1px solid #465666; border-radius: 4px; color: #161C22;\n"
       "}\n"
       ".micdrop-root checkbutton check:checked {\n"
-      "  -gtk-icon-source: none; background-color: #D4AC45; border-color: #D4AC45; color: #182028;\n"
+      "  -gtk-icon-source: none; background-color: #D4AC45; border-color: #D4AC45; color: #161C22;\n"
+      "}\n"
+      ".micdrop-root checkbutton:disabled check {\n"
+      "  background-color: #25303B; border-color: #323F4D;\n"
+      "}\n"
+      ".micdrop-root checkbutton:disabled check:checked {\n"
+      "  background-color: #323F4D; border-color: #465666;\n"
       "}\n"
       ".micdrop-root combobox button {\n"
       "  min-height: 0; min-width: 0; padding: 2px 8px;\n"
-      "  background-image: none; background-color: #2A3541; color: #E9EEF2;\n"
-      "  border: 1px solid #3B4958; border-radius: 5px; font-size: 13px;\n"
+      "  background-image: none; background-color: #1B222A; color: #E9EEF2;\n"
+      "  border: 1px solid #394551; border-radius: 6px; font-size: 13px; font-weight: 400;\n"
+      "}\n"
+      ".micdrop-root combobox button:disabled {\n"
+      "  background-color: #25303B; color: #6E7E8E; border-color: #323F4D;\n"
       "}\n"
       ".micdrop-panel-scroll {\n"
-      "  background-color: #2A3541; border: 1px solid #3B4958; border-radius: 5px;\n"
+      "  background-color: #1B222A; border: 1px solid #394551; border-radius: 6px;\n"
       "}\n"
       ".micdrop-panel-scroll textview, .micdrop-panel-scroll textview text {\n"
-      "  background-color: #2A3541; color: #E9EEF2; font-size: 12px;\n"
+      "  background-color: #1B222A; color: #BDC8D2; font-size: 12px;\n"
       "}\n"
       ".micdrop-panel-scroll treeview {\n"
-      "  background-color: #2A3541; color: #E9EEF2; font-size: 13px;\n"
+      "  background-color: #1B222A; color: #E9EEF2; font-size: 13px;\n"
       "}\n"
       ".micdrop-panel-scroll treeview:selected {\n"
-      "  background-color: #3E5368; color: #FFFFFF;\n"
+      "  background-color: #35485C; color: #FFFFFF;\n"
       "}\n"
       ".micdrop-panel-scroll:disabled { opacity: 0.65; }\n";
 
@@ -887,19 +929,20 @@ static gboolean mdOnRootDraw(void* widget, void* cr, gpointer user_data) {
   gGtk.cairo_rectangle(cr, 0.0, 0.0, width, height);
   gGtk.cairo_fill(cr);
 
-  if (width > 40.0 && height > 240.0) {
-    mdRoundedRect(cr, 14.5, 10.5, width - 29.0, 131.0, 8.0);
+  if (width > 60.0 && height > 290.0) {
+    mdRoundedRect(cr, 16.5, 10.5, width - 33.0, 131.0, 10.0);
     gGtk.cairo_set_source_rgb(cr, 0x2A / 255.0, 0x35 / 255.0, 0x41 / 255.0);
     gGtk.cairo_fill_preserve(cr);
-    gGtk.cairo_set_source_rgb(cr, 0x3B / 255.0, 0x49 / 255.0, 0x58 / 255.0);
+    gGtk.cairo_set_source_rgb(cr, 0x39 / 255.0, 0x45 / 255.0, 0x51 / 255.0);
     gGtk.cairo_set_line_width(cr, 1.0);
     gGtk.cairo_stroke(cr);
 
-    gGtk.cairo_set_source_rgb(cr, 0xD4 / 255.0, 0xAC / 255.0, 0x45 / 255.0);
-    gGtk.cairo_rectangle(cr, 24.0, 190.0, width - 48.0, 2.0);
-    gGtk.cairo_fill(cr);
-    gGtk.cairo_rectangle(cr, 24.0, height - 96.0, width - 48.0, 2.0);
-    gGtk.cairo_fill(cr);
+    mdRoundedRect(cr, 16.5, 192.5, width - 33.0, height - 279.0, 10.0);
+    gGtk.cairo_set_source_rgb(cr, 0x2A / 255.0, 0x35 / 255.0, 0x41 / 255.0);
+    gGtk.cairo_fill_preserve(cr);
+    gGtk.cairo_set_source_rgb(cr, 0x39 / 255.0, 0x45 / 255.0, 0x51 / 255.0);
+    gGtk.cairo_set_line_width(cr, 1.0);
+    gGtk.cairo_stroke(cr);
   }
   return 0;
 }
@@ -919,9 +962,9 @@ static gboolean mdOnQrDraw(void* widget, void* cr, gpointer user_data) {
 
   if (!gApp.high_contrast) {
     mdRoundedRect(cr, 0.5, 0.5, w - 1.0, h - 1.0, 8.0);
-    gGtk.cairo_set_source_rgb(cr, 0x2A / 255.0, 0x35 / 255.0, 0x41 / 255.0);
+    gGtk.cairo_set_source_rgb(cr, 0x1B / 255.0, 0x22 / 255.0, 0x2A / 255.0);
     gGtk.cairo_fill_preserve(cr);
-    gGtk.cairo_set_source_rgb(cr, 0x3B / 255.0, 0x49 / 255.0, 0x58 / 255.0);
+    gGtk.cairo_set_source_rgb(cr, 0x39 / 255.0, 0x45 / 255.0, 0x51 / 255.0);
     gGtk.cairo_set_line_width(cr, 1.0);
     gGtk.cairo_stroke(cr);
   }
@@ -1023,7 +1066,11 @@ static gboolean mdOnCheckDrawAfter(void* widget, void* cr, gpointer user_data) {
   gGtk.gtk_widget_get_allocation(widget, &alloc);
   double cy = (double)alloc.height * 0.5;
   gGtk.cairo_save(cr);
-  gGtk.cairo_set_source_rgb(cr, 0x18 / 255.0, 0x20 / 255.0, 0x28 / 255.0);
+  if (gGtk.gtk_widget_get_sensitive(widget)) {
+    gGtk.cairo_set_source_rgb(cr, 0x16 / 255.0, 0x1C / 255.0, 0x22 / 255.0);
+  } else {
+    gGtk.cairo_set_source_rgb(cr, 0x8E / 255.0, 0x9B / 255.0, 0xA8 / 255.0);
+  }
   gGtk.cairo_set_line_width(cr, 2.2);
   gGtk.cairo_set_line_cap(cr, 1);
   gGtk.cairo_set_line_join(cr, 1);
@@ -1677,13 +1724,26 @@ int md_ui_add_control(int id, int kind, const char* title, int page, int x, int 
 
   switch (kind) {
     case MD_KIND_TITLE:
-    case MD_KIND_LABEL: {
+    case MD_KIND_SECTION:
+    case MD_KIND_LABEL:
+    case MD_KIND_HINT:
+    case MD_KIND_STATUS: {
       void* lbl = gGtk.gtk_label_new(text);
       gGtk.gtk_label_set_xalign(lbl, 0.0f);
       gGtk.gtk_label_set_yalign(lbl, 0.0f);
       gGtk.gtk_label_set_line_wrap(lbl, 1);
       gGtk.gtk_label_set_line_wrap_mode(lbl, MD_PANGO_WRAP_WORD_CHAR);
-      mdAddClass(lbl, kind == MD_KIND_TITLE ? "micdrop-title" : "micdrop-label");
+      if (kind == MD_KIND_TITLE) {
+        mdAddClass(lbl, "micdrop-title");
+      } else if (kind == MD_KIND_SECTION) {
+        mdAddClass(lbl, "micdrop-section");
+      } else if (kind == MD_KIND_HINT) {
+        mdAddClass(lbl, "micdrop-hint");
+      } else if (kind == MD_KIND_STATUS) {
+        mdAddClass(lbl, "micdrop-status");
+      } else {
+        mdAddClass(lbl, "micdrop-label");
+      }
       entry->widget = lbl;
       entry->outer = mdWrapSlot(lbl, init_w, init_h);
       break;
@@ -1737,11 +1797,11 @@ int md_ui_add_control(int id, int kind, const char* title, int page, int x, int 
       gGtk.gtk_text_view_set_editable(tv, 0);
       gGtk.gtk_text_view_set_cursor_visible(tv, 0);
       gGtk.gtk_text_view_set_wrap_mode(tv, MD_GTK_WRAP_WORD_CHAR);
-      gGtk.gtk_text_view_set_monospace(tv, 1);
-      gGtk.gtk_text_view_set_left_margin(tv, 8);
-      gGtk.gtk_text_view_set_right_margin(tv, 8);
-      gGtk.gtk_text_view_set_top_margin(tv, 6);
-      gGtk.gtk_text_view_set_bottom_margin(tv, 6);
+      gGtk.gtk_text_view_set_monospace(tv, 0);
+      gGtk.gtk_text_view_set_left_margin(tv, 10);
+      gGtk.gtk_text_view_set_right_margin(tv, 10);
+      gGtk.gtk_text_view_set_top_margin(tv, 8);
+      gGtk.gtk_text_view_set_bottom_margin(tv, 8);
       void* buf = gGtk.gtk_text_view_get_buffer(tv);
       gGtk.gtk_text_buffer_set_text(buf, text, -1);
 
@@ -1792,15 +1852,15 @@ int md_ui_add_control(int id, int kind, const char* title, int page, int x, int 
       gGtk.g_signal_connect_data(area, "draw", (GCallback)mdOnQrDraw, entry, NULL, 0);
       gGtk.gtk_container_add(overlay, area);
 
-      void* placeholder = gGtk.gtk_label_new("Start pairing to create a private QR code");
+      void* placeholder = gGtk.gtk_label_new("Click Pair a phone to generate\na private QR code.");
       gGtk.gtk_label_set_line_wrap(placeholder, 1);
       gGtk.gtk_label_set_line_wrap_mode(placeholder, MD_PANGO_WRAP_WORD_CHAR);
       gGtk.gtk_label_set_justify(placeholder, 2); // GTK_JUSTIFY_CENTER
       gGtk.gtk_label_set_xalign(placeholder, 0.5f);
       gGtk.gtk_label_set_yalign(placeholder, 0.5f);
-      gGtk.gtk_widget_set_margin_start(placeholder, 20);
-      gGtk.gtk_widget_set_margin_end(placeholder, 20);
-      mdAddClass(placeholder, "micdrop-label");
+      gGtk.gtk_widget_set_margin_start(placeholder, 18);
+      gGtk.gtk_widget_set_margin_end(placeholder, 18);
+      mdAddClass(placeholder, "micdrop-hint");
       gGtk.gtk_overlay_add_overlay(overlay, placeholder);
 
       entry->widget = area;
@@ -1876,6 +1936,60 @@ void md_ui_set_visible(int id, int visible) {
   }
 }
 
+void md_ui_set_button_style(int id, int style) {
+  MdControlEntry* e = mdFindEntry(id);
+  if (e == NULL || e->kind != MD_KIND_BUTTON || e->widget == NULL) {
+    return;
+  }
+  mdRemoveClass(e->widget, "micdrop-btn-primary");
+  mdRemoveClass(e->widget, "micdrop-btn-destructive");
+  mdRemoveClass(e->widget, "micdrop-btn-tab");
+  mdRemoveClass(e->widget, "micdrop-btn-tab-active");
+  switch (style) {
+    case MD_STYLE_PRIMARY:
+      mdAddClass(e->widget, "micdrop-btn-primary");
+      break;
+    case MD_STYLE_DESTRUCTIVE:
+      mdAddClass(e->widget, "micdrop-btn-destructive");
+      break;
+    case MD_STYLE_TAB:
+      mdAddClass(e->widget, "micdrop-btn-tab");
+      break;
+    case MD_STYLE_TAB_ACTIVE:
+      mdAddClass(e->widget, "micdrop-btn-tab-active");
+      break;
+    default:
+      break;
+  }
+  gGtk.gtk_widget_queue_draw(e->widget);
+}
+
+void md_ui_set_status_tone(int id, int tone) {
+  MdControlEntry* e = mdFindEntry(id);
+  if (e == NULL || e->widget == NULL) {
+    return;
+  }
+  mdRemoveClass(e->widget, "micdrop-tone-neutral");
+  mdRemoveClass(e->widget, "micdrop-tone-ready");
+  mdRemoveClass(e->widget, "micdrop-tone-connected");
+  mdRemoveClass(e->widget, "micdrop-tone-attention");
+  switch (tone) {
+    case MD_TONE_READY:
+      mdAddClass(e->widget, "micdrop-tone-ready");
+      break;
+    case MD_TONE_CONNECTED:
+      mdAddClass(e->widget, "micdrop-tone-connected");
+      break;
+    case MD_TONE_ATTENTION:
+      mdAddClass(e->widget, "micdrop-tone-attention");
+      break;
+    default:
+      mdAddClass(e->widget, "micdrop-tone-neutral");
+      break;
+  }
+  gGtk.gtk_widget_queue_draw(e->widget);
+}
+
 void md_ui_set_text(int id, const char* text) {
   MdControlEntry* e = mdFindEntry(id);
   if (e == NULL) {
@@ -1884,7 +1998,10 @@ void md_ui_set_text(int id, const char* text) {
   const char* s = text != NULL ? text : "";
   switch (e->kind) {
     case MD_KIND_TITLE:
+    case MD_KIND_SECTION:
     case MD_KIND_LABEL:
+    case MD_KIND_HINT:
+    case MD_KIND_STATUS:
       gGtk.gtk_label_set_text(e->widget, s);
       break;
     case MD_KIND_BUTTON:
@@ -1911,7 +2028,10 @@ char* md_ui_copy_text(int id) {
   }
   switch (e->kind) {
     case MD_KIND_TITLE:
+    case MD_KIND_SECTION:
     case MD_KIND_LABEL:
+    case MD_KIND_HINT:
+    case MD_KIND_STATUS:
       return mdDupStr(gGtk.gtk_label_get_text(e->widget));
     case MD_KIND_BUTTON:
     case MD_KIND_CHECKBOX:
@@ -1946,6 +2066,7 @@ void md_ui_set_enabled(int id, int enabled) {
   if (e->kind == MD_KIND_LIST) {
     gGtk.gtk_widget_set_sensitive(e->outer, flag);
   }
+  gGtk.gtk_widget_queue_draw(e->widget);
 }
 
 int md_ui_is_enabled(int id) {
