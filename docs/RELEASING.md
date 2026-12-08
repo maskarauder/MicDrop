@@ -14,7 +14,7 @@ Edit `internal/version/version.properties` and add matching notes at
 `docs/releases/<version>.md`. Windows, Linux, macOS, the Windows installer,
 Android and the draft package names read that same version; `MicDrop.app` uses
 `tools/macos_app_bundle.py` and the iPhone build uses `tools/ios_version.py`.
-Current metadata is `0.1.1` with Android version code `8`.
+Current metadata is `0.1.1` with Android version code `9`.
 
 Use `MAJOR.MINOR.PATCH`, optionally followed by `-alpha.N`, `-beta.N` or `-rc.N`.
 Each numeric Windows component is at most 65535. Increase `android_version_code`
