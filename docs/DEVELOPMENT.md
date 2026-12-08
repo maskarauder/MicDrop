@@ -372,13 +372,14 @@ identity. `adb install -r` does not bypass a certificate mismatch.
 
 ### Stable CI development signing
 
-Set the repository Actions secret **`MICDROP_DEBUG_KEYSTORE_BASE64`** once.
-CI restores that private development keystore on the `ubuntu-24.04` runner, uses
-it for the `.dev` debug APK, and checks the APK's certificate against the
+Set the **`MICDROP_DEBUG_KEYSTORE_BASE64`** secret in the `main`-only
+`release-signing` GitHub Environment once. CI restores that private development
+keystore only on non-`pull_request` `refs/heads/main` runs on `ubuntu-24.04`,
+uses it for the `.dev` debug APK, and checks the APK's certificate against the
 keystore before publishing `app-debug.apk`. Google Play release AAB signing
-(`MICDROP_ANDROID_UPLOAD_*`) and gated Play Console uploads (`publish-play`) are
-configured separately in `.github/workflows/build.yml`; see
-[STORE_PUBLISHING.md](STORE_PUBLISHING.md).
+(`MICDROP_ANDROID_UPLOAD_*` in `release-signing`) and reviewer-gated Play
+Console uploads (`publish-play` in `store-publish`) are configured separately in
+`.github/workflows/build.yml`; see [STORE_PUBLISHING.md](STORE_PUBLISHING.md).
 
 On pushes to `main` and manual runs with `upload_artifacts` enabled (the default),
 CI uploads `android-apk` directly as `app-debug.apk` (with no outer ZIP wrapper)
@@ -404,20 +405,22 @@ if (!(Test-Path $micdropKeystore)) {
 [Convert]::ToBase64String([IO.File]::ReadAllBytes($micdropKeystore)) | Set-Clipboard
 ```
 
-In [repository Actions secrets](https://github.com/maskarauder/MicDrop/settings/secrets/actions),
-choose **New repository secret**, name it `MICDROP_DEBUG_KEYSTORE_BASE64`, and paste
+In the `release-signing` environment under
+[repository Environments](https://github.com/maskarauder/MicDrop/settings/environments),
+choose **Add environment secret**, name it `MICDROP_DEBUG_KEYSTORE_BASE64`, and paste
 the clipboard value. Keep a private backup of the keystore; reuse the same file
 for future builds. The conventional `android` passwords and `androiddebugkey`
 alias are development settings; the keystore itself must stay private. Its
 contents are not committed, logged, cached or included in an artifact. Base64
 is an encoding for the secret store, not encryption by itself.
 
-Rerun the Android job after adding the secret. Without the secret (including on
-fork pull requests, which run without access to repository secrets), CI still
-builds, tests and verifies APK signing using a disposable fixture key, and skips
-publishing an installable APK or retained release bundle. A configured but invalid
-keystore fails instead of falling back to another signer. CI removes runner signing
-files after the job; only the public certificate fingerprint is printed.
+Rerun the Android job on `main` after adding the secret. Without the secret
+(including on all pull requests and non-`main` branches, which do not receive
+`release-signing` secrets), CI still builds, tests and verifies APK signing
+using a disposable fixture key, and skips publishing an installable APK or
+retained release bundle. A configured but invalid keystore fails instead of
+falling back to another signer. CI removes runner signing files after the job;
+only the public certificate fingerprint is printed.
 
 If you replace an older development keystore on a device that already has MicDrop
 installed, `adb install -r` cannot migrate across different signing certificates:
@@ -545,10 +548,12 @@ the numeric `MAJOR.MINOR.PATCH` as `CFBundleShortVersionString`, the Android ver
 `upload_artifacts` enabled (the default), CI uploads `ios-ipa` directly as `MicDrop.ipa` for 14 days
 and writes **Download MicDrop.ipa** and the SHA-256 to the job summary; `main` builds also upload
 `ios-ipa-retained` for 14 days for [draft release assembly](RELEASING.md). Keep your downloaded copy
-for 7-day re-signing. On non-PR runs when the Apple distribution secrets are configured, the workflow
-also builds and signs an App Store Connect archive (`Apple Distribution` + explicit provisioning
-profile for `com.maskarauder.micdrop`), uploads `ios-signed-ipa` (`MicDrop-signed.ipa`), and
-submits the IPA to **TestFlight** when `upload_testflight: true` is selected on `workflow_dispatch`.
+for 7-day re-signing. On non-PR `refs/heads/main` runs when the Apple distribution secrets are
+configured in `release-signing`, the workflow also builds and signs an App Store
+Connect archive (`Apple Distribution` + explicit provisioning profile for
+`com.maskarauder.micdrop`), uploads `ios-signed-ipa` (`MicDrop-signed.ipa`), and
+submits the IPA to **TestFlight** through the `store-publish`-gated
+`publish-testflight` job when `upload_testflight: true` is dispatched from `main`.
 
 A failed build lists the unique compiler errors at the end of the **Build unsigned iPhone app**
 step, annotates the first ones on the affected files, and uploads the quiet `xcodebuild` log as
@@ -689,19 +694,20 @@ isolated Python virtual environment. Windows, Linux (`linux-x64-host`:
 `MicDrop-macos-arm64-host.tar.gz` and `macos-arm64-app`: `MicDrop-macos-arm64-app.zip`)
 jobs also package, extract, and smoke-test the Go host with its native WebRTC shared
 library (`doctor`, `rtc-check`, and `tone`) without requiring a physical audio endpoint;
-non-PR runs with configured cloud-signing secrets Authenticode-sign and timestamp the
-Windows payload/installer and Developer ID sign + Apple-notarize the macOS packages.
+non-PR `refs/heads/main` runs with configured `release-signing` secrets Authenticode-sign
+and timestamp the Windows payload/installer and Developer ID sign + Apple-notarize the
+macOS packages.
 
 On pushes to `main` and manual workflow runs (`upload_artifacts` defaults to `true`),
 CI uploads build outputs and verification reports to GitHub Actions for 14 days
 (30 days for `windows-defender-scan`), and uploads diagnostic/test reports on failure.
-When the stable Android development signer is configured, `android-apk` uses
+When the stable Android development signer is configured on `main`, `android-apk` uses
 `upload-artifact` single-file mode (`archive: false`) so its download URL appears
 directly in the job summary; when the Google Play upload signing secrets
-(`MICDROP_ANDROID_UPLOAD_*`) are configured on non-PR runs, CI also signs,
+(`MICDROP_ANDROID_UPLOAD_*`) are configured on non-PR `refs/heads/main` runs, CI also signs,
 verifies, and uploads `app-release.aab` as `android-play-aab` (and runs the
-gated `publish-play` job when `workflow_dispatch` selects a `play_track` other
-than `none`). Main-branch builds also upload 14-day `*-retained`
+`store-publish`-gated `publish-play` job when `workflow_dispatch` on `main` selects a
+`play_track` other than `none`). Main-branch builds also upload 14-day `*-retained`
 release bundles (`windows-x64-harness-retained`, `windows-x64-installer-retained`,
 `linux-x64-host-retained`, `macos-arm64-host-retained`, `macos-arm64-app-retained`,
 `android-apk-retained`, and `ios-ipa-retained`) containing `manifest.json` and
@@ -724,9 +730,9 @@ The **iPhone portable Swift contracts** job builds and tests `MicDropKit` on `ub
 in the digest-pinned Swift image, and the **iPhone Swift formatting** job checks Swift
 formatting. The path-filtered **iPhone app** workflow runs on GitHub-hosted `xcode-27`
 runners, publishes the unarchived `MicDrop.ipa` after the pin, bundle, Mach-O and
-unsigned checks, and on non-PR runs with Apple distribution secrets also builds and
-verifies `MicDrop-signed.ipa` (`ios-signed-ipa`, with optional
-`upload_testflight: true` submission).
+unsigned checks, and on non-PR `refs/heads/main` runs with Apple distribution secrets
+in `release-signing` also builds and verifies `MicDrop-signed.ipa` (`ios-signed-ipa`,
+with optional `store-publish`-gated `upload_testflight: true` submission from `main`).
 Device behavior (background audio, routes, Secure Enclave, Local Network, and
 App Store / TestFlight / Sideloadly / iloader installation) remains manual.
 
