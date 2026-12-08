@@ -320,7 +320,7 @@ public struct PhoneControlAck: Sendable, Equatable {
 public final class PhoneControlSession {
     public static let limitText = "Settings update limit reached. Stop and Connect to make more changes."
     public static let unsupportedText = "Unsupported settings command."
-    public static let disabledText = "Allow Windows settings changes on the phone first."
+    public static let disabledText = "Enable ‘Allow computer to change phone settings’ on the phone first."
     public static let staleText = "Phone settings changed. Reload and try again."
     public static let invalidChangesText = "Invalid settings changes."
     public static let invalidValueText = "A setting is unavailable or its value is invalid."

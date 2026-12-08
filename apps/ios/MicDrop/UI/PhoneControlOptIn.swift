@@ -4,7 +4,7 @@
 import Foundation
 import Observation
 
-/// "Allow Windows to change phone settings" in **Advanced**. Off by default and saved at once in
+/// "Allow computer to change phone settings" in **Advanced**. Off by default and saved at once in
 /// `PhoneControlPreferenceStore` (`PhoneControlOptInStoring`), not by the Connection settings sheet; changeable at
 /// any time, also during a session. The session's settings adapter reads the store for every heartbeat snapshot and
 /// again before applying a Windows command (`PhoneControlAdapter`). Turning it off therefore reaches Windows on the

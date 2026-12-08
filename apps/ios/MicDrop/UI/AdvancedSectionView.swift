@@ -20,7 +20,7 @@ struct AdvancedSectionView: View {
         VStack(alignment: .leading, spacing: 10) {
             // 1. Help (`advanced_help`).
             HelpText(Strings.advancedHelp)
-            // 2-3. "Allow Windows to change phone settings" and its help (`MainActivity.kt:463-468`, `:501-502`).
+            // 2-3. "Allow computer to change phone settings" and its help (`MainActivity.kt:463-468`, `:501-502`).
             // Saved at once and never disabled, so it can be turned off during a session. A new identity per save
             // attempt redraws the switch from the saved value even when a repeated failed save changed nothing
             // observable.

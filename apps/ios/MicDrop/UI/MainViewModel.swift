@@ -40,7 +40,7 @@ final class MainViewModel {
     private(set) var invitationFocusRequest: UInt64 = 0
 
     let toasts: ToastCenter
-    /// **Advanced > Allow Windows to change phone settings** (phone settings exchange v1, D046): saved at once and
+    /// **Advanced > Allow computer to change phone settings** (phone settings exchange v1, D046): saved at once and
     /// changeable at any time, also during a session (`MainActivity.kt:463-468`).
     let phoneControlOptIn: PhoneControlOptIn
 

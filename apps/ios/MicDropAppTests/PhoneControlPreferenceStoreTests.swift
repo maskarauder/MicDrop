@@ -4,7 +4,7 @@ import XCTest
 
 @testable import MicDrop
 
-/// `phone-control.json`: the phone-local "Allow Windows to change phone settings" opt-in (D046).
+/// `phone-control.json`: the phone-local "Allow computer to change phone settings" opt-in (D046).
 final class PhoneControlPreferenceStoreTests: XCTestCase {
     private func temporaryDirectory() throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
