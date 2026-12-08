@@ -35,32 +35,43 @@ version. Android and iPhone display their version and source revision in
 reports.
 
 GitHub release drafts retain `com.maskarauder.micdrop.dev` on Android with the
-existing stable Android development signing secret so existing sideloaded
-development APK installations update in place without losing pairings or
-settings (while `Build and audio contracts` separately builds, 16 KB-verifies,
-and signs the production Google Play `app-release.aab` for
-`com.maskarauder.micdrop` via `MICDROP_ANDROID_UPLOAD_*` secrets and optionally
-uploads it via `workflow_dispatch` `play_track` / `play_release_status`; see
-[STORE_PUBLISHING.md](STORE_PUBLISHING.md)). Linux x64 packages remain
-unsigned. On `main` and `workflow_dispatch` runs with Azure Artifact Signing
-secrets configured, Windows x64 packages (`MicDrop.exe`, `micdrop_rtc.dll`,
+existing stable Android development signing secret (`MICDROP_DEBUG_KEYSTORE_BASE64`)
+so existing sideloaded development APK installations update in place without
+losing pairings or settings (while `Build and audio contracts` separately
+builds, 16 KB-verifies, and signs the production Google Play `app-release.aab`
+for `com.maskarauder.micdrop` via `MICDROP_ANDROID_UPLOAD_*` secrets and
+optionally uploads it via a `main`-only `workflow_dispatch` `play_track` /
+`play_release_status` gated by the `store-publish` GitHub Environment; see
+[STORE_PUBLISHING.md](STORE_PUBLISHING.md)). All signing secrets are restricted
+to non-`pull_request` runs on `refs/heads/main` via the `main`-only
+`release-signing` GitHub Environment; pull requests and non-`main` branches
+receive no signing secrets (including `MICDROP_DEBUG_KEYSTORE_BASE64`). Linux
+x64 packages remain unsigned. On non-PR `main` builds (`push` to `main` or
+`workflow_dispatch` on `main`) with Azure Artifact Signing secrets configured in
+`release-signing`, Windows x64 packages (`MicDrop.exe`, `micdrop_rtc.dll`,
 `MicDrop-maintenance.exe`, `unins000.exe`, and
 `MicDrop-<version>-windows-x64-setup.exe`) are Authenticode-signed and RFC 3161
 timestamped via `tools/windows_signing.py` (see [WINDOWS_SECURITY.md](WINDOWS_SECURITY.md)),
-while pull-request builds fall back to unsigned packages without exposing
-secrets. Likewise, when Apple signing secrets are configured, macOS arm64
-packages (`com.maskarauder.micdrop.mac`)
-are signed with `Developer ID Application` + Hardened Runtime and notarized with
-Apple (`MicDrop.app` includes a stapled notarization ticket), while pull-request
-builds fall back to ad-hoc signing without exposing secrets. On iPhone, the app
-uses the production bundle ID `com.maskarauder.micdrop`: GitHub Releases
-optionally include the unsigned sideload `.ipa` (`MicDrop-<version>-ios-arm64-unsigned.ipa`),
-while `ios.yml` also archives and verifies an `Apple Distribution` signed `.ipa`
-(`MicDrop-signed.ipa`, artifact `ios-signed-ipa`) and uploads it to App Store
-Connect / TestFlight when manually dispatched with `upload_testflight: true`. No
+while pull-request and non-`main` builds fall back to unsigned packages without
+exposing secrets. Likewise, on non-PR `main` builds with Apple signing secrets
+configured in `release-signing`, macOS arm64 packages
+(`com.maskarauder.micdrop.mac`) are signed with `Developer ID Application` +
+Hardened Runtime and notarized with Apple (`MicDrop.app` includes a stapled
+notarization ticket), while pull-request and non-`main` builds fall back to
+ad-hoc signing without exposing secrets. On iPhone, the app uses the production
+bundle ID `com.maskarauder.micdrop`: GitHub Releases optionally include the
+unsigned sideload `.ipa` (`MicDrop-<version>-ios-arm64-unsigned.ipa`), while
+`ios.yml` also archives and verifies an `Apple Distribution` signed `.ipa`
+(`MicDrop-signed.ipa`, artifact `ios-signed-ipa`) on non-PR `main` runs and
+submits it to App Store Connect / TestFlight through the `store-publish`-gated
+`publish-testflight` job when manually dispatched **from `main`** with
+`upload_testflight: true`. Both Google Play and TestFlight publishing dispatches
+must run from `main` (non-`main` publishing dispatches fail early before signing)
+and require manual reviewer approval in the `store-publish` environment. No
 signing secret is needed inside `draft-release.yml` itself, and private signing
 keys are never retained as artifacts. The Android build retains its installable
-dev APK only when `MICDROP_DEBUG_KEYSTORE_BASE64` is configured and verified.
+dev APK only on `main` when `MICDROP_DEBUG_KEYSTORE_BASE64` is configured and
+verified.
 
 ## Assemble a draft
 
@@ -251,7 +262,9 @@ gh run list --repo $MicDropRepo --workflow build.yml --branch main --limit 5
 
 Optionally dispatch `ios.yml` on `main` if it did not already run for that commit
 (add `-f upload_testflight=true` when submitting a new version/build number to
-App Store Connect / TestFlight):
+App Store Connect / TestFlight; store-publishing dispatches for both `play_track`
+and `upload_testflight=true` must use `--ref main` and pause for manual approval
+in the `store-publish` GitHub Environment):
 
 ```powershell
 gh workflow run ios.yml --repo $MicDropRepo --ref main

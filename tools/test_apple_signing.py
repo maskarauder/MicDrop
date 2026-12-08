@@ -755,6 +755,77 @@ class AppleSigningTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, err_pattern):
                     signing.prepare_ios(BUNDLE_ID)
 
+    def test_upload_testflight_standalone_stages_key_and_cleans_up(self):
+        calls = []
+        staged_key_paths = []
+        ipa_file = self.base / "MicDrop-signed.ipa"
+        ipa_file.write_bytes(b"signed-ipa-standalone")
+
+        def fake_run(args, **kwargs):
+            cmd = [str(a) for a in args]
+            calls.append(cmd)
+            keys_dir = Path(kwargs["env"]["API_PRIVATE_KEYS_DIR"])
+            key_file = keys_dir / f"AuthKey_{API_KEY_ID}.p8"
+            self.assertTrue(key_file.is_file())
+            staged_key_paths.append(key_file)
+            return subprocess.CompletedProcess(args, 0, stdout='{"tool-version":"26.0"}', stderr="")
+
+        env = self.base_env(
+            APPLE_API_PRIVATE_KEY_BASE64=FAKE_P8_B64,
+            APPLE_API_KEY_ID=API_KEY_ID,
+            APPLE_API_ISSUER_ID=API_ISSUER_ID,
+        )
+        with patch.dict(os.environ, env, clear=True), patch("subprocess.run", side_effect=fake_run):
+            signing.upload_testflight(ipa_file)
+
+        self.assertEqual([cmd[2] for cmd in calls], ["--validate-app", "--upload-app"])
+        self.assertEqual(len(staged_key_paths), 2)
+        self.assertEqual(staged_key_paths[0], staged_key_paths[1])
+        self.assertFalse(staged_key_paths[0].exists())
+        self.assertEqual(list(self.runner_temp.iterdir()), [])
+
+    def test_upload_testflight_standalone_cleans_up_and_redacts_on_failure(self):
+        ipa_file = self.base / "MicDrop-signed.ipa"
+        ipa_file.write_bytes(b"signed-ipa-failure")
+        key_text = base64.b64decode(FAKE_P8_B64).decode("utf-8").strip()
+
+        def fake_run(args, **kwargs):
+            return subprocess.CompletedProcess(
+                args,
+                1,
+                stdout="",
+                stderr=f"altool error leaking {key_text} and {FAKE_P8_B64}",
+            )
+
+        env = self.base_env(
+            APPLE_API_PRIVATE_KEY_BASE64=FAKE_P8_B64,
+            APPLE_API_KEY_ID=API_KEY_ID,
+            APPLE_API_ISSUER_ID=API_ISSUER_ID,
+        )
+        with patch.dict(os.environ, env, clear=True), patch("subprocess.run", side_effect=fake_run):
+            with self.assertRaises(RuntimeError) as ctx:
+                signing.upload_testflight(ipa_file)
+
+        err = str(ctx.exception)
+        self.assertIn("[REDACTED]", err)
+        self.assertNotIn(key_text, err)
+        self.assertNotIn(FAKE_P8_B64, err)
+        self.assertEqual(list(self.runner_temp.iterdir()), [])
+
+    def test_upload_testflight_standalone_requires_complete_api_secrets(self):
+        ipa_file = self.base / "MicDrop-signed.ipa"
+        ipa_file.write_bytes(b"signed-ipa-missing-secrets")
+
+        with patch.dict(os.environ, self.base_env(), clear=True):
+            with self.assertRaisesRegex(ValueError, "APPLE_API_PRIVATE_KEY_BASE64"):
+                signing.upload_testflight(ipa_file)
+        self.assertEqual(list(self.runner_temp.iterdir()), [])
+
+        with patch.dict(os.environ, self.base_env(APPLE_API_KEY_ID=API_KEY_ID), clear=True):
+            with self.assertRaisesRegex(ValueError, "Incomplete App Store Connect API configuration"):
+                signing.upload_testflight(ipa_file)
+        self.assertEqual(list(self.runner_temp.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()
