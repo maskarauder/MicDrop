@@ -50,7 +50,7 @@ final class PhoneControlTests: XCTestCase {
         let disabled = PhoneControlSession().receive(
             update, current: { Self.snapshot(enabled: false) }, apply: count)
         XCTAssertEqual(disabled?.status, .rejected)
-        XCTAssertEqual(disabled?.message, "Allow Windows settings changes on the phone first.")
+        XCTAssertEqual(disabled?.message, "Enable ‘Allow computer to change phone settings’ on the phone first.")
         let stale = PhoneControlSession().receive(update, current: { Self.snapshot(value: false) }, apply: count)
         XCTAssertEqual(stale?.status, .rejected)
         XCTAssertEqual(stale?.message, "Phone settings changed. Reload and try again.")

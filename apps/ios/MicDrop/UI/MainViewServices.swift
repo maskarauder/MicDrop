@@ -167,7 +167,7 @@ protocol AudioSettingsStore: AnyObject {
     var selectionGeneration: UInt64 { get }
 }
 
-/// `PhoneControlPreferenceStore`: "Allow Windows to change phone settings" (phone settings exchange v1), read by
+/// `PhoneControlPreferenceStore`: "Allow computer to change phone settings" (phone settings exchange v1), read by
 /// the session settings adapter too. Any thread.
 protocol PhoneControlOptInStoring: AnyObject {
     func allowWindows() -> Bool
@@ -312,7 +312,7 @@ struct MainViewDependencies {
     /// Registers the main screen's audio-event handler with the event monitor; the returned token keeps the
     /// registration alive.
     var subscribeAudioEvents: (@escaping @MainActor (MainViewAudioEvent) -> Void) -> ObservationToken
-    /// "Allow Windows to change phone settings" (phone settings exchange v1, `PhoneControlOptIn`); production
+    /// "Allow computer to change phone settings" (phone settings exchange v1, `PhoneControlOptIn`); production
     /// `PhoneControlPreferenceStore.shared`, which the session settings adapter reads too.
     var phoneControlOptIn: any PhoneControlOptInStoring
 

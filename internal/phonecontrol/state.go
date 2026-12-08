@@ -31,7 +31,7 @@ func (s *State) Receive(snapshot *Snapshot, now time.Time) {
 		s.message = snapshot.Ack.Message
 	} else if s.pending != nil && !snapshot.Enabled {
 		s.pending = nil
-		s.message = "Windows control was disabled on the phone."
+		s.message = "‘Allow computer to change phone settings’ was disabled on the phone."
 	}
 }
 
