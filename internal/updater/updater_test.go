@@ -167,6 +167,10 @@ func TestValidateFetchURLAndRedirectAllowlist(t *testing.T) {
 	for _, bad := range []string{
 		"http://github.com/maskarauder/MicDrop/releases/latest/download/release-manifest.json",
 		"https://evil.example.com/release-manifest.json",
+		"https://github.com:8443/maskarauder/MicDrop/releases/latest/download/release-manifest.json",
+		"https://attacker@github.com/maskarauder/MicDrop/releases/latest/download/release-manifest.json",
+		"https://github.com/other/repo/releases/latest/download/release-manifest.json",
+		"https://github.com/maskarauder/MicDrop/releases/../other/evil.json",
 		"file:///etc/passwd",
 	} {
 		if err := c.validateFetchURL(bad); err == nil {
@@ -183,5 +187,26 @@ func TestValidateFetchURLAndRedirectAllowlist(t *testing.T) {
 	c.allowLocalHTTP = true
 	if _, err := c.Check(context.Background(), true); err == nil {
 		t.Fatal("expected redirect to untrusted host to fail")
+	}
+}
+
+func TestValidateReleaseURLHardening(t *testing.T) {
+	if err := ValidateReleaseURL("https://github.com/maskarauder/MicDrop/releases/tag/v0.2.0"); err != nil {
+		t.Fatalf("expected valid release URL to pass: %v", err)
+	}
+	for _, bad := range []string{
+		"http://github.com/maskarauder/MicDrop/releases/tag/v0.2.0",
+		"https://user@github.com/maskarauder/MicDrop/releases/tag/v0.2.0",
+		"https://github.com:443/maskarauder/MicDrop/releases/tag/v0.2.0",
+		"https://github.com/maskarauder/MicDrop/releases/tag/v0.2.0?q=1",
+		"https://github.com/maskarauder/MicDrop/releases/tag/v0.2.0#frag",
+		"https://github.com/maskarauder/MicDrop/releases/tag/v0.2.0-beta.1",
+		"https://github.com/maskarauder/MicDrop/releases/../../../evil/repo",
+		"https://github.com/maskarauder/MicDrop/releases/tag/v0.2.0%2f..%2fevil",
+		"https://github.com/other/repo/releases/tag/v0.2.0",
+	} {
+		if err := ValidateReleaseURL(bad); err == nil {
+			t.Fatalf("expected ValidateReleaseURL(%q) to fail", bad)
+		}
 	}
 }

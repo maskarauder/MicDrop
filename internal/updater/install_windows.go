@@ -68,12 +68,15 @@ func CanInstall() bool {
 }
 
 // CanInstallExecutable inspects exePath for Inno Setup installation markers
-// (unins000.exe and payload-manifest.json) and a valid Authenticode signature.
+// (unins000.exe and payload-manifest.json) and a locally verified Authenticode
+// signature. Offline verification avoids unsolicited CRL/OCSP network requests
+// on startup (including when automatic update checks are disabled); full online
+// revocation verification runs before executing any downloaded installer.
 func CanInstallExecutable(exePath string) bool {
 	if !hasInstallMarkers(exePath) {
 		return false
 	}
-	subject, err := verifyAuthenticode(exePath)
+	subject, err := verifyAuthenticode(exePath, false)
 	return err == nil && len(subject) > 0
 }
 
@@ -101,10 +104,11 @@ func hasCodeSigningEKU(cert *x509.Certificate) bool {
 	return false
 }
 
-// verifyAuthenticode validates path's Windows Authenticode signature chain and
-// revocation status via WinVerifyTrustEx and returns the verified leaf code-signing
-// certificate's DER-encoded Subject Distinguished Name.
-func verifyAuthenticode(path string) ([]byte, error) {
+// verifyAuthenticode validates path's Windows Authenticode signature chain via
+// WinVerifyTrustEx and returns the verified leaf code-signing certificate's
+// DER-encoded Subject Distinguished Name. When checkRevocation is true, whole-chain
+// online revocation checks are enforced; when false, verification stays offline.
+func verifyAuthenticode(path string, checkRevocation bool) ([]byte, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -118,14 +122,20 @@ func verifyAuthenticode(path string) ([]byte, error) {
 		FilePath: pathPtr,
 	}
 	actionID := winTrustActionGenericVerifyV2
+	revocationChecks := uint32(windows.WTD_REVOKE_NONE)
+	provFlags := uint32(windows.WTD_CACHE_ONLY_URL_RETRIEVAL)
+	if checkRevocation {
+		revocationChecks = windows.WTD_REVOKE_WHOLECHAIN
+		provFlags = windows.WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT
+	}
 	data := windows.WinTrustData{
 		Size:                            uint32(unsafe.Sizeof(windows.WinTrustData{})),
 		UIChoice:                        windows.WTD_UI_NONE,
-		RevocationChecks:                windows.WTD_REVOKE_WHOLECHAIN,
+		RevocationChecks:                revocationChecks,
 		UnionChoice:                     windows.WTD_CHOICE_FILE,
 		FileOrCatalogOrBlobOrSgnrOrCert: unsafe.Pointer(&fileInfo),
 		StateAction:                     windows.WTD_STATEACTION_VERIFY,
-		ProvFlags:                       windows.WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT,
+		ProvFlags:                       provFlags,
 	}
 	verifyErr := windows.WinVerifyTrustEx(windows.InvalidHWND, &actionID, &data)
 	defer func() {
@@ -162,7 +172,7 @@ func verifyAuthenticode(path string) ([]byte, error) {
 	}
 	var certCtx rawCertContext
 	rtlMoveMemory.Call(uintptr(unsafe.Pointer(&certCtx)), provCert.certPtr, unsafe.Sizeof(certCtx))
-	if certCtx.encodedCert == 0 || certCtx.length == 0 || certCtx.length > 64*1024 {
+	if certCtx.encodingType&1 == 0 || certCtx.encodedCert == 0 || certCtx.length == 0 || certCtx.length > 64*1024 {
 		return nil, errors.New("Authenticode leaf certificate bytes are invalid")
 	}
 	der := make([]byte, certCtx.length)
@@ -178,6 +188,45 @@ func verifyAuthenticode(path string) ([]byte, error) {
 	return append([]byte(nil), cert.RawSubject...), nil
 }
 
+func isReparsePoint(path string) (bool, error) {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return false, err
+	}
+	attrs, err := windows.GetFileAttributes(p)
+	if err != nil {
+		return false, err
+	}
+	return attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0, nil
+}
+
+// lockFileReadOnly opens path with FILE_SHARE_READ only so no concurrent writer
+// or deleter can swap the verified installer binary between signature check and
+// CreateProcessW.
+func lockFileReadOnly(path string) (windows.Handle, error) {
+	reparse, err := isReparsePoint(path)
+	if err != nil || reparse {
+		return windows.InvalidHandle, errors.New("installer path is unavailable or uses a reparse point")
+	}
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return windows.InvalidHandle, err
+	}
+	h, err := windows.CreateFile(
+		p,
+		windows.GENERIC_READ,
+		windows.FILE_SHARE_READ,
+		nil,
+		windows.OPEN_EXISTING,
+		windows.FILE_ATTRIBUTE_NORMAL,
+		0,
+	)
+	if err != nil {
+		return windows.InvalidHandle, err
+	}
+	return h, nil
+}
+
 // DownloadAndVerifyInstaller downloads rel's Windows setup executable into a
 // private updates folder under StateDir and verifies its exact byte length and
 // SHA-256 digest against rel.
@@ -185,7 +234,7 @@ func (c *Client) DownloadAndVerifyInstaller(ctx context.Context, rel Release, pr
 	if !IsStableVersion(rel.Version) {
 		return "", errors.New("refusing to download a non-stable release")
 	}
-	if !assetNameRe.MatchString(rel.AssetName) || !strings.HasSuffix(rel.AssetName, "-windows-x64-setup.exe") {
+	if !assetNameRe.MatchString(rel.AssetName) || strings.Contains(rel.AssetName, "..") || filepath.Base(rel.AssetName) != rel.AssetName || !strings.HasSuffix(rel.AssetName, "-windows-x64-setup.exe") {
 		return "", errors.New("unexpected Windows installer asset name")
 	}
 	if rel.AssetURL == "" || rel.AssetBytes <= 0 || rel.AssetBytes > MaxAssetBytes || !sha256Pattern.MatchString(rel.AssetSHA256) {
@@ -201,6 +250,9 @@ func (c *Client) DownloadAndVerifyInstaller(ctx context.Context, rel Release, pr
 	updatesDir := filepath.Join(c.StateDir, "updates")
 	if err := os.MkdirAll(updatesDir, 0700); err != nil {
 		return "", errors.New("could not prepare update folder")
+	}
+	if reparse, err := isReparsePoint(updatesDir); err != nil || reparse {
+		return "", errors.New("update staging folder is invalid or uses a reparse point")
 	}
 	cleanupStaleUpdates(updatesDir)
 
@@ -264,7 +316,7 @@ func (c *Client) DownloadAndInstall(ctx context.Context, rel Release, progress f
 	if err != nil || !hasInstallMarkers(exePath) {
 		return errors.New("in-app update installation is available only for installed Windows copies")
 	}
-	expectedSubject, err := verifyAuthenticode(exePath)
+	expectedSubject, err := verifyAuthenticode(exePath, true)
 	if err != nil || len(expectedSubject) == 0 {
 		return errors.New("in-app update installation requires a signed MicDrop installation")
 	}
@@ -276,12 +328,28 @@ func (c *Client) DownloadAndInstall(ctx context.Context, rel Release, progress f
 	if progress != nil {
 		progress("Verifying installer signature…")
 	}
-	installerSubject, err := verifyAuthenticode(installerPath)
+	lockHandle, err := lockFileReadOnly(installerPath)
 	if err != nil {
+		_ = os.Remove(installerPath)
+		return errors.New("could not lock downloaded installer for verification")
+	}
+	locked := true
+	releaseLock := func() {
+		if locked {
+			locked = false
+			_ = windows.CloseHandle(lockHandle)
+		}
+	}
+	defer releaseLock()
+
+	installerSubject, err := verifyAuthenticode(installerPath, true)
+	if err != nil {
+		releaseLock()
 		_ = os.Remove(installerPath)
 		return errors.New("downloaded installer failed Windows Authenticode verification")
 	}
 	if !bytes.Equal(installerSubject, expectedSubject) {
+		releaseLock()
 		_ = os.Remove(installerPath)
 		return errors.New("downloaded installer publisher does not match this MicDrop installation")
 	}
@@ -292,6 +360,9 @@ func (c *Client) DownloadAndInstall(ctx context.Context, rel Release, progress f
 	cmd := exec.Command(installerPath)
 	if err := cmd.Start(); err != nil {
 		return errors.New("could not start the downloaded MicDrop installer")
+	}
+	if cmd.Process != nil {
+		_ = cmd.Process.Release()
 	}
 	return nil
 }

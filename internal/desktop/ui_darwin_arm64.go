@@ -282,6 +282,7 @@ func runWindow(backend Backend, directory string, background bool, headlessTest 
 		return errors.New(C.GoString(&errBuf[0]))
 	}
 	defer func() {
+		u.updates.SetWake(nil)
 		u.updates.Close()
 		C.md_app_cleanup()
 	}()

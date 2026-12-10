@@ -268,6 +268,7 @@ func runWindow(backend Backend, directory string, background bool, headlessTest 
 	}
 	detachWindow := sync.OnceFunc(func() {
 		u.destroyed = true
+		u.updates.SetWake(nil)
 		u.updates.Close()
 		if activeWindow == u {
 			activeWindow = nil

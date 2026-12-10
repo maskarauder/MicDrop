@@ -10,8 +10,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestCanInstallExecutableRejectsPortableAndUnsigned(t *testing.T) {
@@ -89,5 +93,54 @@ func TestDownloadAndVerifyInstallerEnforcesSizeAndSHA256(t *testing.T) {
 	entries, _ = os.ReadDir(filepath.Join(stateDir, "updates"))
 	if len(entries) != 0 {
 		t.Fatalf("expected updates dir to be cleaned on size failure, got %d files", len(entries))
+	}
+}
+
+func TestWindowsUpdaterStructLayouts(t *testing.T) {
+	if unsafe.Sizeof(cryptProviderCert{}) != 16 || unsafe.Sizeof(rawCertContext{}) != 24 {
+		t.Fatalf("unexpected Win64 Authenticode struct layouts: provCert=%d certCtx=%d",
+			unsafe.Sizeof(cryptProviderCert{}), unsafe.Sizeof(rawCertContext{}))
+	}
+}
+
+func TestLockFileReadOnlyBlocksWritesAllowsReadAndExec(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "sample.bin")
+	if err := os.WriteFile(target, []byte("immutable-payload"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := lockFileReadOnly(target)
+	if err != nil {
+		t.Fatalf("lockFileReadOnly failed: %v", err)
+	}
+	// Concurrent write and delete must fail while locked read-only.
+	if f, err := os.OpenFile(target, os.O_WRONLY, 0); err == nil {
+		_ = f.Close()
+		_ = windows.CloseHandle(h)
+		t.Fatal("lockFileReadOnly permitted concurrent write open")
+	}
+	if err := os.Remove(target); err == nil {
+		_ = windows.CloseHandle(h)
+		t.Fatal("lockFileReadOnly permitted concurrent delete")
+	}
+	if raw, err := os.ReadFile(target); err != nil || string(raw) != "immutable-payload" {
+		_ = windows.CloseHandle(h)
+		t.Fatalf("lockFileReadOnly blocked concurrent read: %q err=%v", string(raw), err)
+	}
+	_ = windows.CloseHandle(h)
+
+	// Verify lockFileReadOnly still permits CreateProcessW on a signed Windows executable.
+	sysDir, err := windows.GetSystemDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmdExe := filepath.Join(sysDir, "cmd.exe")
+	cmdHandle, err := lockFileReadOnly(cmdExe)
+	if err != nil {
+		t.Fatalf("lockFileReadOnly(cmd.exe) failed: %v", err)
+	}
+	defer windows.CloseHandle(cmdHandle)
+	if err := exec.Command(cmdExe, "/c", "exit", "0").Run(); err != nil {
+		t.Fatalf("CreateProcessW failed while read-only lock held: %v", err)
 	}
 }

@@ -41,9 +41,10 @@ const (
 )
 
 var (
-	versionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)\.([1-9][0-9]*))?$`)
-	sha256Pattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	assetNameRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	versionPattern   = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)\.([1-9][0-9]*))?$`)
+	releaseTagPathRe = regexp.MustCompile(`^/maskarauder/MicDrop/releases/tag/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+	sha256Pattern    = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	assetNameRe      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 	allowedHosts = map[string]bool{
 		"github.com":                            true,
@@ -252,13 +253,20 @@ func ParseManifest(r io.Reader) (Manifest, error) {
 	return m, nil
 }
 
-// ValidateReleaseURL ensures a browser-openable release URL belongs to the official repo.
+// ValidateReleaseURL ensures a browser-openable release URL is a canonical
+// stable tag page on the official repository.
 func ValidateReleaseURL(raw string) error {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || !strings.EqualFold(u.Host, "github.com") {
+	if err != nil || u.Scheme != "https" || u.Opaque != "" || u.User != nil || u.Port() != "" {
 		return errors.New("update URL is outside github.com")
 	}
-	if !strings.HasPrefix(u.Path, "/maskarauder/MicDrop/releases/") {
+	if !strings.EqualFold(u.Host, "github.com") {
+		return errors.New("update URL is outside github.com")
+	}
+	if u.RawQuery != "" || u.Fragment != "" || u.EscapedPath() != u.Path {
+		return errors.New("update URL contains unexpected query or path encoding")
+	}
+	if !releaseTagPathRe.MatchString(u.Path) {
 		return errors.New("update URL is outside the MicDrop releases path")
 	}
 	return nil
@@ -266,7 +274,7 @@ func ValidateReleaseURL(raw string) error {
 
 func (c *Client) validateFetchURL(raw string) error {
 	u, err := url.Parse(raw)
-	if err != nil {
+	if err != nil || u.Opaque != "" || u.User != nil {
 		return errors.New("invalid update URL")
 	}
 	if c.allowLocalHTTP && (u.Scheme == "http" || u.Scheme == "https") {
@@ -278,9 +286,17 @@ func (c *Client) validateFetchURL(raw string) error {
 	if u.Scheme != "https" {
 		return errors.New("update requests require HTTPS")
 	}
+	if u.Port() != "" {
+		return errors.New("update requests must use the default HTTPS port")
+	}
 	host := strings.ToLower(u.Hostname())
 	if !allowedHosts[host] {
 		return fmt.Errorf("update host %q is not allowed", host)
+	}
+	if host == "github.com" {
+		if strings.Contains(u.Path, "..") || !strings.HasPrefix(u.Path, "/maskarauder/MicDrop/releases/") {
+			return errors.New("update request path is outside MicDrop releases")
+		}
 	}
 	return nil
 }
@@ -321,8 +337,18 @@ func (c *Client) shouldAutoCheck(now time.Time) bool {
 	if c.StateDir == "" {
 		return true
 	}
-	raw, err := os.ReadFile(filepath.Join(c.StateDir, stateFileName))
+	path := filepath.Join(c.StateDir, stateFileName)
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
+		return true
+	}
+	file, err := os.Open(path)
 	if err != nil {
+		return true
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, 4097))
+	_ = file.Close()
+	if err != nil || len(raw) > 4096 {
 		return true
 	}
 	var st checkState
@@ -349,7 +375,15 @@ func (c *Client) recordCheck(now time.Time) {
 	}
 	path := filepath.Join(c.StateDir, stateFileName)
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
+	_ = os.Remove(tmp)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return
+	}
+	_, writeErr := f.Write(data)
+	closeErr := f.Close()
+	if writeErr != nil || closeErr != nil {
+		_ = os.Remove(tmp)
 		return
 	}
 	if err := os.Rename(tmp, path); err != nil {

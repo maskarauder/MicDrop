@@ -1413,6 +1413,7 @@ func desktopProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uint
 			showWindow.Call(hwnd, 0)
 		} else {
 			u.closing = true
+			u.updates.Close()
 			u.controller.Stop()
 			u.tick()
 		}
