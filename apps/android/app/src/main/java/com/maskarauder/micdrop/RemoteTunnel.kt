@@ -14,10 +14,14 @@ import javax.net.SocketFactory
 import javax.net.ssl.SSLParameters
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+import org.java_websocket.WebSocketImpl
 import org.java_websocket.client.WebSocketClient
 import org.java_websocket.drafts.Draft
 import org.java_websocket.drafts.Draft_6455
+import org.java_websocket.enums.Opcode
 import org.java_websocket.exceptions.InvalidHandshakeException
+import org.java_websocket.exceptions.LimitExceededException
+import org.java_websocket.framing.Framedata
 import org.java_websocket.handshake.Handshakedata
 import org.java_websocket.handshake.ServerHandshake
 import org.java_websocket.protocols.Protocol
@@ -33,11 +37,37 @@ internal class RemoteTunnel(remote: RemoteConnection, private val checkpoint: ()
     @Volatile private var ready = false
     @Volatile private var failed: IOException? = null
     private var current = ByteBuffer.allocate(0)
-    private class BoundedDraft : Draft_6455(emptyList(), listOf(Protocol(PROTOCOL)), 65536) {
+    internal class BoundedDraft : Draft_6455(emptyList(), listOf(Protocol(PROTOCOL)), 65536) {
+        private var fragmentedBytes = 0
+        private var fragmentedFrames = 0
         override fun copyInstance(): Draft = BoundedDraft()
+        override fun reset() {
+            fragmentedBytes = 0
+            fragmentedFrames = 0
+            super.reset()
+        }
         override fun translateHandshake(buffer: ByteBuffer): Handshakedata {
             if (buffer.remaining() > 8192) throw InvalidHandshakeException("Upgrade headers too large")
             return super.translateHandshake(buffer)
+        }
+        override fun processFrame(webSocketImpl: WebSocketImpl, frame: Framedata) {
+            val op = frame.opcode
+            if (op == Opcode.TEXT || op == Opcode.BINARY || op == Opcode.CONTINUOUS) {
+                val size = frame.payloadData?.remaining() ?: 0
+                if (size > 65536 || fragmentedBytes + size > 65536 || (!frame.isFin && fragmentedFrames >= 64)) {
+                    fragmentedBytes = 0
+                    fragmentedFrames = 0
+                    throw LimitExceededException(65536)
+                }
+                if (frame.isFin) {
+                    fragmentedBytes = 0
+                    fragmentedFrames = 0
+                } else {
+                    fragmentedBytes += size
+                    fragmentedFrames += 1
+                }
+            }
+            super.processFrame(webSocketImpl, frame)
         }
     }
     private val client = object : WebSocketClient(

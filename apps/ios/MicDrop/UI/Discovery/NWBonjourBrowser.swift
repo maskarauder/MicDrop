@@ -36,7 +36,22 @@ final class NWBonjourBrowser: BonjourBrowsing {
         let browser = NWBrowser(for: .bonjourWithTXTRecord(type: type, domain: domain), using: parameters)
         browser.stateUpdateHandler = { [weak self] state in
             MainActor.assumeIsolated {
-                self?.onState?(NWBonjourBrowser.map(state))
+                guard let self else { return }
+                let mapped = NWBonjourBrowser.map(state)
+                switch state {
+                case .failed:
+                    if !self.cancelled {
+                        self.cancelled = true
+                        browser.cancel()
+                    }
+                case .cancelled:
+                    browser.stateUpdateHandler = nil
+                    browser.browseResultsChangedHandler = nil
+                    self.browser = nil
+                default:
+                    break
+                }
+                self.onState?(mapped)
             }
         }
         browser.browseResultsChangedHandler = { [weak self] _, changes in
@@ -61,6 +76,12 @@ final class NWBonjourBrowser: BonjourBrowsing {
                 MainActor.assumeIsolated { self?.onState?(.cancelled) }
             }
         }
+    }
+
+    deinit {
+        browser?.stateUpdateHandler = nil
+        browser?.browseResultsChangedHandler = nil
+        browser?.cancel()
     }
 
     // MARK: Mapping (pure, unit-testable)

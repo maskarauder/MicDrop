@@ -25,19 +25,27 @@ extension RemoteIceFetching {
 ///
 /// System trust for the outer HTTPS (ATS applies; TLS 1.3 minimum, the rendezvous requires 1.3).
 /// URL, token and response bytes are private data and never logged.
-final class URLSessionRemoteIceFetcher: NSObject, RemoteIceFetching, URLSessionTaskDelegate, @unchecked Sendable {
+final class URLSessionRemoteIceFetcher: RemoteIceFetching, @unchecked Sendable {
     /// Idle timeout ≈ Android read timeout (8000 ms).
     static let requestTimeoutSeconds: TimeInterval = 8
     /// ≈ Android connect 8 s + read 8 s.
     static let resourceTimeoutSeconds: TimeInterval = 16
 
-    private var session: URLSession!
+    private let delegate = NoRedirectDelegate()
+    private let session: URLSession
 
-    /// The session keeps a strong reference to its delegate (this object) until invalidated; the
-    /// fetcher lives for the process (`RemoteICEService.shared`).
+    /// Uses a separate redirect-refusal delegate so the session does not retain `self`, and invalidates the
+    /// session automatically on `deinit` (or earlier via `invalidate()`).
     init(configuration: URLSessionConfiguration = URLSessionRemoteIceFetcher.makeConfiguration()) {
-        super.init()
-        session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+        session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+    }
+
+    func invalidate() {
+        session.finishTasksAndInvalidate()
+    }
+
+    deinit {
+        session.finishTasksAndInvalidate()
     }
 
     /// Ephemeral, cache-free, cookie-free, credential-store-free configuration.
@@ -80,15 +88,15 @@ final class URLSessionRemoteIceFetcher: NSObject, RemoteIceFetching, URLSessionT
             let configuration = session.configuration
             configuration.timeoutIntervalForRequest = Double(timeoutMs) / 1_000
             configuration.timeoutIntervalForResource = Double(timeoutMs) / 500
-            client = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+            client = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
         }
         defer { if client !== session { client.finishTasksAndInvalidate() } }
         do {
-            // `self` is also the task delegate so the redirect refusal applies to this async task regardless of how the
-            // session routes task-level callbacks.
+            // Pass the redirect-refusal delegate at task level too so redirects are refused regardless of
+            // how the session routes task-level callbacks.
             let (bytes, response) = try await client.bytes(
                 for: Self.makeRequest(url: url, authorization: authorization, timeoutMs: timeoutMs),
-                delegate: self)
+                delegate: delegate)
             guard let http = response as? HTTPURLResponse else {
                 bytes.task.cancel()
                 throw ControlIOError(.iceServiceUnavailable)
@@ -146,18 +154,21 @@ final class URLSessionRemoteIceFetcher: NSObject, RemoteIceFetching, URLSessionT
         }
     }
 
-    // MARK: - URLSessionTaskDelegate
+    // MARK: - Redirect refusal delegate
 
+    /// Separate stateless delegate so `URLSession` does not retain `URLSessionRemoteIceFetcher`.
     /// Never follow redirects (`instanceFollowRedirects = false`): the 3xx response itself is
     /// delivered and becomes `HTTPFailure(status)`. The explicit selector guarantees the runtime
     /// finds the method even if a `@Sendable` annotation difference made the witness match fuzzy.
-    @objc(URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:)
-    func urlSession(
-        _ session: URLSession, task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping @Sendable (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
+    private final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+        @objc(URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:)
+        func urlSession(
+            _ session: URLSession, task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping @Sendable (URLRequest?) -> Void
+        ) {
+            completionHandler(nil)
+        }
     }
 }

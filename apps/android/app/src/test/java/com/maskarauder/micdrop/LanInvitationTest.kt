@@ -34,4 +34,13 @@ class LanInvitationTest {
             try { action(); fail("Invalid connection link accepted") } catch (_: IllegalArgumentException) { }
         }
     }
+
+    @Test fun socketFactoryEnforcesTls13() {
+        val socket = fields().socketFactory().createSocket() as javax.net.ssl.SSLSocket
+        try {
+            assertArrayEquals(arrayOf("TLSv1.3"), socket.enabledProtocols)
+        } finally {
+            socket.close()
+        }
+    }
 }

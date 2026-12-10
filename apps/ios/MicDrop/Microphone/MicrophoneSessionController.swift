@@ -53,14 +53,14 @@ final class MicrophoneSessionController {
     /// 20 000 ms window (the `PendingRouteChange` default equals `inputChangeTimeoutMs`).
     private let inputChange = PendingRouteChange<MicrophoneSelection>()
     private var inputChangeTimedOut = false
-    private var inputChangeTimer: Task<Void, Never>?
+    @ObservationIgnored private var inputChangeTimer: Task<Void, Never>?
     private var supersededReceiver: String?
     private var inputSwitchActionOrigin: String?
     private var requestedStop: StreamEnd?
     private var retainedLink: String?
     private var resumable = false
     private var pauseWindow = DuplexPauseWindow()
-    private var pauseExpiryTimer: Task<Void, Never>?
+    @ObservationIgnored private var pauseExpiryTimer: Task<Void, Never>?
     /// Route `.oldDeviceUnavailable` handled only between transport start and release.
     private var noisyArmed = false
     /// The arbiter activated the plan for this controller.
@@ -87,7 +87,7 @@ final class MicrophoneSessionController {
     /// resumes and the input-switch replacement (one authorized session); cleared by an explicit `connect`, the final
     /// cleanup of `finish` (every Stop and end) and termination.
     private var phoneEnabledCapture = false
-    private var activityObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var activityObservers: [NSObjectProtocol] = []
 
     init(dependencies: Dependencies) {
         self.dependencies = dependencies
@@ -101,6 +101,14 @@ final class MicrophoneSessionController {
         if dependencies.observesApplicationState {
             applicationActive = UIApplication.shared.applicationState == .active
             startObservingApplicationState()
+        }
+    }
+
+    deinit {
+        inputChangeTimer?.cancel()
+        pauseExpiryTimer?.cancel()
+        for observer in activityObservers {
+            NotificationCenter.default.removeObserver(observer)
         }
     }
 

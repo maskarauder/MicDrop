@@ -57,6 +57,10 @@ final class LanSignalingRoute: @unchecked Sendable {
         self.queue = queue
     }
 
+    deinit {
+        close()
+    }
+
     /// Current label (`routeLabel()`).
     var label: String {
         lock.lock()

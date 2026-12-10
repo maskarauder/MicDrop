@@ -89,7 +89,8 @@ extension SessionController {
                     timeoutMs: stopTimeoutMs, stopping: true)
             }
             if includeConnection && !terminalDelivery.hasPrefix("rejected") {
-                terminalDelivery = response.string("receiver_diagnostics", default: Messages.terminalNotConfirmed)
+                let reported = response.receiverDiagnostics
+                terminalDelivery = reported == "not confirmed" ? Messages.terminalNotConfirmed : reported
             }
             return true
         }
