@@ -11,7 +11,7 @@ import android.widget.Spinner
 import android.widget.TextView
 
 internal object ConnectionSettingsDialog {
-    fun show(context: Context, group: ConnectionSettingsGroup, saved: () -> Unit) {
+    fun create(context: Context, group: ConnectionSettingsGroup, saved: () -> Unit): AlertDialog {
         val current = AppConnectionSettings.load(context)
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -87,6 +87,6 @@ internal object ConnectionSettingsDialog {
                 }
             }
         }
-        dialog.show()
+        return dialog
     }
 }

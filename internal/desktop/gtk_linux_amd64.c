@@ -283,6 +283,7 @@ typedef struct {
   void (*gtk_label_set_justify)(void* label, int jtype);
 
   void* (*gtk_button_new_with_label)(const char* label);
+  void* (*gtk_toggle_button_new_with_label)(const char* label);
   void (*gtk_button_set_label)(void* button, const char* label);
   const char* (*gtk_button_get_label)(void* button);
 
@@ -540,6 +541,7 @@ static int mdLoadGtkSymbols(char* err_buf, size_t err_cap) {
   LOAD_SYM(gtk, gtk_label_set_line_wrap_mode);
   LOAD_SYM(gtk, gtk_label_set_justify);
   LOAD_SYM(gtk, gtk_button_new_with_label);
+  LOAD_SYM(gtk, gtk_toggle_button_new_with_label);
   LOAD_SYM(gtk, gtk_button_set_label);
   LOAD_SYM(gtk, gtk_button_get_label);
   LOAD_SYM(gtk, gtk_check_button_new_with_label);
@@ -1773,6 +1775,15 @@ int md_ui_add_control(int id, int kind, const char* title, int page, int x, int 
       entry->outer = mdWrapSlot(btn, init_w, init_h);
       break;
     }
+    case MD_KIND_TAB: {
+      // The look comes from the style classes, as for any button. The pressed state
+      // is for assistive technology; md_ui_set_button_style keeps it with the style.
+      void* tab = gGtk.gtk_toggle_button_new_with_label(text);
+      gGtk.g_signal_connect_data(tab, "clicked", (GCallback)mdOnButtonClicked, entry, NULL, 0);
+      entry->widget = tab;
+      entry->outer = mdWrapSlot(tab, init_w, init_h);
+      break;
+    }
     case MD_KIND_CHECKBOX: {
       void* cb = gGtk.gtk_check_button_new_with_label(text);
       gGtk.g_signal_connect_data(cb, "toggled", (GCallback)mdOnCheckToggled, entry, NULL, 0);
@@ -1977,7 +1988,7 @@ void md_ui_set_visible(int id, int visible) {
 
 void md_ui_set_button_style(int id, int style) {
   MdControlEntry* e = mdFindEntry(id);
-  if (e == NULL || e->kind != MD_KIND_BUTTON || e->widget == NULL) {
+  if (e == NULL || (e->kind != MD_KIND_BUTTON && e->kind != MD_KIND_TAB) || e->widget == NULL) {
     return;
   }
   mdRemoveClass(e->widget, "micdrop-btn-primary");
@@ -1999,6 +2010,12 @@ void md_ui_set_button_style(int id, int style) {
       break;
     default:
       break;
+  }
+  if (e->kind == MD_KIND_TAB) {
+    // Setting the state emits "clicked", which must not reach Go as a click.
+    e->suppress_events = 1;
+    gGtk.gtk_toggle_button_set_active(e->widget, style == MD_STYLE_TAB_ACTIVE ? 1 : 0);
+    e->suppress_events = 0;
   }
   gGtk.gtk_widget_queue_draw(e->widget);
 }
@@ -2044,6 +2061,7 @@ void md_ui_set_text(int id, const char* text) {
       gGtk.gtk_label_set_text(e->widget, s);
       break;
     case MD_KIND_BUTTON:
+    case MD_KIND_TAB:
     case MD_KIND_CHECKBOX:
       gGtk.gtk_button_set_label(e->widget, s);
       break;
@@ -2073,6 +2091,7 @@ char* md_ui_copy_text(int id) {
     case MD_KIND_STATUS:
       return mdDupStr(gGtk.gtk_label_get_text(e->widget));
     case MD_KIND_BUTTON:
+    case MD_KIND_TAB:
     case MD_KIND_CHECKBOX:
       return mdDupStr(gGtk.gtk_button_get_label(e->widget));
     case MD_KIND_EDIT:
@@ -2157,7 +2176,7 @@ void md_ui_set_checked(int id, int checked) {
 
 int md_ui_is_checked(int id) {
   MdControlEntry* e = mdFindEntry(id);
-  if (e != NULL && e->kind == MD_KIND_CHECKBOX) {
+  if (e != NULL && (e->kind == MD_KIND_CHECKBOX || e->kind == MD_KIND_TAB)) {
     return gGtk.gtk_toggle_button_get_active(e->widget) ? 1 : 0;
   }
   return 0;
@@ -2654,7 +2673,9 @@ int md_ui_capture_png(const char* out_path) {
 
 void md_ui_trigger(int id, int event_kind) {
   MdControlEntry* e = mdFindEntry(id);
-  if (e != NULL && e->kind == MD_KIND_CHECKBOX && event_kind == MD_EVENT_CLICK) {
+  // A click flips a checkbox or a tab before its handler runs. Do the same here.
+  if (e != NULL && (e->kind == MD_KIND_CHECKBOX || e->kind == MD_KIND_TAB) &&
+      event_kind == MD_EVENT_CLICK) {
     if (!gGtk.gtk_widget_get_sensitive(e->widget)) {
       return;
     }

@@ -148,7 +148,10 @@ internal class LanDiscovery private constructor(context: Context) {
         } }
         override fun onServiceLost(info: NsdServiceInfo) { main.post {
             if (!current()) return@post
-            index.remove(key(info))?.let { watches.remove(it)?.invoke() }
+            index.remove(key(info))?.let { removed ->
+                watches.remove(removed)?.invoke()
+                queue.removeAll { it.first == removed }
+            }
             emit("Looking for computers on your local network…")
         } }
     }

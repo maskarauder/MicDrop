@@ -420,8 +420,9 @@ final class SessionController: StreamReceiving, @unchecked Sendable {
     /// Thread body: setup + status loop, failure mapping, then strict cleanup
     /// (`StreamReceiver.kt:349-875`). Never call from any other thread.
     func run() {
-        // A dedicated Thread has no UIKit run-loop pool. Cover setup, failure handling and cleanup;
-        // statusLoop also drains its own pool after every iteration during a long-running stream.
+        // A dedicated Thread has no UIKit run-loop pool. Drain setup/status wrappers before
+        // cleanup() so autoreleased WebRTC setup objects never outlive MediaEngine.close()
+        // and AudioSessionOwner.release().
         autoreleasepool {
             do {
                 try runSession()
@@ -431,6 +432,8 @@ final class SessionController: StreamReceiving, @unchecked Sendable {
                     ConnectionFailure.describe(stage: stage, error: error, action: mode.reconnectAction),
                     code: SessionFailure.from(error), error: error)
             }
+        }
+        autoreleasepool {
             cleanup()
         }
     }

@@ -26,6 +26,8 @@ final class QRScannerController: UIViewController {
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
     private var configured = false
+    private var active = true
+    private var visible = false
     private var wantsRunning = false
     private var delivered = false
 
@@ -47,18 +49,50 @@ final class QRScannerController: UIViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        setRunning(true)
+        visible = true
+        updateRunning()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        setRunning(false)
+        visible = false
+        updateRunning()
     }
 
-    /// Scene activity (lifecycle): stop when the scene leaves `.active`, restart when it is active again and the
-    /// scanner is still presented.
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        visible = false
+        updateRunning()
+    }
+
+    /// Scene activity (lifecycle): stop when the scene leaves `.active` or dismissal begins, restart only while
+    /// active and visible.
     func setActive(_ active: Bool) {
-        setRunning(active && view.window != nil)
+        self.active = active
+        updateRunning()
+    }
+
+    /// Stops capture and releases observations/callbacks when SwiftUI dismantles the view controller.
+    func teardown() {
+        visible = false
+        active = false
+        wantsRunning = false
+        onDecoded = nil
+        onUnavailable = nil
+        rotationObservation?.invalidate()
+        rotationObservation = nil
+        rotationCoordinator = nil
+        let processor = self.processor
+        videoQueue.async { processor.onPayload = nil }
+        stopSession()
+    }
+
+    deinit {
+        rotationObservation?.invalidate()
+        let session = self.session
+        sessionQueue.async {
+            if session.isRunning { session.stopRunning() }
+        }
     }
 
     // MARK: Private
@@ -136,6 +170,10 @@ final class QRScannerController: UIViewController {
     private func applyPreviewRotation(_ angle: CGFloat) {
         guard let connection = previewLayer?.connection, connection.isVideoRotationAngleSupported(angle) else { return }
         connection.videoRotationAngle = angle
+    }
+
+    private func updateRunning() {
+        setRunning(active && visible)
     }
 
     private func setRunning(_ running: Bool) {

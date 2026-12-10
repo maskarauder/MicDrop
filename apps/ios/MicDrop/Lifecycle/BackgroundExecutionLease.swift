@@ -84,4 +84,17 @@ final class BackgroundExecutionLease {
         identifier = nil
         backend.end(held)
     }
+
+    deinit {
+        guard let held = identifier else { return }
+        identifier = nil
+        let endTask = backend.end
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { endTask(held) }
+        } else {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { endTask(held) }
+            }
+        }
+    }
 }

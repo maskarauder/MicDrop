@@ -51,6 +51,17 @@ public final class SavedConnectionStore {
         load()
     }
 
+    deinit {
+        pairingAttempt?.cancel()
+        pairingTask?.cancel()
+        let waiting = loadWaiters.values
+        loadWaiters.removeAll()
+        for waiter in waiting {
+            waiter.timer.cancel()
+            waiter.continuation.resume(throwing: CancellationError())
+        }
+    }
+
     // MARK: Dependencies
 
     /// Runs one enrollment for an invitation with the given identity and label, reporting progress text; returns the
@@ -145,11 +156,16 @@ public final class SavedConnectionStore {
     /// is not), then returns `connection()` (nil = absent, expired or forgotten; the caller checks the ticket). Throws
     /// `LoadTimeout` after `timeout` and `CancellationError` if the calling task is cancelled.
     public func awaitLoaded(timeout: Duration = .seconds(10)) async throws -> String? {
+        if Task.isCancelled { throw CancellationError() }
         if !view.working { return connection() }
         nextID += 1
         let id = nextID
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String?, Error>) in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
                 let timer = Task { [weak self] in
                     try? await Task.sleep(for: timeout)
                     guard !Task.isCancelled else { return }
@@ -516,6 +532,19 @@ extension SavedConnectionStore {
             guard identifier != .invalid else { return }
             UIApplication.shared.endBackgroundTask(identifier)
             identifier = .invalid
+        }
+
+        deinit {
+            let held = identifier
+            identifier = .invalid
+            guard held != .invalid else { return }
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { UIApplication.shared.endBackgroundTask(held) }
+            } else {
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { UIApplication.shared.endBackgroundTask(held) }
+                }
+            }
         }
     }
 }
