@@ -336,7 +336,11 @@ func (u *desktopWindow) drawControl(item *drawItem) bool {
 		if item.State&0x100 != 0 {
 			flags |= 0x100000 // DT_HIDEPREFIX.
 		}
-		u.themeTextFont(item.DC, area, textAt(item.Window), foreground, flags, font)
+		label := textAt(item.Window)
+		if c.buttonRole == buttonRoleTab {
+			label = windowsTabPaintedLabel(label)
+		}
+		u.themeTextFont(item.DC, area, label, foreground, flags, font)
 		if item.State&0x10 != 0 && item.State&0x200 == 0 && !disabled {
 			focus := themeInset(item.Rect, u.scale(3))
 			if u.highContrast {

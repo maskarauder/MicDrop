@@ -598,6 +598,13 @@ func (u *desktopWindow) layout() {
 	}
 	invalidateRect.Call(u.hwnd, 0, 1)
 }
+
+const windowsTabSelectedSuffix = " (selected)"
+
+func windowsTabPaintedLabel(text string) string {
+	return strings.TrimSuffix(text, windowsTabSelectedSuffix)
+}
+
 func (u *desktopWindow) selectPage(page int) {
 	u.page = page
 	for _, c := range u.controls {
@@ -613,6 +620,9 @@ func (u *desktopWindow) selectPage(page int) {
 	}
 	for i, id := range []int{idAudio, idConnection, idPhones, idOptions} {
 		text := []string{"&Audio", "&Connection", "&Phones", "&Options"}[i]
+		if i == page {
+			text += windowsTabSelectedSuffix
+		}
 		setText(u.controls[id].handle, text)
 		invalidateRect.Call(u.controls[id].handle, 0, 1)
 	}

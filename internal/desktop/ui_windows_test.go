@@ -180,6 +180,36 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if !strings.Contains(textAt(child(idDeviceMetrics)), "Network RTT 8 ms") {
 		t.Fatal("connection statistics did not render with their measured meaning")
 	}
+	// Assistive technology reads the active tab state from the control text while
+	// owner-draw painting strips the suffix to keep the visible button label concise.
+	tabs := []struct {
+		id    int
+		label string
+	}{{idAudio, "&Audio"}, {idConnection, "&Connection"}, {idPhones, "&Phones"}, {idOptions, "&Options"}}
+	for _, page := range []struct {
+		id   int
+		name string
+	}{{idAudio, "audio"}, {idConnection, "connection"}, {idPhones, "phones"}, {idOptions, "options"}, {idDeviceSettings, "device-settings"}} {
+		send(hwnd, 0x111, uintptr(page.id), 0)
+		for repeat := 0; repeat < 2; repeat++ {
+			for _, tab := range tabs {
+				want := tab.label
+				if tab.id == page.id {
+					want += windowsTabSelectedSuffix
+				}
+				if got := textAt(child(tab.id)); got != want {
+					t.Fatalf("tab %d text=%q, want %q on page %s (click %d)", tab.id, got, want, page.name, repeat+1)
+				}
+				if painted := windowsTabPaintedLabel(want); painted != tab.label {
+					t.Fatalf("painted tab label=%q, want %q", painted, tab.label)
+				}
+			}
+			if page.id == idDeviceSettings {
+				break
+			}
+			send(hwnd, 0x111, uintptr(page.id), 0)
+		}
+	}
 	// Optional CI captures use only this fake backend and an owned test window.
 	// No desktop screenshot, real device names, pairing keys or credentials.
 	if target := os.Getenv("MICDROP_DESKTOP_PREVIEW_DIR"); target != "" {

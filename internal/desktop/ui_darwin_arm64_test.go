@@ -282,6 +282,31 @@ func TestDarwinDesktopControls(t *testing.T) {
 		{idDeviceSettings, "device-settings"},
 	} {
 		uiClick(page.id)
+		// VoiceOver learns which page is open from each tab's tab-button role and selected state.
+		// The phone settings editor has no tab, so none is selected there.
+		for repeat := 0; repeat < 2; repeat++ {
+			for _, tab := range []int{idAudio, idConnection, idPhones, idOptions} {
+				wantSelected := tab == page.id
+				if pressed := uiCheckedAt(tab); pressed != wantSelected {
+					t.Fatalf("tab %d pressed=%v on page %s (click %d)", tab, pressed, page.name, repeat+1)
+				}
+				var ok, isTabRole, selected bool
+				var value int
+				uiDo(func() { ok, isTabRole, selected, value = tabAccessibilityForTest(tab) })
+				wantValue := 0
+				if wantSelected {
+					wantValue = 1
+				}
+				if !ok || !isTabRole || selected != wantSelected || value != wantValue {
+					t.Fatalf("tab %d accessibility=(ok=%v role=%v selected=%v value=%d), want selected=%v value=%d on %s (click %d)",
+						tab, ok, isTabRole, selected, value, wantSelected, wantValue, page.name, repeat+1)
+				}
+			}
+			if page.id == idDeviceSettings {
+				break
+			}
+			uiClick(page.id) // clicking the active tab again must keep it selected
+		}
 		for _, id := range []int{idSave, idLogs, idExit, idMessage, idExpiry, idDeviceCount, idDeviceList, idDeviceMetrics, idDeviceSettings, idPhoneSettingsStatus, idCheckUpdates, idCheckUpdatesNow, idUpdateStatus} {
 			var x, y, w, h, winW, winH int
 			var ok bool

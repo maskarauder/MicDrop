@@ -38,7 +38,9 @@ device lists and option controls use flat slate surfaces with black text, includ
 locked controls; gold marks selection, press and focus. The title bar follows the
 slate palette where Windows supports caption colors. No generated art or custom
 logo is included. Native keyboard navigation and per-monitor DPI
-scaling are enabled; Windows high-contrast colors take priority.
+scaling are enabled; Windows high-contrast colors take priority, and screen
+readers receive the open page state via the active tab button text
+(`(selected)`) while the owner-drawn button keeps its concise visual label.
 
 ## Host ownership and settings
 

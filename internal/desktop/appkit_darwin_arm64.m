@@ -243,14 +243,53 @@ static char* mdDupUTF8(NSString* s) {
 
 @interface MicDropButton : NSButton
 @property(nonatomic, assign) int mdStyle;
+@property(nonatomic, assign) BOOL mdIsTab;
 @end
 
 @implementation MicDropButton
 - (void)setMdStyle:(int)mdStyle {
-  if (_mdStyle != mdStyle) {
-    _mdStyle = mdStyle;
+  BOOL changed = (_mdStyle != mdStyle);
+  _mdStyle = mdStyle;
+  BOOL stateChanged = NO;
+  if (self.mdIsTab) {
+    NSControlStateValue target = (mdStyle == MD_STYLE_TAB_ACTIVE) ? NSControlStateValueOn : NSControlStateValueOff;
+    stateChanged = (self.state != target);
+    if (stateChanged) {
+      self.state = target;
+      NSAccessibilityPostNotification(self, NSAccessibilityValueChangedNotification);
+    }
+  }
+  if (changed || stateChanged) {
     [self setNeedsDisplay:YES];
   }
+}
+
+- (NSAccessibilityRole)accessibilityRole {
+  if (self.mdIsTab) {
+    return NSAccessibilityRadioButtonRole;
+  }
+  return [super accessibilityRole];
+}
+
+- (NSAccessibilitySubrole)accessibilitySubrole {
+  if (self.mdIsTab) {
+    return NSAccessibilityTabButtonSubrole;
+  }
+  return [super accessibilitySubrole];
+}
+
+- (id)accessibilityValue {
+  if (self.mdIsTab) {
+    return @(self.state == NSControlStateValueOn ? 1 : 0);
+  }
+  return [super accessibilityValue];
+}
+
+- (BOOL)isAccessibilitySelected {
+  if (self.mdIsTab) {
+    return self.state == NSControlStateValueOn;
+  }
+  return [super isAccessibilitySelected];
 }
 
 - (void)setEnabled:(BOOL)enabled {
@@ -998,6 +1037,22 @@ int md_ui_add_control(int controlID, int kind, const char* title, int page, int 
         btn.tag = controlID;
         entry.button = btn;
         entry.view = btn;
+        break;
+      }
+      case MD_KIND_TAB: {
+        MicDropButton* tab = [[MicDropButton alloc] initWithFrame:initialFrame];
+        [tab setButtonType:NSButtonTypePushOnPushOff];
+        tab.mdIsTab = YES;
+        tab.title = text;
+        tab.target = gApp;
+        tab.action = @selector(handleControlAction:);
+        tab.bezelStyle = NSBezelStyleRounded;
+        tab.bordered = mdHighContrast();
+        tab.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightMedium];
+        tab.mdStyle = MD_STYLE_TAB;
+        tab.tag = controlID;
+        entry.button = tab;
+        entry.view = tab;
         break;
       }
       case MD_KIND_CHECKBOX: {
@@ -1759,7 +1814,8 @@ int md_ui_capture_png(const char* out_path) {
 void md_ui_trigger(int controlID, int event_kind) {
   @autoreleasepool {
     MicDropControlEntry* entry = mdEntry(controlID);
-    if (entry != nil && entry.kind == MD_KIND_CHECKBOX && event_kind == MD_EVENT_CLICK && entry.button != nil) {
+    if (entry != nil && (entry.kind == MD_KIND_CHECKBOX || entry.kind == MD_KIND_TAB) &&
+        event_kind == MD_EVENT_CLICK && entry.button != nil) {
       if (!entry.button.isEnabled) {
         return;
       }
@@ -1781,6 +1837,25 @@ int md_ui_request_terminate_for_test(void) {
 
 int md_ui_terminate_approved_count_for_test(void) {
   return gTestTerminateApprovedCount;
+}
+
+int md_ui_tab_accessibility_for_test(int controlID, int* out_is_tab_role, int* out_selected, int* out_value) {
+  @autoreleasepool {
+    MicDropControlEntry* entry = mdEntry(controlID);
+    if (entry == nil || entry.button == nil) {
+      return 0;
+    }
+    NSButton* btn = entry.button;
+    BOOL isTabRole = [[btn accessibilityRole] isEqualToString:NSAccessibilityRadioButtonRole] &&
+                     [[btn accessibilitySubrole] isEqualToString:NSAccessibilityTabButtonSubrole];
+    BOOL selected = [btn isAccessibilitySelected];
+    id value = [btn accessibilityValue];
+    int intVal = [value isKindOfClass:[NSNumber class]] ? [(NSNumber*)value intValue] : -1;
+    if (out_is_tab_role != NULL) *out_is_tab_role = isTabRole ? 1 : 0;
+    if (out_selected != NULL) *out_selected = selected ? 1 : 0;
+    if (out_value != NULL) *out_value = intVal;
+    return 1;
+  }
 }
 
 #endif
