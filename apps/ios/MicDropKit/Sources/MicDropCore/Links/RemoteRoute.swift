@@ -26,6 +26,8 @@ public struct RemoteRoute: Hashable, Sendable, CustomStringConvertible,
     private let authorityHost: String
     /// Explicit URI port; nil when absent or empty (`https://relay.test:` → 443).
     private let explicitPort: Int?
+    /// True when `authorityHost` was parsed as an IPv4 or IPv6 literal.
+    private let isIPLiteralHost: Bool
 
     /// Validates per (`RemoteConnection.kt:10-17`): first the URL, then the token. Throws
     /// `ConnectionLink.FormatError.remoteURL` / `.token`.
@@ -39,6 +41,7 @@ public struct RemoteRoute: Hashable, Sendable, CustomStringConvertible,
         self.forceRelay = forceRelay
         self.authorityHost = parts.host
         self.explicitPort = parts.port
+        self.isIPLiteralHost = parts.ipLiteral
     }
 
     public var description: String { "Remote connection" }
@@ -367,11 +370,14 @@ private struct JavaServerAuthority {
         return p
     }
 
-    /// Java `scanByte`: a digit run whose value is ≤ 255; `Integer.parseInt` overflow throws.
+    /// Canonical decimal octet ≤ 255 (no leading zeros); `Integer.parseInt` overflow throws.
     private func scanByte(_ start: Int, _ n: Int) throws -> Int {
         let q = scan(start, n, Self.isDigit)
         if q <= start {
             return q
+        }
+        if q - start > 1 && bytes[start] == 0x30 {
+            return start
         }
         var value = 0
         for byte in bytes[start..<q] {
@@ -524,19 +530,7 @@ extension RemoteRoute {
     }
 
     /// True for an IPv4 or bracketed IPv6 literal host: no SNI is sent and trust is evaluated against IP SANs.
-    public var hostIsIPLiteral: Bool {
-        if authorityHost.hasPrefix("[") {
-            return true
-        }
-        let parts = authorityHost.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 4 else {
-            return false
-        }
-        return parts.allSatisfy { part in
-            !part.isEmpty && part.count <= 3 && part.allSatisfy { $0.isASCII && $0.isNumber }
-                && (Int(part) ?? 256) <= 255
-        }
-    }
+    public var hostIsIPLiteral: Bool { isIPLiteralHost }
 
     /// Kotlin `trimEnd('/')`.
     private static func trimmingTrailingSlashes(_ text: String) -> String {

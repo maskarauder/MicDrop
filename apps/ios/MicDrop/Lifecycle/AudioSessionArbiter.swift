@@ -294,11 +294,19 @@ final class AudioSessionArbiter: @unchecked Sendable {
                 throw ActivationError.classify(error)
             }
             lock.lock()
+            let stillOutstanding: Bool
             if var entry = outstanding[current] {
                 entry.count += 1
                 outstanding[current] = entry
+                stillOutstanding = true
+            } else {
+                stillOutstanding = false
             }
             lock.unlock()
+            if !stillOutstanding {
+                try? session.setActive(false)
+                throw ConfigurationError.notActivated
+            }
         }
     }
 

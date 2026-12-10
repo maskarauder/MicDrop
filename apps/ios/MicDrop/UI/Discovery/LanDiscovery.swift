@@ -243,9 +243,10 @@ final class LanDiscovery {
             localNetworkBlocked = true
             emit(Strings.Discovery.localNetworkPrompt)
         case .failed(let denied):
-            // Android `onStartDiscoveryFailed` (`LanDiscovery.kt:105-112`): release the reserved browser
-            // and finish, whether or not this search is still current.
+            // Android `onStartDiscoveryFailed` (`LanDiscovery.kt:105-112`): cancel and release the reserved
+            // browser and finish, whether or not this search is still current.
             guard browser === task else { return }
+            task.requestStop()
             browser = nil
             if denied || policyDenied {
                 localNetworkBlocked = true

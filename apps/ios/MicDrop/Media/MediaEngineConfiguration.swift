@@ -36,11 +36,15 @@ struct MediaEngineConfiguration: Sendable {
     /// ADM creation, `StreamReceiver.kt:443-447`). Defaults to muted: the session re-applies its
     /// composite `speakerMuted` immediately after publishing the engine.
     let initialSpeakerMuted: Bool
+    /// Optional microphone input preparation invoked immediately before ADM/factory construction,
+    /// after `WebRTCRuntime.ensureInitialized()` and the pre-creation checkpoint succeed.
+    let prepareAudioInput: (@Sendable () throws -> Void)?
 
     init(
         mode: StreamMode, plan: AudioSessionPlan, lanLocal: Bool, iceServers: [RemoteICEServer],
         forceRelay: Bool, continualGathering: Bool, fastAccelerate: Bool,
-        processing: MicrophoneProcessing, turnTLSTrust: TurnTLSTrustCounters, initialSpeakerMuted: Bool = true
+        processing: MicrophoneProcessing, turnTLSTrust: TurnTLSTrustCounters, initialSpeakerMuted: Bool = true,
+        prepareAudioInput: (@Sendable () throws -> Void)? = nil
     ) {
         self.mode = mode
         self.plan = plan
@@ -52,6 +56,7 @@ struct MediaEngineConfiguration: Sendable {
         self.processing = processing
         self.turnTLSTrust = turnTLSTrust
         self.initialSpeakerMuted = initialSpeakerMuted
+        self.prepareAudioInput = prepareAudioInput
     }
 
     /// `ICEPeerConfiguration.Policy` for the initial peer and every restart.

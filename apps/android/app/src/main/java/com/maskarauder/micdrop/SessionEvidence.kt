@@ -148,6 +148,11 @@ internal enum class OfferReply { NONE, REJECTED, ACCEPTED }
 // was negotiated, so local defaults must not read as Windows limits or support.
 internal object TerminalLabels {
     const val NOT_CONFIRMED = "not confirmed"
+    private val KNOWN_RECEIVER_DIAGNOSTICS = setOf(
+        "accepted", "closed", "unavailable", "disabled", "not_recorded", "busy", "full", "rejected",
+    )
+    fun receiverDiagnostics(value: String?): String =
+        value?.takeIf { it in KNOWN_RECEIVER_DIAGNOSTICS } ?: NOT_CONFIRMED
     fun delivery(reply: OfferReply, includeConnection: Boolean) = when {
         reply == OfferReply.NONE -> "not sent; no Windows offer reply"
         reply == OfferReply.REJECTED -> "not sent; Windows offer reply rejected"

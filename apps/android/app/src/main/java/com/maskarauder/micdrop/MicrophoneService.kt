@@ -106,8 +106,12 @@ class MicrophoneService : Service() {
         }
     }
 
-    internal inner class LocalBinder : Binder() { val service get() = this@MicrophoneService }
-    override fun onBind(intent: Intent?): IBinder = LocalBinder()
+    internal class LocalBinder(service: MicrophoneService) : Binder() {
+        @Volatile var service: MicrophoneService? = service
+            internal set
+    }
+    private val localBinder = LocalBinder(this)
+    override fun onBind(intent: Intent?): IBinder = localBinder
     internal fun observe(observer: (MicrophoneView) -> Unit) {
         expirePauseIfNeeded(); observers.add(observer); observer(lastView)
     }
@@ -558,7 +562,8 @@ class MicrophoneService : Service() {
     }
     private val renewWakeLock = object : Runnable {
         override fun run() {
-            if (destroyed || !state.view.busy || state.view.phase == SessionPhase.STOPPING) return
+            if (destroyed || !state.view.active ||
+                state.view.phase in listOf(SessionPhase.STOPPING, SessionPhase.PAUSING)) return
             wakeLock?.acquire(10 * 60 * 1000L)
             handler.postDelayed(this, 5 * 60 * 1000L)
         }
@@ -570,7 +575,7 @@ class MicrophoneService : Service() {
         noisyRegistered = false
     }
     override fun onDestroy() {
-        destroyed = true; foregroundActive = false; receiver?.close(StopReason.SERVICE); receiver = null
+        destroyed = true; localBinder.service = null; foregroundActive = false; receiver?.close(StopReason.SERVICE); receiver = null
         retainedLink = null; resumable = false
         inputChange.cancel(); handler.removeCallbacks(inputChangeTimeout)
         pauseWindow.clear()

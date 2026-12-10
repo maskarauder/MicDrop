@@ -48,11 +48,12 @@ internal class PairingAttempt {
     @Volatile var thread: Thread? = null
     @Volatile var localProbe: LocalProbe? = null
     fun cancel() {
-        cancelled.set(true); thread?.interrupt()
+        if (!cancelled.compareAndSet(false, true)) return
+        thread?.interrupt()
         remoteRequest?.cancel()
         localProbe?.close()
         val active = request
-        if (active != null) Thread({ active.disconnect() }, "MicDrop-pair-cancel").start()
+        if (active != null) Thread({ runCatching { active.disconnect() } }, "MicDrop-pair-cancel").start()
     }
     fun check() { if (cancelled.get()) throw InterruptedException() }
 }
@@ -66,7 +67,8 @@ internal object PairingClient {
                progress: (String) -> Unit): LanInvitation {
         require(!invitation.expired())
         val connection = invitation.connection(key)
-        val tls = connection.socketFactory()
+        val tlsContext = connection.tlsContext()
+        val tls = connection.socketFactory(tlsContext)
         val deadline = SystemClock.elapsedRealtime() + minOf(300_000L,
             (invitation.expiresAt - System.currentTimeMillis() / 1000) * 1000)
         val body = JSONObject().put("version", 1).put("secret", invitation.secret).put("label", label)
@@ -88,7 +90,8 @@ internal object PairingClient {
                 attempt.request = request
                 attempt.check()
                 val reply = if (!direct) {
-                    RemoteHttp(connection, minOf(15000, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1).toInt())).use { remote ->
+                    RemoteHttp(connection, minOf(15000, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1).toInt()),
+                        tlsContext = tlsContext).use { remote ->
                         attempt.remoteRequest = remote; attempt.check()
                         remote.request("/pair", "", JSONObject(String(body, Charsets.UTF_8)))
                     }

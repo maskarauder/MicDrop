@@ -37,8 +37,13 @@ extension ControlJSON {
         bool("offer_cancelled", default: false)
     }
 
-    /// `/stop`: `receiver_diagnostics` (`optString`, default `not confirmed`, `A/StreamReceiver.kt:841`).
+    private static let knownReceiverDiagnostics: Set<String> = [
+        "accepted", "closed", "unavailable", "disabled", "not_recorded", "busy", "full", "rejected",
+    ]
+
+    /// `/stop`: `receiver_diagnostics` allowlisted against known host states, defaulting to `not confirmed`.
     public var receiverDiagnostics: String {
-        string("receiver_diagnostics", default: "not confirmed")
+        let value = string("receiver_diagnostics", default: "")
+        return Self.knownReceiverDiagnostics.contains(value) ? value : "not confirmed"
     }
 }

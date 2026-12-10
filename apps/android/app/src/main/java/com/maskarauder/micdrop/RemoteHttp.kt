@@ -15,7 +15,8 @@ internal class RemoteHttp(private val invitation: LanInvitation, timeout: Int,
     outerFactory: javax.net.SocketFactory = javax.net.ssl.SSLSocketFactory.getDefault(),
     private val onFailure: (String) -> Unit = {},
     private val connectionPreferences: ConnectionPreferences? = null,
-    connectTimeout: Int = 8000) : Closeable {
+    connectTimeout: Int = 8000,
+    private val tlsContext: javax.net.ssl.SSLContext? = null) : Closeable {
     private val closed = AtomicBoolean(false)
     private var requestStarted = false
     private val started = System.nanoTime()
@@ -45,47 +46,52 @@ internal class RemoteHttp(private val invitation: LanInvitation, timeout: Int,
         resume: SessionResume.Reason?, phoneControlNegotiated: Boolean): JSONObject {
         checkpoint(); tunnel.connect()
         phase = SignalingPhase.WINDOWS_TLS
-        val engine = invitation.tlsContext().createSSLEngine(invitation.host, invitation.port).apply {
+        val engine = (tlsContext ?: invitation.tlsContext()).createSSLEngine(invitation.host, invitation.port).apply {
             useClientMode = true; enabledProtocols = arrayOf("TLSv1.3")
         }
-        val tls = EngineStream(engine, tunnel::read, tunnel::write, ::checkpoint)
-        tls.handshake()
-        // The trust manager verifies validity, self-signature and the pinned
-        // host SPKI. Preserve the LAN IP SAN check on the tunneled transport.
-        val certificate = engine.session.peerCertificates.single() as X509Certificate
-        if (certificate.subjectAlternativeNames?.any { it.size == 2 && it[0] == 7 && it[1] == invitation.host } != true)
-            throw javax.net.ssl.SSLPeerUnverifiedException("Windows certificate address mismatch")
-        require(path.matches(Regex("/[a-z-]+")))
-        require(token.isEmpty() || token.matches(Regex("[A-Za-z0-9_-]{43}")))
-        require(offerAttempt == null || (path in listOf("/offer", "/cancel-offer") &&
-            offerAttempt.matches(Regex("[A-Za-z0-9_-]{43}"))))
-        require(!trickle || path == "/offer")
-        val bodyLimit = PhoneControlSession.bodyLimit(path, phoneControlNegotiated)
-        val bytes = body?.toString()?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
-        require(bytes.size <= bodyLimit)
-        val header = buildString {
-            append(if (body == null) "GET " else "POST "); append(path); append(" HTTP/1.0\r\n")
-            append("Host: ${invitation.host}:${invitation.port}\r\nConnection: close\r\n")
-            if (token.isNotEmpty()) append("Authorization: Bearer $token\r\n")
-            if (offerAttempt != null) append("${OfferAttempt.HEADER}: $offerAttempt\r\n")
-            PhoneControlSession.offerHeader(invitation.version, path)?.let {
-                append("${PhoneControlSession.HEADER}: $it\r\n")
+        try {
+            val tls = EngineStream(engine, tunnel::read, tunnel::write, ::checkpoint)
+            tls.handshake()
+            // The trust manager verifies validity, self-signature and the pinned
+            // host SPKI. Preserve the LAN IP SAN check on the tunneled transport.
+            val certificate = engine.session.peerCertificates.single() as X509Certificate
+            if (certificate.subjectAlternativeNames?.any { it.size == 2 && it[0] == 7 && it[1] == invitation.host } != true)
+                throw javax.net.ssl.SSLPeerUnverifiedException("Windows certificate address mismatch")
+            require(path.matches(Regex("/[a-z-]+")))
+            require(token.isEmpty() || token.matches(Regex("[A-Za-z0-9_-]{43}")))
+            require(offerAttempt == null || (path in listOf("/offer", "/cancel-offer") &&
+                offerAttempt.matches(Regex("[A-Za-z0-9_-]{43}"))))
+            require(!trickle || path == "/offer")
+            val bodyLimit = PhoneControlSession.bodyLimit(path, phoneControlNegotiated)
+            val bytes = body?.toString()?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
+            require(bytes.size <= bodyLimit)
+            val header = buildString {
+                append(if (body == null) "GET " else "POST "); append(path); append(" HTTP/1.0\r\n")
+                append("Host: ${invitation.host}:${invitation.port}\r\nConnection: close\r\n")
+                if (token.isNotEmpty()) append("Authorization: Bearer $token\r\n")
+                if (offerAttempt != null) append("${OfferAttempt.HEADER}: $offerAttempt\r\n")
+                PhoneControlSession.offerHeader(invitation.version, path)?.let {
+                    append("${PhoneControlSession.HEADER}: $it\r\n")
+                }
+                SessionResume.offerHeaders(invitation.version, path, resume).forEach { (name, value) ->
+                    append("$name: $value\r\n")
+                }
+                if (path == "/offer" && invitation.version == 3) connectionPreferences?.offerHeaders()?.forEach { (name, value) ->
+                    append("$name: $value\r\n")
+                }
+                if (trickle) { append("${TrickleIce.HEADER}: 1\r\n"); append("${ContinuousIce.HEADER}: 1\r\n") }
+                if (body != null) append("Content-Type: application/json\r\nContent-Length: ${bytes.size}\r\n")
+                append("\r\n")
             }
-            SessionResume.offerHeaders(invitation.version, path, resume).forEach { (name, value) ->
-                append("$name: $value\r\n")
-            }
-            if (path == "/offer" && invitation.version == 3) connectionPreferences?.offerHeaders()?.forEach { (name, value) ->
-                append("$name: $value\r\n")
-            }
-            if (trickle) { append("${TrickleIce.HEADER}: 1\r\n"); append("${ContinuousIce.HEADER}: 1\r\n") }
-            if (body != null) append("Content-Type: application/json\r\nContent-Length: ${bytes.size}\r\n")
-            append("\r\n")
+            requestStarted = true // Conservatively ambiguous before the first write.
+            phase = SignalingPhase.REQUEST_WRITE
+            tls.write(header.toByteArray(Charsets.US_ASCII)); if (body != null) tls.write(bytes)
+            phase = SignalingPhase.RESPONSE_HEADERS
+            return readResponse(tls, bodyLimit) { phase = SignalingPhase.RESPONSE_BODY }
+        } finally {
+            runCatching { engine.closeOutbound() }
+            runCatching { engine.closeInbound() }
         }
-        requestStarted = true // Conservatively ambiguous before the first write.
-        phase = SignalingPhase.REQUEST_WRITE
-        tls.write(header.toByteArray(Charsets.US_ASCII)); if (body != null) tls.write(bytes)
-        phase = SignalingPhase.RESPONSE_HEADERS
-        return readResponse(tls, bodyLimit) { phase = SignalingPhase.RESPONSE_BODY }
     }
     fun cancel() {
         if (!closed.compareAndSet(false, true)) return

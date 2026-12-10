@@ -104,6 +104,14 @@ final class MicrophoneSessionController {
         }
     }
 
+    deinit {
+        inputChangeTimer?.cancel()
+        pauseExpiryTimer?.cancel()
+        for observer in activityObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
     // MARK: - Observation
 
     /// `observe(observer)` (`:99-101`): expires a lapsed pause first, then calls `observer` immediately
