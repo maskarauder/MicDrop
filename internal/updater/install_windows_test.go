@@ -4,9 +4,16 @@
 package updater
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
+	"debug/pe"
+	"encoding/asn1"
+	"encoding/binary"
 	"encoding/hex"
+	"errors"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -143,4 +150,135 @@ func TestLockFileReadOnlyBlocksWritesAllowsReadAndExec(t *testing.T) {
 	if err := exec.Command(cmdExe, "/c", "exit", "0").Run(); err != nil {
 		t.Fatalf("CreateProcessW failed while read-only lock held: %v", err)
 	}
+}
+
+// TestVerifyAuthenticodeReturnsSignerSubject runs the success path of
+// verifyAuthenticode, where the signer is read through the WTHelper calls and
+// CRYPT_PROVIDER_CERT and CERT_CONTEXT are copied out of Windows memory. It
+// uses a browser that Windows desktops and runner images already have. The
+// subject must be the signer certificate's subject as read from the file's
+// own PKCS #7 signature, and a modified copy of the file must be rejected.
+func TestVerifyAuthenticodeReturnsSignerSubject(t *testing.T) {
+	path := embeddedSignedExecutable(t)
+	want, err := peSignerSubject(path)
+	if err != nil {
+		t.Fatalf("reading the signature of %s: %v", path, err)
+	}
+	got, err := verifyAuthenticode(path, false)
+	if err != nil {
+		t.Fatalf("verifyAuthenticode(%s): %v", path, err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("verifyAuthenticode(%s) returned a subject other than the signer's", path)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw[len(raw)/4] ^= 0xff // inside the hashed image, far from the signature at the end
+	modified := filepath.Join(t.TempDir(), filepath.Base(path))
+	if err := os.WriteFile(modified, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifyAuthenticode(modified, false); err == nil {
+		t.Fatal("verifyAuthenticode accepted a modified copy of a signed executable")
+	}
+}
+
+// embeddedSignedExecutable returns a browser executable that carries its own
+// Authenticode signature. Most system binaries are catalog-signed instead,
+// which verifyAuthenticode does not handle.
+func embeddedSignedExecutable(t *testing.T) string {
+	t.Helper()
+	for _, env := range []string{"ProgramFiles(x86)", "ProgramFiles"} {
+		root := os.Getenv(env)
+		if root == "" {
+			continue
+		}
+		for _, rel := range []string{`Microsoft\Edge\Application\msedge.exe`, `Google\Chrome\Application\chrome.exe`} {
+			path := filepath.Join(root, rel)
+			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+				return path
+			}
+		}
+	}
+	t.Skip("no embedded-signed browser executable (Microsoft Edge or Google Chrome) found")
+	return ""
+}
+
+// peSignerSubject returns the DER subject of the certificate that made the
+// first SignerInfo of a PE file's embedded PKCS #7 signature, without using
+// any Windows API.
+func peSignerSubject(path string) ([]byte, error) {
+	f, err := pe.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	var dir pe.DataDirectory
+	switch oh := f.OptionalHeader.(type) {
+	case *pe.OptionalHeader64:
+		dir = oh.DataDirectory[pe.IMAGE_DIRECTORY_ENTRY_SECURITY]
+	case *pe.OptionalHeader32:
+		dir = oh.DataDirectory[pe.IMAGE_DIRECTORY_ENTRY_SECURITY]
+	}
+	_ = f.Close()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	end := uint64(dir.VirtualAddress) + uint64(dir.Size)
+	if dir.Size < 8 || end > uint64(len(raw)) {
+		return nil, errors.New("no embedded signature")
+	}
+	win := raw[dir.VirtualAddress:end] // WIN_CERTIFICATE
+	length := binary.LittleEndian.Uint32(win[0:4])
+	if binary.LittleEndian.Uint16(win[6:8]) != 2 || length < 8 || uint64(length) > uint64(len(win)) {
+		return nil, errors.New("signature is not a PKCS #7 WIN_CERTIFICATE")
+	}
+	var contentInfo struct {
+		Type    asn1.ObjectIdentifier
+		Content asn1.RawValue `asn1:"explicit,tag:0"`
+	}
+	if _, err := asn1.Unmarshal(win[8:length], &contentInfo); err != nil {
+		return nil, err
+	}
+	var signedData struct {
+		Version      int
+		Digests      asn1.RawValue
+		Content      asn1.RawValue
+		Certificates asn1.RawValue   `asn1:"optional,tag:0"`
+		CRLs         asn1.RawValue   `asn1:"optional,tag:1"`
+		Signers      []asn1.RawValue `asn1:"set"`
+	}
+	if _, err := asn1.Unmarshal(contentInfo.Content.Bytes, &signedData); err != nil {
+		return nil, err
+	}
+	if len(signedData.Signers) == 0 {
+		return nil, errors.New("signature has no SignerInfo")
+	}
+	var signer struct {
+		Version int
+		ID      struct {
+			Issuer asn1.RawValue
+			Serial *big.Int
+		}
+	}
+	if _, err := asn1.Unmarshal(signedData.Signers[0].FullBytes, &signer); err != nil {
+		return nil, err
+	}
+	for rest := signedData.Certificates.Bytes; len(rest) > 0; {
+		var item asn1.RawValue
+		if rest, err = asn1.Unmarshal(rest, &item); err != nil {
+			return nil, err
+		}
+		cert, err := x509.ParseCertificate(item.FullBytes)
+		if err != nil {
+			continue
+		}
+		if bytes.Equal(cert.RawIssuer, signer.ID.Issuer.FullBytes) && cert.SerialNumber.Cmp(signer.ID.Serial) == 0 {
+			return cert.RawSubject, nil
+		}
+	}
+	return nil, errors.New("signer certificate is not in the signature")
 }
