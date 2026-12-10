@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package updater
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestCompareVersions(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want int
+	}{
+		{"0.1.0", "0.1.0", 0},
+		{"0.1.0", "0.1.1", -1},
+		{"0.1.1", "0.1.0", 1},
+		{"0.1.9", "0.1.10", -1},
+		{"0.1.1-beta.4", "0.1.1", -1},
+		{"0.1.1-alpha.2", "0.1.1-beta.1", -1},
+		{"0.1.1-beta.1", "0.1.1-rc.1", -1},
+		{"0.1.1-rc.1", "0.1.1-rc.2", -1},
+		{"0.9.9", "1.0.0", -1},
+	}
+	for _, tc := range cases {
+		got, err := CompareVersions(tc.a, tc.b)
+		if err != nil {
+			t.Fatalf("CompareVersions(%q, %q) unexpected error: %v", tc.a, tc.b, err)
+		}
+		if got != tc.want {
+			t.Fatalf("CompareVersions(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
+	}
+	for _, bad := range []string{"", "v0.1.0", "0.1", "0.1.0-dev", "0.1.0+meta", "70000.0.0"} {
+		if _, err := CompareVersions(bad, "0.1.0"); err == nil {
+			t.Fatalf("CompareVersions(%q, 0.1.0) should fail", bad)
+		}
+	}
+}
+
+func TestParseManifestValidation(t *testing.T) {
+	validSHA := strings.Repeat("a", 64)
+	validJSON := `{"schema":1,"version":"0.1.2","android_version_code":10,"assets":[{"name":"MicDrop-0.1.2-windows-x64-setup.exe","bytes":1024,"sha256":"` + validSHA + `"}]}`
+	m, err := ParseManifest(strings.NewReader(validJSON))
+	if err != nil {
+		t.Fatalf("ParseManifest valid: %v", err)
+	}
+	if m.Version != "0.1.2" || len(m.Assets) != 1 {
+		t.Fatalf("unexpected manifest: %+v", m)
+	}
+
+	badPayloads := []string{
+		`{"schema":2,"version":"0.1.2","assets":[]}`,
+		`{"schema":1,"version":"0.1.2-rc.1","assets":[]}`,
+		`{"schema":1,"version":"0.1.2","assets":[{"name":"../evil.exe","bytes":10,"sha256":"` + validSHA + `"}]}`,
+		`{"schema":1,"version":"0.1.2","assets":[{"name":"MicDrop-0.1.2.exe","bytes":0,"sha256":"` + validSHA + `"}]}`,
+		`{"schema":1,"version":"0.1.2","assets":[{"name":"MicDrop-0.1.2.exe","bytes":10,"sha256":"not-hex"}]}`,
+		validJSON + ` {"extra":true}`,
+		strings.Repeat(" ", MaxManifestBytes+10),
+	}
+	for i, payload := range badPayloads {
+		if _, err := ParseManifest(strings.NewReader(payload)); err == nil {
+			t.Fatalf("case %d: expected manifest validation error", i)
+		}
+	}
+}
+
+func TestCheckFindsUpdateThrottlesAutoAndAllowsManual(t *testing.T) {
+	validSHA := strings.Repeat("b", 64)
+	var hits atomic.Int32
+	manifest := Manifest{
+		Schema:  1,
+		Version: "0.2.0",
+		Assets: []Asset{
+			{Name: "MicDrop-0.2.0-windows-x64-setup.exe", Bytes: 2048, SHA256: validSHA},
+			{Name: "MicDrop-0.2.0-macos-arm64-app.zip", Bytes: 4096, SHA256: validSHA},
+			{Name: "MicDrop-0.2.0-linux-x64-host.tar.gz", Bytes: 3072, SHA256: validSHA},
+		},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.Header.Get("User-Agent") != "MicDrop" {
+			t.Errorf("unexpected User-Agent: %q", r.Header.Get("User-Agent"))
+		}
+		if len(r.Cookies()) != 0 {
+			t.Errorf("update check must not send cookies")
+		}
+		_ = json.NewEncoder(w).Encode(manifest)
+	}))
+	defer srv.Close()
+
+	now := time.Unix(1_800_000_000, 0)
+	client := &Client{
+		ManifestURL:     srv.URL + "/release-manifest.json",
+		ReleasePageBase: ReleasePageBaseURL,
+		DownloadBase:    srv.URL + "/download/v",
+		CurrentVersion:  "0.1.1",
+		GOOS:            "windows",
+		GOARCH:          "amd64",
+		StateDir:        t.TempDir(),
+		Now:             func() time.Time { return now },
+		allowLocalHTTP:  true,
+	}
+
+	rel, err := client.Check(context.Background(), false)
+	if err != nil {
+		t.Fatalf("auto Check failed: %v", err)
+	}
+	if rel == nil || rel.Version != "0.2.0" || rel.AssetName != "MicDrop-0.2.0-windows-x64-setup.exe" || rel.AssetSHA256 != validSHA {
+		t.Fatalf("unexpected release: %+v", rel)
+	}
+	if err := ValidateReleaseURL(rel.PageURL); err != nil {
+		t.Fatalf("invalid page URL %q: %v", rel.PageURL, err)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("expected 1 HTTP hit, got %d", hits.Load())
+	}
+
+	// Second automatic check within 24 hours must not hit the network.
+	now = now.Add(2 * time.Hour)
+	rel2, err := client.Check(context.Background(), false)
+	if err != nil || rel2 != nil {
+		t.Fatalf("expected throttled auto check, got rel=%+v err=%v", rel2, err)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("throttled auto check still hit network (%d hits)", hits.Load())
+	}
+
+	// Manual check always bypasses the 24-hour throttle.
+	rel3, err := client.Check(context.Background(), true)
+	if err != nil || rel3 == nil || rel3.Version != "0.2.0" {
+		t.Fatalf("manual check failed: rel=%+v err=%v", rel3, err)
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("expected 2 HTTP hits after manual check, got %d", hits.Load())
+	}
+
+	// After 24 hours, automatic check runs again and reports up-to-date when current matches.
+	client.CurrentVersion = "0.2.0"
+	now = now.Add(AutoCheckInterval + time.Minute)
+	rel4, err := client.Check(context.Background(), false)
+	if err != nil || rel4 != nil {
+		t.Fatalf("expected up-to-date result, got rel=%+v err=%v", rel4, err)
+	}
+	if hits.Load() != 3 {
+		t.Fatalf("expected 3 HTTP hits after interval elapsed, got %d", hits.Load())
+	}
+}
+
+func TestValidateFetchURLAndRedirectAllowlist(t *testing.T) {
+	c := NewClient(t.TempDir())
+	for _, good := range []string{
+		DefaultManifestURL,
+		"https://objects.githubusercontent.com/github-production-release-asset/123",
+		"https://release-assets.githubusercontent.com/asset.exe",
+	} {
+		if err := c.validateFetchURL(good); err != nil {
+			t.Fatalf("expected allowed URL %q, got %v", good, err)
+		}
+	}
+	for _, bad := range []string{
+		"http://github.com/maskarauder/MicDrop/releases/latest/download/release-manifest.json",
+		"https://evil.example.com/release-manifest.json",
+		"https://github.com:8443/maskarauder/MicDrop/releases/latest/download/release-manifest.json",
+		"https://attacker@github.com/maskarauder/MicDrop/releases/latest/download/release-manifest.json",
+		"https://github.com/other/repo/releases/latest/download/release-manifest.json",
+		"https://github.com/maskarauder/MicDrop/releases/../other/evil.json",
+		"file:///etc/passwd",
+	} {
+		if err := c.validateFetchURL(bad); err == nil {
+			t.Fatalf("expected rejected URL %q", bad)
+		}
+	}
+
+	// Redirect to an untrusted host must fail closed.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://evil.example.com/manifest.json", http.StatusFound)
+	}))
+	defer srv.Close()
+	c.ManifestURL = srv.URL + "/manifest.json"
+	c.allowLocalHTTP = true
+	if _, err := c.Check(context.Background(), true); err == nil {
+		t.Fatal("expected redirect to untrusted host to fail")
+	}
+}
+
+func TestValidateReleaseURLHardening(t *testing.T) {
+	if err := ValidateReleaseURL("https://github.com/maskarauder/MicDrop/releases/tag/v0.2.0"); err != nil {
+		t.Fatalf("expected valid release URL to pass: %v", err)
+	}
+	for _, bad := range []string{
+		"http://github.com/maskarauder/MicDrop/releases/tag/v0.2.0",
+		"https://user@github.com/maskarauder/MicDrop/releases/tag/v0.2.0",
+		"https://github.com:443/maskarauder/MicDrop/releases/tag/v0.2.0",
+		"https://github.com/maskarauder/MicDrop/releases/tag/v0.2.0?q=1",
+		"https://github.com/maskarauder/MicDrop/releases/tag/v0.2.0#frag",
+		"https://github.com/maskarauder/MicDrop/releases/tag/v0.2.0-beta.1",
+		"https://github.com/maskarauder/MicDrop/releases/../../../evil/repo",
+		"https://github.com/maskarauder/MicDrop/releases/tag/v0.2.0%2f..%2fevil",
+		"https://github.com/other/repo/releases/tag/v0.2.0",
+	} {
+		if err := ValidateReleaseURL(bad); err == nil {
+			t.Fatalf("expected ValidateReleaseURL(%q) to fail", bad)
+		}
+	}
+}

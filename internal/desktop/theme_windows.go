@@ -324,7 +324,9 @@ func (u *desktopWindow) drawControl(item *drawItem) bool {
 			themeFrame(item.DC, item.Rect, border)
 		} else {
 			parentBg := u.background
-			if u.controlOnCard(id, c) {
+			if c.page == -2 {
+				parentBg = u.palette.TabActiveBg
+			} else if u.controlOnCard(id, c) {
 				parentBg = u.panel
 			}
 			themeFill(item.DC, item.Rect, parentBg)
