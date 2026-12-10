@@ -51,6 +51,12 @@ final class AppLifecycle {
         self.center = center
     }
 
+    deinit {
+        for observer in observers {
+            center.removeObserver(observer)
+        }
+    }
+
     /// call as the first statement of `App.init`, before any session, output probe or factory can exist. Idempotent.
     static func prepareProcess(arbiter: AudioSessionArbiter = .shared) {
         arbiter.configureForLaunch()

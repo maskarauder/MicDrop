@@ -157,8 +157,9 @@ internal class StreamReceiver(
             // Never cancel/replay initial offer creation from a network callback.
             remoteStatusRequest?.cancel()
             localStatusRequest?.let { status ->
-                status.handoff.set(true)
-                Thread({ runCatching { status.connection.disconnect() } }, "MicDrop-status-handoff").start()
+                if (status.handoff.compareAndSet(false, true)) {
+                    Thread({ runCatching { status.connection.disconnect() } }, "MicDrop-status-handoff").start()
+                }
             }
             synchronized(controlSignal) { controlSignal.notifyAll() }
         }
@@ -173,6 +174,7 @@ internal class StreamReceiver(
     private var journalActive = false // Only the worker holding AudioSessionOwner writes.
     private val outputDiagnostics = WebRtcOutputDiagnostics()
     private val recoveryMonitor = RecoveryMonitor(fastRecovery)
+    private var tlsContext: javax.net.ssl.SSLContext? = null
     private var tls: SSLSocketFactory? = null
     @Volatile private var stage = ConnectionStage.WAITING
     @Volatile private var remoteRequest: RemoteHttp? = null
@@ -397,7 +399,9 @@ internal class StreamReceiver(
             } else null
             if (microphoneReturn && mode.playback) microphoneRouting.validateDuplexOutput()
             step(ConnectionStage.PAIRING)
-            tls = invitation.socketFactory()
+            val sslContext = invitation.tlsContext()
+            tlsContext = sslContext
+            tls = invitation.socketFactory(sslContext)
             signalingRoute.initial { probeLocal() }
             val (offer, iceServers) = obtainOffer()
             offerReply = OfferReply.REJECTED
@@ -927,7 +931,7 @@ internal class StreamReceiver(
                         request("/stop", it, JSONObject().put("reason", reason.wireFor(lifecycleVersion)), stopTimeout, true)
                     }
                     if (includeConnection && !terminalDelivery.startsWith("rejected"))
-                        terminalDelivery = response.optString("receiver_diagnostics", TerminalLabels.NOT_CONFIRMED)
+                        terminalDelivery = TerminalLabels.receiverDiagnostics(response.optString("receiver_diagnostics", ""))
                     true
                 } ?: if (offerAttempt.needsCancellation(sessionToken)) {
                     // Stop can abort /offer before its response supplies a
@@ -1873,7 +1877,8 @@ internal class StreamReceiver(
             lanRecovery.remaining(android.os.SystemClock.elapsedRealtime()).coerceAtLeast(1).toInt() else timeout
         val request = RemoteHttp(invitation, minOf(timeout, remaining), onFailure = { detail ->
             if (!stopping) recordSignalingRequestFailure(detail)
-        }, connectionPreferences = connectionPreferences, connectTimeout = connectionPreferences[ConnectionTimeout.REMOTE_REQUEST])
+        }, connectionPreferences = connectionPreferences, connectTimeout = connectionPreferences[ConnectionTimeout.REMOTE_REQUEST],
+            tlsContext = tlsContext)
         if (!stopping) { remoteRequest = request; if (path == "/status") remoteStatusRequest = request }
         try {
             check(stopping || !closed.get())

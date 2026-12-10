@@ -39,4 +39,13 @@ class TerminalLabelsTest {
         assertEquals("Media recovery: recovering · ICE restarts requested: 1 · Window: 90 seconds\nRecovery time remaining: 85000 ms",
             TerminalLabels.mediaRecovery(OfferReply.ACCEPTED, recovery, 6000))
     }
+
+    @Test fun receiverDiagnosticsOnlyAcceptsKnownHostStates() {
+        for (known in listOf("accepted", "closed", "unavailable", "disabled", "not_recorded", "busy", "full", "rejected")) {
+            assertEquals(known, TerminalLabels.receiverDiagnostics(known))
+        }
+        for (untrusted in listOf(null, "", "not confirmed", "accepted\nInjected: yes", "ACCEPTED", "x".repeat(4096))) {
+            assertEquals(TerminalLabels.NOT_CONFIRMED, TerminalLabels.receiverDiagnostics(untrusted))
+        }
+    }
 }

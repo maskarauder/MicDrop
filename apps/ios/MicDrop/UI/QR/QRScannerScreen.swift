@@ -18,7 +18,7 @@ struct QRScannerScreen: View {
     var body: some View {
         ZStack {
             QRCameraView(
-                active: scenePhase == .active,
+                active: !finished && scenePhase == .active,
                 onDecoded: { finish(.decoded($0)) },
                 onUnavailable: { finish(.cameraUnavailable) }
             )
@@ -65,6 +65,7 @@ private struct QRCameraView: UIViewControllerRepresentable {
         let controller = QRScannerController()
         controller.onDecoded = onDecoded
         controller.onUnavailable = onUnavailable
+        controller.setActive(active)
         return controller
     }
 
@@ -72,5 +73,9 @@ private struct QRCameraView: UIViewControllerRepresentable {
         controller.onDecoded = onDecoded
         controller.onUnavailable = onUnavailable
         controller.setActive(active)
+    }
+
+    static func dismantleUIViewController(_ controller: QRScannerController, coordinator: ()) {
+        controller.teardown()
     }
 }

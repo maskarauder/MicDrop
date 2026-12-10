@@ -1019,6 +1019,7 @@ final class MainViewModel {
         if sessionView.retained { playback.stop() }
         clearPausedPlayback()
         latestDiagnostics = nil
+        invitationText = ""
         do {
             try microphone.connect(
                 text: text, mode: mode, input: selectedMicrophone,

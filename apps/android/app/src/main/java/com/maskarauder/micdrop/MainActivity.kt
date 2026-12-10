@@ -49,6 +49,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 
 open class MainActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
+    private var activeDialog: AlertDialog? = null
     private lateinit var audioManager: AudioManager
     private lateinit var focusRequest: AudioFocusRequest
     private lateinit var scrollView: ScrollView
@@ -463,7 +464,9 @@ open class MainActivity : ComponentActivity() {
             setHintTextColor(ColorStateList(states,
                 intArrayOf(getColor(R.color.text_secondary), disabled)))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             maxLines = 3
             filters = arrayOf(android.text.InputFilter.LengthFilter(4096))
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
@@ -471,6 +474,7 @@ open class MainActivity : ComponentActivity() {
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    updateWindowSecurity()
                     if (error != null && !s.isNullOrBlank()) error = null
                     if (::fastRecovery.isInitialized && !renderingControls) updateControls()
                 }
@@ -589,8 +593,7 @@ open class MainActivity : ComponentActivity() {
         }
         copyButton = button(R.string.copy_diagnostics) {
             (if (localBaseline != null) latestDiagnostics else StoredReports.stream(this) ?: latestDiagnostics)?.let { report ->
-                getSystemService(android.content.ClipboardManager::class.java)
-                    .setPrimaryClip(android.content.ClipData.newPlainText("MicDrop diagnostics", report))
+                copySensitiveText("MicDrop diagnostics", report)
                 Toast.makeText(this@MainActivity, R.string.diagnostics_copied, Toast.LENGTH_SHORT).show()
             }
         }
@@ -598,14 +601,16 @@ open class MainActivity : ComponentActivity() {
         crashButton.setOnClickListener {
             crashButton.isEnabled = false
             val app = applicationContext
+            val activityRef = java.lang.ref.WeakReference(this)
+            val buttonRef = java.lang.ref.WeakReference(crashButton)
             Thread({
                 val report = runCatching { CrashDiagnostics.latest(app) }.getOrDefault("Crash information unavailable.")
                 handler.post {
-                    if (!isDestroyed) {
-                        crashButton.isEnabled = true
-                        getSystemService(android.content.ClipboardManager::class.java)
-                            .setPrimaryClip(android.content.ClipData.newPlainText("MicDrop crash diagnostics", report))
-                        Toast.makeText(this, R.string.crash_diagnostics_copied, Toast.LENGTH_LONG).show()
+                    val activity = activityRef.get() ?: return@post
+                    if (!activity.isDestroyed) {
+                        buttonRef.get()?.isEnabled = true
+                        activity.copySensitiveText("MicDrop crash diagnostics", report)
+                        Toast.makeText(activity, R.string.crash_diagnostics_copied, Toast.LENGTH_LONG).show()
                     }
                 }
             }, "MicDrop-crash-report").start()
@@ -627,7 +632,7 @@ open class MainActivity : ComponentActivity() {
                 addView(Button(this@MainActivity).apply {
                     text = group.label; isAllCaps = false; minHeight = dp(48); minWidth = 0; maxLines = 2
                     styleTonalButton(this)
-                    setOnClickListener { ConnectionSettingsDialog.show(this@MainActivity, group) { updateControls() } }
+                    setOnClickListener { showDialog(ConnectionSettingsDialog.create(this@MainActivity, group) { updateControls() }) }
                 }, stackedButtonParams(top = dp(8)))
             }
             addView(keepMicrophoneActive)
@@ -716,10 +721,31 @@ open class MainActivity : ComponentActivity() {
         }
         setOnClickListener { action() }
     }
+    private fun showDialog(dialog: AlertDialog) {
+        if (isFinishing || isDestroyed) return
+        activeDialog?.dismiss()
+        activeDialog = dialog
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        dialog.show()
+    }
+    private fun updateWindowSecurity() {
+        val sensitive = ::invitationInput.isInitialized && invitationInput.text.isNotEmpty()
+        if (sensitive) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+    private fun copySensitiveText(label: String, text: String) {
+        val clip = android.content.ClipData.newPlainText(label, text)
+        if (Build.VERSION.SDK_INT >= 33) {
+            clip.description.extras = android.os.PersistableBundle().apply {
+                putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+        getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
+    }
     private fun learnMoreLink(titleRes: Int, detailRes: Int): TextView = linkButton(R.string.learn_more) {
-        AlertDialog.Builder(this).setTitle(titleRes)
+        showDialog(AlertDialog.Builder(this).setTitle(titleRes)
             .setMessage(detailRes)
-            .setPositiveButton(android.R.string.ok, null).show()
+            .setPositiveButton(android.R.string.ok, null).create())
     }.apply {
         val icon = getDrawable(R.drawable.ic_info)?.mutate()
         if (icon != null) {
@@ -742,17 +768,17 @@ open class MainActivity : ComponentActivity() {
             }
             setPadding(dp(16), dp(16), dp(16), dp(16))
         }
-        AlertDialog.Builder(this).setTitle(R.string.notices)
+        showDialog(AlertDialog.Builder(this).setTitle(R.string.notices)
             .setView(ScrollView(this).apply { addView(content) })
-            .setPositiveButton(android.R.string.ok, null).show()
+            .setPositiveButton(android.R.string.ok, null).create())
     }
     private fun openExternalUrl(titleRes: Int, urlRes: Int) {
         val url = getString(urlRes)
         val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
         runCatching { startActivity(intent) }.onFailure {
-            AlertDialog.Builder(this).setTitle(titleRes)
+            showDialog(AlertDialog.Builder(this).setTitle(titleRes)
                 .setMessage(url)
-                .setPositiveButton(android.R.string.ok, null).show()
+                .setPositiveButton(android.R.string.ok, null).create())
         }
     }
     private fun openDesktopAppPage() = openExternalUrl(R.string.connection_setup, R.string.desktop_app_url)
@@ -787,10 +813,18 @@ open class MainActivity : ComponentActivity() {
         if (bound) { unbindService(serviceConnection); bound = false }
         microphone?.removeObserver(microphoneObserver); microphone = null
         if (microphoneBound) { unbindService(microphoneConnection); microphoneBound = false }
+        if (::invitationInput.isInitialized) invitationInput.text.clear()
         pendingMicrophoneText = null; microphonePermissionReady = false
         pendingInputChoice = null; inputChoiceReady = false
         pendingOutputPermission = null; outputPermissionReady = false
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        activeDialog?.dismiss()
+        activeDialog = null
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -1193,12 +1227,12 @@ open class MainActivity : ComponentActivity() {
         if (!screenResumed || !microphoneInputButton.isEnabled) return
         try {
             val choices = MicrophoneRouting.choices(this)
-            AlertDialog.Builder(this).setTitle("Microphone input")
+            showDialog(AlertDialog.Builder(this).setTitle("Microphone input")
                 .setItems(choices.map { it.title }.toTypedArray()) { _, index ->
                     if (!screenResumed || !microphoneInputButton.isEnabled) return@setItems
                     chooseMicrophone(choices[index].selection.copy(leStereo = preferences.leStereo))
                 }.setNeutralButton(R.string.more_bluetooth_devices) { _, _ -> showBluetoothDeviceHelp() }
-                .setNegativeButton("Cancel", null).show()
+                .setNegativeButton("Cancel", null).create())
         } catch (_: RuntimeException) {
             showConnectionFailure("Android could not list microphone inputs. Check your headset connection and try again.")
         }
@@ -1254,14 +1288,14 @@ open class MainActivity : ComponentActivity() {
         if (!screenResumed || !outputDeviceButton.isEnabled) return
         try {
             val choices = OutputDevices.choices(this)
-            AlertDialog.Builder(this).setTitle(R.string.choose_output)
+            showDialog(AlertDialog.Builder(this).setTitle(R.string.choose_output)
                 .setItems(choices.map { it.title }.toTypedArray()) { _, index ->
                     if (!screenResumed || !outputDeviceButton.isEnabled) return@setItems
                     val selected = choices[index].selection
                     if (!requestOutputConsent(PendingOutputPermission(selected, outputPermissionScope(), OutputPermissionAction.SELECT)))
                         applyOutputChoice(selected)
                 }.setNeutralButton(R.string.more_bluetooth_devices) { _, _ -> showBluetoothDeviceHelp() }
-                .setNegativeButton(android.R.string.cancel, null).show()
+                .setNegativeButton(android.R.string.cancel, null).create())
         } catch (_: RuntimeException) {
             showConnectionFailure(getString(R.string.output_change_unavailable))
         }
@@ -1287,7 +1321,7 @@ open class MainActivity : ComponentActivity() {
             stopPlayback()
             action()
         }
-        AlertDialog.Builder(this).setTitle(R.string.more_bluetooth_devices)
+        showDialog(AlertDialog.Builder(this).setTitle(R.string.more_bluetooth_devices)
             .setMessage(getString(R.string.bluetooth_device_help) +
                 if (stopping) "\n\n" + getString(R.string.device_picker_stops_session) else "")
             .setPositiveButton(if (stopping) R.string.stop_and_open_output_picker else R.string.android_output_picker) { _, _ ->
@@ -1296,7 +1330,7 @@ open class MainActivity : ComponentActivity() {
             .setNeutralButton(if (stopping) R.string.stop_and_open_bluetooth_settings else R.string.bluetooth_settings) { _, _ ->
                 open { openBluetoothSettings() }
             }
-            .setNegativeButton(android.R.string.cancel, null).show()
+            .setNegativeButton(android.R.string.cancel, null).create())
     }
     private fun openAndroidOutputPicker() {
         if (!screenResumed || !screenVisible) return
@@ -1442,6 +1476,7 @@ open class MainActivity : ComponentActivity() {
             if (sessionView.retained) playback?.stopFromActivity()
             PausedPlayback.clear(this) // Media Play must never recreate this microphone session.
             latestDiagnostics = null; copyButton.isEnabled = false
+            invitationInput.text.clear()
             rememberedInput = selectedMicrophone
             microphone?.connectFromActivity(text, mode, selectedMicrophone, preferences.outputEnabled, preferences.fastRecovery, selectedOutput)
         } catch (error: MicrophoneRouteException) {
@@ -1531,7 +1566,7 @@ open class MainActivity : ComponentActivity() {
         if (host !in discoveryView.hosts) return
         val saved = savedConnections.connection()?.let { LanInvitation.parse(it) }
         if (host.matches(saved)) {
-            AlertDialog.Builder(this).setTitle(R.string.discovered_connect_title)
+            showDialog(AlertDialog.Builder(this).setTitle(R.string.discovered_connect_title)
                 .setMessage(getString(R.string.discovered_connect_message, host.host, host.port))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.connect) { _, _ ->
@@ -1545,15 +1580,15 @@ open class MainActivity : ComponentActivity() {
                     }
                     connect(host.connectionFor(current).pairedRecord(), true)
                     // SavedConnections.remember runs only after authenticated Playing.
-                }.show()
+                }.create())
         } else {
-            AlertDialog.Builder(this).setTitle(R.string.discovery_pair_title)
+            showDialog(AlertDialog.Builder(this).setTitle(R.string.discovery_pair_title)
                 .setMessage(R.string.discovery_pair_first)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setNeutralButton(R.string.discovery_paste) { _, _ ->
                     clearDiscovery(); invitationInput.requestFocus()
                 }
-                .setPositiveButton(R.string.scan_pairing) { _, _ -> scanPairing() }.show()
+                .setPositiveButton(R.string.scan_pairing) { _, _ -> scanPairing() }.create())
         }
     }
 
@@ -1568,7 +1603,7 @@ open class MainActivity : ComponentActivity() {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
         }
         fields.addView(host); fields.addView(port)
-        AlertDialog.Builder(this).setTitle(R.string.change_address)
+        showDialog(AlertDialog.Builder(this).setTitle(R.string.change_address)
             .setMessage("Use the same paired computer. Its identity will still be checked when connecting.")
             .setView(fields).setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton("Save address") { _, _ ->
@@ -1580,7 +1615,7 @@ open class MainActivity : ComponentActivity() {
                     PausedPlayback.clear(this)
                     savedConnections.updateAddress(host.text.toString().trim(), port.text.toString().toInt())
                 } catch (_: Exception) { showConnectionFailure("Use a private IPv4 address and a port from 1 to 65535.") }
-            }.show()
+            }.create())
     }
 
     private fun startLocalOutput() {

@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.WindowInsets
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -25,6 +26,7 @@ class QrCaptureActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(com.google.zxing.client.android.R.layout.zxing_capture)
         barcodeScannerView = findViewById(com.google.zxing.client.android.R.id.zxing_barcode_scanner)
         val margin = (16 * resources.displayMetrics.density).toInt()

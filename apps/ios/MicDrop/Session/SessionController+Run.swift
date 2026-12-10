@@ -115,12 +115,15 @@ extension SessionController {
     /// AUDIO → CODEC → OFFER → ANSWER (04 Appendix A; `StreamReceiver.kt:397-514`).
     func setUpMedia(preferredInput: AudioPortDescriptor?) throws {
         try step(.audio)
+        var prepareAudioInput: (@Sendable () throws -> Void)?
         if microphoneReturn {
             let input = MicrophoneCapture.InputInitialization()
             microphoneCapture = MicrophoneCapture(input: input)
-            do { try input.request() } catch {
-                handleCaptureFailure(.initialization)
-                throw error
+            prepareAudioInput = { [weak self] in
+                do { try input.request() } catch {
+                    self?.handleCaptureFailure(.initialization)
+                    throw error
+                }
             }
         }
         let created = try dependencies.engineFactory(
@@ -128,7 +131,8 @@ extension SessionController {
                 mode: mode, plan: configuration.plan, lanLocal: !isRemote,
                 iceServers: iceConfiguration?.servers ?? [], forceRelay: configuration.forceRelay,
                 continualGathering: continuousEnabledFlag.value, fastAccelerate: configuration.fastRecovery,
-                processing: configuration.processing, turnTLSTrust: turnTLSTrust),
+                processing: configuration.processing, turnTLSTrust: turnTLSTrust,
+                prepareAudioInput: prepareAudioInput),
             engineEvents, { _ = try self.operationBudget(Int.max) })
         publishEngine(created)
         try workerWait.checkpoint()

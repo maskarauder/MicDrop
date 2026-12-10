@@ -14,23 +14,64 @@ public enum CrashText {
     public static let unavailableText = "Crash information unavailable."
 
     private static let linkPattern = try! NSRegularExpression(
-        pattern: "(?:https?|micdrop)://[^\\s]+",
+        pattern: "(?<![A-Za-z0-9])(?:(?:https?|wss?|micdrop)://|(?:turns?|stun):)[^\\s]+",
         options: [.caseInsensitive])
     private static let controlPattern = try! NSRegularExpression(pattern: "[\\x00-\\x08\\x0B-\\x1F\\x7F]")
-    private static let longIdentifierPattern = try! NSRegularExpression(pattern: "\\b[A-Za-z0-9_-]{43,}\\b")
+    private static let longIdentifierPattern = try! NSRegularExpression(
+        pattern: "(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{43,}(?![A-Za-z0-9_-])")
+    private static let redactionLookahead = 4096
 
-    /// First `limit` characters; links (`http(s)://`, `micdrop://`) → `[link excluded]`; ASCII control
-    /// characters except `\n` and `\t` → space (`K:CrashText.kt:4-6`).
+    /// Redacts links (`http(s)://`, `ws(s)://`, `micdrop://`, `turn(s):`, `stun:`) → `[link excluded]` and ASCII
+    /// control characters except `\n` and `\t` → space before truncating to `limit` (`K:CrashText.kt`).
     public static func symbol(_ value: String, limit: Int = 512) -> String {
-        let bounded = String(value.prefix(max(0, limit)))
-        let unlinked = replace(linkPattern, in: bounded, with: "[link excluded]")
-        return replace(controlPattern, in: unlinked, with: " ")
+        sanitize(value, limit: limit, redactIdentifiers: false)
     }
 
     /// `symbol(value, limit)` plus `[long identifier excluded]` for runs of 43+ token characters
-    /// (tokens, keys; `K:CrashText.kt:8-9`).
+    /// (tokens, keys; `K:CrashText.kt`).
     public static func safe(_ value: String, limit: Int = 1024) -> String {
-        replace(longIdentifierPattern, in: symbol(value, limit: limit), with: "[long identifier excluded]")
+        sanitize(value, limit: limit, redactIdentifiers: true)
+    }
+
+    private static func isIdentifierChar(_ character: Character) -> Bool {
+        guard let ascii = character.asciiValue else { return false }
+        return (ascii >= 0x41 && ascii <= 0x5A)
+            || (ascii >= 0x61 && ascii <= 0x7A)
+            || (ascii >= 0x30 && ascii <= 0x39)
+            || ascii == 0x5F || ascii == 0x2D
+    }
+
+    private static func sanitize(_ value: String, limit: Int, redactIdentifiers: Bool) -> String {
+        let boundedLimit = max(0, limit)
+        let scanLimit = min(boundedLimit, Int.max - redactionLookahead) + redactionLookahead
+        var text: String
+        if let cut = value.index(value.startIndex, offsetBy: scanLimit, limitedBy: value.endIndex),
+            cut < value.endIndex
+        {
+            var prefix = value[..<cut]
+            if redactIdentifiers, isIdentifierChar(value[cut]) {
+                var start = prefix.endIndex
+                var count = 0
+                while start > prefix.startIndex, count < 43 {
+                    let prev = prefix.index(before: start)
+                    guard isIdentifierChar(prefix[prev]) else { break }
+                    start = prev
+                    count += 1
+                }
+                if count > 0 && count < 43 {
+                    prefix = prefix[..<start]
+                }
+            }
+            text = String(prefix)
+        } else {
+            text = value
+        }
+        text = replace(linkPattern, in: text, with: "[link excluded]")
+        if redactIdentifiers {
+            text = replace(longIdentifierPattern, in: text, with: "[long identifier excluded]")
+        }
+        text = replace(controlPattern, in: text, with: " ")
+        return String(text.prefix(boundedLimit))
     }
 
     /// `Exception type: <name>` then up to 24 `  at <frame>` lines, every line newline-terminated

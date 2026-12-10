@@ -53,12 +53,17 @@ class PlaybackService : MediaLibraryService() {
     private data class PendingConnection(val id: String, val text: String, val fast: Boolean,
         val baseline: OutputSnapshot?, val keepFocus: Boolean, val reconnect: Boolean, val resume: SessionResume.Reason?)
 
-    internal inner class LocalBinder : Binder() { val service get() = this@PlaybackService }
+    internal class LocalBinder(service: PlaybackService) : Binder() {
+        @Volatile var service: PlaybackService? = service
+            internal set
+    }
+    private val localBinder = LocalBinder(this)
     override fun onBind(intent: Intent?): IBinder? {
         val mediaBinder = super.onBind(intent)
-        return if (intent?.action == ACTION_LOCAL_BIND) LocalBinder() else mediaBinder
+        return if (intent?.action == ACTION_LOCAL_BIND) localBinder else mediaBinder
     }
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession = mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
+        if (controllerInfo.isTrusted) mediaSession else null
     internal fun observe(observer: (SessionView) -> Unit) { observers.add(observer); observer(shownView()) }
     internal fun removeObserver(observer: (SessionView) -> Unit) { observers.remove(observer) }
     internal fun outputActionToken(): String? = sessionState.token.takeIf {
@@ -103,6 +108,7 @@ class PlaybackService : MediaLibraryService() {
         setMediaNotificationProvider(provider)
         player = LiveMediaPlayer(::playFromMediaControls, ::pauseFromActivity, ::stopFromActivity)
         mediaSession = MediaLibrarySession.Builder(this, player, PlaybackLibraryCallback(this))
+            .setId(UUID.randomUUID().toString())
             .setSessionActivity(PausedPlayback.open(this))
             .setMediaButtonPreferences(PlaybackLibraryCallback.buttons)
             .setShowPlayButtonIfPlaybackIsSuppressed(false).build()
@@ -119,8 +125,15 @@ class PlaybackService : MediaLibraryService() {
 
     // No exported raw-link Connect intent. The activity uses its in-process
     // binder; external controllers are authenticated by Media3's callback.
+    // Non-empty actions arriving via onStartCommand must carry this process's
+    // random Media3 session URI (created by our own notification PendingIntents)
+    // so third-party apps cannot inject media-button or custom-stop commands.
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        super.onStartCommand(intent, flags, startId)
+        val action = intent?.action
+        val ownSessionUri = intent?.data?.let { it.scheme == "androidx" && it.lastPathSegment == mediaSession.id } == true
+        if (action == null || ownSessionUri) {
+            super.onStartCommand(intent, flags, startId)
+        }
         return START_NOT_STICKY
     }
 
@@ -393,6 +406,8 @@ class PlaybackService : MediaLibraryService() {
         val result = if (pausing) sessionState.view.message + message.substringAfter('\n', "").let { if (it.isEmpty()) "" else "\n$it" } else message
         if (!sessionState.finish(id, result, failed, diagnostics)) return
         receiver = null; pending = null; handler.removeCallbacks(startTimeout)
+        handler.removeCallbacks(renewWakeLock)
+        wakeLock?.let { if (it.isHeld) it.release() }; wakeLock = null
         record(if (failed) "stream_failed" else "stream_closed")
         if (pausing) { completePause(id); return }
         releaseTransport(); link = null; resumable = false
@@ -450,7 +465,8 @@ class PlaybackService : MediaLibraryService() {
     }
     private val renewWakeLock = object : Runnable {
         override fun run() {
-            if (destroyed || !sessionState.view.busy || sessionState.view.phase == SessionPhase.STOPPING) return
+            if (destroyed || !sessionState.view.active ||
+                sessionState.view.phase in listOf(SessionPhase.STOPPING, SessionPhase.PAUSING)) return
             wakeLock?.acquire(10 * 60 * 1000L)
             handler.postDelayed(this, 5 * 60 * 1000L)
         }
@@ -485,6 +501,7 @@ class PlaybackService : MediaLibraryService() {
     }
     override fun onDestroy() {
         destroyed = true
+        localBinder.service = null
         if (sessionState.view.busy) sessionState.token?.let { id ->
             receiver?.close(StopReason.SERVICE); sessionState.stopping(id)
             sessionState.finish(id, "Playback service ended. Use Reconnect after your computer finishes the stream.")
@@ -496,7 +513,7 @@ class PlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
     companion object {
-        internal const val ACTION_LOCAL_BIND = "com.maskarauder.micdrop.LOCAL_BIND"
+        internal val ACTION_LOCAL_BIND = "com.maskarauder.micdrop.LOCAL_BIND.${UUID.randomUUID()}"
         private val controls = java.util.ArrayDeque<String>()
         internal var lastView = SessionView()
             private set

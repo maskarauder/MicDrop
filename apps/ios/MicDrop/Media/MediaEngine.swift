@@ -173,33 +173,35 @@ final class MediaEngine: @unchecked Sendable {
     }
 
     private func createNativeObjects() throws {
-        try WebRTCRuntime.ensureInitialized()
-        try checkpoint()
-        let adm = WebRTCRuntime.makeAudioDeviceModule(configuration.plan.profile)
-        audioDeviceModule = adm
-        try checkpoint()
-        let factory = try WebRTCRuntime.makeFactory(audioDeviceModule: adm, lanLocal: configuration.lanLocal)
-        peerConnectionFactory = factory
-        try checkpoint()
-        let rtcConfiguration = ICEPeerConfiguration.make(
-            servers: configuration.iceServers, policy: configuration.policy)
-        // WebRTC's bundled roots omit Let's Encrypt's ISRG roots and the SDK uses no iOS trust without this
-        // callback; WebRTC still checks the TURN hostname afterwards. Restarts keep this peer and verifier.
-        let verifier = TurnTLSTrustVerifier(counters: configuration.turnTLSTrust)
-        certificateVerifier = verifier
-        guard
-            let peer = factory.peerConnection(
-                with: rtcConfiguration, constraints: MediaEngine.emptyConstraints(),
-                certificateVerifier: verifier, delegate: observer)
-        else {
-            throw MediaEngineError.peerUnavailable
+        try autoreleasepool {
+            try WebRTCRuntime.ensureInitialized()
+            try checkpoint()
+            try configuration.prepareAudioInput?()
+            let adm = WebRTCRuntime.makeAudioDeviceModule(configuration.plan.profile)
+            audioDeviceModule = adm
+            let factory = try WebRTCRuntime.makeFactory(audioDeviceModule: adm, lanLocal: configuration.lanLocal)
+            peerConnectionFactory = factory
+            try checkpoint()
+            let rtcConfiguration = ICEPeerConfiguration.make(
+                servers: configuration.iceServers, policy: configuration.policy)
+            // WebRTC's bundled roots omit Let's Encrypt's ISRG roots and the SDK uses no iOS trust without this
+            // callback; WebRTC still checks the TURN hostname afterwards. Restarts keep this peer and verifier.
+            let verifier = TurnTLSTrustVerifier(counters: configuration.turnTLSTrust)
+            certificateVerifier = verifier
+            guard
+                let peer = factory.peerConnection(
+                    with: rtcConfiguration, constraints: MediaEngine.emptyConstraints(),
+                    certificateVerifier: verifier, delegate: observer)
+            else {
+                throw MediaEngineError.peerUnavailable
+            }
+            peerConnection = peer
+            try checkpoint()
+            // WebRTC may now create the unit lazily (playback/duplex when the receive stream starts, microphone mode
+            // when the send stream starts after DTLS). Capture stays off: input was requested initially muted and is
+            // resumed only by verified Unmute.
+            WebRTCRuntime.setAudioEnabled(true)
         }
-        peerConnection = peer
-        try checkpoint()
-        // WebRTC may now create the unit lazily (playback/duplex when the receive stream starts, microphone mode when
-        // the send stream starts after DTLS). Capture stays off: input was requested initially muted and is resumed
-        // only by verified Unmute.
-        WebRTCRuntime.setAudioEnabled(true)
     }
 
     /// Stage AUDIO (`SR:479-491`): playback → recv-only audio transceiver (the SDK later creates a second,
@@ -207,30 +209,32 @@ final class MediaEngine: @unchecked Sendable {
     /// audio source with the processing constraints and the `phone-microphone` track, created disabled. Gates are
     /// applied to the receivers known so far.
     func prepareLocalMedia() throws {
-        try checkpoint()
-        guard let factory = peerConnectionFactory, let peer = peerConnection else {
-            throw MediaEngineError.peerUnavailable
-        }
-        if configuration.sendsMicrophone {
-            let constraints = RTCMediaConstraints(
-                mandatoryConstraints: nil,
-                optionalConstraints: configuration.processing.constraints())
-            let source = factory.audioSource(with: constraints)
-            microphoneSource = source
+        try autoreleasepool {
             try checkpoint()
-            let track = factory.audioTrack(with: source, trackId: MediaEngine.microphoneTrackId)
-            track.isEnabled = false
-            microphoneTrack = track
-            try checkpoint()
-        } else {
-            let transceiverInit = RTCRtpTransceiverInit()
-            transceiverInit.direction = .recvOnly
-            guard let transceiver = peer.addTransceiver(of: .audio, init: transceiverInit) else {
-                throw MediaEngineError.transceiverUnavailable
+            guard let factory = peerConnectionFactory, let peer = peerConnection else {
+                throw MediaEngineError.peerUnavailable
             }
-            receiveTransceiver = transceiver
+            if configuration.sendsMicrophone {
+                let constraints = RTCMediaConstraints(
+                    mandatoryConstraints: nil,
+                    optionalConstraints: configuration.processing.constraints())
+                let source = factory.audioSource(with: constraints)
+                microphoneSource = source
+                try checkpoint()
+                let track = factory.audioTrack(with: source, trackId: MediaEngine.microphoneTrackId)
+                track.isEnabled = false
+                microphoneTrack = track
+                try checkpoint()
+            } else {
+                let transceiverInit = RTCRtpTransceiverInit()
+                transceiverInit.direction = .recvOnly
+                guard let transceiver = peer.addTransceiver(of: .audio, init: transceiverInit) else {
+                    throw MediaEngineError.transceiverUnavailable
+                }
+                receiveTransceiver = transceiver
+            }
+            refreshGateTargets()
         }
-        refreshGateTargets()
     }
 
     /// Stage CODEC (`SR:492-498`): Opus 48000/2 capabilities (sender capabilities in microphone modes, receiver
@@ -238,22 +242,24 @@ final class MediaEngine: @unchecked Sendable {
     /// transceiver before the offer (no effect on the answer, by design); microphone modes apply them in
     /// `attachMicrophone()`.
     func applyCodecPreferences() throws {
-        try checkpoint()
-        guard let factory = peerConnectionFactory else { throw MediaEngineError.factoryUnavailable }
-        let capabilities =
-            configuration.sendsMicrophone
-            ? factory.rtpSenderCapabilities(forKind: kRTCMediaStreamTrackKindAudio)
-            : factory.rtpReceiverCapabilities(forKind: kRTCMediaStreamTrackKindAudio)
-        let opus = capabilities.codecs.filter {
-            OpusSdp.isStereoOpusCapability(
-                name: $0.name, clockRate: $0.clockRate?.intValue,
-                channels: $0.numChannels?.intValue)
-        }
-        guard !opus.isEmpty else { throw MediaEngineError.opusUnavailable }
-        opusCodecs = opus
-        if let transceiver = receiveTransceiver {
-            guard MediaEngine.setCodecPreferences(transceiver, opus) else {
-                throw MediaEngineError.codecPreferencesRejected
+        try autoreleasepool {
+            try checkpoint()
+            guard let factory = peerConnectionFactory else { throw MediaEngineError.factoryUnavailable }
+            let capabilities =
+                configuration.sendsMicrophone
+                ? factory.rtpSenderCapabilities(forKind: kRTCMediaStreamTrackKindAudio)
+                : factory.rtpReceiverCapabilities(forKind: kRTCMediaStreamTrackKindAudio)
+            let opus = capabilities.codecs.filter {
+                OpusSdp.isStereoOpusCapability(
+                    name: $0.name, clockRate: $0.clockRate?.intValue,
+                    channels: $0.numChannels?.intValue)
+            }
+            guard !opus.isEmpty else { throw MediaEngineError.opusUnavailable }
+            opusCodecs = opus
+            if let transceiver = receiveTransceiver {
+                guard MediaEngine.setCodecPreferences(transceiver, opus) else {
+                    throw MediaEngineError.codecPreferencesRejected
+                }
             }
         }
     }
@@ -261,27 +267,29 @@ final class MediaEngine: @unchecked Sendable {
     /// Stage OFFER, microphone modes (`SR:501-508`): the single host-created audio transceiver gets the local track,
     /// direction `.sendRecv` (duplex) / `.sendOnly` (microphone) and the Opus codec preferences.
     func attachMicrophone() throws {
-        try checkpoint()
-        guard let peer = peerConnection, let track = microphoneTrack else {
-            throw MediaEngineError.transceiverUnavailable
+        try autoreleasepool {
+            try checkpoint()
+            guard let peer = peerConnection, let track = microphoneTrack else {
+                throw MediaEngineError.transceiverUnavailable
+            }
+            let transceivers = peer.transceivers
+            guard transceivers.count == 1, let sending = transceivers.first, sending.mediaType == .audio else {
+                throw MediaEngineError.transceiverUnavailable
+            }
+            sending.sender.track = track
+            // The ObjC setter returns nothing; read back the id.
+            guard sending.sender.track?.trackId == MediaEngine.microphoneTrackId else {
+                throw MediaEngineError.senderTrackRejected
+            }
+            var directionError: NSError?
+            sending.setDirection(configuration.mode == .duplex ? .sendRecv : .sendOnly, error: &directionError)
+            guard directionError == nil else { throw MediaEngineError.directionRejected }
+            guard MediaEngine.setCodecPreferences(sending, opusCodecs) else {
+                throw MediaEngineError.codecPreferencesRejected
+            }
+            sendTransceiver = sending
+            refreshGateTargets()
         }
-        let transceivers = peer.transceivers
-        guard transceivers.count == 1, let sending = transceivers.first, sending.mediaType == .audio else {
-            throw MediaEngineError.transceiverUnavailable
-        }
-        sending.sender.track = track
-        // The ObjC setter returns nothing; read back the id.
-        guard sending.sender.track?.trackId == MediaEngine.microphoneTrackId else {
-            throw MediaEngineError.senderTrackRejected
-        }
-        var directionError: NSError?
-        sending.setDirection(configuration.mode == .duplex ? .sendRecv : .sendOnly, error: &directionError)
-        guard directionError == nil else { throw MediaEngineError.directionRejected }
-        guard MediaEngine.setCodecPreferences(sending, opusCodecs) else {
-            throw MediaEngineError.codecPreferencesRejected
-        }
-        sendTransceiver = sending
-        refreshGateTargets()
     }
 
     // MARK: - Descriptions (ICEPeerConfiguration.Peer)
@@ -291,28 +299,32 @@ final class MediaEngine: @unchecked Sendable {
     /// receiver (a new receiver exists) and, in playback modes, `PlayoutTap` is attached to the offer-associated
     /// receiver once.
     func applyOffer(_ sdp: String, timeoutMs: Int = MediaEngine.descriptionTimeoutMs) throws {
-        guard let peer = peerConnection else { throw MediaEngineError.peerUnavailable }
-        let description = RTCSessionDescription(type: .offer, sdp: sdp)
-        try awaitCompletion(timeoutMs: timeoutMs, of: Void.self) { box in
-            peer.setRemoteDescription(description) { error in
-                box.complete(error == nil ? .success(()) : .failure(MediaEngineError.sdpConfigurationFailed))
+        try autoreleasepool {
+            guard let peer = peerConnection else { throw MediaEngineError.peerUnavailable }
+            let description = RTCSessionDescription(type: .offer, sdp: sdp)
+            try awaitCompletion(timeoutMs: timeoutMs, of: Void.self) { box in
+                peer.setRemoteDescription(description) { error in
+                    box.complete(error == nil ? .success(()) : .failure(MediaEngineError.sdpConfigurationFailed))
+                }
             }
+            refreshGateTargets()
+            attachPlayoutTapIfNeeded()
         }
-        refreshGateTargets()
-        attachPlayoutTapIfNeeded()
     }
 
     /// `answer(for: empty constraints)`: the SDK answer exactly, without the direction check or the
     /// Opus stereo edit (`SR:509`, `:1595`). Initial answers go through `localAnswer(for:checkDirection: true)`.
     func createAnswer(timeoutMs: Int = MediaEngine.descriptionTimeoutMs) throws -> String {
-        guard let peer = peerConnection else { throw MediaEngineError.peerUnavailable }
-        let constraints = MediaEngine.emptyConstraints()
-        return try awaitCompletion(timeoutMs: timeoutMs, of: String.self) { box in
-            peer.answer(for: constraints) { description, error in
-                if error == nil, let description {
-                    box.complete(.success(description.sdp))
-                } else {
-                    box.complete(.failure(MediaEngineError.sdpCreationFailed))
+        try autoreleasepool {
+            guard let peer = peerConnection else { throw MediaEngineError.peerUnavailable }
+            let constraints = MediaEngine.emptyConstraints()
+            return try awaitCompletion(timeoutMs: timeoutMs, of: String.self) { box in
+                peer.answer(for: constraints) { description, error in
+                    if error == nil, let description {
+                        box.complete(.success(description.sdp))
+                    } else {
+                        box.complete(.failure(MediaEngineError.sdpCreationFailed))
+                    }
                 }
             }
         }
@@ -332,11 +344,13 @@ final class MediaEngine: @unchecked Sendable {
     /// `setLocalDescription(answer)` with a cancellable wait. The caller takes `gatheringStarted` (monotonic)
     /// **before** this call (step 4).
     func setLocalAnswer(_ sdp: String, timeoutMs: Int = MediaEngine.descriptionTimeoutMs) throws {
-        guard let peer = peerConnection else { throw MediaEngineError.peerUnavailable }
-        let description = RTCSessionDescription(type: .answer, sdp: sdp)
-        try awaitCompletion(timeoutMs: timeoutMs, of: Void.self) { box in
-            peer.setLocalDescription(description) { error in
-                box.complete(error == nil ? .success(()) : .failure(MediaEngineError.sdpConfigurationFailed))
+        try autoreleasepool {
+            guard let peer = peerConnection else { throw MediaEngineError.peerUnavailable }
+            let description = RTCSessionDescription(type: .answer, sdp: sdp)
+            try awaitCompletion(timeoutMs: timeoutMs, of: Void.self) { box in
+                peer.setLocalDescription(description) { error in
+                    box.complete(error == nil ? .success(()) : .failure(MediaEngineError.sdpConfigurationFailed))
+                }
             }
         }
     }
@@ -733,22 +747,26 @@ final class MediaEngine: @unchecked Sendable {
     /// Gate targets = the `RTCAudioTrack` of every audio receiver (two in playback) plus the microphone track. Session
     /// worker only.
     private func refreshGateTargets() {
-        guard let peer = peerConnection else { return }
-        var tracks: [RTCAudioTrack] = []
-        for transceiver in peer.transceivers where transceiver.mediaType == .audio {
-            if let track = transceiver.receiver.track as? RTCAudioTrack { tracks.append(track) }
+        autoreleasepool {
+            guard let peer = peerConnection else { return }
+            var tracks: [RTCAudioTrack] = []
+            for transceiver in peer.transceivers where transceiver.mediaType == .audio {
+                if let track = transceiver.receiver.track as? RTCAudioTrack { tracks.append(track) }
+            }
+            gates.setTargets(receiverTracks: tracks, microphoneTrack: microphoneTrack)
         }
-        gates.setTargets(receiverTracks: tracks, microphoneTrack: microphoneTrack)
     }
 
     /// Attaches `PlayoutTap` once to the receiver of the offer-associated transceiver (non-empty `mid`) in
     /// playback/duplex sessions. Session worker only.
     private func attachPlayoutTapIfNeeded() {
-        guard configuration.receivesPlayout, !playoutTap.isAttached, let peer = peerConnection else { return }
-        for transceiver in peer.transceivers where transceiver.mediaType == .audio && !transceiver.mid.isEmpty {
-            guard let track = transceiver.receiver.track as? RTCAudioTrack else { continue }
-            playoutTap.attach(to: track) { [weak self] active in self?.playoutEdge(active) }
-            return
+        autoreleasepool {
+            guard configuration.receivesPlayout, !playoutTap.isAttached, let peer = peerConnection else { return }
+            for transceiver in peer.transceivers where transceiver.mediaType == .audio && !transceiver.mid.isEmpty {
+                guard let track = transceiver.receiver.track as? RTCAudioTrack else { continue }
+                playoutTap.attach(to: track) { [weak self] active in self?.playoutEdge(active) }
+                return
+            }
         }
     }
 
