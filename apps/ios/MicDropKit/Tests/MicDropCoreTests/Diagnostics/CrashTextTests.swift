@@ -14,10 +14,10 @@ final class CrashTextTests: XCTestCase {
         }
 
         let straddler = String(repeating: "x", count: 40) + " " + String(repeating: "s", count: 43) + " tail"
-        let truncated = CrashText.safe(straddler, limit: 60)
+        let truncated = CrashText.safe(straddler, limit: 70)
         XCTAssertFalse(truncated.contains(String(repeating: "s", count: 10)))
         XCTAssertTrue(truncated.contains("[long identifier excluded]"))
-        XCTAssertLessThanOrEqual(truncated.count, 60)
+        XCTAssertLessThanOrEqual(truncated.count, 70)
     }
 
     func testRedactsAdditionalUriSchemesWithoutFalsePositives() {

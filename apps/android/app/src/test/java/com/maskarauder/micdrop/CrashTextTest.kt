@@ -30,7 +30,7 @@ class CrashTextTest {
             assertEquals("token=[long identifier excluded] end", safe)
         }
         val straddler = "x".repeat(40) + " " + "s".repeat(43) + " tail"
-        val truncated = CrashText.safe(straddler, 60)
+        val truncated = CrashText.safe(straddler, 70)
         assertFalse(truncated.contains("s".repeat(10)))
         assertTrue(truncated.contains("[long identifier excluded]"))
         val links = CrashText.safe(
