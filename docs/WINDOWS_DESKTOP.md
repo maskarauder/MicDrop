@@ -195,11 +195,23 @@ The ready status distinguishes a configured remote route from proven reachabilit
 The desktop app retains the existing LAN/rendezvous and ICE policies; it does not
 modify the VPS, bypass TLS or distribute relay credentials in preferences/logs.
 
+## Automatic updates
+
+**Options → Check for updates automatically** is enabled by default (disable and save with the host stopped to opt out). At most once every 24 hours on startup, MicDrop performs a plain HTTPS GET request to GitHub Releases (`release-manifest.json`) with no cookies, account tokens, or device identifiers. Manual checks via **Options → Check for updates** bypass the 24-hour cache.
+
+When a newer stable release is available, MicDrop shows a dismissible banner at the top of the window and sends a single tray notification per version (when notifications are enabled). Active audio sessions are never interrupted:
+
+- **Installed, Authenticode-signed Windows copies** (installed via `MicDrop-<version>-windows-x64-setup.exe` with `unins000.exe` and `payload-manifest.json` alongside `MicDrop.exe`): clicking **Install update** refuses if a phone session is active, prompts for confirmation, downloads the new installer into `%LOCALAPPDATA%\MicDrop\updates\`, verifies its exact byte size, SHA-256 hash against `release-manifest.json`, Windows Authenticode trust chain, and matching publisher certificate subject against the running `MicDrop.exe`, then launches the verified installer to upgrade in place while preserving settings and pairings.
+- **Portable ZIP or unsigned local builds**: clicking **Download update** opens the verified GitHub Releases page for that tag in the default browser.
+
+Check timestamps are stored in `%LOCALAPPDATA%\MicDrop\update-check.json`.
+
 ## Windows notifications
 
 Enabled by default, with a saved checkbox in Options. Notifications are sent
 for actual media-peer connection, pairing approval requests, successful recovery,
-unexpected session termination and host startup/runtime failure. Connecting alone
+unexpected session termination, host startup/runtime failure, and newly
+discovered desktop updates (once per version). Connecting alone
 is not a success. Repeated status polls and intermediate recovery failures do not
 produce repeated notices; each interrupted episode can produce one restoration
 notice. Intentional phone Stop, host Stop, revocation and Exit are quiet.
@@ -261,5 +273,4 @@ Tester packages contain only the desktop executable and media DLL, plus notices
 and current guides. See [installer packaging](WINDOWS_INSTALLER.md),
 [Windows security detections](WINDOWS_SECURITY.md), and
 [releasing](RELEASING.md). Official `main` and release builds are
-Authenticode-signed via Azure Artifact Signing; automatic desktop updating
-remains separate future work, and first-party licensing is MPL-2.0.
+Authenticode-signed via Azure Artifact Signing, and first-party licensing is MPL-2.0.

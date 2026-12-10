@@ -9,7 +9,7 @@
   - **Audio:** Select `Default Linux output` or a specific PipeWire/PulseAudio sink (captured via its `.monitor` stream) for desktop playback capture, and select `Disabled — desktop playback only` or a user-space virtual sink (such as `MicDropCable`) for phone microphone return, plus an in-app `Audio setup…` guide.
   - **Connection:** Explicit private IPv4 LAN adapter picker, control port (`9844` default), opt-in remote connections toggle, `Import remote config…` (portal-aware `GtkFileChooserNative`), `Forget remote config`, and `Linux Firewall…` (`ufw` / `firewalld` port guidance).
   - **Phones:** Approved phone list with revocation, private one-time QR code invitation (rendered with nearest-neighbor Cairo scaling), `Copy pairing link`, and request-ID verification (`Approve` / `Reject`).
-  - **Options:** Opt-in per-user XDG login startup (`~/.config/autostart/micdrop.desktop` running `micdrop-host desktop --background`), freedesktop D-Bus desktop notifications (`org.freedesktop.Notifications`), and connection log retention controls.
+  - **Options:** Opt-in per-user XDG login startup (`~/.config/autostart/micdrop.desktop` running `micdrop-host desktop --background`), freedesktop D-Bus desktop notifications (`org.freedesktop.Notifications`), connection log retention controls, and default-on automatic update checks (once every 24 hours against GitHub Releases `release-manifest.json`, with a manual **Check for updates** button, dismissible top update banner opening the verified release page, and one-time notification per version).
   - **Phone Settings Editor:** Live/Audio/Advanced remote phone settings editing with revision locking and explicit `Reload` protection on concurrent phone-side changes.
 - **Zero Hard GUI Dependencies on the Binary:**
   - `micdrop-host` loads GTK3, GDK3, Cairo, GIO, GObject, and GLib at runtime via `dlopen` (`-ldl` only). Headless Linux servers and containers can run every CLI subcommand (`stream`, `doctor`, `rtc-check`, `devices`, `capture`, etc.) without GTK3, Wayland, or X11 libraries installed.
@@ -24,7 +24,7 @@
 
 ## Files and State Locations
 
-- **Desktop preferences, lock & logs:** `$XDG_CONFIG_HOME/MicDrop/desktop-v1.json` (defaults to `~/.config/MicDrop/desktop-v1.json`), `desktop.lock`, and `~/.config/MicDrop/logs/`.
+- **Desktop preferences, lock, update cache & logs:** `$XDG_CONFIG_HOME/MicDrop/desktop-v1.json` (defaults to `~/.config/MicDrop/desktop-v1.json`), `desktop.lock`, `update-check.json`, and `~/.config/MicDrop/logs/`.
 - **Host identity, paired phones & remote config:** `~/.config/MicDrop/identity/` and `~/.config/MicDrop/keystore/` (mode `0700` directories, `0600` AES-256-GCM keystore envelope + `flock`).
 - **Optional login autostart:** `~/.config/autostart/micdrop.desktop` (created only when `Start host when I sign in` is enabled; removed when unchecked).
 - **Optional application menu launcher:** `~/.local/share/applications/micdrop.desktop` (installed explicitly via `./micdrop-host desktop --install-launcher` and removed via `./micdrop-host desktop --uninstall-launcher`).

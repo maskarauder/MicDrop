@@ -58,6 +58,7 @@ void md_app_wake_test(void);
 int md_ui_add_control(int id, int kind, const char* title, int page, int x, int y, int w, int h);
 void md_ui_layout(void);
 void md_ui_select_page(int page);
+void md_ui_set_banner_offset(int offset);
 void md_ui_set_visible(int id, int visible);
 void md_ui_set_button_style(int id, int style);
 void md_ui_set_status_tone(int id, int tone);
@@ -94,6 +95,7 @@ void md_ui_dismiss_modals(void);
 int md_ui_has_active_modal(void);
 int md_ui_copy_clipboard(const char* text);
 int md_ui_open_path(const char* path);
+int md_ui_open_url(const char* url);
 
 int md_ui_check_bounds(int id, int* out_x, int* out_y, int* out_w, int* out_h, int* win_w, int* win_h);
 int md_ui_capture_png(const char* out_path);

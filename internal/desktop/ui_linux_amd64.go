@@ -26,6 +26,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/maskarauder/MicDrop/internal/updater"
 	"github.com/maskarauder/MicDrop/internal/version"
 	qrcode "github.com/skip2/go-qrcode"
 )
@@ -84,6 +85,12 @@ const (
 	idPhoneSettingsApply
 	idPhoneSettingsReload
 	idPhoneSettingsBack
+	idCheckUpdates
+	idCheckUpdatesNow
+	idUpdateStatus
+	idUpdateBannerText
+	idUpdateBannerAction
+	idUpdateBannerDismiss
 )
 
 type uiResult struct {
@@ -98,6 +105,8 @@ type uiResult struct {
 type desktopWindow struct {
 	backend                    Backend
 	controller                 *Controller
+	updates                    *updateManager
+	updateBannerVisible        bool
 	settings                   Settings
 	directory                  string
 	page                       int
@@ -247,6 +256,7 @@ func runWindow(backend Backend, directory string, background bool, headlessTest 
 	u := &desktopWindow{
 		backend:         backend,
 		controller:      NewController(backend),
+		updates:         newUpdateManager(backend),
 		settings:        settings,
 		directory:       directory,
 		headlessTest:    headlessTest,
@@ -258,6 +268,8 @@ func runWindow(backend Backend, directory string, background bool, headlessTest 
 	}
 	detachWindow := sync.OnceFunc(func() {
 		u.destroyed = true
+		u.updates.SetWake(nil)
+		u.updates.Close()
 		if activeWindow == u {
 			activeWindow = nil
 		}
@@ -281,6 +293,7 @@ func runWindow(backend Backend, directory string, background bool, headlessTest 
 		detachWindow()
 		C.md_app_cleanup()
 	}()
+	u.updates.SetWake(func() { C.md_app_dispatch_wake() })
 
 	if reopenCh != nil || termCh != nil {
 		go func() {
@@ -306,6 +319,7 @@ func runWindow(backend Backend, directory string, background bool, headlessTest 
 	u.selectPage(0)
 	u.trayUpdate("Stopped", false, false)
 	u.refresh()
+	u.updates.StartAutoCheck(settings.CheckUpdates, updateAutoCheckDelay)
 
 	if background {
 		if C.md_app_has_tray() != 0 {
@@ -484,6 +498,13 @@ func (u *desktopWindow) build() error {
 		add(id, C.MD_KIND_POPUP, "", page, x, y, w, 28)
 	}
 
+	// Collapsible top update banner (page -2; visible only when an update is available).
+	add(idUpdateBannerText, C.MD_KIND_LABEL, "", -2, 30, 18, -278, 20)
+	add(idUpdateBannerAction, C.MD_KIND_BUTTON, "Download update", -2, -266, 14, 152, 28)
+	uiSetButtonStyle(idUpdateBannerAction, C.MD_STYLE_PRIMARY)
+	add(idUpdateBannerDismiss, C.MD_KIND_BUTTON, "Later", -2, -104, 14, 74, 28)
+	uiSetButtonStyle(idUpdateBannerDismiss, C.MD_STYLE_DEFAULT)
+
 	// Persistent header card & navigation tabs.
 	add(idTitle, C.MD_KIND_TITLE, "MicDrop", -1, 30, 18, 148, 32)
 	add(idStatus, C.MD_KIND_STATUS, "Stopped", -1, 30, 54, 148, 74)
@@ -545,14 +566,18 @@ func (u *desktopWindow) build() error {
 	add(idExpiry, C.MD_KIND_HINT, "Pairing is closed.", 2, -282, 532, 248, 22)
 
 	// Page 3: Options.
-	section("Startup & notifications", 3, 34, 208, -34, 24)
-	add(idStartup, C.MD_KIND_CHECKBOX, "Start host when I sign in", 3, 34, 240, -34, 26)
-	add(idNotifications, C.MD_KIND_CHECKBOX, "Show connection and pairing notifications", 3, 34, 276, -34, 26)
-	section("Connection logs", 3, 34, 324, -34, 24)
-	add(idSaveLogs, C.MD_KIND_CHECKBOX, "Save connection logs", 3, 34, 356, -34, 26)
-	label("Maximum saved logs (0 keeps all)", 3, 34, 394, -34, 22)
-	add(idLogRetention, C.MD_KIND_EDIT, strconv.Itoa(u.settings.LogRetention), 3, 34, 420, 112, 26)
-	hint("Prunes oldest logs above the limit; active and existing files are kept.", 3, 34, 458, -34, 36)
+	section("Startup & notifications", 3, 34, 206, -34, 22)
+	add(idStartup, C.MD_KIND_CHECKBOX, "Start host when I sign in", 3, 34, 234, -34, 24)
+	add(idNotifications, C.MD_KIND_CHECKBOX, "Show connection, pairing, and update notifications", 3, 34, 262, -34, 24)
+	section("Connection logs", 3, 34, 298, -34, 22)
+	add(idSaveLogs, C.MD_KIND_CHECKBOX, "Save connection logs", 3, 34, 326, -34, 24)
+	label("Maximum saved logs (0 keeps all)", 3, 34, 354, -34, 20)
+	add(idLogRetention, C.MD_KIND_EDIT, strconv.Itoa(u.settings.LogRetention), 3, 34, 376, 112, 26)
+	hint("Prunes oldest logs above the limit; active and existing files are kept.", 3, 34, 408, -34, 22)
+	section("Updates", 3, 34, 442, -34, 22)
+	add(idCheckUpdates, C.MD_KIND_CHECKBOX, "Check for updates automatically", 3, 34, 470, -34, 24)
+	button(idCheckUpdatesNow, "Check for updates", C.MD_STYLE_DEFAULT, 3, 34, 500, 160)
+	add(idUpdateStatus, C.MD_KIND_HINT, "", 3, 206, 505, -34, 22)
 
 	// Page 4: Phone settings editor.
 	add(idPhoneSettingsTitle, C.MD_KIND_SECTION, "Phone settings", 4, 34, 208, -162, 26)
@@ -575,6 +600,7 @@ func (u *desktopWindow) build() error {
 	uiCheck(idRemote, u.settings.Remote)
 	uiCheck(idNotifications, u.settings.Notifications)
 	uiCheck(idSaveLogs, u.settings.SaveLogs)
+	uiCheck(idCheckUpdates, u.settings.CheckUpdates)
 	startup, err := startupEnabled()
 	if err != nil {
 		uiSetText(idMessage, "Linux autostart preference could not be read.")
@@ -624,6 +650,7 @@ func (u *desktopWindow) preferences() (Settings, error) {
 	s.Remote = uiChecked(idRemote)
 	s.Notifications = uiChecked(idNotifications)
 	s.SaveLogs = uiChecked(idSaveLogs)
+	s.CheckUpdates = uiChecked(idCheckUpdates)
 	retention, err := strconv.Atoi(strings.TrimSpace(uiTextAt(idLogRetention)))
 	if err != nil {
 		return s, errors.New("enter a connection log limit from 0 to 10000; 0 keeps all")
@@ -864,6 +891,7 @@ func (u *desktopWindow) tick() {
 	}
 	if u.requestQuit.Swap(false) && !u.closing {
 		u.closing = true
+		u.updates.Close()
 		u.controller.Stop()
 	}
 	if u.closing && u.modal {
@@ -910,7 +938,7 @@ func (u *desktopWindow) tick() {
 	for _, id := range []int{
 		idStart, idSave, idCapture, idMicrophone, idRefreshAudio,
 		idNetwork, idRefreshNetwork, idRemote, idImport, idForget,
-		idNotifications, idSaveLogs,
+		idNotifications, idSaveLogs, idCheckUpdates,
 	} {
 		uiEnabled(id, editable)
 	}
@@ -1002,6 +1030,42 @@ func (u *desktopWindow) tick() {
 		if u.settings.Notifications {
 			u.notify(notice)
 		}
+	}
+	u.syncUpdate()
+}
+
+func (u *desktopWindow) syncUpdate() {
+	if u.updates == nil {
+		return
+	}
+	snap := u.updates.Snapshot()
+	if uiTextAt(idUpdateStatus) != snap.StatusText {
+		uiSetText(idUpdateStatus, snap.StatusText)
+	}
+	uiEnabled(idCheckUpdatesNow, !u.closing && !snap.Checking && !snap.Installing)
+	if snap.BannerVisible {
+		if uiTextAt(idUpdateBannerText) != snap.BannerText {
+			uiSetText(idUpdateBannerText, snap.BannerText)
+		}
+		if uiTextAt(idUpdateBannerAction) != snap.ActionLabel {
+			uiSetText(idUpdateBannerAction, snap.ActionLabel)
+		}
+		uiEnabled(idUpdateBannerAction, !u.closing && !snap.Installing)
+		uiEnabled(idUpdateBannerDismiss, !u.closing && !snap.Installing)
+	}
+	if snap.BannerVisible != u.updateBannerVisible {
+		u.updateBannerVisible = snap.BannerVisible
+		offset := C.int(0)
+		if u.updateBannerVisible {
+			offset = C.int(updateBannerHeight)
+		}
+		C.md_ui_set_banner_offset(offset)
+	}
+	if note := u.updates.TakeNotice(); note != nil && u.settings.Notifications {
+		u.notify(*note)
+	}
+	if err := u.updates.TakeError(); err != nil {
+		u.showErr(err)
 	}
 }
 
@@ -1184,8 +1248,39 @@ func (u *desktopWindow) action(id int) {
 				"  pactl load-module module-remap-source master=MicDropCable.monitor source_name=MicDropMic source_properties=device.description=MicDropMic\n\n"+
 				"Choose MicDropCable here and MicDropMic (or Monitor of MicDropCable) in your voice app.",
 		)
+	case idCheckUpdatesNow:
+		if u.updates != nil {
+			u.updates.CheckNow()
+		}
+	case idUpdateBannerDismiss:
+		if u.updates != nil {
+			u.updates.Dismiss()
+		}
+	case idUpdateBannerAction:
+		if u.updates == nil {
+			return
+		}
+		snap := u.updates.Snapshot()
+		if snap.Available == nil || snap.Installing {
+			return
+		}
+		if err := updater.ValidateReleaseURL(snap.Available.PageURL); err != nil {
+			u.showErr(err)
+			return
+		}
+		if u.headlessTest {
+			uiSetText(idMessage, snap.Available.PageURL)
+			return
+		}
+		cs := C.CString(snap.Available.PageURL)
+		ok := C.md_ui_open_url(cs)
+		C.free(unsafe.Pointer(cs))
+		if ok == 0 {
+			u.showErr(errors.New("Linux desktop could not open the MicDrop release page"))
+		}
 	case idExit:
 		u.closing = true
+		u.updates.Close()
 		u.dismissModal()
 		u.controller.Stop()
 	}
