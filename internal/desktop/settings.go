@@ -26,10 +26,11 @@ type Settings struct {
 	Notifications    bool   `json:"notifications"`
 	SaveLogs         bool   `json:"save_logs"`
 	LogRetention     int    `json:"log_retention"`
+	CheckUpdates     bool   `json:"check_updates"`
 }
 
 func Defaults() Settings {
-	return Settings{Version: 1, Port: 9844, Notifications: true, SaveLogs: true}
+	return Settings{Version: 1, Port: 9844, Notifications: true, SaveLogs: true, CheckUpdates: true}
 }
 
 func userDataRootForOS(goos string) (string, error) {
@@ -85,7 +86,7 @@ func LoadSettings(directory string) (Settings, error) {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 16*1024 {
 		return Settings{}, errors.New("invalid desktop settings file")
 	}
-	s := Settings{SaveLogs: true} // Only new fields get migration defaults.
+	s := Settings{SaveLogs: true, CheckUpdates: true} // Only new fields get migration defaults.
 	decoder := json.NewDecoder(io.LimitReader(file, 16*1024+1))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&s); err != nil {

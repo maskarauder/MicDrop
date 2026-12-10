@@ -202,6 +202,12 @@ Keep configuration and pairing identity across routine app upgrades; version mig
 
 For remote operation, operators should document the service's metadata, retention duration, deployment owner, and relay bandwidth costs before public deployment. The LAN feature remains usable without that service.
 
+## Desktop update checks and verified Windows upgrades
+
+Desktop builds default to checking for newer stable releases at most once every 24 hours via a plain HTTPS GET request to `https://github.com/maskarauder/MicDrop/releases/latest/download/release-manifest.json` (`User-Agent: MicDrop`, no cookies, no user or device identifiers; users can disable automatic checks in **Options**). Redirects are restricted to HTTPS on an explicit GitHub Releases host allowlist, manifest responses are capped at 64 KiB, and only stable `X.Y.Z` release tags newer than the running version are surfaced.
+
+Updates never download or install silently in the background and never interrupt an active phone session. On macOS, Linux, and portable/unsigned Windows copies, the update banner opens the verified GitHub Release tag URL in the user's browser. On installed, Authenticode-signed Windows copies, clicking **Install update** requires explicit confirmation and verifies all of the following before executing the downloaded installer: exact byte length and SHA-256 digest matching `release-manifest.json`, a valid Windows Authenticode code-signing trust chain (`WinVerifyTrustEx` with non-CA code-signing leaf EKU), and an exact DER `Subject` DN match against the Authenticode publisher certificate of the currently running `MicDrop.exe`.
+
 ## Required negative tests
 
 - Unpaired and revoked peers cannot receive computer audio or inject microphone audio.

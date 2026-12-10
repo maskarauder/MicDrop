@@ -29,6 +29,7 @@ func TestSettingsSurviveUpgradeWithoutCredentials(t *testing.T) {
 	s.Notifications = false
 	s.SaveLogs = false
 	s.LogRetention = 25
+	s.CheckUpdates = false
 	if err = SaveSettings(dir, s); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +105,7 @@ func TestLegacyLoggingDefaultsAndRetentionValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings, err := LoadSettings(dir)
-	if err != nil || !settings.SaveLogs || settings.LogRetention != 0 || settings.Notifications {
+	if err != nil || !settings.SaveLogs || !settings.CheckUpdates || settings.LogRetention != 0 || settings.Notifications {
 		t.Fatal(settings, err)
 	}
 	for _, limit := range []int{-1, 10001} {
