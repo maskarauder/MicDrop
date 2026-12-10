@@ -19,6 +19,7 @@
     - **With AppIndicator and an active tray host:** Closing the window hides MicDrop to the panel tray (`Open MicDrop`, `Start host`, `Stop host`, `Quit MicDrop`), and `--background` starts hidden in the tray. If the tray host disappears while hidden, MicDrop automatically surfaces as a minimized window.
     - **Without an active tray host (including GNOME with the library installed but the indicator extension disabled):** Closing the window performs a clean host shutdown and exits rather than leaving an unreachable background process, and `--background` starts minimized in the window list/overview.
   - Respects Linux `HighContrast` / `HighContrastInverse` accessibility themes automatically.
+  - Tells screen readers which page is open: **Audio**, **Connection**, **Phones** and **Options** are toggle buttons, and the one for the open page is reported as pressed.
   - Launching a second desktop instance signals the active instance (`desktop.lock` + `SIGUSR1`) to raise and focus the existing window.
 
 ## Files and State Locations
