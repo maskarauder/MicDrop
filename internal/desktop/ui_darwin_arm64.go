@@ -473,7 +473,11 @@ func (u *desktopWindow) build() error {
 		add(u.labelID, C.MD_KIND_HINT, text, page, x, y, w, h)
 	}
 	button := func(id int, text string, style, page, x, y, w int) {
-		add(id, C.MD_KIND_BUTTON, text, page, x, y, w, 30)
+		kind := C.MD_KIND_BUTTON
+		if style == C.MD_STYLE_TAB || style == C.MD_STYLE_TAB_ACTIVE {
+			kind = C.MD_KIND_TAB
+		}
+		add(id, kind, text, page, x, y, w, 30)
 		uiSetButtonStyle(id, style)
 	}
 	combo := func(id, page, x, y, w int) {
@@ -1233,4 +1237,10 @@ func requestTerminateForTest() int {
 
 func terminateApprovedCountForTest() int {
 	return int(C.md_ui_terminate_approved_count_for_test())
+}
+
+func tabAccessibilityForTest(id int) (bool, bool, bool, int) {
+	var isTabRole, selected, value C.int
+	ok := C.md_ui_tab_accessibility_for_test(C.int(id), &isTabRole, &selected, &value)
+	return ok != 0, isTabRole != 0, selected != 0, int(value)
 }

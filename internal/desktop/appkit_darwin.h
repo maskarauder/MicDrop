@@ -18,6 +18,8 @@ enum {
   MD_KIND_SECTION = 10,
   MD_KIND_HINT = 11,
   MD_KIND_STATUS = 12,
+  // A page-selecting tab button reporting selected state to VoiceOver/AppKit accessibility.
+  MD_KIND_TAB = 13,
 };
 
 enum {
@@ -97,5 +99,6 @@ int md_ui_capture_png(const char* out_path);
 void md_ui_trigger(int id, int event_kind);
 int md_ui_request_terminate_for_test(void);
 int md_ui_terminate_approved_count_for_test(void);
+int md_ui_tab_accessibility_for_test(int id, int* out_is_tab_role, int* out_selected, int* out_value);
 
 #endif
