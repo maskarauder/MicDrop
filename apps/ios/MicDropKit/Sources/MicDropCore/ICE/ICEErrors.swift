@@ -55,6 +55,11 @@ public struct ICEProtocolError: Error, Hashable, Sendable, CustomStringConvertib
     /// `IllegalArgumentException`/`JSONException` (`RemoteIce.kt:296-323`); classified exactly like
     /// `ControlResponseError(.invalidICE)` (non-retryable `SETUP_FAILED`).
     public static let invalidConfiguration = ICEProtocolError("Invalid ICE configuration")
+    /// A `/v1/ice` body with nothing wrong except an `expires_at` outside the 61...660 s that this phone's clock
+    /// accepts: the server's clock and this phone's disagree (Android `IceClockFailure`). Thrown and classified like
+    /// `invalidConfiguration` (non-retryable, `session_exception`); only `ConnectionFailure.describe` tells it apart,
+    /// with the code `ICE_CONFIGURATION_CLOCK`.
+    public static let clockMismatch = ICEProtocolError("ICE configuration outside the accepted time window")
 }
 
 /// The media-recovery window expired, or a restart could not yet prove fresh candidates (Kotlin

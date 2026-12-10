@@ -69,7 +69,8 @@ public enum RemoteICEParser {
 
     /// Validates `body` against the rules of steps 9-13 using `now` (wall seconds taken at the start of the fetch).
     /// Rule violations throw `ICEProtocolError.invalidConfiguration` (non-retryable); `forceRelay` without an accepted
-    /// TURN URL throws `ControlIOError(.iceUnavailable(.forcedRelayRequiresTURN))` (retryable I/O).
+    /// TURN URL throws `ControlIOError(.iceUnavailable(.forcedRelayRequiresTURN))` (retryable I/O). A body whose only
+    /// defect is a lifetime outside the bounds throws `ICEProtocolError.clockMismatch` (non-retryable all the same).
     public static func parse(_ body: Data, now: Int64, forceRelay: Bool) throws -> RemoteICEConfiguration {
         guard body.count <= maxBodyBytes,
             let object = try? StrictJSONObject(data: body),
@@ -79,9 +80,8 @@ public enum RemoteICEParser {
             case .array(let list)? = object.value("ice_servers"), list.count <= maxServers
         else { throw ICEProtocolError.invalidConfiguration }
         let lifetime = expiry.subtractingReportingOverflow(now)
-        guard !lifetime.overflow,
-            (minimumLifetimeSeconds...maximumLifetimeSeconds).contains(lifetime.partialValue)
-        else { throw ICEProtocolError.invalidConfiguration }
+        guard !lifetime.overflow else { throw ICEProtocolError.invalidConfiguration }
+        let fitsClock = (minimumLifetimeSeconds...maximumLifetimeSeconds).contains(lifetime.partialValue)
         var result: [RemoteICEServer] = []
         for value in list {
             guard case .object(let server) = value,
@@ -103,7 +103,14 @@ public enum RemoteICEParser {
             }
         }
         let hasTURN = result.contains { $0.isTURN }
-        if forceRelay && !hasTURN { throw ControlIOError(.iceUnavailable(.forcedRelayRequiresTURN)) }
+        let missingTURN = forceRelay && !hasTURN
+        // Judged after the servers, so that only a body with nothing else wrong is put down to the clock. Zero or
+        // less is no time at all, and forced relay without TURN is unusable whatever the clocks say: both keep the
+        // failure that every such expiry used to get.
+        guard fitsClock else {
+            throw expiry > 0 && !missingTURN ? ICEProtocolError.clockMismatch : ICEProtocolError.invalidConfiguration
+        }
+        if missingTURN { throw ControlIOError(.iceUnavailable(.forcedRelayRequiresTURN)) }
         return RemoteICEConfiguration(servers: result, expiresAt: expiry, hasTURN: hasTURN)
     }
 

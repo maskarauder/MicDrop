@@ -13,7 +13,8 @@ import MicDropCore
 /// 429/5xx/I/O/throttle, else fatal) —. Session workers use `fetchOnWorker` (bridge). Errors: `HTTPFailure(status)` for
 /// non-200, `SignalingTLSFailure(.iceService, …)`, `ControlIOError(.timedOut | .iceServiceUnavailable |
 /// .iceUnavailable(.throttled | .tooLarge | .forcedRelayRequiresTURN))`, `ICEProtocolError.invalidConfiguration` (rule
-/// violations), `SessionStopped` (cancelled).
+/// violations) or `.clockMismatch` (an expiry outside this phone's clock window and nothing else wrong),
+/// `SessionStopped` (cancelled).
 actor RemoteICEService {
     static let shared = RemoteICEService()
 

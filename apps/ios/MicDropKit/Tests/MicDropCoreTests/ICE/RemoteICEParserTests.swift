@@ -18,6 +18,12 @@ final class RemoteICEParserTests: XCTestCase {
         }
     }
 
+    private func clock(_ data: Data, force: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertThrowsError(try RemoteICEParser.parse(data, now: 1_000, forceRelay: force), file: file, line: line) {
+            XCTAssertEqual($0 as? ICEProtocolError, .clockMismatch, file: file, line: line)
+        }
+    }
+
     func testOrderedSTUNTURNAndIPv6Servers() throws {
         let urls = ["turn:relay.example:3478?transport=udp", "turns:[2001:db8::1]:5349?transport=tcp"]
         let data = try body([["urls": ["stun:192.0.2.1:3478"]], server(urls)])
@@ -35,10 +41,30 @@ final class RemoteICEParserTests: XCTestCase {
         for expiry in [1_061, 1_660] {
             XCTAssertNoThrow(try RemoteICEParser.parse(body([], expiry: expiry), now: 1_000, forceRelay: false))
         }
-        for expiry in [Int64.min, 0, 1_060, 1_661, Int64.max] {
+        // One second outside either bound, and anything further, means the clocks disagree.
+        for expiry in [1, 1_060, 1_661, Int64.max] {
+            clock(try body([], expiry: expiry))
+        }
+        // Zero or less is no time at all.
+        for expiry in [Int64.min, -1, 0] {
             invalid(try body([], expiry: expiry))
         }
         XCTAssertThrowsError(try RemoteICEParser.parse(body([], expiry: Int64.max), now: Int64.min, forceRelay: false))
+    }
+
+    func testOnlyABodyWithNothingElseWrongIsPutDownToTheClock() throws {
+        let turn = server(["turn:relay.example:3478?transport=udp"])
+        for expiry in [1_060, 1_661] {
+            clock(try body([turn], expiry: expiry))
+            clock(try body([turn], expiry: expiry), force: true)
+            // Another defect in the same body keeps the general failure.
+            invalid(try body([server(["turn:relay.example:3478"])], expiry: expiry))
+            invalid(try body([turn], expiry: expiry, version: 2))
+            // So does forced relay without a TURN server, which was never the retryable failure with such an expiry.
+            XCTAssertThrowsError(try RemoteICEParser.parse(body([], expiry: expiry), now: 1_000, forceRelay: true)) {
+                XCTAssertEqual($0 as? ICEProtocolError, .invalidConfiguration)
+            }
+        }
     }
 
     func testStrictJSONAndIntegerFields() throws {
