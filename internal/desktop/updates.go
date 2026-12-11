@@ -199,7 +199,10 @@ func (m *updateManager) Dismiss() {
 }
 
 // StartInstall downloads, verifies, and launches the platform installer in the background.
-func (m *updateManager) StartInstall(rel updater.Release) {
+// If the installer does not start (a failed download, check or launch) and the manager is not
+// closing, resume runs once after the error is recorded, so a caller that stopped the host for
+// the install can start it again. resume may be nil.
+func (m *updateManager) StartInstall(rel updater.Release, resume func()) {
 	if m == nil || m.backend.InstallUpdate == nil {
 		return
 	}
@@ -246,6 +249,9 @@ func (m *updateManager) StartInstall(rel updater.Release) {
 		}
 		m.mu.Unlock()
 		m.notifyWake()
+		if err != nil && resume != nil {
+			resume()
+		}
 	}()
 }
 
