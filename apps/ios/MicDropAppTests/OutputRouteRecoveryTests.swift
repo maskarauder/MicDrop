@@ -239,6 +239,36 @@ final class OutputRouteRecoveryTests: XCTestCase {
         XCTAssertTrue(harness.host.failures.isEmpty)
     }
 
+    func testUSBPlayoutRestartMustBeatTheOriginalVerificationDeadline() {
+        let usb = RouteOutput(portType: RouteOutput.PortType.usbAudio, uid: "test-dac")
+        let pin = OutputSelection(kind: .usb, portType: usb.portType, uid: usb.uid)
+        for delay: Int64 in [4_999, 5_000] {
+            let harness = Harness(selection: .default, route: [usb])
+            let output = harness.output
+            defer { output.stopObservers() }
+            harness.start()
+            output.playoutDidStop()
+            output.setOutputSelection(pin)
+            output.step()
+            XCTAssertTrue(harness.muted, "a matching port alone cannot verify stopped playout")
+            XCTAssertTrue(harness.host.failures.isEmpty)
+
+            harness.clock.advance(delay)
+            output.playoutDidStart()
+            output.step()
+            if delay < OutputRouteChange.defaultLimitMs {
+                XCTAssertFalse(harness.muted)
+                XCTAssertEqual(harness.host.selections.last, pin)
+                XCTAssertTrue(harness.host.failures.isEmpty)
+            } else {
+                XCTAssertTrue(harness.muted)
+                XCTAssertFalse(harness.host.selections.contains(pin))
+                XCTAssertEqual(harness.host.failures, [.outputRuntime])
+                XCTAssertEqual(harness.host.messages, [OutputRouteChange.Text.verifyTimeout])
+            }
+        }
+    }
+
     func testConfiguredBluetoothWindowEndsTheRecoveryOnceAtItsLimit() {
         let harness = Harness(selection: Self.pinA, route: [Self.headsetA], bluetoothRecoveryMs: 7_500)
         let output = harness.output

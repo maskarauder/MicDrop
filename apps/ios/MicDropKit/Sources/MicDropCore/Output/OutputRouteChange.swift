@@ -53,13 +53,13 @@ public final class OutputRouteChange: @unchecked Sendable {
         return request(OutputSelection())
     }
 
-    /// Playout (re)started: re-verify with a new ticket; a recovery keeps its deadline.
+    /// A new playout ticket invalidates old callbacks. Keep any pending verification or recovery deadline.
+    /// A new request or a completed verification already cleared the previous deadline.
     public func trackStarted() {
         if stopped { return }
         ticket += 1
         pending = true
         invalid = false
-        if !recovering { deadline = nil }
     }
 
     /// Start the one selected-Bluetooth episode with the fixed deadline `now + bluetoothRecoveryLimitMs`

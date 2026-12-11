@@ -94,7 +94,28 @@ final class OutputRouteChangeTests: XCTestCase {
         XCTAssertFalse(route.expired(10_000))
     }
 
-    func testTrackStartRequiresAFreshVerificationWithAFreshWindow() {
+    func testPlayoutRestartsCannotExtendAPendingOutputCheck() {
+        let usb = OutputSelection(kind: .usb, portType: RouteOutput.PortType.usbAudio, uid: "test-dac")
+        let wired = OutputSelection(kind: .wired, portType: RouteOutput.PortType.headphones, uid: "test-wired")
+        for selection in [usb, wired, OutputSelection.restored(.phone)] {
+            let route = OutputRouteChange(selection)
+            XCTAssertTrue(route.beginCheck(route.ticket, nowMs: 1_000))
+            for now: Int64 in [2_000, 5_999, 6_000] {
+                let previous = route.ticket
+                route.trackStarted()
+                XCTAssertFalse(route.verified(previous))
+                XCTAssertTrue(route.beginCheck(route.ticket, nowMs: now))
+                XCTAssertEqual(route.expired(now), now == 6_000, "restart at \(now) ms")
+            }
+
+            XCTAssertTrue(route.request(selection))
+            XCTAssertTrue(route.beginCheck(route.ticket, nowMs: 6_000))
+            XCTAssertFalse(route.expired(10_999))
+            XCTAssertTrue(route.expired(11_000))
+        }
+    }
+
+    func testTrackStartAfterVerificationGetsAFreshWindow() {
         let route = OutputRouteChange(pin)
         route.beginCheck(route.ticket, nowMs: 0)
         XCTAssertTrue(route.verified(route.ticket))

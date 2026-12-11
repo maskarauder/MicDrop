@@ -519,8 +519,8 @@ final class OutputRouteController: @unchecked Sendable {
     }
 
     /// `PlayoutTap` rising edge (`StreamReceiver.kt:409-418`): `trackStarted = true`; then
-    /// `outputRoute.trackStarted()`, `defaultOutput.changing()`, `gate.hold()`, mute — a fresh 5 s verification (also
-    /// after an interruption ended).
+    /// `outputRoute.trackStarted()`, `defaultOutput.changing()`, `gate.hold()`, mute. Recheck the route
+    /// without extending any pending verification or recovery deadline.
     func playoutDidStart() {
         withAudioLock {
             trackStarted = true
