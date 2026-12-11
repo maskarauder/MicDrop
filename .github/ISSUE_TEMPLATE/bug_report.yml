@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in MicDrop does not work as the docs describe.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before filing, check [connected but no sound](https://maskarauder.com/guides/micdrop-no-sound/) and the [LAN connection checklist](https://maskarauder.com/guides/micdrop-connection-troubleshooting/).
+
+        **Never post pairing links, relay credentials, or private audio here.** Review a diagnostic report before you paste it. Report security or privacy problems privately, as [SECURITY.md](https://github.com/maskarauder/MicDrop/blob/main/SECURITY.md) explains.
+  - type: input
+    id: version
+    attributes:
+      label: MicDrop version
+      description: On the desktop and on the phone, if they differ.
+      placeholder: "0.1.2"
+    validations:
+      required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Desktop OS and version
+      placeholder: Windows 11, macOS 15, Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone OS and version
+      placeholder: Android 15, iOS 18
+    validations:
+      required: true
+  - type: input
+    id: route
+    attributes:
+      label: Audio route
+      description: Phone speaker, wired headphones, or the Bluetooth model.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic report (optional)
+      description: Review it first and remove anything private. Never include pairing links or relay credentials.
+      render: text
