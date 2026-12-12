@@ -19,14 +19,14 @@ body:
     id: desktop
     attributes:
       label: Desktop OS and version
-      placeholder: Windows 11, macOS 15, Ubuntu 24.04
+      placeholder: Windows 11 25H2, macOS 26, Ubuntu 24.04
     validations:
       required: true
   - type: input
     id: phone
     attributes:
       label: Phone OS and version
-      placeholder: Android 15, iOS 18
+      placeholder: Android 16, iOS 27
     validations:
       required: true
   - type: input
