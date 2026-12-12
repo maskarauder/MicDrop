@@ -1,4 +1,5 @@
 """iPhone bundle version derivation from the shared release identity."""
+import re
 import subprocess
 import sys
 import tempfile
@@ -44,6 +45,18 @@ class IOSVersionTest(unittest.TestCase):
                                               "--root", str(root)], text=True)
         self.assertEqual(output, "MICDROP_MARKETING_VERSION=3.4.5\nMICDROP_BUILD_NUMBER=9\n"
                                  "MICDROP_VERSION_NAME=3.4.5-alpha.2\n")
+
+    def test_project_defaults_match_the_shared_identity(self):
+        # CI passes these values to xcodebuild; the defaults in project.yml are what local Xcode builds show.
+        project = (ROOT / "apps" / "ios" / "project.yml").read_text(encoding="utf-8")
+        defaults = {key: re.search(rf'^\s*{key}: "([^"]*)"$', project, re.MULTILINE).group(1)
+                    for key in ("MARKETING_VERSION", "CURRENT_PROJECT_VERSION", "MICDROP_VERSION_NAME")}
+        versions = bundle_versions(release_version.read(ROOT))
+        self.assertEqual(defaults, {
+            "MARKETING_VERSION": versions["MICDROP_MARKETING_VERSION"],
+            "CURRENT_PROJECT_VERSION": versions["MICDROP_BUILD_NUMBER"],
+            "MICDROP_VERSION_NAME": versions["MICDROP_VERSION_NAME"],
+        }, "update apps/ios/project.yml when internal/version/version.properties changes")
 
 
 if __name__ == "__main__":
