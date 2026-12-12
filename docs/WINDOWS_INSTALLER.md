@@ -16,7 +16,8 @@ session, or the [desktop guide](WINDOWS_DESKTOP.md) for settings and controls.
    and a Windows uninstall entry. The optional desktop shortcut is off by default.
    It does not require a machine service or
    administrator installation.
-4. Open **MicDrop** from Start. Use the [desktop guide](WINDOWS_DESKTOP.md) to choose
+4. Leave **Start MicDrop** checked on setup's last page, or open **MicDrop** from
+   Start later. Use the [desktop guide](WINDOWS_DESKTOP.md) to choose
    your adapter/audio devices and start the host. An existing paired phone can
    reconnect using the same Windows user account; no new pairing is required.
 5. Allow the installed `MicDrop.exe` on your trusted **Private** network when
@@ -103,14 +104,20 @@ files. If an elevated copy or another program keeps files locked, exit it and
 retry. No replacement is deferred until reboot. Cancelling before the action's
 confirmation does not stop the host.
 
+After an install, upgrade or repair, the last page offers **Start MicDrop**,
+checked by default. It opens the MicDrop window as the Start menu shortcut does;
+the host stays stopped until you start it. Silent runs never start the app.
+
 Silent automation uses `/MAINTENANCE=upgrade`, `/MAINTENANCE=modify`, or
 `/MAINTENANCE=uninstall` together with the usual Inno silent flags. The default is
 upgrade/reinstall. Modify can use `/TASKS=desktopicon` or `/TASKS=`. Removal requires
 an existing installation and does not install this package afterward.
 
 Versioned draft bundles are assembled from successful main builds as described
-in [RELEASING.md](RELEASING.md). Updates use manual downloads and installation. It adds no automatic
-update checker or background update service.
+in [RELEASING.md](RELEASING.md). An installed copy checks for newer releases and can
+download and start their setup from its update banner, as
+[Automatic updates](WINDOWS_DESKTOP.md#automatic-updates) describes. Setup itself
+adds no background update service.
 
 ## Uninstall and reinstall
 
