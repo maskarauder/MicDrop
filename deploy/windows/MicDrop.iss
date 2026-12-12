@@ -124,6 +124,12 @@ Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Name: "{#ProgramDirectory}\{#ProductName}\MicDrop"; Filename: "{app}\MicDrop.exe"; WorkingDir: "{app}"; Check: not IsRemoving
 Name: "{#DesktopDirectory}\{#ProductName}"; Filename: "{app}\MicDrop.exe"; WorkingDir: "{app}"; Tasks: desktopicon; Check: not IsRemoving
 
+[Run]
+; Offered on the last page; silent runs never start the app. Setup still holds
+; the app's instance mutex and pairing lock here, so release them first or the
+; new copy would see itself as already running.
+Filename: "{app}\MicDrop.exe"; Description: "Start MicDrop"; Flags: nowait postinstall skipifsilent; Check: not IsRemoving; BeforeInstall: ReleaseGuards
+
 [InstallDelete]
 ; Remove only known files shipped by previous packages, after ownership guards.
 Type: files; Name: "{app}\windows-host.exe"; Check: not IsRemoving

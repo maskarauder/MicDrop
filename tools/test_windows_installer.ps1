@@ -112,6 +112,13 @@ function Assert-Registered([string] $Version) {
     } finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell) }
 }
 
+function Assert-AppNotStarted {
+    # Silent setup must never start the installed app, here or for automation.
+    $started = @(Get-Process | Where-Object { $_.Path -like "*$testId\app\*" })
+    foreach ($process in $started) { $process.Kill(); [void]$process.WaitForExit(5000) }
+    Assert-True ($started.Count -eq 0) 'Silent setup started the installed application.'
+}
+
 function Assert-Unregistered {
     $key = $registry.OpenSubKey($uninstallKey)
     try { Assert-True ($null -eq $key) 'Uninstall left its own registration behind.' }
@@ -319,6 +326,7 @@ try {
         Assert-Unregistered
     } finally { $mutex.Dispose() }
     Invoke-Installer 'fresh-install' $setup0 $true
+    Assert-AppNotStarted
     Assert-InstalledPayload '0.1.0-dev' $revision0 $source0
     Assert-True ($null -eq (Get-RunValue)) 'Fresh installation enabled sign-in startup without consent.'
     $checks.Add('Fresh per-user install, matching payload, shortcut, registration, and startup off')
@@ -388,6 +396,7 @@ try {
     }
 
     Invoke-Installer 'upgrade-after-cleanup' $setup1 $true
+    Assert-AppNotStarted
     Assert-InstalledPayload '0.1.1-dev' $revision1 $source1
     Assert-True ((Get-TreeFingerprint $dataRoot) -eq $dataBefore) 'Upgrade changed settings, pairing, remote configuration or logs.'
     Assert-True ((Get-RunValue) -eq $ownStartup) 'Upgrade changed the saved startup opt-in.'
