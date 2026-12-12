@@ -252,7 +252,7 @@ workflow runs or dispatch fresh `main` builds:
 ```powershell
 $ErrorActionPreference = 'Stop'
 $MicDropRepo = 'maskarauder/MicDrop'
-$MicDropVersion = '0.1.1'
+$MicDropVersion = '0.1.2'
 $MicDropTag = "v$MicDropVersion"
 
 gh workflow run build.yml --repo $MicDropRepo --ref main
