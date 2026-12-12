@@ -580,8 +580,20 @@ func windowWorkArea(hwnd uintptr) (rect, bool) {
 	return info.Work, ok != 0
 }
 
-// keepInsideWorkArea moves the window up and left until it ends inside the
-// work area, as far as its size allows. Windows picks the starting position
+// startInside returns where a window with this frame should start so that it
+// ends inside work: moved up and left as far as its size allows.
+func startInside(frame, work rect) (x, y int32) {
+	x, y = frame.Left, frame.Top
+	if frame.Right > work.Right {
+		x = max(work.Left, work.Right-(frame.Right-frame.Left))
+	}
+	if frame.Bottom > work.Bottom {
+		y = max(work.Top, work.Bottom-(frame.Bottom-frame.Top))
+	}
+	return x, y
+}
+
+// keepInsideWorkArea applies startInside. Windows picks the starting position
 // before the window has its final size, which can leave the lower edge and
 // the footer buttons behind the taskbar.
 func (u *desktopWindow) keepInsideWorkArea() {
@@ -591,14 +603,7 @@ func (u *desktopWindow) keepInsideWorkArea() {
 	}
 	var frame rect
 	user32.NewProc("GetWindowRect").Call(u.hwnd, uintptr(unsafe.Pointer(&frame)))
-	x, y := frame.Left, frame.Top
-	if frame.Right > work.Right {
-		x = max(work.Left, work.Right-(frame.Right-frame.Left))
-	}
-	if frame.Bottom > work.Bottom {
-		y = max(work.Top, work.Bottom-(frame.Bottom-frame.Top))
-	}
-	if x != frame.Left || y != frame.Top {
+	if x, y := startInside(frame, work); x != frame.Left || y != frame.Top {
 		setWindowPos.Call(u.hwnd, 0, uintptr(x), uintptr(y), 0, 0, 0x15)
 	}
 }
