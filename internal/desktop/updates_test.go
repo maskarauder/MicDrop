@@ -127,3 +127,99 @@ func TestUpdateManagerFallsBackToDownloadWhenCannotInstall(t *testing.T) {
 		t.Fatalf("expected Download update fallback, got %+v", snap)
 	}
 }
+
+func TestUpdateManagerKeepsCheckingWhileRunning(t *testing.T) {
+	var auto, manual atomic.Int32
+	m := newUpdateManager(Backend{
+		CheckUpdate: func(_ context.Context, isManual bool) (*updater.Release, error) {
+			if isManual {
+				manual.Add(1)
+			} else {
+				auto.Add(1)
+			}
+			return nil, nil
+		},
+	})
+	defer m.Close()
+	m.recheck = 5 * time.Millisecond
+
+	waitForChecks := func(want int32, when string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for auto.Load() < want {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: %d automatic checks, want at least %d", when, auto.Load(), want)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	// settled returns the number of automatic checks once none is in flight.
+	settled := func() int32 {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for m.Snapshot().Checking {
+			if time.Now().After(deadline) {
+				t.Fatal("automatic check did not finish")
+			}
+			time.Sleep(time.Millisecond)
+		}
+		return auto.Load()
+	}
+
+	m.StartAutoCheck(true, 0)
+	waitForChecks(3, "running host")
+
+	m.SetAutoCheck(false)
+	stopped := settled()
+	time.Sleep(50 * time.Millisecond)
+	if got := auto.Load(); got != stopped {
+		t.Fatalf("automatic checks went on after opting out: %d, then %d", stopped, got)
+	}
+
+	m.SetAutoCheck(true)
+	waitForChecks(stopped+1, "after opting back in")
+
+	m.Close()
+	closed := settled()
+	time.Sleep(50 * time.Millisecond)
+	if got := auto.Load(); got != closed {
+		t.Fatalf("automatic checks went on after Close: %d, then %d", closed, got)
+	}
+	if manual.Load() != 0 {
+		t.Fatalf("%d automatic checks ran as manual checks", manual.Load())
+	}
+}
+
+func TestUpdateManagerChecksWhenAutomaticChecksAreTurnedOn(t *testing.T) {
+	var calls atomic.Int32
+	m := newUpdateManager(Backend{
+		CheckUpdate: func(context.Context, bool) (*updater.Release, error) {
+			calls.Add(1)
+			return nil, nil
+		},
+	})
+	defer m.Close()
+
+	m.StartAutoCheck(false, 0)
+	time.Sleep(30 * time.Millisecond)
+	if calls.Load() != 0 {
+		t.Fatalf("disabled automatic checks invoked CheckUpdate %d times", calls.Load())
+	}
+
+	// Saved from Options: the next hourly look is too far away to wait for.
+	m.SetAutoCheck(true)
+	deadline := time.Now().Add(2 * time.Second)
+	for calls.Load() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("turning automatic checks on did not check")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	// Saving again without a change is not a reason to check.
+	m.SetAutoCheck(true)
+	time.Sleep(30 * time.Millisecond)
+	if calls.Load() != 1 {
+		t.Fatalf("saving an unchanged preference checked again: %d checks", calls.Load())
+	}
+}

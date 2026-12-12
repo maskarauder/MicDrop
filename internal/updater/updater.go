@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/maskarauder/MicDrop/internal/version"
@@ -95,6 +96,9 @@ type Client struct {
 	Now             func() time.Time
 	// allowLocalHTTP permits 127.0.0.1 / ::1 HTTP URLs during unit tests only.
 	allowLocalHTTP bool
+
+	autoMu   sync.Mutex
+	lastAuto time.Time // start of this process's last automatic check
 }
 
 // NewClient returns a release checker bound to the running MicDrop version.
@@ -362,6 +366,23 @@ func (c *Client) shouldAutoCheck(now time.Time) bool {
 	return now.Sub(last) >= AutoCheckInterval
 }
 
+// beginAutoCheck reports whether an automatic check may run now and notes
+// that it does. The saved state spaces automatic checks AutoCheckInterval
+// after a completed check; the time kept here holds a host that keeps asking
+// to the same interval when a check fails or the state cannot be saved.
+func (c *Client) beginAutoCheck(now time.Time) bool {
+	c.autoMu.Lock()
+	defer c.autoMu.Unlock()
+	if !c.lastAuto.IsZero() && !now.Before(c.lastAuto) && now.Sub(c.lastAuto) < AutoCheckInterval {
+		return false
+	}
+	if !c.shouldAutoCheck(now) {
+		return false
+	}
+	c.lastAuto = time.Unix(now.Unix(), 0)
+	return true
+}
+
 func (c *Client) recordCheck(now time.Time) {
 	if c.StateDir == "" {
 		return
@@ -399,7 +420,7 @@ func (c *Client) recordCheck(now time.Time) {
 // during an automatic check within AutoCheckInterval).
 func (c *Client) Check(ctx context.Context, manual bool) (*Release, error) {
 	now := c.now()
-	if !manual && !c.shouldAutoCheck(now) {
+	if !manual && !c.beginAutoCheck(now) {
 		return nil, nil
 	}
 	manifestURL := c.ManifestURL
