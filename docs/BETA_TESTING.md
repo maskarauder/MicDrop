@@ -204,12 +204,13 @@ helpful for layout or unclear wording, with private information removed.
 ## Updates, removal, and source
 
 Google Play and Apple App Store installations receive signed automatic updates
-through their respective stores. Desktop host packages and sideloaded mobile
-development builds update manually: download the matching desktop package (and
-Android `.dev` APK, or re-sideload the matching iPhone IPA with the same Apple
-ID) from [GitHub Releases](https://github.com/maskarauder/MicDrop/releases).
-Keep the desktop host and phone app on matching versions; desktop hosts have no
-automatic updater.
+through their respective stores. Desktop hosts check GitHub Releases for a newer
+version and show an update banner: an installed Windows copy can install the
+update from it, and other copies open the download page. Sideloaded mobile
+development builds update manually: download the Android `.dev` APK, or
+re-sideload the matching iPhone IPA with the same Apple ID, from
+[GitHub Releases](https://github.com/maskarauder/MicDrop/releases).
+Keep the desktop host and phone app on matching versions.
 
 Windows uninstall retains settings and pairings. Deleting the phone app removes
 its saved app data and pairing; an in-place update through the same store or
