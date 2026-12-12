@@ -16,9 +16,9 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     # Local defaults only: CI passes the shared internal/version/version.properties values
     # (tools/ios_version.py) to xcodebuild.
-    MARKETING_VERSION: "0.1.1"
-    CURRENT_PROJECT_VERSION: "8"
-    MICDROP_VERSION_NAME: "0.1.1"
+    MARKETING_VERSION: "0.1.2"
+    CURRENT_PROJECT_VERSION: "10"
+    MICDROP_VERSION_NAME: "0.1.2"
     MICDROP_REVISION: local
     CODE_SIGN_STYLE: Manual
     CODE_SIGNING_ALLOWED: "NO"
