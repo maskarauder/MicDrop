@@ -55,6 +55,8 @@ Application files and personal data are separate:
 | `%LOCALAPPDATA%\MicDrop\desktop-v1.json` | Saved desktop choices |
 | `%LOCALAPPDATA%\MicDrop\identity` | Protected host identity, phone approvals and remote configuration |
 | `%LOCALAPPDATA%\MicDrop\logs` | Desktop session logs |
+| `%LOCALAPPDATA%\MicDrop\update-check.json` | Time of the last completed update check |
+| `%LOCALAPPDATA%\MicDrop\updates` | Last installer downloaded by **Install update**; the next in-app update replaces it |
 
 Setup never imports, rewrites or deletes the existing personal data. Its reuse
 depends on running under the same Windows account, because the identity and
