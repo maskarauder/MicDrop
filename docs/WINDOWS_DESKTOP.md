@@ -199,11 +199,11 @@ modify the VPS, bypass TLS or distribute relay credentials in preferences/logs.
 
 ## Automatic updates
 
-**Options → Check for updates automatically** is enabled by default (disable and save with the host stopped to opt out). At most once every 24 hours on startup, MicDrop performs a plain HTTPS GET request to GitHub Releases (`release-manifest.json`) with no cookies, account tokens, or device identifiers. Manual checks via **Options → Check for updates** bypass the 24-hour cache.
+**Options → Check for updates automatically** is enabled by default (disable and save with the host stopped to opt out). On startup and while it keeps running, at most once every 24 hours, MicDrop performs a plain HTTPS GET request to GitHub Releases (`release-manifest.json`) with no cookies, account tokens, or device identifiers. Manual checks via **Options → Check for updates** bypass the 24-hour cache.
 
 When a newer stable release is available, MicDrop shows a dismissible banner at the top of the window and sends a single tray notification per version (when notifications are enabled). Active audio sessions are never interrupted:
 
-- **Installed, Authenticode-signed Windows copies** (installed via `MicDrop-<version>-windows-x64-setup.exe` with `unins000.exe` and `payload-manifest.json` alongside `MicDrop.exe`): clicking **Install update** refuses if a phone session is active, prompts for confirmation, downloads the new installer into `%LOCALAPPDATA%\MicDrop\updates\`, verifies its exact byte size, SHA-256 hash against `release-manifest.json`, Windows Authenticode trust chain, and matching publisher certificate subject against the running `MicDrop.exe`, then launches the verified installer to upgrade in place while preserving settings and pairings.
+- **Installed, Authenticode-signed Windows copies** (installed via `MicDrop-<version>-windows-x64-setup.exe` with `unins000.exe` and `payload-manifest.json` alongside `MicDrop.exe`): clicking **Install update** refuses if a phone session is active, prompts for confirmation, stops the host (and starts it again if the installer does not start), downloads the new installer into `%LOCALAPPDATA%\MicDrop\updates\`, verifies its exact byte size, SHA-256 hash against `release-manifest.json`, Windows Authenticode trust chain, and matching publisher certificate subject against the running `MicDrop.exe`, then launches the verified installer to upgrade in place while preserving settings and pairings.
 - **Portable ZIP or unsigned local builds**: clicking **Download update** opens the verified GitHub Releases page for that tag in the default browser.
 
 Check timestamps are stored in `%LOCALAPPDATA%\MicDrop\update-check.json`.

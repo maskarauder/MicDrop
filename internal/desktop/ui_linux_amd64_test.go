@@ -107,6 +107,9 @@ func TestLinuxDesktopMissingDisplayFailsCleanly(t *testing.T) {
 	_ = lockFile.Close()
 }
 
+// previewSettle outlasts the CSS transitions of the GTK themes the previews use.
+const previewSettle = 300 * time.Millisecond
+
 func TestLinuxDesktopControls(t *testing.T) {
 	if !hasLinuxDisplay() {
 		if strings.TrimSpace(os.Getenv("MICDROP_DESKTOP_PREVIEW_DIR")) != "" {
@@ -389,6 +392,8 @@ func TestLinuxDesktopControls(t *testing.T) {
 				t.Fatal(err)
 			}
 			pngPath := filepath.Join(previewDir, page.name+".png")
+			// The tab click starts GTK's short CSS color transition; capture its end state.
+			time.Sleep(previewSettle)
 			var captured bool
 			uiDo(func() { captured = capturePNGForTest(pngPath) })
 			if !captured {
