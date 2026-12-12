@@ -34,6 +34,9 @@ func TestWindowsStructureLayouts(t *testing.T) {
 	if unsafe.Sizeof(windowClass{}) != 80 || unsafe.Sizeof(windowMessage{}) != 48 || unsafe.Sizeof(iconData{}) != 976 || unsafe.Sizeof(openFileName{}) != 152 || unsafe.Sizeof(drawItem{}) != 64 {
 		t.Fatalf("unexpected Win64 layouts: class=%d message=%d icon=%d picker=%d draw=%d", unsafe.Sizeof(windowClass{}), unsafe.Sizeof(windowMessage{}), unsafe.Sizeof(iconData{}), unsafe.Sizeof(openFileName{}), unsafe.Sizeof(drawItem{}))
 	}
+	if unsafe.Sizeof(monitorInfo{}) != 40 {
+		t.Fatalf("unexpected MONITORINFO layout: %d", unsafe.Sizeof(monitorInfo{}))
+	}
 	if unsafe.Sizeof(themeMeasureItem{}) != 32 || unsafe.Sizeof(themeComboBoxInfo{}) != 64 || unsafe.Sizeof(themePaintStruct{}) != 72 {
 		t.Fatalf("unexpected theme layouts: measure=%d combo=%d paint=%d", unsafe.Sizeof(themeMeasureItem{}), unsafe.Sizeof(themeComboBoxInfo{}), unsafe.Sizeof(themePaintStruct{}))
 	}
@@ -101,6 +104,14 @@ func TestWindowsDesktopControls(t *testing.T) {
 			t.Error("desktop Exit did not finish cleanup")
 		}
 	}()
+	// The window starts with its lower edge and footer inside the work area.
+	var frame rect
+	user32.NewProc("GetWindowRect").Call(hwnd, uintptr(unsafe.Pointer(&frame)))
+	if work, ok := windowWorkArea(hwnd); !ok {
+		t.Fatal("no work area for the test window")
+	} else if frame.Left < work.Left || frame.Top < work.Top || frame.Right > work.Right || frame.Bottom > work.Bottom {
+		t.Fatalf("window %+v starts outside the work area %+v", frame, work)
+	}
 	child := func(id int) uintptr {
 		h, _, _ := user32.NewProc("GetDlgItem").Call(hwnd, uintptr(id))
 		if h == 0 {

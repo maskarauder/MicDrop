@@ -251,6 +251,7 @@ func runWindow(backend Backend, directory string, background bool, className str
 		height = min(height, int(work.Bottom-work.Top)-24)
 	}
 	setWindowPos.Call(hwnd, 0, 0, 0, uintptr(width), uintptr(height), 0x16)
+	u.keepInsideWorkArea()
 	u.layout()
 	u.selectPage(0)
 	u.trayUpdate("Stopped")
@@ -570,6 +571,38 @@ func (u *desktopWindow) build() error {
 	u.tick()
 	return nil
 }
+
+// windowWorkArea returns the work area of the screen the window is on.
+func windowWorkArea(hwnd uintptr) (rect, bool) {
+	monitor, _, _ := user32.NewProc("MonitorFromWindow").Call(hwnd, 2) // MONITOR_DEFAULTTONEAREST
+	info := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
+	ok, _, _ := user32.NewProc("GetMonitorInfoW").Call(monitor, uintptr(unsafe.Pointer(&info)))
+	return info.Work, ok != 0
+}
+
+// keepInsideWorkArea moves the window up and left until it ends inside the
+// work area, as far as its size allows. Windows picks the starting position
+// before the window has its final size, which can leave the lower edge and
+// the footer buttons behind the taskbar.
+func (u *desktopWindow) keepInsideWorkArea() {
+	work, ok := windowWorkArea(u.hwnd)
+	if !ok {
+		return
+	}
+	var frame rect
+	user32.NewProc("GetWindowRect").Call(u.hwnd, uintptr(unsafe.Pointer(&frame)))
+	x, y := frame.Left, frame.Top
+	if frame.Right > work.Right {
+		x = max(work.Left, work.Right-(frame.Right-frame.Left))
+	}
+	if frame.Bottom > work.Bottom {
+		y = max(work.Top, work.Bottom-(frame.Bottom-frame.Top))
+	}
+	if x != frame.Left || y != frame.Top {
+		setWindowPos.Call(u.hwnd, 0, uintptr(x), uintptr(y), 0, 0, 0x15)
+	}
+}
+
 func (u *desktopWindow) layout() {
 	if u.hwnd == 0 {
 		return
