@@ -14,6 +14,8 @@ Edit `internal/version/version.properties` and add matching notes at
 `docs/releases/<version>.md`. Windows, Linux, macOS, the Windows installer,
 Android and the draft package names read that same version; `MicDrop.app` uses
 `tools/macos_app_bundle.py` and the iPhone build uses `tools/ios_version.py`.
+Set the same version and build number as the local defaults in
+`apps/ios/project.yml`; a tools test compares them.
 Current metadata is `0.1.2` with Android version code `10`.
 
 Use `MAJOR.MINOR.PATCH`, optionally followed by `-alpha.N`, `-beta.N` or `-rc.N`.
