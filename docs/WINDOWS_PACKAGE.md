@@ -41,8 +41,12 @@ when prompted. A rule for an old portable path does not cover the installed app.
 
 One phone may stream at a time. Bluetooth microphone use may reduce playback
 quality. Remote access requires separate rendezvous/TURN setup; it is optional
-and is not needed for LAN playback. There is no automatic updater for the
-Windows desktop host.
+and is not needed for LAN playback.
+
+MicDrop checks GitHub Releases for a newer version at most once every 24 hours;
+**Options → Check for updates automatically** turns that off. When one is
+available, an installed copy can download, verify and start the new setup from
+its update banner, and a portable copy opens the download page instead.
 
 Windows **Device settings…** requires the phone's **Advanced → Allow computer to
 change phone settings** opt-in. Controls cannot grant phone OS permissions or
