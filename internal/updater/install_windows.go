@@ -269,7 +269,7 @@ func (c *Client) DownloadAndVerifyInstaller(ctx context.Context, rel Release, pr
 
 	resp, err := c.httpClient(downloadTimeout).Do(req)
 	if err != nil {
-		return "", errors.New("could not download the MicDrop installer")
+		return "", fetchError(err, "could not download the MicDrop installer")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

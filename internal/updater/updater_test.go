@@ -153,6 +153,69 @@ func TestCheckFindsUpdateThrottlesAutoAndAllowsManual(t *testing.T) {
 	}
 }
 
+func TestAutomaticChecksStayADayApartWithoutSavedState(t *testing.T) {
+	var hits atomic.Int32
+	var fail atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if fail.Load() {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(Manifest{Schema: 1, Version: "0.1.1", Assets: []Asset{}})
+	}))
+	defer srv.Close()
+
+	now := time.Unix(1_800_000_000, 0)
+	newClient := func(stateDir string) *Client {
+		return &Client{
+			ManifestURL:    srv.URL + "/release-manifest.json",
+			CurrentVersion: "0.1.1",
+			StateDir:       stateDir,
+			Now:            func() time.Time { return now },
+			allowLocalHTTP: true,
+		}
+	}
+	auto := func(c *Client) error {
+		_, err := c.Check(context.Background(), false)
+		return err
+	}
+
+	// A failed check saves no state; a host that keeps asking still waits a day.
+	fail.Store(true)
+	failing := newClient(t.TempDir())
+	if err := auto(failing); err == nil {
+		t.Fatal("expected the first automatic check to fail")
+	}
+	now = now.Add(time.Hour)
+	if err := auto(failing); err != nil || hits.Load() != 1 {
+		t.Fatalf("automatic check an hour after a failure: err=%v, %d requests", err, hits.Load())
+	}
+	if _, err := failing.Check(context.Background(), true); err == nil || hits.Load() != 2 {
+		t.Fatalf("manual check after a failure: err=%v, %d requests", err, hits.Load())
+	}
+	now = now.Add(AutoCheckInterval - time.Hour)
+	if err := auto(failing); err == nil || hits.Load() != 3 {
+		t.Fatalf("automatic check a day after a failure: err=%v, %d requests", err, hits.Load())
+	}
+
+	// The same holds when the state cannot be saved at all.
+	fail.Store(false)
+	hits.Store(0)
+	stateless := newClient("")
+	if err := auto(stateless); err != nil || hits.Load() != 1 {
+		t.Fatalf("first automatic check: err=%v, %d requests", err, hits.Load())
+	}
+	now = now.Add(AutoCheckInterval - time.Minute)
+	if err := auto(stateless); err != nil || hits.Load() != 1 {
+		t.Fatalf("automatic check before a day has passed: err=%v, %d requests", err, hits.Load())
+	}
+	now = now.Add(time.Minute)
+	if err := auto(stateless); err != nil || hits.Load() != 2 {
+		t.Fatalf("automatic check after a day: err=%v, %d requests", err, hits.Load())
+	}
+}
+
 func TestValidateFetchURLAndRedirectAllowlist(t *testing.T) {
 	c := NewClient(t.TempDir())
 	for _, good := range []string{
@@ -187,6 +250,41 @@ func TestValidateFetchURLAndRedirectAllowlist(t *testing.T) {
 	c.allowLocalHTTP = true
 	if _, err := c.Check(context.Background(), true); err == nil {
 		t.Fatal("expected redirect to untrusted host to fail")
+	}
+}
+
+func TestCheckReportsRefusedRedirect(t *testing.T) {
+	newClient := func(manifestURL string) *Client {
+		c := NewClient(t.TempDir())
+		c.ManifestURL = manifestURL
+		c.allowLocalHTTP = true
+		return c
+	}
+
+	offsite := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://evil.example.com/manifest.json", http.StatusFound)
+	}))
+	defer offsite.Close()
+	_, err := newClient(offsite.URL+"/manifest.json").Check(context.Background(), true)
+	if err == nil || err.Error() != `redirect refused: update host "evil.example.com" is not allowed` {
+		t.Fatalf("redirect to an untrusted host: got %v", err)
+	}
+
+	loop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, r.URL.Path, http.StatusFound)
+	}))
+	defer loop.Close()
+	_, err = newClient(loop.URL+"/manifest.json").Check(context.Background(), true)
+	if err == nil || err.Error() != "redirect refused: too many redirects while fetching update" {
+		t.Fatalf("redirect loop: got %v", err)
+	}
+
+	gone := httptest.NewServer(http.NotFoundHandler())
+	goneURL := gone.URL + "/manifest.json"
+	gone.Close()
+	_, err = newClient(goneURL).Check(context.Background(), true)
+	if err == nil || err.Error() != "could not reach GitHub to check for updates" {
+		t.Fatalf("unreachable server: got %v", err)
 	}
 }
 

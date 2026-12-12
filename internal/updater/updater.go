@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/maskarauder/MicDrop/internal/version"
@@ -95,6 +96,9 @@ type Client struct {
 	Now             func() time.Time
 	// allowLocalHTTP permits 127.0.0.1 / ::1 HTTP URLs during unit tests only.
 	allowLocalHTTP bool
+
+	autoMu   sync.Mutex
+	lastAuto time.Time // start of this process's last automatic check
 }
 
 // NewClient returns a release checker bound to the running MicDrop version.
@@ -301,6 +305,22 @@ func (c *Client) validateFetchURL(raw string) error {
 	return nil
 }
 
+// refusedRedirectError carries the reason the update client would not follow
+// a redirect, so it is not reported as a network failure.
+type refusedRedirectError struct{ reason error }
+
+func (e *refusedRedirectError) Error() string { return e.reason.Error() }
+
+// fetchError describes an error from an update request for the status line:
+// a refused redirect keeps its reason, anything else becomes networkMessage.
+func fetchError(err error, networkMessage string) error {
+	var refused *refusedRedirectError
+	if errors.As(err, &refused) {
+		return fmt.Errorf("redirect refused: %v", refused.reason)
+	}
+	return errors.New(networkMessage)
+}
+
 func (c *Client) httpClient(timeout time.Duration) *http.Client {
 	var base http.Client
 	if c.HTTPClient != nil {
@@ -310,10 +330,10 @@ func (c *Client) httpClient(timeout time.Duration) *http.Client {
 	base.Jar = nil // Never send or persist cookies.
 	base.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= maxRedirects {
-			return errors.New("too many redirects while fetching update")
+			return &refusedRedirectError{errors.New("too many redirects while fetching update")}
 		}
 		if err := c.validateFetchURL(req.URL.String()); err != nil {
-			return err
+			return &refusedRedirectError{err}
 		}
 		// Never forward credentials or extra headers across redirects.
 		req.Header.Set("User-Agent", "MicDrop")
@@ -362,6 +382,23 @@ func (c *Client) shouldAutoCheck(now time.Time) bool {
 	return now.Sub(last) >= AutoCheckInterval
 }
 
+// beginAutoCheck reports whether an automatic check may run now and notes
+// that it does. The saved state spaces automatic checks AutoCheckInterval
+// after a completed check; the time kept here holds a host that keeps asking
+// to the same interval when a check fails or the state cannot be saved.
+func (c *Client) beginAutoCheck(now time.Time) bool {
+	c.autoMu.Lock()
+	defer c.autoMu.Unlock()
+	if !c.lastAuto.IsZero() && !now.Before(c.lastAuto) && now.Sub(c.lastAuto) < AutoCheckInterval {
+		return false
+	}
+	if !c.shouldAutoCheck(now) {
+		return false
+	}
+	c.lastAuto = time.Unix(now.Unix(), 0)
+	return true
+}
+
 func (c *Client) recordCheck(now time.Time) {
 	if c.StateDir == "" {
 		return
@@ -399,7 +436,7 @@ func (c *Client) recordCheck(now time.Time) {
 // during an automatic check within AutoCheckInterval).
 func (c *Client) Check(ctx context.Context, manual bool) (*Release, error) {
 	now := c.now()
-	if !manual && !c.shouldAutoCheck(now) {
+	if !manual && !c.beginAutoCheck(now) {
 		return nil, nil
 	}
 	manifestURL := c.ManifestURL
@@ -420,7 +457,7 @@ func (c *Client) Check(ctx context.Context, manual bool) (*Release, error) {
 
 	resp, err := c.httpClient(checkTimeout).Do(req)
 	if err != nil {
-		return nil, errors.New("could not reach GitHub to check for updates")
+		return nil, fetchError(err, "could not reach GitHub to check for updates")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

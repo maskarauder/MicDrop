@@ -15,6 +15,12 @@ const updateBannerHeight = 44
 
 var updateAutoCheckDelay = 2 * time.Second
 
+// updateRecheckInterval is how often a running host asks whether an automatic
+// check is due. The updater spaces the checks themselves 24 hours apart, so
+// asking is cheap, and a check that came due while the computer slept runs
+// soon after it wakes.
+const updateRecheckInterval = time.Hour
+
 // UpdateSnapshot describes the desktop updater's UI state for the top banner
 // and Options page controls.
 type UpdateSnapshot struct {
@@ -44,6 +50,10 @@ type updateManager struct {
 	pendingNote  *Notice
 	pendingErr   error
 	wake         func()
+	autoCheck    bool
+	autoRunning  bool
+	autoKick     chan struct{}
+	recheck      time.Duration
 }
 
 func newUpdateManager(backend Backend) *updateManager {
@@ -55,6 +65,8 @@ func newUpdateManager(backend Backend) *updateManager {
 		cancel:     cancel,
 		currentVer: cur,
 		statusText: "Current version: " + cur,
+		autoKick:   make(chan struct{}, 1),
+		recheck:    updateRecheckInterval,
 	}
 }
 
@@ -85,23 +97,57 @@ func (m *updateManager) Close() {
 	}
 }
 
-// StartAutoCheck schedules a non-blocking startup check when enabled and wired.
+// StartAutoCheck schedules non-blocking automatic checks when wired: one after
+// delay, then again whenever one is due while the host keeps running. enabled
+// is the saved preference; SetAutoCheck applies a later change.
 func (m *updateManager) StartAutoCheck(enabled bool, delay time.Duration) {
-	if m == nil || !enabled || m.backend.CheckUpdate == nil {
+	if m == nil || m.backend.CheckUpdate == nil {
 		return
 	}
+	m.mu.Lock()
+	if m.autoRunning {
+		m.mu.Unlock()
+		m.SetAutoCheck(enabled)
+		return
+	}
+	m.autoRunning = true
+	m.autoCheck = enabled
+	every := m.recheck
+	m.mu.Unlock()
 	go func() {
-		if delay > 0 {
-			timer := time.NewTimer(delay)
+		wait := delay
+		for {
+			timer := time.NewTimer(wait)
 			select {
 			case <-timer.C:
+			case <-m.autoKick:
+				timer.Stop()
 			case <-m.ctx.Done():
 				timer.Stop()
 				return
 			}
+			m.runCheck(false)
+			wait = every
 		}
-		m.runCheck(false)
 	}()
+}
+
+// SetAutoCheck applies the saved "Check for updates automatically" preference
+// to a running host. Turning it on checks right away if a check is due.
+func (m *updateManager) SetAutoCheck(enabled bool) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	kick := enabled && !m.autoCheck && m.autoRunning
+	m.autoCheck = enabled
+	m.mu.Unlock()
+	if kick {
+		select {
+		case m.autoKick <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // CheckNow triggers an immediate manual update check.
@@ -121,7 +167,7 @@ func (m *updateManager) CheckNow() {
 
 func (m *updateManager) runCheck(manual bool) {
 	m.mu.Lock()
-	if m.checking || m.installing || m.ctx.Err() != nil {
+	if m.checking || m.installing || m.ctx.Err() != nil || (!manual && !m.autoCheck) {
 		m.mu.Unlock()
 		return
 	}
@@ -199,7 +245,10 @@ func (m *updateManager) Dismiss() {
 }
 
 // StartInstall downloads, verifies, and launches the platform installer in the background.
-func (m *updateManager) StartInstall(rel updater.Release) {
+// If the installer does not start (a failed download, check or launch) and the manager is not
+// closing, resume runs once after the error is recorded, so a caller that stopped the host for
+// the install can start it again. resume may be nil.
+func (m *updateManager) StartInstall(rel updater.Release, resume func()) {
 	if m == nil || m.backend.InstallUpdate == nil {
 		return
 	}
@@ -246,6 +295,9 @@ func (m *updateManager) StartInstall(rel updater.Release) {
 		}
 		m.mu.Unlock()
 		m.notifyWake()
+		if err != nil && resume != nil {
+			resume()
+		}
 	}()
 }
 
