@@ -668,6 +668,7 @@ func (u *desktopWindow) save() error {
 		return err
 	}
 	u.settings = s
+	u.updates.SetAutoCheck(s.CheckUpdates)
 	uiSetText(idMessage, "Settings saved.")
 	return nil
 }

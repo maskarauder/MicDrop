@@ -199,7 +199,7 @@ modify the VPS, bypass TLS or distribute relay credentials in preferences/logs.
 
 ## Automatic updates
 
-**Options → Check for updates automatically** is enabled by default (disable and save with the host stopped to opt out). At most once every 24 hours on startup, MicDrop performs a plain HTTPS GET request to GitHub Releases (`release-manifest.json`) with no cookies, account tokens, or device identifiers. Manual checks via **Options → Check for updates** bypass the 24-hour cache.
+**Options → Check for updates automatically** is enabled by default (disable and save with the host stopped to opt out). On startup and while it keeps running, at most once every 24 hours, MicDrop performs a plain HTTPS GET request to GitHub Releases (`release-manifest.json`) with no cookies, account tokens, or device identifiers. Manual checks via **Options → Check for updates** bypass the 24-hour cache.
 
 When a newer stable release is available, MicDrop shows a dismissible banner at the top of the window and sends a single tray notification per version (when notifications are enabled). Active audio sessions are never interrupted:
 
