@@ -190,6 +190,41 @@ func TestValidateFetchURLAndRedirectAllowlist(t *testing.T) {
 	}
 }
 
+func TestCheckReportsRefusedRedirect(t *testing.T) {
+	newClient := func(manifestURL string) *Client {
+		c := NewClient(t.TempDir())
+		c.ManifestURL = manifestURL
+		c.allowLocalHTTP = true
+		return c
+	}
+
+	offsite := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://evil.example.com/manifest.json", http.StatusFound)
+	}))
+	defer offsite.Close()
+	_, err := newClient(offsite.URL+"/manifest.json").Check(context.Background(), true)
+	if err == nil || err.Error() != `redirect refused: update host "evil.example.com" is not allowed` {
+		t.Fatalf("redirect to an untrusted host: got %v", err)
+	}
+
+	loop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, r.URL.Path, http.StatusFound)
+	}))
+	defer loop.Close()
+	_, err = newClient(loop.URL+"/manifest.json").Check(context.Background(), true)
+	if err == nil || err.Error() != "redirect refused: too many redirects while fetching update" {
+		t.Fatalf("redirect loop: got %v", err)
+	}
+
+	gone := httptest.NewServer(http.NotFoundHandler())
+	goneURL := gone.URL + "/manifest.json"
+	gone.Close()
+	_, err = newClient(goneURL).Check(context.Background(), true)
+	if err == nil || err.Error() != "could not reach GitHub to check for updates" {
+		t.Fatalf("unreachable server: got %v", err)
+	}
+}
+
 func TestValidateReleaseURLHardening(t *testing.T) {
 	if err := ValidateReleaseURL("https://github.com/maskarauder/MicDrop/releases/tag/v0.2.0"); err != nil {
 		t.Fatalf("expected valid release URL to pass: %v", err)

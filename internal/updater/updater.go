@@ -301,6 +301,22 @@ func (c *Client) validateFetchURL(raw string) error {
 	return nil
 }
 
+// refusedRedirectError carries the reason the update client would not follow
+// a redirect, so it is not reported as a network failure.
+type refusedRedirectError struct{ reason error }
+
+func (e *refusedRedirectError) Error() string { return e.reason.Error() }
+
+// fetchError describes an error from an update request for the status line:
+// a refused redirect keeps its reason, anything else becomes networkMessage.
+func fetchError(err error, networkMessage string) error {
+	var refused *refusedRedirectError
+	if errors.As(err, &refused) {
+		return fmt.Errorf("redirect refused: %v", refused.reason)
+	}
+	return errors.New(networkMessage)
+}
+
 func (c *Client) httpClient(timeout time.Duration) *http.Client {
 	var base http.Client
 	if c.HTTPClient != nil {
@@ -310,10 +326,10 @@ func (c *Client) httpClient(timeout time.Duration) *http.Client {
 	base.Jar = nil // Never send or persist cookies.
 	base.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= maxRedirects {
-			return errors.New("too many redirects while fetching update")
+			return &refusedRedirectError{errors.New("too many redirects while fetching update")}
 		}
 		if err := c.validateFetchURL(req.URL.String()); err != nil {
-			return err
+			return &refusedRedirectError{err}
 		}
 		// Never forward credentials or extra headers across redirects.
 		req.Header.Set("User-Agent", "MicDrop")
@@ -420,7 +436,7 @@ func (c *Client) Check(ctx context.Context, manual bool) (*Release, error) {
 
 	resp, err := c.httpClient(checkTimeout).Do(req)
 	if err != nil {
-		return nil, errors.New("could not reach GitHub to check for updates")
+		return nil, fetchError(err, "could not reach GitHub to check for updates")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
