@@ -1125,10 +1125,18 @@ func (u *desktopWindow) action(id int) {
 				u.showErr(errors.New("disconnect or stop the active phone session before installing an update"))
 				return
 			}
+			var resume func()
 			if state.Phase != "stopped" {
-				u.controller.Stop()
+				// Setup closes MicDrop once it runs. If the installer never starts,
+				// put the host back the way the user had it.
+				stopped := u.controller.Stop()
+				settings := u.settings
+				resume = func() {
+					<-stopped
+					_ = u.controller.Start(settings)
+				}
 			}
-			u.updates.StartInstall(*snap.Available)
+			u.updates.StartInstall(*snap.Available, resume)
 		} else {
 			if err := updater.ValidateReleaseURL(snap.Available.PageURL); err != nil {
 				u.showErr(err)

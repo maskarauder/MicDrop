@@ -84,7 +84,8 @@ func TestUpdateManagerLifecycleBannerAndDeduplicatedNotice(t *testing.T) {
 	}
 
 	// Install runs in background and clears installing state cleanly.
-	m.StartInstall(*rel)
+	var resumed atomic.Bool
+	m.StartInstall(*rel, func() { resumed.Store(true) })
 	select {
 	case <-installDone:
 	case <-time.After(2 * time.Second):
@@ -99,6 +100,72 @@ func TestUpdateManagerLifecycleBannerAndDeduplicatedNotice(t *testing.T) {
 	}
 	if err := m.TakeError(); err != nil {
 		t.Fatalf("unexpected install error: %v", err)
+	}
+	if resumed.Load() {
+		t.Fatal("resume ran although the installer started")
+	}
+}
+
+func testUpdateRelease() updater.Release {
+	return updater.Release{
+		Version:     "0.2.0",
+		PageURL:     updater.ReleasePageBaseURL + "0.2.0",
+		AssetName:   "MicDrop-0.2.0-windows-x64-setup.exe",
+		AssetURL:    updater.ReleaseDownloadBaseURL + "0.2.0/MicDrop-0.2.0-windows-x64-setup.exe",
+		AssetBytes:  1024,
+		AssetSHA256: strings.Repeat("a", 64),
+	}
+}
+
+// A host stopped for Install update must not stay stopped when the installer never starts.
+func TestUpdateManagerResumesAfterFailedInstall(t *testing.T) {
+	failure := errors.New("installer signature did not match")
+	m := newUpdateManager(Backend{
+		CanInstall: true,
+		InstallUpdate: func(context.Context, updater.Release, func(string)) error {
+			return failure
+		},
+	})
+	defer m.Close()
+
+	recorded := make(chan error, 1)
+	m.StartInstall(testUpdateRelease(), func() { recorded <- m.TakeError() })
+	select {
+	case err := <-recorded:
+		if !errors.Is(err, failure) {
+			t.Fatalf("resume ran before the failure was recorded: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("resume did not run after a failed install")
+	}
+	if m.Snapshot().Installing {
+		t.Fatal("Installing still set after the failed install")
+	}
+}
+
+func TestUpdateManagerDoesNotResumeAfterClose(t *testing.T) {
+	release := make(chan struct{})
+	m := newUpdateManager(Backend{
+		CanInstall: true,
+		InstallUpdate: func(context.Context, updater.Release, func(string)) error {
+			<-release
+			return errors.New("download interrupted")
+		},
+	})
+	var resumed atomic.Bool
+	m.StartInstall(testUpdateRelease(), func() { resumed.Store(true) })
+	m.Close()
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for m.Snapshot().Installing {
+		if time.Now().After(deadline) {
+			t.Fatal("Installing flag did not clear")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if resumed.Load() {
+		t.Fatal("resume ran after the window closed")
 	}
 }
 
