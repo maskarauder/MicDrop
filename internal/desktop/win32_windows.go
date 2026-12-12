@@ -88,6 +88,11 @@ type windowMessage struct {
 	Private        uint32
 }
 type minMaxInfo struct{ Reserved, MaxSize, MaxPosition, MinTrackSize, MaxTrackSize point }
+type monitorInfo struct {
+	Size          uint32
+	Monitor, Work rect
+	Flags         uint32
+}
 type drawItem struct {
 	Type, ID, ItemID, Action, State uint32
 	Window, DC                      uintptr

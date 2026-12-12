@@ -34,10 +34,33 @@ func TestWindowsStructureLayouts(t *testing.T) {
 	if unsafe.Sizeof(windowClass{}) != 80 || unsafe.Sizeof(windowMessage{}) != 48 || unsafe.Sizeof(iconData{}) != 976 || unsafe.Sizeof(openFileName{}) != 152 || unsafe.Sizeof(drawItem{}) != 64 {
 		t.Fatalf("unexpected Win64 layouts: class=%d message=%d icon=%d picker=%d draw=%d", unsafe.Sizeof(windowClass{}), unsafe.Sizeof(windowMessage{}), unsafe.Sizeof(iconData{}), unsafe.Sizeof(openFileName{}), unsafe.Sizeof(drawItem{}))
 	}
+	if unsafe.Sizeof(monitorInfo{}) != 40 {
+		t.Fatalf("unexpected MONITORINFO layout: %d", unsafe.Sizeof(monitorInfo{}))
+	}
 	if unsafe.Sizeof(themeMeasureItem{}) != 32 || unsafe.Sizeof(themeComboBoxInfo{}) != 64 || unsafe.Sizeof(themePaintStruct{}) != 72 {
 		t.Fatalf("unexpected theme layouts: measure=%d combo=%d paint=%d", unsafe.Sizeof(themeMeasureItem{}), unsafe.Sizeof(themeComboBoxInfo{}), unsafe.Sizeof(themePaintStruct{}))
 	}
 }
+func TestWindowsStartInsideWorkArea(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		frame, work rect
+		x, y        int32
+	}{
+		{"already inside", rect{130, 18, 1010, 722}, rect{0, 0, 1024, 728}, 130, 18},
+		// 1920x1080 at 125 %: the scaled 1100x937 window fits once it moves up.
+		{"lower edge behind the taskbar", rect{130, 130, 1230, 1067}, rect{0, 0, 1920, 1020}, 130, 83},
+		// 1920x1080 at 150 %: the 1050 minimum is taller than the 1008 work area.
+		{"taller than the work area", rect{195, 195, 1515, 1245}, rect{0, 0, 1920, 1008}, 195, 0},
+		{"past the right edge", rect{1000, 40, 1880, 744}, rect{0, 0, 1366, 768}, 486, 40},
+		{"wider than a screen left of the main one", rect{-200, 50, 1120, 800}, rect{-1280, 0, 0, 984}, -1280, 50},
+	} {
+		if x, y := startInside(c.frame, c.work); x != c.x || y != c.y {
+			t.Errorf("%s: start at %d,%d, want %d,%d", c.name, x, y, c.x, c.y)
+		}
+	}
+}
+
 func TestWindowsDesktopControls(t *testing.T) {
 	class := fmt.Sprintf("MicDrop.Desktop.Test.%d.%d", os.Getpid(), time.Now().UnixNano())
 	started := make(chan func(Event), 1)
@@ -101,6 +124,14 @@ func TestWindowsDesktopControls(t *testing.T) {
 			t.Error("desktop Exit did not finish cleanup")
 		}
 	}()
+	// The window starts inside the work area, as far as its size allows.
+	var frame rect
+	user32.NewProc("GetWindowRect").Call(hwnd, uintptr(unsafe.Pointer(&frame)))
+	if work, ok := windowWorkArea(hwnd); !ok {
+		t.Fatal("no work area for the test window")
+	} else if x, y := startInside(frame, work); x != frame.Left || y != frame.Top {
+		t.Fatalf("window %+v could start further inside the work area %+v, at %d,%d", frame, work, x, y)
+	}
 	child := func(id int) uintptr {
 		h, _, _ := user32.NewProc("GetDlgItem").Call(hwnd, uintptr(id))
 		if h == 0 {
