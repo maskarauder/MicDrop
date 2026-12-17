@@ -66,9 +66,8 @@ inline std::string NormalizeEndpointKey(const std::string& id) {
 #endif
 }
 
-// Unity gain below 0.85 (-1.4 dBFS) with a C1 tanh knee into [-1, 1],
-// keeping a single active speaker unattenuated while preventing harsh clipping
-// when multiple phone microphones overlap. Non-finite samples become 0.
+// Unity gain through magnitude 0.85 (-1.4 dBFS), then a C1 tanh knee into
+// [-1, 1] even for one active microphone. Non-finite samples become 0.
 inline float SoftClip(float sample) {
   if (!std::isfinite(sample)) return 0.0f;
   constexpr float kKnee = 0.85f;

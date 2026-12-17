@@ -263,10 +263,16 @@ int TestBridgeMixer() {
   // Both muted: output is exact silence while both are still drained.
   if (!step_pull() || out_sample() != 0.0f || a.pulls.load() != 1 || b.pulls.load() != 1) return 22;
 
-  // Unmute a: flips aggregate disabled -> enabled (OS flush), single speaker stays unity gain.
+  // Unmuting a flushes the output. Quiet samples pass through unchanged.
   auto [ok1, req1] = ma->SetClientGate(&a, 3);
   if (!ok1 || !WaitFor([&] { return ma->AppliedRevision() >= req1; }) || flushes.load() != 2) return 23;
   if (!step_pull() || !Near(out_sample(), 0.4f)) return 24;
+
+  // One active microphone still goes through the same soft knee as a mix.
+  for (float peak : {-1.0f, 1.0f}) {
+    a.value.store(peak);
+    if (!step_pull() || !Near(out_sample(), SoftClip(peak)) || std::fabs(out_sample()) >= 1.0f) return 39;
+  }
 
   // Unmute b while a is active: NO OS flush, output is SoftClip(0.6 + 0.5).
   a.value.store(0.6f);

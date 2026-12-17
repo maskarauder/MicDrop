@@ -24,10 +24,11 @@ matching WebRTC XCFramework with `AVAudioSession` routing and background
 lifecycle management. Optional phone microphone capture sends audio back to an
 explicitly selected desktop virtual-cable render endpoint (via WASAPI on
 Windows, PulseAudio/PipeWire on Linux, and a `HALOutput` AudioUnit on macOS)
-through a shared, reference-counted `BridgeMixer` that sums unmuted peers with
-C¹ soft-clipping (unity gain for a single speaker) and filters non-finite
-samples per peer before summing. WebRTC handles Opus, network jitter and clock
-adaptation. Go and JSON are not on the PCM audio path.
+through a shared, reference-counted `BridgeMixer`. It filters non-finite samples
+per peer and sums unmuted peers. Sample magnitudes up to 0.85 pass unchanged.
+The mixer soft-clips higher peaks even when only one microphone is active.
+WebRTC handles Opus, network jitter and clock adaptation. Go and JSON are
+outside the PCM audio path.
 
 The desktop return renderer pulls into a bounded reusable 10 ms block; mute
 resets its output gate/queue. Playback-only sessions do not enable the phone
