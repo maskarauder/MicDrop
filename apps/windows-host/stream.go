@@ -29,6 +29,23 @@ func runStream(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	return runStreamControlled(ctx, args, stdout, stderr, nil)
 }
 
+// Resolve the default before the native registry looks up a shared capture.
+// Keep the saved selection unchanged so the next offer gets a fresh snapshot.
+func sessionCaptureDevice(source diagnostics.Source, settings desktop.Settings, ui *desktopStream, list func() ([]desktop.AudioDevice, error)) (string, error) {
+	loopback := source == diagnostics.DesktopCapture || source == diagnostics.DuplexCapture
+	if !loopback && ui == nil {
+		return settings.CaptureDevice, nil
+	}
+	devices, err := list()
+	if err != nil {
+		return "", err
+	}
+	if loopback {
+		return desktop.ResolveCaptureDevice(settings, devices)
+	}
+	return settings.CaptureDevice, desktop.ValidateDevices(settings, devices)
+}
+
 func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.Writer, ui *desktopStream) int {
 	if ctx.Err() != nil {
 		return 0
@@ -271,25 +288,22 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 			}}
 			var peer rtc.Peer
 			var openErr error
-			if ui != nil {
-				devices, deviceErr := desktopAudioDevices()
-				if deviceErr == nil {
-					deviceErr = desktop.ValidateDevices(desktop.Settings{CaptureDevice: *device, MicrophoneDevice: *microphoneDevice}, devices)
-				}
-				if deviceErr != nil {
-					setupErr = deviceErr
-					return resources, deviceErr
-				}
+			capture, deviceErr := sessionCaptureDevice(source, desktop.Settings{
+				CaptureDevice: *device, MicrophoneDevice: *microphoneDevice,
+			}, ui, desktopAudioDevices)
+			if deviceErr != nil {
+				setupErr = deviceErr
+				return resources, deviceErr
 			}
 			peerOptions := rtc.Options{EnableRenomination: iceCache != nil, ContinuousICE: iceCache != nil && offer.ContinuousICE}
 			if duplex {
 				fmt.Fprintln(stdout, "Duplex session. Desktop audio and phone microphone share this connection; cable output starts muted.")
-				peer, openErr = rtc.OpenDuplex(*device, *microphoneDevice, *probe, peerOptions)
+				peer, openErr = rtc.OpenDuplex(capture, *microphoneDevice, *probe, peerOptions)
 			} else if microphone {
 				fmt.Fprintln(stdout, "Phone microphone session. Desktop loopback capture is off; cable output starts muted.")
 				peer, openErr = rtc.OpenMicrophone(*microphoneDevice, peerOptions)
 			} else {
-				peer, openErr = rtc.Open(*device, *probe, peerOptions)
+				peer, openErr = rtc.Open(capture, *probe, peerOptions)
 			}
 			if openErr == nil && iceCache != nil {
 				openErr = rtc.SetICEProvider(peer, remoteICEProvider(remoteConfig.ForceRelay, func() (rendezvous.ICEConfiguration, error) {

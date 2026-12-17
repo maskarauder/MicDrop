@@ -270,8 +270,16 @@ int main() {
   char error[512]{}, offer[65537]{}, answer[65537]{}, status[4096]{};
   mdr_peer* raw = nullptr;
   if (mdr_create_duplex(0, "", "", &raw, error, sizeof(error)) != 1 || raw != nullptr ||
-      mdr_create_duplex(0, "same-cable", "SAME-CABLE", &raw, error, sizeof(error)) != 1 || raw != nullptr ||
+      mdr_create_duplex(0, "same-cable", "same-cable", &raw, error, sizeof(error)) != 1 || raw != nullptr ||
       mdr_create_duplex(2, "", "chosen-cable", &raw, error, sizeof(error)) != 1 || raw != nullptr) return 1;
+  // Duplex setup must compare resolved device IDs just like the capture hub.
+#ifdef _WIN32
+  if (mdr_create_duplex(0, "same-cable", "SAME-CABLE", &raw, error, sizeof(error)) != 1 || raw != nullptr) return 1;
+#else
+  if (mdr_create_duplex(0, "same-cable", "SAME-CABLE", &raw, error, sizeof(error))) return 1;
+  mdr_destroy(raw);
+  raw = nullptr;
+#endif
   if (mdr_create_duplex(0, "explicit-desktop", "explicit-nonexistent-cable", &raw, error, sizeof(error))) return 1;
   {
     Peer pending(raw, mdr_destroy);

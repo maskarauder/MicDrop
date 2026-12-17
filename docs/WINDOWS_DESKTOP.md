@@ -87,8 +87,10 @@ updating. The listener does not migrate automatically while running.
 Saved explicit audio endpoints are retained when absent and reported unavailable.
 There is no fallback to another output or cable. The desktop path also checks
 for capture/return using the same endpoint, including the current default, before
-session creation. A default-output change during already active capture retains
-the engine's existing behavior; it is not a new live device-switch feature.
+session creation. If you switch the default from speakers to headphones while
+one phone is listening, that phone stays on the speakers. New playback and
+duplex sessions use the headphones. Reconnect the first phone to switch it too.
+If the default is unavailable, new capture sessions report an error.
 
 Intentional phone Pause and audio-focus interruptions do not raise a Windows
 connection-failure notification. A matching updated phone app also identifies

@@ -188,8 +188,11 @@ for the multimedia role. Copy the entire `id` and quote it. A capture without
 `--device` selects that default once at startup. The run stays on that endpoint
 even if the default changes. An invalidated/disconnected endpoint fails with the
 operation and HRESULT; run `devices` again and explicitly start another capture.
-Automatic default-output migration during an active capture is not implemented
-(live streaming resolves the default output at each session start).
+Live streaming resolves the default output separately for each playback or
+duplex session. Existing sessions stay on their original output. Concurrent
+listeners share capture only when their resolved output IDs match. If the host
+has a configured microphone return cable, keep that cable available and select
+a different output for desktop capture.
 
 The default duration is 5 seconds; allowed durations are 100 ms to 1 minute in
 whole milliseconds. Ctrl+C cancels and discards an incomplete recording. No PCM

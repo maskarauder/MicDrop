@@ -278,6 +278,24 @@ type AudioDevice struct {
 }
 
 func ValidateDevices(s Settings, devices []AudioDevice) error {
+	_, err := resolveDevices(s, devices)
+	return err
+}
+
+// ResolveCaptureDevice pins a new loopback session to the output validated in
+// this inventory. A listener can wait without a default, but capture cannot.
+func ResolveCaptureDevice(s Settings, devices []AudioDevice) (string, error) {
+	id, err := resolveDevices(s, devices)
+	if err != nil {
+		return "", err
+	}
+	if id == "" {
+		return "", errors.New("no default audio output is available; select an output and reconnect")
+	}
+	return id, nil
+}
+
+func resolveDevices(s Settings, devices []AudioDevice) (string, error) {
 	for _, selection := range []struct{ id, name string }{{s.CaptureDevice, "desktop audio output"}, {s.MicrophoneDevice, "microphone return destination"}} {
 		if selection.id == "" {
 			continue
@@ -290,7 +308,7 @@ func ValidateDevices(s Settings, devices []AudioDevice) error {
 			}
 		}
 		if !found {
-			return fmt.Errorf("the selected %s is unavailable; refresh and explicitly select a replacement", selection.name)
+			return "", fmt.Errorf("the selected %s is unavailable; refresh and explicitly select a replacement", selection.name)
 		}
 	}
 	capture := s.CaptureDevice
@@ -303,15 +321,15 @@ func ValidateDevices(s Settings, devices []AudioDevice) error {
 		}
 	}
 	if s.MicrophoneDevice != "" && capture == s.MicrophoneDevice {
-		return errors.New("desktop capture and microphone return must use different endpoints to avoid a feedback loop")
+		return "", errors.New("desktop capture and microphone return must use different endpoints to avoid a feedback loop")
 	}
 	if len(s.DeviceAudio) > maxSavedDeviceAudio {
-		return errors.New("too many saved device audio entries")
+		return "", errors.New("too many saved device audio entries")
 	}
 	for key := range s.DeviceAudio {
 		if !isValidDeviceKey(key) {
-			return errors.New("invalid saved device audio key")
+			return "", errors.New("invalid saved device audio key")
 		}
 	}
-	return nil
+	return capture, nil
 }

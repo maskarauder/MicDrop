@@ -66,6 +66,21 @@ struct FakeCaptureClient : CaptureClient {
   void OnCaptureFailed() override { ++fail_calls; }
 };
 
+int TestEndpointIdentity() {
+  // The duplex guard and the capture registry must agree on endpoint identity.
+  for (const char* id : {"Output", "output", "Other"}) {
+    const bool same = micdrop::SameEndpointId("Output", id);
+    const bool shared = micdrop::NormalizeEndpointKey("Output") == micdrop::NormalizeEndpointKey(id);
+    if (same != shared) return 1;
+  }
+#ifdef _WIN32
+  if (!micdrop::SameEndpointId("Output", "output")) return 2;
+#else
+  if (micdrop::SameEndpointId("Output", "output")) return 2;
+#endif
+  return 0;
+}
+
 int TestCaptureHub() {
   std::atomic<int> starts{0};
   std::atomic<bool> fail_next{false};
@@ -327,6 +342,10 @@ int TestBridgeMixer() {
 int main() {
   if (int rc = TestSoftClip(); rc != 0) {
     std::printf("TestSoftClip failed: %d\n", rc);
+    return 1;
+  }
+  if (int rc = TestEndpointIdentity(); rc != 0) {
+    std::printf("TestEndpointIdentity failed: %d\n", rc);
     return 1;
   }
   if (int rc = TestCaptureHub(); rc != 0) {

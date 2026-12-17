@@ -9,7 +9,6 @@
 #include "posix_certificate_verifier.h"
 #include <ifaddrs.h>
 #include <net/if.h>
-#include <strings.h>
 #include <sys/socket.h>
 #endif
 #include "api/audio_codecs/audio_decoder_factory_template.h"
@@ -692,13 +691,8 @@ int mdr_create_duplex_configured(int probe, const char* capture_endpoint, const 
   return Guard(error, size, [&] {
     Check(out && (continuous == 0 || continuous == 1) && (renomination == 0 || renomination == 1) && (probe == 0 || probe == 1) && capture_endpoint && std::strlen(capture_endpoint) <= 1023 &&
         return_endpoint && *return_endpoint && std::strlen(return_endpoint) <= 1023, "Invalid duplex configuration");
-#ifdef _WIN32
-    Check(probe || _stricmp(capture_endpoint, return_endpoint) != 0,
+    Check(probe || !micdrop::SameEndpointId(capture_endpoint, return_endpoint),
         "Desktop capture cannot use the microphone return cable");
-#else
-    Check(probe || strcasecmp(capture_endpoint, return_endpoint) != 0,
-        "Desktop capture cannot use the microphone return cable");
-#endif
     auto peer = std::make_unique<mdr_peer>(probe ? 6 : 5);
     peer->Start(capture_endpoint, return_endpoint, renomination != 0, continuous != 0); *out = peer.release();
   });
