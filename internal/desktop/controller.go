@@ -64,12 +64,14 @@ type Snapshot struct {
 	PhonesLoaded bool
 	Connections  []DeviceConnection
 	Revision     uint64
+
+	unlistedSession bool
 }
 
 // HasActiveSession reports whether any phone currently has an active or
-// initializing media session (paused/interrupted phones do not).
+// initializing media session, including cleanup after removing a phone.
 func (s Snapshot) HasActiveSession() bool {
-	if s.Session != 0 {
+	if s.Session != 0 || s.unlistedSession {
 		return true
 	}
 	for _, conn := range s.Connections {
@@ -102,6 +104,7 @@ type Controller struct {
 	commands    chan Command
 	notices     []Notice
 	sessions    map[uint64]*sessionState
+	unlisted    map[uint64]string // Session to pending phone key, or "" for cleanup only.
 	paused      map[string]bool
 	connections map[string]DeviceConnection
 	deviceAudio map[string]DeviceAudioState
@@ -112,6 +115,7 @@ func NewController(backend Backend) *Controller {
 		backend:     backend,
 		state:       Snapshot{Phase: "stopped", Status: "Stopped"},
 		sessions:    make(map[uint64]*sessionState),
+		unlisted:    make(map[uint64]string),
 		paused:      make(map[string]bool),
 		connections: make(map[string]DeviceConnection),
 		deviceAudio: make(map[string]DeviceAudioState),
@@ -121,6 +125,7 @@ func (c *Controller) Snapshot() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.state
+	s.unlistedSession = len(c.unlisted) != 0
 	s.Phones = append([]Phone(nil), s.Phones...)
 	s.Connections = c.connectionSnapshot()
 	if !s.Expires.IsZero() && !time.Now().Before(s.Expires) {
@@ -286,6 +291,7 @@ func (c *Controller) Start(settings Settings) error {
 	c.state = Snapshot{Phase: "starting", Status: "Starting…", Revision: c.state.Revision + 1}
 	c.notices = nil
 	c.sessions = make(map[uint64]*sessionState)
+	c.unlisted = make(map[uint64]string)
 	c.paused = make(map[string]bool)
 	c.connections = make(map[string]DeviceConnection)
 	c.deviceAudio = make(map[string]DeviceAudioState, len(settings.DeviceAudio))
@@ -380,17 +386,7 @@ func (c *Controller) Command(command Command) error {
 		if command.Value == "" || command.Audio == nil {
 			return errors.New("select a paired phone")
 		}
-		_, inConnections := c.connections[command.Value]
-		found := inConnections
-		if !found {
-			for _, p := range c.state.Phones {
-				if p.Key == command.Value {
-					found = true
-					break
-				}
-			}
-		}
-		if !found {
+		if c.removed(command.Value) {
 			return errors.New("select a paired phone")
 		}
 		copy := *command.Audio
@@ -503,6 +499,12 @@ func (c *Controller) publish(generation uint64, e Event) {
 		if e.Session == 0 {
 			return
 		}
+		// A reserved offer may only reach the factory after the phone list
+		// changed. Track setup for the updater without creating a control row.
+		if c.state.PhonesLoaded && c.removed(e.PhoneKey) {
+			c.unlisted[e.Session] = e.PhoneKey
+			return
+		}
 		for id, old := range c.sessions {
 			if old.key == e.PhoneKey {
 				delete(c.sessions, id)
@@ -594,6 +596,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 		}
 		c.refreshAggregate(e.Session, sess.key, "")
 	case "session_end":
+		delete(c.unlisted, e.Session)
 		sess, ok := c.sessions[e.Session]
 		if !ok {
 			return
@@ -629,12 +632,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 			}
 			c.notice("Phone connection ended", body, true)
 		}
-		if c.removed(sess.key) {
-			// The phone is no longer paired: it has no row to show this end,
-			// and nothing to resume.
-			delete(c.paused, sess.key)
-			endState = ""
-		} else if sess.key != "" {
+		if sess.key != "" {
 			row := c.connection(sess.key)
 			row.Session = 0
 			row.State = endState

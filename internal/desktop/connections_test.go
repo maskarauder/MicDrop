@@ -86,6 +86,77 @@ func TestRemovedPhoneDoesNotReturnWhileItsSessionEnds(t *testing.T) {
 	}
 }
 
+func TestRemovalBeforeSessionBegin(t *testing.T) {
+	c, emit, _ := testController(t, nil)
+	alpha := Phone{Key: "alpha", Name: "Alpha"}
+	beta := Phone{Key: "beta", Name: "Beta"}
+	both := Event{Kind: "phones", Phones: []Phone{alpha, beta}}
+	emit(both)
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: beta.Key})
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+	c.Notices()
+	emit(Event{Kind: "phones", Phones: []Phone{beta}})
+	emit(Event{Kind: "message", Message: "Phone removed."})
+	check := func() {
+		t.Helper()
+		s := c.Snapshot()
+		if len(s.Connections) != 1 || s.Connections[0].Key != beta.Key || s.Session != 1 ||
+			s.Status != "Phone connected" || s.Message != "Phone removed." || len(c.Notices()) != 0 {
+			t.Fatalf("late session changed the desktop: %+v", s)
+		}
+		if err := c.Command(Command{Action: "device_audio", Value: alpha.Key, Audio: &DeviceAudioState{Muted: true}}); err == nil {
+			t.Fatal("a removed phone still accepts audio commands")
+		}
+	}
+	// The host reserved Alpha before removal, but its factory was delayed.
+	emit(Event{Kind: "session_begin", Session: 2, PhoneKey: alpha.Key})
+	check()
+	emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+	emit(Event{Kind: "phone_state", Session: 2, Connection: &DeviceConnection{Key: alpha.Key}})
+	check()
+	emit(Event{Kind: "session_end", Session: 2, Message: "device_revoked"})
+	check()
+	emit(both)
+	emit(Event{Kind: "session_begin", Session: 3, PhoneKey: alpha.Key})
+	emit(Event{Kind: "session_status", Session: 3, State: "connected"})
+	if s := c.Snapshot(); len(s.Connections) != 2 || s.Status != "2 phones connected" {
+		t.Fatalf("new session after re-pair was dropped: %+v", s)
+	}
+}
+
+func TestSessionBeforePhoneList(t *testing.T) {
+	for _, loaded := range []bool{false, true} {
+		c, emit, _ := testController(t, nil)
+		if loaded {
+			emit(Event{Kind: "phones"})
+		}
+		emit(Event{Kind: "session_begin", Session: 7, PhoneKey: "alpha"})
+		if s := c.Snapshot(); !s.HasActiveSession() || (loaded && len(s.Connections) != 0) {
+			t.Fatalf("loaded=%v: lost setup tracking or exposed an unlisted phone: %+v", loaded, s)
+		}
+		// A freshly approved phone can race the list update after approval.
+		emit(Event{Kind: "phones", Phones: []Phone{{Key: "alpha", Name: "Alpha"}}})
+		emit(Event{Kind: "session_status", Session: 7, State: "connected"})
+		if s := c.Snapshot(); len(s.Connections) != 1 || s.Connections[0].Session != 7 ||
+			s.Connections[0].State != "connected" || s.Connections[0].Name != "Alpha" {
+			t.Fatalf("loaded=%v: missing approved connection: %+v", loaded, s)
+		}
+		emit(Event{Kind: "phones"})
+		if s := c.Snapshot(); !s.HasActiveSession() || len(s.Connections) != 0 || s.PhoneKey != "" {
+			t.Fatalf("lost cleanup tracking or retained removed phone: %+v", s)
+		}
+		emit(Event{Kind: "phones", Phones: []Phone{{Key: "alpha", Name: "Alpha again"}}})
+		emit(Event{Kind: "session_status", Session: 7, State: "connected"})
+		if s := c.Snapshot(); len(s.Connections) != 1 || s.Connections[0].Session != 0 || s.Connections[0].State != "disconnected" {
+			t.Fatalf("re-pair brought a retiring session back: %+v", s)
+		}
+		emit(Event{Kind: "session_end", Session: 7, Message: "device_revoked"})
+		if c.Snapshot().HasActiveSession() {
+			t.Fatal("end did not clear cleanup tracking")
+		}
+	}
+}
+
 func TestRemovingAPausedPhoneClearsItsStatus(t *testing.T) {
 	c, emit, _ := testController(t, nil)
 	emit(Event{Kind: "phones", Phones: []Phone{{Name: "Alpha", Key: "alpha"}}})

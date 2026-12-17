@@ -60,12 +60,22 @@ func (c *Controller) connection(key string) DeviceConnection {
 	return row
 }
 
-// removed reports whether key's row was dropped because the phone is no
-// longer on the approved list. Its session can still be ending, and its last
-// events must not bring the row back.
+// Once loaded, the phone list decides membership even during session setup
+// and cleanup. Before the first list, a start may have created a row already.
 func (c *Controller) removed(key string) bool {
-	_, listed := c.connections[key]
-	return key != "" && !listed
+	if key == "" {
+		return false
+	}
+	if !c.state.PhonesLoaded {
+		_, exists := c.connections[key]
+		return !exists
+	}
+	for _, phone := range c.state.Phones {
+		if phone.Key == key {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *Controller) connectionState(key, state string) {
@@ -83,6 +93,7 @@ func (c *Controller) connectionState(key, state string) {
 
 func (c *Controller) disconnectAll() {
 	c.sessions = make(map[uint64]*sessionState)
+	clear(c.unlisted)
 	c.paused = make(map[string]bool)
 	for key, row := range c.connections {
 		row.Session = 0
@@ -116,8 +127,29 @@ func (c *Controller) syncPhones() {
 			delete(c.deviceAudio, key)
 		}
 	}
-	if c.state.PhoneKey != "" && !allowed[c.state.PhoneKey] {
-		// The status was about the phone that went, such as "Phone paused".
+	changed := c.state.PhoneKey != "" && !allowed[c.state.PhoneKey]
+	for id, sess := range c.sessions {
+		if sess.key != "" && !allowed[sess.key] {
+			// Keep the update guard until cleanup finishes. A new approval
+			// must never reattach an already removed session.
+			c.unlisted[id] = ""
+			delete(c.sessions, id)
+			changed = true
+		}
+	}
+	for id, key := range c.unlisted {
+		// Approval can also win the race with the phones event. Recover
+		// only a pending start, never the old phone's settings or reports.
+		if key != "" && allowed[key] {
+			row := c.connections[key]
+			row.Session, row.State = id, "connecting"
+			c.connections[key] = row
+			c.sessions[id] = &sessionState{key: key, state: "connecting"}
+			delete(c.unlisted, id)
+			changed = true
+		}
+	}
+	if changed {
 		c.refreshAggregate(0, "", "")
 	}
 }
