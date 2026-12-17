@@ -181,9 +181,12 @@ fixed state/route and actual sample rate/channels; mic sessions require it and
 playback sessions reject it. Numeric `sent_bytes_total`, `sent_packets` and
 `sent_payload_kbps` are allowed only in mic reports. Host status adds direction,
 gate, bridge failure, incoming RTP packets/bytes, rendered frames, buffer capacity
-and endpoint mix format. These include silence and do not measure consumer delivery
-or physical latency. Other deadlines, report bounds, Stop and revocation rules
-are unchanged.
+and endpoint mix format. `bridge_frames_submitted` counts frames written since
+the shared cable output opened. It includes silence and may include frames from
+before this phone joined. All phones using that output see the same running
+total. In contrast, `bridge_nonzero_frames_provided` counts this peer's nonzero
+frames before mixing. Neither counter measures consumer delivery or physical
+latency. Other deadlines, report bounds, Stop and revocation rules are unchanged.
 
 ## Legacy diagnostic LAN protocol, version 2
 
@@ -466,8 +469,11 @@ A fresh 32-byte session secret and fresh report sequence accompany every offer;
 old credentials cannot stop, answer, report to, or extend the next stream. Only
 `/offer` accepts the reusable credential. Request limits belong to the listener
 (per paired client SPKI on v3) and do not reset between streams. Offers are never
-automatically retried: a lost response may leave an accepted setup occupying the
-host (v2) or that phone's session slot (one of 4 on v3) for up to 45 seconds.
+automatically retried. After a lost response, an unanswered offer may occupy
+the host (v2) or one of four phone slots (v3) until the watchdog detects the
+expired setup window and cleanup finishes. The default window is 45 seconds.
+On v3 the original offer can request 10–120 seconds. HTTP 423 can also mean
+all four slots are in use, so it gives no fixed retry time.
 On host shutdown Windows releases native capture before draining active HTTP
 handlers for up to two seconds, allowing acknowledgments to flush.
 

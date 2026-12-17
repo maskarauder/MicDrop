@@ -39,6 +39,8 @@ class ConnectionFailureTest {
         assertTrue(message.contains("active session"))
         assertTrue(message.contains("4-phone"))
         assertTrue(message.contains("Reconnect"))
+        assertFalse(message.contains("seconds"))
+        assertTrue(ConnectionFailure.describe(ConnectionStage.PAIRING, HttpFailure(423), "Connect").contains("tap Connect."))
         assertFalse(message.contains("Restart"))
     }
     @Test fun identifiesConsumedInvitation() {

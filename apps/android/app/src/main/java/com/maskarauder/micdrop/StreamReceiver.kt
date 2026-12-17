@@ -816,7 +816,8 @@ internal class StreamReceiver(
                         "Codec: ${snapshot.codec} · Media path: ${snapshot.path}\n" +
                         "Sent payload: ${snapshot.values["sent_payload_kbps"] ?: "unavailable"} kb/s · Total sent: ${snapshot.values["sent_bytes_total"] ?: "unavailable"} bytes\n" +
                         "Windows cable: ${hostNumber("bridge_mix_rate_hz")} Hz / ${hostNumber("bridge_mix_channels")} channels\n" +
-                        "Windows buffer: ${hostNumber("bridge_buffer_frames")} source frames · Submitted: ${host.optLong("bridge_frames_submitted")} frames\n" +
+                        "Windows buffer: ${hostNumber("bridge_buffer_frames")} source frames\n" +
+                        "Shared cable total since opening: ${host.optLong("bridge_frames_submitted")} frames (all phones, including silence)\n" +
                         "Host microphone gate: ${if (host.optBoolean("microphone_muted", true)) "muted" else "enabled"}\n" +
                         "Buffer, packet and RTT figures do not measure physical microphone latency." +
                         (if (mode.playback) "\n${snapshot.text()}\n${actualOutput?.text() ?: "Actual AudioTrack diagnostics: unavailable"}\n${bufferRecovery.text()}" else "") + "\n${processing.text()}"

@@ -72,7 +72,7 @@ internal object ConnectionFailure {
                 401 -> "The connection link was rejected. Paste a new invitation from the running desktop app."
                 403 -> "This phone is not approved on your computer, or its pairing was revoked. In the desktop app, open Phones → Pair a phone and pair again."
                 409, 410 -> "The session or link has ended. Use $reconnectAction if the link is still valid; otherwise reopen the desktop app and paste a new link."
-                423 -> "Your computer is busy: either this phone already has an active session finishing, or the 4-phone limit was reached. Stop a session or wait for its timeout, then tap $reconnectAction. It can take up to 45 seconds after interrupted setup."
+                423 -> "This phone may still have an active session, or the computer has reached its 4-phone limit. Stop a session or wait for the previous setup to finish, then tap $reconnectAction."
                 400 -> "Your computer rejected a connection request. Copy the session report and check that both apps are up to date."
                 429, 503 -> "Your computer is busy. Wait briefly, then try connecting again."
                 else -> "Your computer could not complete this request. Check the desktop app, then try $reconnectAction."

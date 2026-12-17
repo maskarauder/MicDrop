@@ -16,7 +16,7 @@ public enum ReportText {
         public var bridgeMixRateHz: Double?
         public var bridgeMixChannels: Double?
         public var bridgeBufferFrames: Double?
-        /// `host.optLong("bridge_frames_submitted")`, default 0.
+        /// Shared cable total since the renderer opened, including silence. Defaults to 0.
         public var bridgeFramesSubmitted: Int64
         /// `host.optBoolean("microphone_muted", true)`.
         public var microphoneMuted: Bool
@@ -280,8 +280,9 @@ public enum ReportText {
             lines.append(
                 "Windows cable: \(hostNumber(input.host.bridgeMixRateHz)) Hz / \(hostNumber(input.host.bridgeMixChannels)) channels"
             )
+            lines.append("Windows buffer: \(hostNumber(input.host.bridgeBufferFrames)) source frames")
             lines.append(
-                "Windows buffer: \(hostNumber(input.host.bridgeBufferFrames)) source frames · Submitted: \(input.host.bridgeFramesSubmitted) frames"
+                "Shared cable total since opening: \(input.host.bridgeFramesSubmitted) frames (all phones, including silence)"
             )
             lines.append("Host microphone gate: \(input.host.microphoneMuted ? "muted" : "enabled")")
             lines.append("Buffer, packet and RTT figures do not measure physical microphone latency.")

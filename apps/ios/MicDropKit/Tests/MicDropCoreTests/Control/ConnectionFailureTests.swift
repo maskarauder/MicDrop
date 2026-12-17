@@ -57,6 +57,8 @@ final class ConnectionFailureTests: XCTestCase {
         XCTAssertTrue(detail.contains("active session"), detail)
         XCTAssertTrue(detail.contains("4-phone"), detail)
         XCTAssertTrue(detail.contains("Reconnect"), detail)
+        XCTAssertFalse(detail.contains("seconds"), detail)
+        XCTAssertTrue(ConnectionFailure.httpDetail(status: 423, action: "Connect").contains("tap Connect."))
         XCTAssertFalse(ConnectionFailure.retryableStatus(HTTPFailure(423)))
     }
 

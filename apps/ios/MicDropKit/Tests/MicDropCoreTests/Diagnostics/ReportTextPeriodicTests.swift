@@ -22,7 +22,8 @@ final class ReportTextPeriodicTests: XCTestCase {
     ) -> [String] {
         let input = ReportText.Periodic(
             mode: mode, capturedAt: "2026-10-25T04:26:18Z", environment: nil, state: "Connected",
-            mediaOutput: "running", deliveryText: "Reports: sent to Windows", host: ReportText.HostFigures(),
+            mediaOutput: "running", deliveryText: "Reports: sent to Windows",
+            host: ReportText.HostFigures(bridgeFramesSubmitted: 48_480),
             snapshot: PlaybackSnapshot(codec: "Opus", path: "relay / udp", values: [], transport: .unavailable),
             connection: ConnectionSnapshot(peer: "connected", ice: "connected", host: "connected", runtime: nil),
             signalingText: ReportText.remoteSignaling(forceRelay: true) + "\n" + Self.advancedAudio,
@@ -31,6 +32,14 @@ final class ReportTextPeriodicTests: XCTestCase {
             mutedCaptureText: mutedCaptureText, iceGatheringText: iceGatheringText, tlsTrustText: tlsTrustText,
             trickleText: Self.trickle)
         return ReportText.periodic(input).components(separatedBy: "\n")
+    }
+
+    func testCableTotalIsSharedAndOnlyShownForMicrophoneModes() {
+        let total = "Shared cable total since opening: 48480 frames (all phones, including silence)"
+        for mode in [StreamMode.microphone, .duplex, .playback] {
+            let lines = periodic(mode: mode, iceGatheringText: nil, tlsTrustText: nil)
+            XCTAssertEqual(lines.contains(total), mode.hasMicrophone, "\(mode)")
+        }
     }
 
     func testMutedCaptureLineFollowsTheMicrophoneLinesInMicrophoneAndDuplexReports() throws {

@@ -153,6 +153,50 @@ func TestCustomSetupDeadlineAndImmediateStop(t *testing.T) {
 	}
 }
 
+func TestBusySlotFollowsOriginalSetupWindow(t *testing.T) {
+	for _, setup := range []int{45000, 120000} {
+		t.Run(strconv.Itoa(setup), func(t *testing.T) {
+			h, err := NewPairedHost(microphoneAuthority{}, func(time.Time, OfferOptions) (Resources, error) {
+				return Resources{Peer: &restartPeer{}}, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close("test")
+			start := time.Now()
+			now := start
+			h.now = func() time.Time { return now }
+			if w := timedOffer(h, "", 30000, setup); w.Code != http.StatusOK {
+				t.Fatalf("original offer: %d", w.Code)
+			}
+			original := activeAttempt(h)
+			// A new attempt with a shorter window cannot shorten the original one.
+			for _, elapsed := range []int{46, 119, 121} {
+				now = start.Add(time.Duration(elapsed) * time.Second)
+				if _, err := h.CheckAll(); err != nil {
+					t.Fatal(err)
+				}
+				if elapsed*1000 < setup {
+					if w := timedOffer(h, "", 30000, 45000); w.Code != http.StatusLocked {
+						t.Fatalf("after %ds: got %d, want a busy slot", elapsed, w.Code)
+					}
+					continue
+				}
+				select {
+				case <-original.done:
+				case <-time.After(time.Second):
+					t.Fatal("expired offer did not finish cleanup")
+				}
+				if w := timedOffer(h, "", 30000, 45000); w.Code != http.StatusOK {
+					t.Fatalf("after cleanup at %ds: got %d", elapsed, w.Code)
+				}
+				return
+			}
+			t.Fatal("never checked slot reuse")
+		})
+	}
+}
+
 func TestDefaultAndOlderPeerLimitsArePreserved(t *testing.T) {
 	s, _, _, _ := recoverySession(t, false)
 	if s.recoveryLimit() != 30*time.Second || s.heartbeatLimit() != 35*time.Second || s.setupLimit() != 45*time.Second {

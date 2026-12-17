@@ -58,7 +58,7 @@ public enum ConnectionFailure {
                 "The session or link has ended. Use \(action) if the link is still valid; otherwise reopen the desktop app and paste a new link."
         case 423:
             return
-                "Your computer is busy: either this phone already has an active session finishing, or the 4-phone limit was reached. Stop a session or wait for its timeout, then tap \(action). It can take up to 45 seconds after interrupted setup."
+                "This phone may still have an active session, or the computer has reached its 4-phone limit. Stop a session or wait for the previous setup to finish, then tap \(action)."
         case 400:
             return
                 "Your computer rejected a connection request. Copy the session report and check that both apps are up to date."
