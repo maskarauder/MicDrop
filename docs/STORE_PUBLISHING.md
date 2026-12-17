@@ -65,9 +65,9 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are configured in `release-signing`:
   ```text
   MicDrop: PC Audio & Phone Mic
   ```
-- **Short Description (72 / 80 chars):**
+- **Short Description (80 / 80 chars):**
   ```text
-  Stream PC audio & phone mic. Easy install, auto-updates; free on GitHub.
+  Stream PC audio over Wi-Fi & send your mic back. Up to 4 phones, private, local.
   ```
 - **Full Description (2,337 / 4,000 chars):**
   ```text
