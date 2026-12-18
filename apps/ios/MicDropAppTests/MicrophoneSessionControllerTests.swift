@@ -666,6 +666,25 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         controller.stop()
     }
 
+    @MainActor
+    func testPermanentLossShowsDuplexResumeBeforeOrAfterWorkerCleanup() throws {
+        for lossFirst in [false, true] {
+            let made = Made()
+            let controller = try makeController(made)
+            let worker = try connectPlaying(controller, made, mode: .duplex)
+            controller.handleInterruption(began: true, shouldResume: false)
+            if lossFirst { controller.handleInterruption(began: false, shouldResume: false) }
+            worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+            if !lossFirst { controller.handleInterruption(began: false, shouldResume: false) }
+            XCTAssertEqual(controller.view.session.phase, .paused)
+            XCTAssertEqual(controller.view.session.message, SessionLifecycle.Messages.duplexPaused(automatic: false))
+            XCTAssertTrue(controller.view.canResume)
+            XCTAssertFalse(controller.view.muted)
+            XCTAssertEqual(made.configurations.count, 1)
+            controller.stop()
+        }
+    }
+
     /// The resume hint (`SessionConfiguration.resume`) marks duplex resumes (`focusRegain` for focus return, `manual`
     /// for Resume from PAUSED and a Resume queued during PAUSING, `MicrophoneService.kt:389`) and the input-switch
     /// replacement (`automatic`, `:483`); an explicit Connect sends none. Only an explicit Connect makes the saved

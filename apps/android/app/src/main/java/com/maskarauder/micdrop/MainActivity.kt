@@ -1746,6 +1746,9 @@ open class MainActivity : ComponentActivity() {
             volume.isEnabled = (mode?.playback ?: true) && current.phase != SessionPhase.STOPPING
             updateVolume()
 
+            // Only a full duplex pause stops capture. An output-only hold can leave the mic live.
+            val duplexPaused = microphoneView.canResume
+            microphoneEnabled.setText(if (duplexPaused) R.string.enable_microphone_on_resume else R.string.enable_microphone)
             microphoneEnabled.isChecked = when {
                 mode?.microphone == true -> !microphoneView.muted
                 mode != null -> false
@@ -1758,6 +1761,7 @@ open class MainActivity : ComponentActivity() {
             }
             microphoneToggleHelp.setText(when {
                 mode != null && !mode.microphone -> R.string.microphone_unavailable
+                duplexPaused -> R.string.microphone_paused_help
                 microphoneView.ownsSession && microphoneView.changing -> R.string.microphone_updating
                 inputNeedsSelection -> R.string.microphone_reselect
                 else -> R.string.microphone_help
@@ -1790,7 +1794,7 @@ open class MainActivity : ComponentActivity() {
             fastRecovery.isChecked = preferences.fastRecovery
             keepMicrophoneActive.isChecked = preferences.keepMicrophoneActive
 
-            val resume = microphoneView.canResume && microphone != null && !setupPending
+            val resume = duplexPaused && microphone != null && !setupPending
             val entered = invitationInput.text.toString().trim()
             connectButton.isEnabled = resume || canConnectFromIdle(
                 idle = idle,
@@ -1861,32 +1865,33 @@ open class MainActivity : ComponentActivity() {
                 enabled = outputEnabled.isEnabled,
                 stateDesc = getString(outputStateResource(current, mode)),
             )
+            val micPaused = duplexPaused && microphoneEnabled.isChecked
+            val microphoneState = getString(when {
+                micPaused -> R.string.microphone_paused
+                microphoneEnabled.isChecked -> R.string.microphone_on
+                mode?.microphone == true -> R.string.microphone_muted
+                else -> R.string.microphone_off
+            })
             updateQuickPill(
                 quickMicButton,
                 iconRes = R.drawable.ic_microphone,
                 labelRes = when {
+                    micPaused -> R.string.quick_mic_paused
                     microphoneEnabled.isChecked -> R.string.quick_mic_on
                     mode?.microphone == true -> R.string.quick_mic_muted
                     else -> R.string.quick_mic_off
                 },
-                active = microphoneEnabled.isChecked,
+                active = microphoneEnabled.isChecked && !duplexPaused,
                 enabled = microphoneEnabled.isEnabled,
-                stateDesc = getString(when {
-                    microphoneEnabled.isChecked -> R.string.microphone_on
-                    mode?.microphone == true -> R.string.microphone_muted
-                    else -> R.string.microphone_off
-                }),
+                stateDesc = microphoneState,
             )
 
             connectionSection.summarize(savedState.message.lineSequence().firstOrNull().orEmpty())
             outputSection.summarize(getString(outputStateResource(current, mode)) + " · " +
                 (if (mode?.microphone == true && selection.kind.bluetooth) "selected headset" else
                     if (outputNeedsSelection) getString(R.string.choose_output) else selectedOutput.kind.label))
-            microphoneSection.summarize(getString(when {
-                microphoneEnabled.isChecked -> R.string.microphone_on
-                mode?.microphone == true -> R.string.microphone_muted
-                else -> R.string.microphone_off
-            }) + " · " + if (inputNeedsSelection) getString(R.string.microphone_input) else selection.kind.label)
+            microphoneSection.summarize(microphoneState + " · " +
+                if (inputNeedsSelection) getString(R.string.microphone_input) else selection.kind.label)
             advancedSection.summarize(getString(R.string.advanced_summary,
                 ConnectionTimeout.seconds(AppConnectionSettings.load(this)[ConnectionTimeout.RECOVERY])))
             diagnosticsSection.summarize(getString(R.string.version_label, BuildConfig.VERSION_NAME))

@@ -407,7 +407,7 @@ class MicrophoneService : Service() {
         if (mode != StreamMode.DUPLEX || !resumable || retainedLink == null) { stop(StopReason.FOCUS); return }
         if (state.view.phase == SessionPhase.PAUSED) return
         val firstPause = state.view.phase !in listOf(SessionPhase.PAUSING, SessionPhase.INTERRUPTED)
-        if (!state.pause(id, automatic)) return
+        if (!state.pause(id, automatic, duplex = true)) return
         inputChange.cancel(); handler.removeCallbacks(inputChangeTimeout)
         changing = receiver != null
         // Immediate sample gates, then worker-owned Stop/teardown releases SCO.
@@ -488,8 +488,7 @@ class MicrophoneService : Service() {
         val failed = result.reason == StopReason.FAILURE || switchExpired
         val pausing = state.view.phase == SessionPhase.PAUSING && !failed
         val message = if (switchExpired) "Microphone change timed out. Capture stayed stopped. Tap Connect when ready."
-            else if (pausing) "Listen & talk paused for phone audio. " +
-            (if (state.resumeOnFocus) "Will resume when focus returns (up to 5 minutes)." else "Tap Resume listen & talk when ready (within 5 minutes).")
+            else if (pausing) duplexPausedMessage(state.resumeOnFocus)
             else result.message
         if (!state.finish(id, message, failed, end.diagnostics)) return
         receiver = null; changing = false

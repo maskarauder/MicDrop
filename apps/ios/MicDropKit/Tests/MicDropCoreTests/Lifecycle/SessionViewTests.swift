@@ -61,12 +61,16 @@ final class SessionViewTests: XCTestCase {
         }
     }
 
-    func testOutputPausedRequiresEnabledOutputAndAHold() {
+    func testOutputPausedRequiresEnabledOutputAndARouteOrSessionPause() {
         for pause in OutputPause.allCases {
             XCTAssertTrue(SessionView(phase: .playing, outputPause: pause).outputPaused, "\(pause)")
             XCTAssertFalse(SessionView(phase: .playing, outputEnabled: false, outputPause: pause).outputPaused)
         }
-        XCTAssertFalse(SessionView(phase: .playing).outputPaused)
+        for phase in SessionPhase.allCases {
+            let paused = phase == .pausing || phase == .paused || phase == .interrupted
+            XCTAssertEqual(SessionView(phase: phase).outputPaused, paused, "\(phase)")
+            XCTAssertFalse(SessionView(phase: phase, outputEnabled: false).outputPaused)
+        }
         XCTAssertTrue(SessionView(phase: .paused, outputPause: .route).outputPaused)
     }
 

@@ -115,7 +115,7 @@ public struct SessionLifecycle: Equatable, Sendable {
     /// pause can only disarm (manual) or clear a pending `focusReturned` (automatic). INTERRUPTED with a
     /// manual pause goes directly to PAUSED (no worker is running). PAUSED is not busy, so it is rejected.
     @discardableResult
-    public mutating func pause(_ id: String, automatic: Bool) -> Bool {
+    public mutating func pause(_ id: String, automatic: Bool, duplex: Bool = false) -> Bool {
         guard token == id, view.busy, view.phase != .stopping else { return false }
         playAfterPause = false
         if view.phase != .pausing && view.phase != .interrupted {
@@ -132,7 +132,11 @@ public struct SessionLifecycle: Equatable, Sendable {
         } else {
             view.phase = .pausing
         }
-        view.message = resumeOnFocus ? Messages.automaticPause : Messages.paused
+        // Permanent loss after teardown has no further finish callback to correct the hint.
+        view.message =
+            duplex
+            ? Messages.duplexPaused(automatic: resumeOnFocus)
+            : (resumeOnFocus ? Messages.automaticPause : Messages.paused)
         return true
     }
 

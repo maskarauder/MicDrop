@@ -60,6 +60,7 @@ public enum Strings {
     /// `follow_android_output` (24): [09] status-card action.
     public static let followSystemOutput = "Follow iPhone media output"
     public static let enableMicrophone = "Send microphone"  // (25)
+    public static let enableMicrophoneOnResume = "Send microphone on resume"
     public static let pause = "Pause playback"  // (26)
     public static let cancelPairing = "Cancel pairing"  // (27)
     public static let changeAddress = "Change computer address"  // (28, MainActivity.kt:1069)
@@ -121,6 +122,7 @@ public enum Strings {
     // (43)
     public static let microphoneHelp =
         "Mute your microphone during a session, or choose whether to include it next time you tap Connect."
+    public static let microphonePausedHelp = "This setting takes effect when listening and talking resume."
     public static let microphoneUnavailable =
         "This session started without a microphone. Stop, enable Send microphone, and reconnect to talk."  // (44)
     /// `microphone_reselect` (45); also the `requestMicrophone` failure.
@@ -131,12 +133,14 @@ public enum Strings {
     public static let audioSilenced = "Audio silenced"  // (49)
     public static let audioPaused = "Audio paused"  // (50)
     public static let microphoneOn = "Microphone on"  // (51)
+    public static let microphonePaused = "Microphone paused"
     public static let microphoneMuted = "Microphone muted"  // (52)
     public static let microphoneOff = "Microphone off"  // (53)
     public static let quickListenOn = "Listen · On"
     public static let quickListenPaused = "Listen · Paused"
     public static let quickListenOff = "Listen · Off"
     public static let quickMicOn = "Mic · On"
+    public static let quickMicPaused = "Mic · Paused"
     public static let quickMicMuted = "Mic · Muted"
     public static let quickMicOff = "Mic · Off"
     public static let statusNotPaired = "Scan a QR code or paste a link below to pair."

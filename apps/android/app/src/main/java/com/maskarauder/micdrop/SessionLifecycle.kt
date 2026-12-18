@@ -3,6 +3,10 @@ package com.maskarauder.micdrop
 // Shown for a manual or restored pause. Play is the media control that resumes it.
 internal const val PAUSED_MESSAGE = "Paused. Play reconnects to live audio."
 
+internal fun duplexPausedMessage(automatic: Boolean): String =
+    "Listen & talk paused for phone audio. " + if (automatic) "Will resume when focus returns (up to 5 minutes)."
+    else "Tap Resume listen & talk when ready (within 5 minutes)."
+
 internal enum class SessionPhase(val label: String) {
     IDLE("Ready"), CONNECTING("Connecting"), PLAYING("Playing"),
     RECOVERING("Recovering connection"), ROUTE_RECOVERING("Restoring selected headset"), PAUSING("Pausing"), PAUSED("Paused"),
@@ -39,7 +43,10 @@ internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val busy: Boolean get() = active || phase == SessionPhase.INTERRUPTED
     val retained: Boolean get() = busy || phase == SessionPhase.PAUSED
     val canSetOutput: Boolean get() = retained && phase != SessionPhase.STOPPING
-    val outputPaused: Boolean get() = outputEnabled && outputPause != null
+    // A session pause silences playback even with a healthy route. Leave the
+    // user's output choice and any separate route hold intact for resume.
+    val outputPaused: Boolean get() = outputEnabled && (outputPause != null ||
+        phase == SessionPhase.PAUSING || phase == SessionPhase.PAUSED || phase == SessionPhase.INTERRUPTED)
     // Speaker fallback is a temporary hold, not a change to the user's audio
     // request. Only an explicit choice on a live default-output session may
     // override it; a stale button cannot resume a stopped or paused session.
@@ -103,7 +110,7 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
         return true
     }
 
-    fun pause(id: String, automatic: Boolean): Boolean {
+    fun pause(id: String, automatic: Boolean, duplex: Boolean = false): Boolean {
         if (token != id || !view.busy || view.phase == SessionPhase.STOPPING) return false
         playAfterPause = false
         // Repeated loss cannot re-arm resume after a user Pause/permanent loss.
@@ -113,7 +120,9 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
         else { focusReturned = false }
         view = view.copy(phase = if (view.phase == SessionPhase.INTERRUPTED && !automatic)
             SessionPhase.PAUSED else if (view.phase == SessionPhase.INTERRUPTED) SessionPhase.INTERRUPTED else SessionPhase.PAUSING,
-            message = if (resumeOnFocus) "Interrupted. Will resume when Android returns audio focus (up to 5 minutes)."
+            // Permanent loss after teardown has no further finish callback to correct the hint.
+            message = if (duplex) duplexPausedMessage(resumeOnFocus)
+                else if (resumeOnFocus) "Interrupted. Will resume when Android returns audio focus (up to 5 minutes)."
                 else PAUSED_MESSAGE)
         return true
     }

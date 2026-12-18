@@ -147,7 +147,8 @@ rather than splitting all coverage between them.
 | Installation and first pairing | Confusing steps, prompts, failures, or missing audio |
 | Phone-speaker playback for 10 minutes | Dropouts, distortion, or noticeable delay |
 | Headphone playback | Model, connection type, sound quality, and delay compared with the speaker |
-| Pause, resume, Stop, and reconnect | Whether controls and status agree and audio resumes correctly |
+| Pause playback, resume, Stop, and reconnect | With output enabled, check that Listen and its accessibility value say paused. Verify in-app Reconnect and media Play separately. With output disabled, Listen should stay off. |
+| Interrupt a listen & talk session | During a full pause, verify the microphone shows paused or muted and keeps your mute choice on resume. A playback-only route hold can leave the microphone live. |
 | Background and locked screen for 20–30 minutes | Battery/power settings, interruptions, and whether returning to the app changes playback |
 | Brief Wi-Fi interruption, then restore it | Recovery message, audio recovery, or whether explicit reconnect is needed |
 | Stop from the phone and exit the desktop app | Audio ends and the apps remain responsive |

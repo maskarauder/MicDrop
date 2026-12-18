@@ -17,7 +17,7 @@ struct MicrophoneSectionView: View {
                     get: { model.render.micChecked },
                     set: { model.changeMicrophone($0) })
             ) {
-                Text(Strings.enableMicrophone)
+                Text(render.micToggleLabel)
                     .foregroundStyle(Theme.textPrimary)
             }
             .frame(minHeight: Theme.minimumTouchTarget)

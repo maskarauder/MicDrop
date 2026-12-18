@@ -34,6 +34,68 @@ final class PausedStatusTests: XCTestCase {
         XCTAssertEqual(plainPause.statusText, PresentationFixtures.destination + "\n" + hint)
     }
 
+    func testPausingAndInterruptedPlaybackShowPausedWithoutTurningOutputOff() {
+        for phase in [SessionPhase.pausing, .paused, .interrupted] {
+            let enabled = render(phase, message: paused)
+            XCTAssertTrue(enabled.outputChecked)
+            XCTAssertEqual(enabled.quickListenLabel, "Listen · Paused")
+            XCTAssertFalse(enabled.quickListenActive)
+            XCTAssertEqual(enabled.outputToggleLabel, "Play desktop audio (paused)")
+            XCTAssertEqual(enabled.outputStateText, "Audio paused")
+            XCTAssertTrue(enabled.outputSummary.hasPrefix("Audio paused · "))
+
+            let disabled = render(phase, message: paused) { $0.session.outputEnabled = false }
+            XCTAssertEqual(disabled.quickListenLabel, "Listen · Off")
+            XCTAssertEqual(disabled.outputStateText, "Audio silenced")
+            XCTAssertFalse(disabled.outputChecked)
+        }
+        let live = render(.playing, message: "")
+        XCTAssertEqual(live.quickListenLabel, "Listen · On")
+        XCTAssertTrue(live.quickListenActive)
+    }
+
+    func testDuplexPauseKeepsTheResumeChoiceAndAnOutputHoldLeavesTheMicrophoneLive() {
+        for phase in [SessionPhase.pausing, .paused, .interrupted] {
+            for muted in [false, true] {
+                let duplex = render(message: paused) {
+                    $0.mic = PresentationFixtures.mic(phase, mode: .duplex, muted: muted)
+                }
+                XCTAssertEqual(duplex.quickListenLabel, "Listen · Paused")
+                XCTAssertEqual(duplex.micChecked, !muted)
+                XCTAssertEqual(duplex.micToggleLabel, "Send microphone on resume")
+                XCTAssertEqual(duplex.micToggleHelp, Strings.microphonePausedHelp)
+                XCTAssertEqual(duplex.quickMicLabel, muted ? "Mic · Muted" : "Mic · Paused")
+                XCTAssertFalse(duplex.quickMicActive)
+                XCTAssertTrue(
+                    duplex.microphoneSummary.hasPrefix(muted ? "Microphone muted · " : "Microphone paused · "))
+                XCTAssertEqual(duplex.connectLabel, Strings.resumeDuplex)
+            }
+        }
+        let held = render(message: "") {
+            $0.mic = PresentationFixtures.mic(.playing, mode: .duplex, outputPause: .bluetooth)
+        }
+        XCTAssertEqual(held.quickListenLabel, "Listen · Paused")
+        XCTAssertEqual(held.quickMicLabel, "Mic · On")
+        XCTAssertTrue(held.quickMicActive)
+        XCTAssertEqual(held.micToggleLabel, Strings.enableMicrophone)
+    }
+
+    func testLossOfAutomaticResumeAfterCleanupStillNamesTheDuplexButton() {
+        var session = SessionLifecycle()
+        session.begin("call", destination: "host")
+        session.update("call", phase: .playing)
+        session.pause("call", automatic: true, duplex: true)
+        session.finish("call", message: SessionLifecycle.Messages.duplexPaused(automatic: true))
+        XCTAssertEqual(session.view.phase, .interrupted)
+        session.pause("call", automatic: false, duplex: true)
+        let screen = PresentationFixtures.derive {
+            $0.mic = MicrophoneView(session: session.view, muted: false, mode: .duplex)
+        }
+        XCTAssertEqual(screen.connectLabel, Strings.resumeDuplex)
+        XCTAssertTrue(screen.statusText.contains("Tap \(screen.connectLabel)"))
+        XCTAssertFalse(screen.statusText.contains("Play reconnects"))
+    }
+
     func testAnotherActionOrADisabledOneKeepsTheLifecycleText() {
         let unchanged = PresentationFixtures.destination + "\n" + paused + acknowledged
 

@@ -4,6 +4,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionLifecycleTest {
+    @Test fun pausedOutputKeepsTheUsersEnableChoiceAndDoesNotRequireARouteHold() {
+        for (phase in SessionPhase.entries) {
+            val view = SessionView(phase)
+            val paused = phase in listOf(SessionPhase.PAUSING, SessionPhase.PAUSED, SessionPhase.INTERRUPTED)
+            assertEquals(phase.name, paused, view.outputPaused)
+            assertTrue(view.outputEnabled)
+            assertFalse(view.copy(outputEnabled = false).outputPaused)
+        }
+        val held = SessionView(SessionPhase.PLAYING, outputPause = OutputPause.BLUETOOTH)
+        assertTrue(held.outputPaused)
+        assertFalse(held.copy(outputEnabled = false).outputPaused)
+    }
+
+    @Test fun permanentLossNamesDuplexResumeEvenAfterTheWorkerHasFinished() {
+        for (lossFirst in listOf(false, true)) {
+            val session = SessionLifecycle()
+            session.begin("call", "host")
+            session.update("call", SessionPhase.PLAYING)
+            assertTrue(session.pause("call", automatic = true, duplex = true))
+            if (lossFirst) assertTrue(session.pause("call", automatic = false, duplex = true))
+            assertTrue(session.finish("call", duplexPausedMessage(session.resumeOnFocus)))
+            if (!lossFirst) assertTrue(session.pause("call", automatic = false, duplex = true))
+            assertEquals(SessionPhase.PAUSED, session.view.phase)
+            assertTrue(session.view.message.contains("Tap Resume listen & talk"))
+            assertFalse(session.view.message.contains("Play reconnects"))
+            assertFalse(session.focusGained())
+        }
+    }
+
     @Test fun lateNetworkNoticeCannotReviveStopOrOverwriteANewSession() {
         val session = SessionLifecycle()
         session.begin("first", "host")

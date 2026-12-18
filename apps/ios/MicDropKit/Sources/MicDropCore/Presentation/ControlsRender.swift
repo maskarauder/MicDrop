@@ -117,6 +117,7 @@ public struct ControlsRender: Equatable, Sendable {
     // MARK: Microphone section
     public var microphoneSummary = ""
     public var micChecked = false
+    public var micToggleLabel = Strings.enableMicrophone
     public var micToggleEnabled = false
     public var micToggleHelp = ""
     public var inputButtonEnabled = false

@@ -890,7 +890,7 @@ final class MicrophoneSessionController {
         }
         if lifecycle.view.phase == .paused { return }
         let firstPause = lifecycle.view.phase != .pausing && lifecycle.view.phase != .interrupted
-        guard lifecycle.pause(id, automatic: automatic) else { return }
+        guard lifecycle.pause(id, automatic: automatic, duplex: true) else { return }
         cancelInputChange()
         changing = receiver != nil
         receiver?.close(reason)

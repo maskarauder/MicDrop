@@ -76,8 +76,11 @@ public struct SessionView: Equatable, Sendable {
     /// `retained && phase != .stopping` (`SessionLifecycle.kt:37`).
     public var canSetOutput: Bool { retained && phase != .stopping }
 
-    /// `outputEnabled && outputPause != nil` (`SessionLifecycle.kt:38`).
-    public var outputPaused: Bool { outputEnabled && outputPause != nil }
+    /// A session pause silences playback even with a healthy route. Keep the user's output choice
+    /// and any separate route hold intact for resume.
+    public var outputPaused: Bool {
+        outputEnabled && (outputPause != nil || phase == .pausing || phase == .paused || phase == .interrupted)
+    }
 
     /// The user-visible `outputPause` text (status card, output help, Now Playing): `OutputPause.detail`, with this
     /// session's selected-Bluetooth window when known (`detail(bluetoothRecoveryMs:)`, e.g. "(up to 7.5 seconds)").

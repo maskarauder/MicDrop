@@ -36,6 +36,8 @@
   <string name="use_phone_speaker">Use phone speaker</string>
   <string name="follow_android_output">Follow Android media output</string>
   <string name="enable_microphone">Send microphone</string>
+  <string name="enable_microphone_on_resume">Send microphone on resume</string>
+  <string name="microphone_paused_help">This setting takes effect when listening and talking resume.</string>
   <string name="pause">Pause playback</string>
   <string name="cancel_pairing">Cancel pairing</string>
   <string name="change_address">Change computer address</string>
@@ -71,12 +73,14 @@
   <string name="audio_silenced">Audio silenced</string>
   <string name="audio_paused">Audio paused</string>
   <string name="microphone_on">Microphone on</string>
+  <string name="microphone_paused">Microphone paused</string>
   <string name="microphone_muted">Microphone muted</string>
   <string name="microphone_off">Microphone off</string>
   <string name="quick_listen_on">Listen · On</string>
   <string name="quick_listen_paused">Listen · Paused</string>
   <string name="quick_listen_off">Listen · Off</string>
   <string name="quick_mic_on">Mic · On</string>
+  <string name="quick_mic_paused">Mic · Paused</string>
   <string name="quick_mic_muted">Mic · Muted</string>
   <string name="quick_mic_off">Mic · Off</string>
   <string name="resume_listen_and_talk">Resume listen &amp; talk</string>

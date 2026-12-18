@@ -132,6 +132,9 @@ public enum ControlsDeriver {
         }
 
         // MARK: Microphone
+        // A paused duplex session retains its mute choice. An output-only hold still allows capture.
+        let duplexPaused = mic.canResume
+        r.micToggleLabel = duplexPaused ? Strings.enableMicrophoneOnResume : Strings.enableMicrophone
         if modeMicrophone {
             r.micChecked = !mic.muted
             r.micToggleEnabled = !setupPending && input.microphoneAvailable && mic.canSetMuted(!mic.muted)
@@ -144,6 +147,8 @@ public enum ControlsDeriver {
         }
         if let mode, !mode.hasMicrophone {
             r.micToggleHelp = Strings.microphoneUnavailable
+        } else if duplexPaused {
+            r.micToggleHelp = Strings.microphonePausedHelp
         } else if mic.ownsSession && mic.changing {
             r.micToggleHelp = Strings.microphoneUpdating
         } else if input.inputNeedsSelection {
@@ -252,8 +257,12 @@ public enum ControlsDeriver {
 
         // MARK: Section summaries (`MainActivity.kt:1379-1390`)
         // Advanced shows the saved recovery window (`ConnectionTimeout.seconds`), Diagnostics the app version.
-        let microphoneState =
-            r.micChecked ? Strings.microphoneOn : (modeMicrophone ? Strings.microphoneMuted : Strings.microphoneOff)
+        let microphoneState: String
+        if r.micChecked {
+            microphoneState = duplexPaused ? Strings.microphonePaused : Strings.microphoneOn
+        } else {
+            microphoneState = modeMicrophone ? Strings.microphoneMuted : Strings.microphoneOff
+        }
         r.connectionSummary = firstLine(input.saved.message)
         r.outputSummary =
             r.outputStateText + " · "
@@ -274,9 +283,12 @@ public enum ControlsDeriver {
         r.quickListenActive = r.outputChecked && !showsPause
         r.quickListenLabel =
             !r.outputChecked ? Strings.quickListenOff : (showsPause ? Strings.quickListenPaused : Strings.quickListenOn)
-        r.quickMicActive = r.micChecked
-        r.quickMicLabel =
-            r.micChecked ? Strings.quickMicOn : (modeMicrophone ? Strings.quickMicMuted : Strings.quickMicOff)
+        r.quickMicActive = r.micChecked && !duplexPaused
+        if r.micChecked {
+            r.quickMicLabel = duplexPaused ? Strings.quickMicPaused : Strings.quickMicOn
+        } else {
+            r.quickMicLabel = modeMicrophone ? Strings.quickMicMuted : Strings.quickMicOff
+        }
         // Periodic diagnostics published as the message carry `" snapshot:"` (`MainActivity.kt:1330`).
         let message: String? = current.messageIsDiagnosticSnapshot ? nil : current.message
         let reconnectOffered = r.connectEnabled && r.connectLabel == Strings.reconnect
