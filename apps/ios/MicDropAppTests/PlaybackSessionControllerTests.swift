@@ -48,6 +48,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
         /// Every worker configuration, in Connect order.
         var configurations: [SessionConfiguration] = []
         var store: AudioPreferencesStore?
+        var denyBackgroundStart = false
         let clock = Clock()
         /// The provider refresh accepts the iPhone speaker pin only while this is true (the playback plan's
         /// `speakerPinnable`); every other output always refreshes.
@@ -100,6 +101,10 @@ final class PlaybackSessionControllerTests: XCTestCase {
             loadSavedLink: { link }, rememberLink: { _ in },
             makeLease: { name, onExpire in BackgroundExecutionLease(name: name, backend: lease, onExpire: onExpire) },
             prepareAudio: { plan, completion in
+                if made.denyBackgroundStart {
+                    completion(.failure(.init(kind: .backgroundStart, code: nil)))
+                    return
+                }
                 completion(.success(AudioSessionArbiter.Activation(id: .max, plan: plan)))
             },
             advancedAudio: { AdvancedAudioPreferences() })
@@ -160,6 +165,29 @@ final class PlaybackSessionControllerTests: XCTestCase {
         second.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
         XCTAssertEqual(made.configurations.map(\.resume), [nil, .manual, .manual], "a Play queued during PAUSING")
         XCTAssertEqual(made.configurations.map(\.reconnect), [false, true, true])
+        controller.stop()
+    }
+
+    @MainActor
+    func testDeniedMediaPlayEndsTheCardAndAllowsAnExplicitReconnect() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        pauseAndEnd(controller, try playing(made))
+        made.denyBackgroundStart = true
+        controller.playFromMediaControls()
+        waitUntil { controller.view.phase == .ended }
+
+        XCTAssertEqual(controller.view.message, SessionLifecycle.Messages.backgroundStartDenied)
+        XCTAssertFalse(controller.presentation.visible)
+        XCTAssertNil(controller.token)
+        made.denyBackgroundStart = false
+        controller.playFromMediaControls()
+        XCTAssertEqual(made.configurations.count, 1, "Play has no retained session to resume")
+
+        controller.connect(
+            text: try Self.pairedLink(), fastRecovery: true, baseline: nil, reconnect: true, outputEnabled: true,
+            outputSelection: OutputSelection())
+        XCTAssertEqual(made.configurations.map(\.resume), [nil, nil], "Reconnect starts a new attempt")
         controller.stop()
     }
 

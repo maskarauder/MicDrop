@@ -613,7 +613,8 @@ final class SessionLifecycleTests: XCTestCase {
             M.linkUnavailable,
             "The connection link is unavailable or expired. Paste a current link from the desktop app.")
         XCTAssertEqual(M.playbackStartFailed, "Playback could not start. Open MicDrop and check the pairing link.")
-        XCTAssertEqual(M.backgroundStartDenied, "iOS could not start background playback. Open MicDrop and try Play.")
+        XCTAssertEqual(
+            M.backgroundStartDenied, "iOS could not start background playback. Open MicDrop and connect again.")
         XCTAssertEqual(M.startTimeout, "iOS did not make playback ready. Open MicDrop and try Reconnect.")
         XCTAssertEqual(M.audioBusy, "Audio is busy. Try again after other playback stops.")
         XCTAssertEqual(

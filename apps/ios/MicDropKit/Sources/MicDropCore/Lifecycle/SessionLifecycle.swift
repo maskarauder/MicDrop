@@ -206,8 +206,9 @@ extension SessionLifecycle {
             "The connection link is unavailable or expired. Paste a current link from the desktop app."
         /// `startTransport` failure and generic activation failure (`PlaybackService.kt:258`).
         public static let playbackStartFailed = "Playback could not start. Open MicDrop and check the pairing link."
-        /// Background start denied (`PlaybackService.kt:140`).
-        public static let backgroundStartDenied = "iOS could not start background playback. Open MicDrop and try Play."
+        /// A failed start ends the session and removes media Play (`PlaybackPromotion.kt`).
+        public static let backgroundStartDenied =
+            "iOS could not start background playback. Open MicDrop and connect again."
         /// 10 s start timeout (`PlaybackService.kt:410`).
         public static let startTimeout = "iOS did not make playback ready. Open MicDrop and try Reconnect."
         /// Audio session busy (`strings.xml:89` `focus_denied`).

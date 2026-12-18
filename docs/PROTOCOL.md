@@ -400,11 +400,18 @@ Pause/transient/permanent stop reasons. They finalize logs as `receiver_pause`,
 Android sends the legacy `user_stop` or `focus_loss` labels when this capability
 is below 2. Older hosts still work but may terminate sooner or reject duplicate diagnostics.
 
-Android starts a media foreground service from the visible Connect action. Home,
-rotation, task removal and screen lock leave it running; the activity only binds
-to its current state. A Media3 library session and media card expose Pause/Play
-and Stop. Pause mutes immediately and shows Play while ending the current stream;
-Play reconnects live after cleanup, using the same validated saved v2 link.
+Android starts a media foreground service from the visible Connect action.
+Only the pending attempt's own foreground notification update can start playback,
+and the service must have the media playback foreground type before requesting
+audio focus. Stop or a new attempt invalidates earlier callbacks. If background
+startup fails on either phone, open MicDrop and connect again. The failed
+attempt ends and leaves no paused session for media Play to resume.
+
+Home, rotation, task removal and screen lock leave the Android service running.
+The activity only binds to its current state. A Media3 library session and
+media card expose Pause/Play and Stop. Pause mutes immediately and shows Play
+while ending the current stream. Play reconnects live after cleanup, using the
+same validated saved v2 link.
 The media session survives manual pause, with foreground state released after
 a short cleanup grace period and no idle wake lock. Stop
 mutes locally first, sends authenticated `/stop` before disposing the native peer,
