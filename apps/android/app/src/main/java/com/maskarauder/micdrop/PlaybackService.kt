@@ -31,7 +31,7 @@ class PlaybackService : MediaLibraryService() {
     private val sessionState = SessionLifecycle(lastView)
     private val observers = mutableSetOf<(SessionView) -> Unit>()
     private val lookups = mutableSetOf<SettableFuture<String>>()
-    private var playLookup: ListenableFuture<String>? = null
+    private val playLookup = PlaybackLookup()
     private var receiver: StreamReceiver? = null
     private lateinit var player: LiveMediaPlayer
     private lateinit var mediaSession: MediaLibrarySession
@@ -337,21 +337,11 @@ class PlaybackService : MediaLibraryService() {
         val ticket = PausedPlayback.ticket(this) ?: run {
             stopSession(id, StopReason.FAILURE); return
         }
-        if (playLookup != null) return
-        val loading = loadSaved(ticket)
-        playLookup = loading
-        Futures.addCallback(loading, object : FutureCallback<String> {
-            override fun onSuccess(text: String?) {
-                if (playLookup === loading) playLookup = null
-                if (!destroyed && sessionState.token == id && sessionState.view.phase == SessionPhase.PAUSED && text != null)
-                    beginConnection(text, ticket.fast, null, false, true, resume = SessionResume.Reason.MANUAL)
-            }
-            override fun onFailure(error: Throwable) {
-                if (playLookup === loading) playLookup = null
-                if (error !is java.util.concurrent.CancellationException && !destroyed && sessionState.token == id && sessionState.view.phase == SessionPhase.PAUSED)
-                    stopSession(id, StopReason.FAILURE)
-            }
-        }, mainExecutor)
+        playLookup.start(mainExecutor, { loadSaved(ticket) }) { text ->
+            if (destroyed || sessionState.token != id || sessionState.view.phase != SessionPhase.PAUSED) return@start
+            if (text == null) stopSession(id, StopReason.FAILURE)
+            else beginConnection(text, ticket.fast, null, false, true, resume = SessionResume.Reason.MANUAL)
+        }
     }
 
     private fun focusChanged(change: Int) {
@@ -444,7 +434,7 @@ class PlaybackService : MediaLibraryService() {
     private val startTimeout = Runnable {
         pending?.let { finish(it.id, "Android did not make playback ready. Open MicDrop and try Reconnect.", true) }
     }
-    private fun cancelLookups() { playLookup = null; lookups.toList().forEach { it.cancel(false) } }
+    private fun cancelLookups() { playLookup.clear(); lookups.toList().forEach { it.cancel(false) } }
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && receiver?.mediaOutputBecomingNoisy() == true) {
