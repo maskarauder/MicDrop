@@ -463,12 +463,17 @@ final class PlaybackSessionController {
     /// false, .focusTransient)`.
     @discardableResult
     func expireInterruptionIfNeeded() -> Bool {
-        guard let deadline = interruptionDeadlineMs, dependencies.clock.nowMs() >= deadline else { return false }
-        cancelInterruptionDeadline()
-        record(ControlEventLog.Event.focusResumeTimeout)
+        guard takeExpiredInterruption() else { return false }
         if let id = lifecycle.token {
             pauseSession(id, automatic: false, reason: .focusTransient)
         }
+        return true
+    }
+
+    private func takeExpiredInterruption() -> Bool {
+        guard let deadline = interruptionDeadlineMs, dependencies.clock.nowMs() >= deadline else { return false }
+        cancelInterruptionDeadline()
+        record(ControlEventLog.Event.focusResumeTimeout)
         return true
     }
 
@@ -846,7 +851,13 @@ final class PlaybackSessionController {
     /// (`SessionLifecycle.confirmationSuffix`) and completes the pause; otherwise release the transport, drop the link,
     /// clear the ticket and publish.
     private func finish(_ id: String, message: String, failed: Bool, diagnostics: String? = nil) {
+        guard lifecycle.token == id else { return }
         let pausing = lifecycle.view.phase == .pausing && !failed
+        // A gain can arrive before the deadline and wait for cleanup past it. Disarm
+        // before finish consumes that gain, keeping the worker's confirmation below.
+        if pausing, takeExpiredInterruption() {
+            lifecycle.pause(id, automatic: false)
+        }
         let result = pausing ? lifecycle.view.message + SessionLifecycle.confirmationSuffix(message) : message
         guard lifecycle.finish(id, message: result, failed: failed, diagnostics: diagnostics) else { return }
         receiver = nil

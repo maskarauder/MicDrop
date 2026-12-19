@@ -192,6 +192,49 @@ final class PlaybackSessionControllerTests: XCTestCase {
         controller.stop()
     }
 
+    @MainActor
+    func testFocusReturnDuringTeardownMustStillBeInTimeWhenTheWorkerEnds() throws {
+        for expired in [false, true] {
+            let made = Made()
+            let controller = try connectedController(made)
+            let receiver = try playing(made)
+            controller.interruptionBegan()
+            made.clock.advance(PlaybackSessionController.interruptionWindowMs - 1)
+            controller.interruptionEnded(shouldResume: true)
+            XCTAssertEqual(controller.view.phase, .pausing)
+            if expired { made.clock.advance(1) }
+            receiver.callbacks.onEnded(
+                StreamEnd(reason: .focusTransient, message: "Paused.\nWindows acknowledged Stop."))
+            if expired {
+                XCTAssertEqual(controller.view.phase, .paused)
+                XCTAssertEqual(
+                    controller.view.message, SessionLifecycle.Messages.paused + "\nWindows acknowledged Stop.")
+                XCTAssertEqual(made.configurations.count, 1)
+                controller.interruptionEnded(shouldResume: true)
+                XCTAssertEqual(made.configurations.count, 1)
+                controller.playFromMediaControls()
+                waitUntil { made.configurations.count == 2 }
+                XCTAssertEqual(made.configurations.last?.resume, .manual)
+            } else {
+                XCTAssertEqual(made.configurations.map(\.resume), [nil, .focusRegain])
+            }
+            controller.stop()
+        }
+    }
+
+    @MainActor
+    func testExpiredFocusWindowDoesNotDiscardAnExplicitPlayQueuedDuringCleanup() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        let receiver = try playing(made)
+        controller.interruptionBegan()
+        controller.playFromMediaControls()
+        made.clock.advance(PlaybackSessionController.interruptionWindowMs)
+        receiver.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+        XCTAssertEqual(made.configurations.map(\.resume), [nil, .manual])
+        controller.stop()
+    }
+
     /// Connect or Reconnect while PAUSED, and Connect after Stop while paused, are explicit connections: Windows
     /// still remembers the pause and only the missing hint makes them new (`controller.go:300-305`).
     @MainActor

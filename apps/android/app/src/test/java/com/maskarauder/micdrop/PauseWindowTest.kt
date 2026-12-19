@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: MPL-2.0
+package com.maskarauder.micdrop
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class PauseWindowTest {
+    private val session = SessionLifecycle().apply {
+        begin("live", "host")
+        update("live", SessionPhase.PLAYING)
+        pause("live", automatic = true)
+    }
+    private val window = PauseWindow().apply { retain(1_000) }
+
+    @Test fun focusAfterSleepNeedsManualPlayEvenIfTheTimerHasNotRun() {
+        session.finish("live", "interrupted")
+        window.retain(240_000)
+        assertFalse(window.expirePlayback(session, "live", 300_999))
+        assertTrue(window.expirePlayback(session, "live", 301_000))
+        assertFalse(session.focusGained())
+        assertEquals(SessionPhase.PAUSED, session.view.phase)
+        assertEquals(PAUSED_MESSAGE, session.view.message)
+        assertEquals("live", session.token)
+        assertFalse(window.expirePlayback(session, "live", 301_001))
+    }
+
+    @Test fun cleanupAfterDeadlineDropsAQueuedFocusGainButKeepsTheTicket() {
+        assertFalse(session.focusGained())
+        assertFalse(window.expirePlayback(session, "old", 301_000))
+        assertTrue(session.focusReturned)
+        assertTrue(window.expirePlayback(session, "live", 301_000))
+        assertFalse(session.focusReturned)
+        assertEquals(SessionPhase.PAUSING, session.view.phase)
+        assertTrue(session.finish("live", session.view.message))
+        assertEquals(SessionPhase.PAUSED, session.view.phase)
+        assertEquals("live", session.token)
+    }
+
+    @Test fun timelyCleanupKeepsTheGainAndANewPauseGetsItsOwnWindow() {
+        session.focusGained()
+        assertFalse(window.expirePlayback(session, "live", 300_999))
+        session.finish("live", "interrupted")
+        assertTrue(session.focusReturned)
+        assertEquals(SessionPhase.INTERRUPTED, session.view.phase)
+        window.clear()
+        session.begin("new", "host")
+        session.pause("new", automatic = true)
+        window.retain(400_000)
+        assertFalse(window.expirePlayback(session, "new", 699_999))
+        assertTrue(window.expirePlayback(session, "new", 700_000))
+    }
+
+    @Test fun lateTimerCannotCancelManualPlayOrUndoStop() {
+        assertTrue(session.queuePlay("live"))
+        assertFalse(window.expirePlayback(session, "live", 400_000))
+        assertTrue(session.playAfterPause)
+        assertTrue(session.stopping("live"))
+        assertFalse(window.expirePlayback(session, "live", 400_000))
+        assertEquals(SessionPhase.STOPPING, session.view.phase)
+    }
+}

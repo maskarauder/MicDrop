@@ -418,7 +418,10 @@ holds/pauses playback on default output or enters bounded Bluetooth recovery on
 an explicitly selected Bluetooth output before ending the session if recovery
 expires. Transient focus loss preserves
 an explicit resume intent, focus listener and foreground service for up to five
-minutes. A delivered focus gain reconnects after cleanup. Manual Pause, Stop,
+minutes. On Android and iPhone, both focus return and cleanup of the previous
+playback stream must occur before this deadline. Sleep counts toward the five
+minutes. After expiry, playback stays paused until an explicit Play or Reconnect.
+Play requested during cleanup still waits for that cleanup. Manual Pause, Stop,
 permanent loss, output loss and timeout cancel automatic resume. Permanent focus
 loss leaves manual Play; Android does not promise a later gain when the other app
 stops. Process death may skip cleanup; the host watchdog remains the fallback.

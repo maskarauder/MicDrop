@@ -41,15 +41,6 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
         !changing && canSetMuted(!muted) && (!muted || (permissionGranted && phoneEnabledCapture))
 }
 
-// Use elapsed realtime at each resume/control entry, not just Handler uptime:
-// deep sleep can delay the cleanup timer but cannot extend microphone consent.
-internal class DuplexPauseWindow(private val limitMs: Long = 5 * 60 * 1000L) {
-    private var deadlineMs: Long? = null
-    fun retain(nowMs: Long) { if (deadlineMs == null) deadlineMs = nowMs + limitMs }
-    fun expired(nowMs: Long): Boolean = deadlineMs?.let { nowMs >= it } ?: false
-    fun clear() { deadlineMs = null }
-}
-
 // A separate, nonexported microphone foreground service. Media resumption never
 // starts it; only a visible activity with an explicit permission/consent action
 // connects. Stop/force-stop destroys capture; the saved pairing is reusable.
@@ -87,7 +78,7 @@ class MicrophoneService : Service() {
     private var focusGeneration: String? = null
     private var retainedLink: String? = null
     private var resumable = false
-    private val pauseWindow = DuplexPauseWindow()
+    private val pauseWindow = PauseWindow()
     private var foregroundActive = false
     private var noisyRegistered = false
     private val noisy = object : BroadcastReceiver() {
@@ -414,7 +405,7 @@ class MicrophoneService : Service() {
         // Never create the replacement peer until the old worker has finished.
         receiver?.close(reason)
         pauseWindow.retain(android.os.SystemClock.elapsedRealtime())
-        if (firstPause) handler.postDelayed(interruptionTimeout, 5 * 60 * 1000L)
+        if (firstPause) handler.postDelayed(interruptionTimeout, pauseWindow.limitMs)
         if (!state.resumeOnFocus) releasePlaybackFocus()
         publish()
     }

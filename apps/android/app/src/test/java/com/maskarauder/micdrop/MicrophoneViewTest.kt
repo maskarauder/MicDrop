@@ -5,7 +5,7 @@ import org.junit.Test
 
 class MicrophoneViewTest {
     @Test fun delayedCleanupAndRepeatedFocusLossCannotExtendTheResumeWindow() {
-        val window = DuplexPauseWindow()
+        val window = PauseWindow()
         window.retain(1_000)
         window.retain(120_000) // A repeated loss must not renew the original consent.
         assertFalse(window.expired(300_999))
