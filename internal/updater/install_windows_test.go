@@ -24,6 +24,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/maskarauder/MicDrop/internal/version"
 	"golang.org/x/sys/windows"
 )
 
@@ -417,5 +418,15 @@ func TestDownloadAndVerifyInstallerRejectsReparsePointStateDir(t *testing.T) {
 	}
 	if _, err := client.DownloadAndVerifyInstaller(context.Background(), rel, nil); err == nil || !strings.Contains(err.Error(), "reparse") {
 		t.Fatalf("expected reparse-point rejection for StateDir junction, got %v", err)
+	}
+}
+
+func TestDownloadAndInstallRejectsDowngradeWithDefaultVersion(t *testing.T) {
+	client := &Client{StateDir: t.TempDir()}
+	for _, ver := range []string{"0.0.1", version.Current().Version, "not-a-version"} {
+		err := client.DownloadAndInstall(context.Background(), Release{Version: ver}, nil, nil)
+		if err == nil || !strings.Contains(err.Error(), "not newer") {
+			t.Fatalf("DownloadAndInstall(%q) with empty CurrentVersion = %v, want downgrade rejection", ver, err)
+		}
 	}
 }

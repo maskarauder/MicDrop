@@ -25,12 +25,14 @@ The desktop host must have microphone return enabled with a suitable
 replaced by a different source.
 
 During a session, the microphone checkbox mutes/unmutes an already authorized
-microphone. Pause/resume and Stop are available through the app and notification.
-Notification Play is playback-only; it cannot silently start a new microphone
-session. Play, **Resume duplex**, a returned audio focus and a microphone input
-switch tell a current desktop host why the same phone is resuming, so its
-status reads accordingly without a second connected notice (see the
-[Windows desktop guide](WINDOWS_DESKTOP.md#host-ownership-and-settings)). Live media-output changes and microphone replacement have different
+microphone. Pause/resume and Stop are available through the app and notification;
+while paused, the quick-status controls show **Listen · Paused** / **Mic · Paused**
+and a paused duplex session labels the microphone toggle **Send microphone on
+resume**. Notification Play is playback-only; it cannot silently start a new
+microphone session. Play, **Resume listen & talk**, a returned audio focus and a
+microphone input switch tell a current desktop host why the same phone is
+resuming, so its status reads accordingly without a second connected notice (see
+the [Windows desktop guide](WINDOWS_DESKTOP.md#host-ownership-and-settings)). Live media-output changes and microphone replacement have different
 route/reconnect behavior; observe the reported effective route before testing.
 
 Bluetooth media and communication routes have different limits. Classic headset

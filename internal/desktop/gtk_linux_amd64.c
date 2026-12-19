@@ -389,6 +389,38 @@ static void* mdSym(void* handle, const char* name, int* missing) {
 
 #define LOAD_SYM(lib, fn) (*(void**)(&gGtk.fn) = mdSym(gGtk.lib, #fn, &missing))
 
+static void mdUnloadGtkSymbols(void) {
+  if (gGtk.indicator_lib != NULL) {
+    dlclose(gGtk.indicator_lib);
+    gGtk.indicator_lib = NULL;
+  }
+  if (gGtk.gtk != NULL) {
+    dlclose(gGtk.gtk);
+    gGtk.gtk = NULL;
+  }
+  if (gGtk.gdk != NULL) {
+    dlclose(gGtk.gdk);
+    gGtk.gdk = NULL;
+  }
+  if (gGtk.cairo != NULL) {
+    dlclose(gGtk.cairo);
+    gGtk.cairo = NULL;
+  }
+  if (gGtk.gio != NULL) {
+    dlclose(gGtk.gio);
+    gGtk.gio = NULL;
+  }
+  if (gGtk.gobject != NULL) {
+    dlclose(gGtk.gobject);
+    gGtk.gobject = NULL;
+  }
+  if (gGtk.glib != NULL) {
+    dlclose(gGtk.glib);
+    gGtk.glib = NULL;
+  }
+  memset(&gGtk, 0, sizeof(gGtk));
+}
+
 static int mdLoadGtkSymbols(char* err_buf, size_t err_cap) {
   if (gGtk.loaded) {
     return 1;
@@ -401,6 +433,7 @@ static int mdLoadGtkSymbols(char* err_buf, size_t err_cap) {
   gGtk.gtk = dlopen("libgtk-3.so.0", RTLD_LAZY | RTLD_LOCAL);
 
   if (!gGtk.glib || !gGtk.gobject || !gGtk.gio || !gGtk.cairo || !gGtk.gdk || !gGtk.gtk) {
+    mdUnloadGtkSymbols();
     if (err_buf != NULL && err_cap > 0) {
       snprintf(err_buf, err_cap,
                "MicDrop desktop on Linux requires GTK 3 (libgtk-3.so.0); install libgtk-3-0 or use micdrop-host CLI subcommands");
@@ -618,6 +651,7 @@ static int mdLoadGtkSymbols(char* err_buf, size_t err_cap) {
   LOAD_SYM(gtk, gtk_clipboard_store);
 
   if (missing) {
+    mdUnloadGtkSymbols();
     if (err_buf != NULL && err_cap > 0) {
       snprintf(err_buf, err_cap, "installed GTK 3 library is missing required symbols");
     }
@@ -637,6 +671,14 @@ static int mdLoadGtkSymbols(char* err_buf, size_t err_cap) {
     *(void**)(&gGtk.app_indicator_set_title) = dlsym(gGtk.indicator_lib, "app_indicator_set_title");
     if (!ind_missing) {
       gGtk.has_indicator_api = 1;
+    } else {
+      dlclose(gGtk.indicator_lib);
+      gGtk.indicator_lib = NULL;
+      gGtk.app_indicator_new = NULL;
+      gGtk.app_indicator_set_status = NULL;
+      gGtk.app_indicator_set_menu = NULL;
+      gGtk.app_indicator_set_icon_full = NULL;
+      gGtk.app_indicator_set_title = NULL;
     }
   }
 

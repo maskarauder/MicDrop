@@ -127,7 +127,8 @@ licensing, production signing or identifiers. Details are in
 
 ### D045 — Configurable Windows connection logs (2026-10-25)
 
-Windows Options exposes **Save connection logs** and **Keep most recent connections**.
+Windows Options exposes **Save connection logs** and **Keep most recent connections**
+(later labeled **Maximum saved logs** in the shipped desktop UI).
 Logging stays on by default; 0 keeps all existing logs, so upgrading alone never
 prunes history. A positive limit (1–10000) explicitly permits removing older
 recognized session logs. One file represents one connection, including ICE

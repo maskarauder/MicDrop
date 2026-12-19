@@ -439,9 +439,11 @@ internal class StreamReceiver(
             }
             val description = offer.getString("sdp"); require(description.length <= 65536)
             val useTrickle = invitation.remote != null && invitation.version == 3 && offer.optInt("trickle_ice_version") == 1
+            val forceRelay = invitation.remote?.forceRelay == true
             continuousEnabled = useTrickle && offer.optInt("continuous_ice_version") == 1
-            if (continuousEnabled) continuous = ContinuousIce(description, invitation.remote?.forceRelay == true, 0)
-            else if (useTrickle) trickle = TrickleIce(description, invitation.remote?.forceRelay == true)
+            if (continuousEnabled) continuous = ContinuousIce(description, forceRelay, 0)
+            else if (useTrickle) trickle = TrickleIce(description, forceRelay)
+            else if (forceRelay) TrickleIce.parse(description, relayOnly = true)
             if (closed.get()) return
             step(ConnectionStage.AUDIO)
             initializeWebRTC(context)
@@ -1758,7 +1760,9 @@ internal class StreamReceiver(
                 recoveryPreviousLocal = connection.localDescription.description
                 recoveryCandidates.clear(); collectingRecovery = !continuousEnabled
                 continuousCandidates.clear()
-                if (continuousEnabled) continuous = ContinuousIce(description, invitation.remote?.forceRelay == true, lanRecovery.generation)
+                val forceRelay = invitation.remote?.forceRelay == true
+                if (continuousEnabled) continuous = ContinuousIce(description, forceRelay, lanRecovery.generation)
+                else if (forceRelay) TrickleIce.parse(description, relayOnly = true)
                 awaitSDP(budget(connectionPreferences[ConnectionTimeout.RECOVERY_ANSWER].toLong())) { connection.setRemoteDescription(it, SessionDescription(SessionDescription.Type.OFFER, description)) }
                 if (closed.get()) return
                 val answer = requireNotNull(awaitSDP(budget(connectionPreferences[ConnectionTimeout.RECOVERY_ANSWER].toLong())) { connection.createAnswer(it, MediaConstraints()) })

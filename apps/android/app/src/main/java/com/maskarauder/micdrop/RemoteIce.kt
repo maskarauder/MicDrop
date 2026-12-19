@@ -46,7 +46,9 @@ internal object RemoteIce {
         val request = URL(remote.url.trimEnd('/') + "/v1/ice").openConnection() as HttpsURLConnection
         active(request)
         try {
-            checkpoint(); request.instanceFollowRedirects = false; request.useCaches = false
+            checkpoint()
+            request.sslSocketFactory = Tls13SocketFactory(HttpsURLConnection.getDefaultSSLSocketFactory())
+            request.instanceFollowRedirects = false; request.useCaches = false
             request.connectTimeout = budget(); request.readTimeout = budget()
             request.setRequestProperty("Authorization", "Bearer ${remote.token}")
             val status = request.responseCode

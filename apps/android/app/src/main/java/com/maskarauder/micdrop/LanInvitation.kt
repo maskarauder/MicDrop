@@ -92,21 +92,21 @@ internal data class LanInvitation(val host: String, val port: Int, val token: St
             return LanInvitation(host, port, "", pinBytes(pin), 3, 0, clientKey, remote)
         }
     }
+}
 
-    private class Tls13SocketFactory(private val delegate: SSLSocketFactory) : SSLSocketFactory() {
-        override fun getDefaultCipherSuites(): Array<String> = delegate.defaultCipherSuites
-        override fun getSupportedCipherSuites(): Array<String> = delegate.supportedCipherSuites
-        private fun enforce(socket: Socket): Socket = socket.apply {
-            if (this is SSLSocket) enabledProtocols = arrayOf("TLSv1.3")
-        }
-        override fun createSocket(): Socket = enforce(delegate.createSocket())
-        override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket =
-            enforce(delegate.createSocket(s, host, port, autoClose))
-        override fun createSocket(host: String, port: Int): Socket = enforce(delegate.createSocket(host, port))
-        override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
-            enforce(delegate.createSocket(host, port, localHost, localPort))
-        override fun createSocket(host: InetAddress, port: Int): Socket = enforce(delegate.createSocket(host, port))
-        override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
-            enforce(delegate.createSocket(address, port, localAddress, localPort))
+internal class Tls13SocketFactory(private val delegate: SSLSocketFactory) : SSLSocketFactory() {
+    override fun getDefaultCipherSuites(): Array<String> = delegate.defaultCipherSuites
+    override fun getSupportedCipherSuites(): Array<String> = delegate.supportedCipherSuites
+    private fun enforce(socket: Socket): Socket = socket.apply {
+        if (this is SSLSocket) enabledProtocols = arrayOf("TLSv1.3")
     }
+    override fun createSocket(): Socket = enforce(delegate.createSocket())
+    override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket =
+        enforce(delegate.createSocket(s, host, port, autoClose))
+    override fun createSocket(host: String, port: Int): Socket = enforce(delegate.createSocket(host, port))
+    override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
+        enforce(delegate.createSocket(host, port, localHost, localPort))
+    override fun createSocket(host: InetAddress, port: Int): Socket = enforce(delegate.createSocket(host, port))
+    override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
+        enforce(delegate.createSocket(address, port, localAddress, localPort))
 }

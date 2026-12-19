@@ -55,6 +55,8 @@ extension SessionController {
                 if continuousEnabledFlag.value {
                     continuous = try ContinuousExchange(
                         remoteDescription: description, relayOnly: configuration.forceRelay, generation: generation)
+                } else if configuration.forceRelay {
+                    _ = try ICEDescription.parse(description, relayOnly: true)
                 }
                 try engine.applyOffer(
                     description, timeoutMs: recoveryBudget(Int64(configuration.connectionPreferences[.recoveryAnswer])))
