@@ -139,9 +139,9 @@ type dispatcherHarness struct {
 
 func newDispatcherHarness(t *testing.T, peerA, peerB *dispatcherTestPeer) *dispatcherHarness {
 	t.Helper()
-	keyA := strings.Repeat("a", 64)
-	keyB := strings.Repeat("b", 64)
-	store := &resetTestStore{data: resetTestState(strings.Repeat("1", 64), keyA, keyB)}
+	keyA := strings.Repeat("b", 64)
+	keyB := strings.Repeat("d", 64)
+	store := &resetTestStore{data: resetTestState(strings.Repeat("a", 64), keyA, keyB)}
 	manager := resetTestManager(t, store)
 
 	h := &dispatcherHarness{
