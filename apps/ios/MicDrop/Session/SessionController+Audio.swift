@@ -62,7 +62,7 @@ extension SessionController {
                 return
             }
             networkHeldFlag.value = false
-            if microphoneReturn { microphoneControlDirty = true }
+            if microphoneReturn { microphoneControlDirty.value = true }
             outputController.applySpeakerMute()
             networkAudioSuspended = false
         }
