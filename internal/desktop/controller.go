@@ -15,6 +15,7 @@ import (
 type Command struct {
 	Action, Value string
 	Session       uint64
+	RequestID     uint64
 	Settings      *phonecontrol.Edit
 	Audio         *DeviceAudioState
 }
@@ -24,6 +25,7 @@ type Event struct {
 	Kind         string
 	Message      string
 	Session      uint64
+	RequestID    uint64
 	PhoneKey     string
 	Resuming     bool
 	ResumeReason string // Host-validated label; meaningful only with Resuming.
@@ -91,34 +93,48 @@ type sessionState struct {
 	settingsQueued bool
 }
 
+type pendingDeviceAudio struct {
+	requestID uint64
+	desired   DeviceAudioState
+	mute      bool
+	deafen    bool
+}
+
 // Controller serializes host ownership. Stop cancels immediately, but a new
 // Start cannot run until the old host has closed media, listeners and its lock.
 // Host callbacks never call Win32 or wait for the UI thread.
 type Controller struct {
-	mu          sync.Mutex
-	backend     Backend
-	state       Snapshot
-	generation  uint64
-	cancel      context.CancelFunc
-	done        chan struct{}
-	commands    chan Command
-	notices     []Notice
-	sessions    map[uint64]*sessionState
-	unlisted    map[uint64]string // Session to pending phone key, or "" for cleanup only.
-	paused      map[string]bool
-	connections map[string]DeviceConnection
-	deviceAudio map[string]DeviceAudioState
+	mu                 sync.Mutex
+	backend            Backend
+	state              Snapshot
+	generation         uint64
+	cancel             context.CancelFunc
+	done               chan struct{}
+	commands           chan Command
+	notices            []Notice
+	sessions           map[uint64]*sessionState
+	unlisted           map[uint64]string // Session to pending phone key, or "" for cleanup only.
+	paused             map[string]bool
+	connections        map[string]DeviceConnection
+	deviceAudio        map[string]DeviceAudioState
+	savedDeviceAudio   map[string]DeviceAudioState
+	deviceAudioPending map[string]pendingDeviceAudio
+	deviceAudioSeq     uint64
+	deviceAudioLatest  map[string]uint64
 }
 
 func NewController(backend Backend) *Controller {
 	return &Controller{
-		backend:     backend,
-		state:       Snapshot{Phase: "stopped", Status: "Stopped"},
-		sessions:    make(map[uint64]*sessionState),
-		unlisted:    make(map[uint64]string),
-		paused:      make(map[string]bool),
-		connections: make(map[string]DeviceConnection),
-		deviceAudio: make(map[string]DeviceAudioState),
+		backend:            backend,
+		state:              Snapshot{Phase: "stopped", Status: "Stopped"},
+		sessions:           make(map[uint64]*sessionState),
+		unlisted:           make(map[uint64]string),
+		paused:             make(map[string]bool),
+		connections:        make(map[string]DeviceConnection),
+		deviceAudio:        make(map[string]DeviceAudioState),
+		savedDeviceAudio:   make(map[string]DeviceAudioState),
+		deviceAudioPending: make(map[string]pendingDeviceAudio),
+		deviceAudioLatest:  make(map[string]uint64),
 	}
 }
 func (c *Controller) Snapshot() Snapshot {
@@ -147,23 +163,49 @@ func (c *Controller) notice(title, message string, warning bool) {
 	}
 	c.notices = append(c.notices, Notice{title, message, warning})
 }
-func (c *Controller) setDeviceAudioLocked(key string, audio DeviceAudioState) {
+func setAudioMap(m *map[string]DeviceAudioState, key string, audio DeviceAudioState) {
 	if key == "" {
 		return
 	}
 	if !audio.Muted && !audio.Deafened {
-		delete(c.deviceAudio, key)
-	} else {
-		if c.deviceAudio == nil {
-			c.deviceAudio = make(map[string]DeviceAudioState)
-		}
-		c.deviceAudio[key] = audio
+		delete(*m, key)
+		return
 	}
+	if *m == nil {
+		*m = make(map[string]DeviceAudioState)
+	}
+	(*m)[key] = audio
+}
+func (c *Controller) applyDeviceAudioToRowLocked(key string) {
 	if row, ok := c.connections[key]; ok {
-		row.HostMuted = audio.Muted
-		row.HostDeafened = audio.Deafened
-		c.connections[key] = row
+		c.connections[key] = c.applyDeviceAudioFields(key, row)
 	}
+}
+func (c *Controller) setDeviceAudioLocked(key string, audio DeviceAudioState) {
+	setAudioMap(&c.deviceAudio, key, audio)
+	c.applyDeviceAudioToRowLocked(key)
+}
+func (c *Controller) setSavedDeviceAudioLocked(key string, audio DeviceAudioState) {
+	setAudioMap(&c.savedDeviceAudio, key, audio)
+}
+func (c *Controller) hasActiveSessionLocked(key string) bool {
+	if key == "" {
+		return false
+	}
+	if row, ok := c.connections[key]; ok && row.Session != 0 {
+		return true
+	}
+	for _, sess := range c.sessions {
+		if sess.key == key {
+			return true
+		}
+	}
+	for _, pendingKey := range c.unlisted {
+		if pendingKey == key {
+			return true
+		}
+	}
+	return false
 }
 
 // SyncDeviceAudio updates the cached per-device server-side mute/deafen state
@@ -171,6 +213,8 @@ func (c *Controller) setDeviceAudioLocked(key string, audio DeviceAudioState) {
 func (c *Controller) SyncDeviceAudio(key string, audio DeviceAudioState) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	delete(c.deviceAudioPending, key)
+	c.setSavedDeviceAudioLocked(key, audio)
 	c.setDeviceAudioLocked(key, audio)
 	c.state.Revision++
 }
@@ -295,9 +339,13 @@ func (c *Controller) Start(settings Settings) error {
 	c.paused = make(map[string]bool)
 	c.connections = make(map[string]DeviceConnection)
 	c.deviceAudio = make(map[string]DeviceAudioState, len(settings.DeviceAudio))
+	c.savedDeviceAudio = make(map[string]DeviceAudioState, len(settings.DeviceAudio))
+	c.deviceAudioPending = make(map[string]pendingDeviceAudio)
+	c.deviceAudioLatest = make(map[string]uint64)
 	for key, audio := range settings.DeviceAudio {
 		if audio.Muted || audio.Deafened {
 			c.deviceAudio[key] = audio
+			c.savedDeviceAudio[key] = audio
 		}
 	}
 	done, commands := c.done, c.commands
@@ -391,6 +439,7 @@ func (c *Controller) Command(command Command) error {
 		}
 		copy := *command.Audio
 		command.Audio = &copy
+		command.RequestID = c.deviceAudioSeq + 1
 	case "approve", "reject":
 		if command.Value == "" || c.state.Pending.ID != command.Value || !time.Now().Before(c.state.Expires) {
 			return errors.New("that pairing request is no longer current")
@@ -418,7 +467,29 @@ func (c *Controller) Command(command Command) error {
 			c.connections[command.Value] = row
 			c.state.Revision++
 		} else if command.Action == "device_audio" {
-			c.setDeviceAudioLocked(command.Value, *command.Audio)
+			c.deviceAudioSeq = command.RequestID
+			if c.deviceAudioLatest == nil {
+				c.deviceAudioLatest = make(map[string]uint64)
+			}
+			c.deviceAudioLatest[command.Value] = command.RequestID
+			if c.hasActiveSessionLocked(command.Value) {
+				if c.deviceAudioPending == nil {
+					c.deviceAudioPending = make(map[string]pendingDeviceAudio)
+				}
+				applied := c.deviceAudio[command.Value]
+				prev := c.deviceAudioPending[command.Value]
+				c.deviceAudioPending[command.Value] = pendingDeviceAudio{
+					requestID: command.RequestID,
+					desired:   *command.Audio,
+					mute:      prev.mute || command.Audio.Muted != applied.Muted,
+					deafen:    prev.deafen || command.Audio.Deafened != applied.Deafened,
+				}
+				c.applyDeviceAudioToRowLocked(command.Value)
+			} else {
+				delete(c.deviceAudioPending, command.Value)
+				c.setSavedDeviceAudioLocked(command.Value, *command.Audio)
+				c.setDeviceAudioLocked(command.Value, *command.Audio)
+			}
 			c.state.Revision++
 		}
 		return nil
@@ -443,8 +514,26 @@ func (c *Controller) publish(generation uint64, e Event) {
 		c.state.PhonesLoaded = true
 		c.syncPhones()
 	case "device_audio":
-		if e.PhoneKey != "" && e.Audio != nil {
+		if e.PhoneKey == "" || c.removed(e.PhoneKey) {
+			return
+		}
+		if e.RequestID != 0 && e.RequestID < c.deviceAudioLatest[e.PhoneKey] {
+			return
+		}
+		if e.RequestID == 0 {
+			if _, pending := c.deviceAudioPending[e.PhoneKey]; pending {
+				return
+			}
+		}
+		delete(c.deviceAudioPending, e.PhoneKey)
+		if e.Audio != nil {
+			c.setSavedDeviceAudioLocked(e.PhoneKey, *e.Audio)
 			c.setDeviceAudioLocked(e.PhoneKey, *e.Audio)
+		} else {
+			c.applyDeviceAudioToRowLocked(e.PhoneKey)
+		}
+		if e.Message != "" {
+			c.state.Message = e.Message
 		}
 	case "phone_state":
 		sess, ok := c.sessions[e.Session]
@@ -454,10 +543,9 @@ func (c *Controller) publish(generation uint64, e Event) {
 		row := copyConnection(*e.Connection)
 		previous := c.connection(row.Key)
 		row.Name, row.State, row.Session = previous.Name, previous.State, e.Session
-		// Keep controller's deviceAudio authoritative so an in-flight watchdog
-		// snapshot cannot flicker back while a device_audio command is queued.
-		audio := c.deviceAudio[row.Key]
-		row.HostMuted, row.HostDeafened = audio.Muted, audio.Deafened
+		// Keep controller's applied and pending deviceAudio authoritative so
+		// an in-flight watchdog snapshot cannot flicker or clear pending state.
+		row = c.applyDeviceAudioFields(row.Key, row)
 		if sess.settingsQueued {
 			row.SettingsPending, row.SettingsMessage = previous.SettingsPending, previous.SettingsMessage
 		}
@@ -633,6 +721,8 @@ func (c *Controller) publish(generation uint64, e Event) {
 			c.notice("Phone connection ended", body, true)
 		}
 		if sess.key != "" {
+			delete(c.deviceAudioPending, sess.key)
+			setAudioMap(&c.deviceAudio, sess.key, c.savedDeviceAudio[sess.key])
 			row := c.connection(sess.key)
 			row.Session = 0
 			row.State = endState

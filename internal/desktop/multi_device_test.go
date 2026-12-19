@@ -137,19 +137,33 @@ func TestControllerTracksMultipleConcurrentPhonesAndDeviceAudio(t *testing.T) {
 		t.Fatalf("unexpected settings commands: %+v %+v", c1, c2)
 	}
 
-	// Toggle deafen on k2 independently of k1; stale phone_state does not overwrite it.
+	// Toggle deafen on k2 independently of k1: active phone stays pending until
+	// the backend confirms, and stale phone_state never clears pending or confirmed state.
 	if err := c.Command(Command{Action: "device_audio", Value: k2, Audio: &DeviceAudioState{Deafened: true}}); err != nil {
 		t.Fatalf("device_audio failed: %v", err)
 	}
 	acmd := <-commands
-	if acmd.Action != "device_audio" || acmd.Value != k2 || acmd.Audio.Muted || !acmd.Audio.Deafened {
+	if acmd.Action != "device_audio" || acmd.Value != k2 || acmd.RequestID == 0 || acmd.Audio.Muted || !acmd.Audio.Deafened {
 		t.Fatalf("unexpected device_audio command: %+v", acmd)
 	}
 	emit(Event{Kind: "phone_state", Session: 2, Connection: &DeviceConnection{Key: k2, UpdatedAt: now, HostDeafened: false}})
 	snap = c.Snapshot()
 	for _, row := range snap.Connections {
-		if row.Key == k2 && !row.HostDeafened {
-			t.Fatal("stale phone_state cleared HostDeafened")
+		if row.Key == k2 {
+			if row.HostDeafened || !row.HostAudioPending || !row.HostAudioDesired.Deafened {
+				t.Fatalf("active phone should stay pending before confirmation: %+v", row)
+			}
+			if label := deviceRowLabel(row); !strings.Contains(label, "[Deafening…]") || strings.Contains(label, "[Deafened]") {
+				t.Fatalf("unexpected pending label: %q", label)
+			}
+		}
+	}
+	emit(Event{Kind: "device_audio", PhoneKey: k2, RequestID: acmd.RequestID, Audio: acmd.Audio})
+	emit(Event{Kind: "phone_state", Session: 2, Connection: &DeviceConnection{Key: k2, UpdatedAt: now, HostDeafened: false}})
+	snap = c.Snapshot()
+	for _, row := range snap.Connections {
+		if row.Key == k2 && (!row.HostDeafened || row.HostAudioPending) {
+			t.Fatalf("confirmed HostDeafened was not preserved: %+v", row)
 		}
 	}
 
@@ -173,5 +187,169 @@ func TestControllerTracksMultipleConcurrentPhonesAndDeviceAudio(t *testing.T) {
 	snap = c.Snapshot()
 	if snap.HasActiveSession() || snap.Status != "Ready for a paired phone" {
 		t.Fatalf("after both stopped: status=%q active=%v", snap.Status, snap.HasActiveSession())
+	}
+}
+
+func TestControllerDeviceAudioPendingCorrelationFailureAndLifecycle(t *testing.T) {
+	kBeta := strings.Repeat("a", 64)
+	kOffline := strings.Repeat("b", 64)
+
+	var emit func(Event)
+	ready := make(chan struct{})
+	releaseBackend := make(chan struct{})
+	commands := make(chan Command, 16)
+	c := NewController(Backend{
+		Run: func(ctx context.Context, _ Settings, in <-chan Command, send func(Event)) error {
+			emit = send
+			send(Event{Kind: "ready", Message: "ready"})
+			close(ready)
+			select {
+			case <-releaseBackend:
+			case <-ctx.Done():
+				return nil
+			}
+			for {
+				select {
+				case cmd := <-in:
+					commands <- cmd
+				case <-ctx.Done():
+					return nil
+				}
+			}
+		},
+	})
+	if err := c.Start(Defaults()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { <-c.Stop() }()
+	<-ready
+
+	emit(Event{Kind: "phones", Phones: []Phone{{Name: "Beta", Key: kBeta}, {Name: "Gamma", Key: kOffline}}})
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: kBeta})
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+
+	rowByKey := func(key string) DeviceConnection {
+		t.Helper()
+		for _, row := range c.Snapshot().Connections {
+			if row.Key == key {
+				return row
+			}
+		}
+		t.Fatalf("missing row %s", key)
+		return DeviceConnection{}
+	}
+
+	// Backend is still blocked before reading its command channel. Active phone
+	// must show pending rather than [Muted] / Unmute, while an offline phone
+	// updates its saved preference immediately and separately.
+	if err := c.Command(Command{Action: "device_audio", Value: kBeta, Audio: &DeviceAudioState{Muted: true}}); err != nil {
+		t.Fatal(err)
+	}
+	beta := rowByKey(kBeta)
+	if beta.HostMuted || !beta.HostAudioPending || !beta.HostAudioDesired.Muted {
+		t.Fatalf("active phone showed optimistic mute before backend read: %+v", beta)
+	}
+	if label := deviceRowLabel(beta); label != "Beta · Connected · aaaaaaaa [Muting…]" {
+		t.Fatalf("pending active row = %q", label)
+	}
+	if label, active := deviceMuteButton(beta, true); label != "Updating…" || active {
+		t.Fatalf("pending active mute button = (%q, %v)", label, active)
+	}
+
+	if err := c.Command(Command{Action: "device_audio", Value: kOffline, Audio: &DeviceAudioState{Deafened: true}}); err != nil {
+		t.Fatal(err)
+	}
+	gamma := rowByKey(kOffline)
+	if !gamma.HostDeafened || gamma.HostAudioPending {
+		t.Fatalf("offline preference should apply immediately without pending: %+v", gamma)
+	}
+	if label := deviceRowLabel(gamma); !strings.HasSuffix(label, " [Deafened]") {
+		t.Fatalf("offline row = %q", label)
+	}
+
+	close(releaseBackend)
+	req1 := <-commands
+	reqOffline := <-commands
+	if req1.Value != kBeta || req1.RequestID == 0 || reqOffline.Value != kOffline {
+		t.Fatalf("unexpected commands: %+v %+v", req1, reqOffline)
+	}
+
+	// Rapid Mute -> Unmute before req1 returns: a delayed req1 reply (or an
+	// unsolicited RequestID=0 event) must never clear pending or flip to [Muted].
+	if err := c.Command(Command{Action: "device_audio", Value: kBeta, Audio: &DeviceAudioState{Muted: false}}); err != nil {
+		t.Fatal(err)
+	}
+	req2 := <-commands
+	if req2.RequestID <= req1.RequestID {
+		t.Fatalf("expected strictly increasing RequestID: req1=%d req2=%d", req1.RequestID, req2.RequestID)
+	}
+	beta = rowByKey(kBeta)
+	if beta.HostMuted || !beta.HostAudioPending || beta.HostAudioDesired.Muted {
+		t.Fatalf("rapid toggle state = %+v", beta)
+	}
+	if label := deviceRowLabel(beta); !strings.HasSuffix(label, " [Updating…]") || strings.Contains(label, "[Muted]") {
+		t.Fatalf("rapid toggle label = %q", label)
+	}
+
+	emit(Event{Kind: "device_audio", PhoneKey: kBeta, RequestID: req1.RequestID, Audio: &DeviceAudioState{Muted: true}})
+	emit(Event{Kind: "device_audio", PhoneKey: kBeta, Audio: &DeviceAudioState{Muted: true}})
+	beta = rowByKey(kBeta)
+	if beta.HostMuted || !beta.HostAudioPending {
+		t.Fatalf("stale/uncorrelated reply corrupted pending state: %+v", beta)
+	}
+
+	emit(Event{Kind: "device_audio", PhoneKey: kBeta, RequestID: req2.RequestID, Audio: &DeviceAudioState{Muted: false}})
+	beta = rowByKey(kBeta)
+	if beta.HostMuted || beta.HostAudioPending {
+		t.Fatalf("req2 confirmation did not settle state: %+v", beta)
+	}
+	// A delayed req1 arriving even after req2 completed must still be ignored.
+	emit(Event{Kind: "device_audio", PhoneKey: kBeta, RequestID: req1.RequestID, Audio: &DeviceAudioState{Muted: true}})
+	beta = rowByKey(kBeta)
+	if beta.HostMuted || beta.HostAudioPending {
+		t.Fatalf("late req1 reversed req2: %+v", beta)
+	}
+
+	// Failure reply clears pending, reports truthful applied state, and surfaces error.
+	if err := c.Command(Command{Action: "device_audio", Value: kBeta, Audio: &DeviceAudioState{Muted: true, Deafened: true}}); err != nil {
+		t.Fatal(err)
+	}
+	req3 := <-commands
+	emit(Event{
+		Kind:      "device_audio",
+		PhoneKey:  kBeta,
+		RequestID: req3.RequestID,
+		Audio:     &DeviceAudioState{Muted: true, Deafened: false},
+		Message:   "desktop playback failed",
+	})
+	snap := c.Snapshot()
+	beta = rowByKey(kBeta)
+	if beta.HostAudioPending || !beta.HostMuted || beta.HostDeafened || snap.Message != "desktop playback failed" {
+		t.Fatalf("failure reply state: beta=%+v message=%q", beta, snap.Message)
+	}
+
+	// Disconnect and reconnect with an outstanding command clears stuck pending
+	// and restores the confirmed saved state without disturbing the other phone.
+	if err := c.Command(Command{Action: "device_audio", Value: kBeta, Audio: &DeviceAudioState{Muted: true, Deafened: true}}); err != nil {
+		t.Fatal(err)
+	}
+	<-commands
+	if beta = rowByKey(kBeta); !beta.HostAudioPending {
+		t.Fatalf("expected pending before disconnect: %+v", beta)
+	}
+	emit(Event{Kind: "session_end", Session: 1, Message: "receiver_stop"})
+	beta = rowByKey(kBeta)
+	if beta.HostAudioPending || !beta.HostMuted || beta.HostDeafened {
+		t.Fatalf("session_end left stuck pending or wrong saved state: %+v", beta)
+	}
+	emit(Event{Kind: "session_begin", Session: 2, PhoneKey: kBeta})
+	emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+	beta = rowByKey(kBeta)
+	gamma = rowByKey(kOffline)
+	if beta.HostAudioPending || !beta.HostMuted || beta.HostDeafened {
+		t.Fatalf("reconnected beta had unexpected audio state: %+v", beta)
+	}
+	if !gamma.HostDeafened || gamma.HostAudioPending {
+		t.Fatalf("offline gamma lost its separate saved preference: %+v", gamma)
 	}
 }

@@ -17,6 +17,10 @@ type DeviceConnection struct {
 	Session                uint64
 	HostMuted              bool
 	HostDeafened           bool
+	HostAudioPending       bool
+	HostAudioDesired       DeviceAudioState
+	HostAudioMutePending   bool
+	HostAudioDeafenPending bool
 	UpdatedAt              time.Time
 	MetricsAt              time.Time
 	Metrics                ConnectionMetrics
@@ -43,21 +47,36 @@ func copyConnection(value DeviceConnection) DeviceConnection {
 	return value
 }
 
-func (c *Controller) connection(key string) DeviceConnection {
+func (c *Controller) applyDeviceAudioFields(key string, row DeviceConnection) DeviceConnection {
 	audio := c.deviceAudio[key]
-	if row, ok := c.connections[key]; ok {
-		row.HostMuted = audio.Muted
-		row.HostDeafened = audio.Deafened
-		return row
+	row.HostMuted = audio.Muted
+	row.HostDeafened = audio.Deafened
+	if pending, ok := c.deviceAudioPending[key]; ok {
+		row.HostAudioPending = true
+		row.HostAudioDesired = pending.desired
+		row.HostAudioMutePending = pending.mute
+		row.HostAudioDeafenPending = pending.deafen
+	} else {
+		row.HostAudioPending = false
+		row.HostAudioDesired = DeviceAudioState{}
+		row.HostAudioMutePending = false
+		row.HostAudioDeafenPending = false
 	}
-	row := DeviceConnection{Key: key, Name: "Paired phone", State: "disconnected", HostMuted: audio.Muted, HostDeafened: audio.Deafened}
+	return row
+}
+
+func (c *Controller) connection(key string) DeviceConnection {
+	if row, ok := c.connections[key]; ok {
+		return c.applyDeviceAudioFields(key, row)
+	}
+	row := DeviceConnection{Key: key, Name: "Paired phone", State: "disconnected"}
 	for _, phone := range c.state.Phones {
 		if phone.Key == key {
 			row.Name = phone.Name
 			break
 		}
 	}
-	return row
+	return c.applyDeviceAudioFields(key, row)
 }
 
 // Once loaded, the phone list decides membership even during session setup
@@ -95,12 +114,20 @@ func (c *Controller) disconnectAll() {
 	c.sessions = make(map[uint64]*sessionState)
 	clear(c.unlisted)
 	c.paused = make(map[string]bool)
+	clear(c.deviceAudioPending)
+	clear(c.deviceAudioLatest)
+	c.deviceAudio = make(map[string]DeviceAudioState, len(c.savedDeviceAudio))
+	for key, audio := range c.savedDeviceAudio {
+		if audio.Muted || audio.Deafened {
+			c.deviceAudio[key] = audio
+		}
+	}
 	for key, row := range c.connections {
 		row.Session = 0
 		row.State = "disconnected"
 		row.SettingsPending = false
 		row.SettingsMessage = ""
-		c.connections[key] = row
+		c.connections[key] = c.applyDeviceAudioFields(key, row)
 	}
 }
 
@@ -127,6 +154,21 @@ func (c *Controller) syncPhones() {
 			delete(c.deviceAudio, key)
 		}
 	}
+	for key := range c.savedDeviceAudio {
+		if !allowed[key] {
+			delete(c.savedDeviceAudio, key)
+		}
+	}
+	for key := range c.deviceAudioPending {
+		if !allowed[key] {
+			delete(c.deviceAudioPending, key)
+		}
+	}
+	for key := range c.deviceAudioLatest {
+		if !allowed[key] {
+			delete(c.deviceAudioLatest, key)
+		}
+	}
 	changed := c.state.PhoneKey != "" && !allowed[c.state.PhoneKey]
 	for id, sess := range c.sessions {
 		if sess.key != "" && !allowed[sess.key] {
@@ -143,7 +185,7 @@ func (c *Controller) syncPhones() {
 		if key != "" && allowed[key] {
 			row := c.connections[key]
 			row.Session, row.State = id, "connecting"
-			c.connections[key] = row
+			c.connections[key] = c.applyDeviceAudioFields(key, row)
 			c.sessions[id] = &sessionState{key: key, state: "connecting"}
 			delete(c.unlisted, id)
 			changed = true

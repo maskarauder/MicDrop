@@ -418,24 +418,56 @@ func TestDarwinDesktopControls(t *testing.T) {
 		t.Fatal("explicit reload did not rebind editor after same-phone resume")
 	}
 
+	var lastSavedAudio DeviceAudioState
 	expectAudio := func(wantMuted, wantDeafened bool) {
 		t.Helper()
+		var cmd Command
 		select {
-		case cmd := <-deviceAudio:
-			if cmd.Value != phoneKey || cmd.Audio == nil || cmd.Audio.Muted != wantMuted || cmd.Audio.Deafened != wantDeafened {
+		case cmd = <-deviceAudio:
+			if cmd.Value != phoneKey || cmd.RequestID == 0 || cmd.Audio == nil || cmd.Audio.Muted != wantMuted || cmd.Audio.Deafened != wantDeafened {
 				t.Fatalf("device_audio = %+v, want muted=%v deafened=%v", cmd, wantMuted, wantDeafened)
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("device_audio command did not reach the host")
 		}
-		saved, err := LoadSettings(directory)
+		if wantMuted != lastSavedAudio.Muted {
+			if got := uiRead(idDeviceMute); got != "Updating…" {
+				t.Fatalf("pending mute button = %q, want Updating…", got)
+			}
+		}
+		if wantDeafened != lastSavedAudio.Deafened {
+			if got := uiRead(idDeviceDeafen); got != "Updating…" {
+				t.Fatalf("pending deafen button = %q, want Updating…", got)
+			}
+		}
+		savedBefore, err := LoadSettings(directory)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := saved.DeviceAudio[phoneKey]
-		if got.Muted != wantMuted || got.Deafened != wantDeafened {
-			t.Fatalf("saved DeviceAudio = %+v, want muted=%v deafened=%v", got, wantMuted, wantDeafened)
+		if got := savedBefore.DeviceAudio[phoneKey]; got != lastSavedAudio {
+			t.Fatalf("unconfirmed DeviceAudio saved prematurely: %+v, want %+v", got, lastSavedAudio)
 		}
+		audio := *cmd.Audio
+		emit(Event{Kind: "device_audio", PhoneKey: cmd.Value, RequestID: cmd.RequestID, Audio: &audio})
+		wantMuteLabel, wantDeafenLabel := "Mute", "Deafen"
+		if wantMuted {
+			wantMuteLabel = "Unmute"
+		}
+		if wantDeafened {
+			wantDeafenLabel = "Undeafen"
+		}
+		wait(func() bool {
+			if uiRead(idDeviceMute) != wantMuteLabel || uiRead(idDeviceDeafen) != wantDeafenLabel {
+				return false
+			}
+			saved, err := LoadSettings(directory)
+			if err != nil {
+				return false
+			}
+			got := saved.DeviceAudio[phoneKey]
+			return got.Muted == wantMuted && got.Deafened == wantDeafened
+		})
+		lastSavedAudio = audio
 	}
 	uiClick(idDeviceMute)
 	expectAudio(true, false)

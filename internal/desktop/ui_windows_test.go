@@ -371,24 +371,68 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if !themeEnabled(child(idPhoneSettingsApply)) {
 		t.Fatal("explicit reload did not rebind editor after same-phone resume")
 	}
+	deviceRowText := func() string {
+		rowLen := int(send(child(idDeviceList), 0x18A, 0, 0))
+		rowBuf := make([]uint16, rowLen+1)
+		send(child(idDeviceList), 0x189, 0, uintptr(unsafe.Pointer(&rowBuf[0])))
+		return string(utf16.Decode(rowBuf[:rowLen]))
+	}
+	var lastSavedAudio DeviceAudioState
 	expectAudio := func(wantMuted, wantDeafened bool) {
 		t.Helper()
+		var cmd Command
 		select {
-		case cmd := <-deviceAudio:
-			if cmd.Value != phoneKey || cmd.Audio == nil || cmd.Audio.Muted != wantMuted || cmd.Audio.Deafened != wantDeafened {
+		case cmd = <-deviceAudio:
+			if cmd.Value != phoneKey || cmd.RequestID == 0 || cmd.Audio == nil || cmd.Audio.Muted != wantMuted || cmd.Audio.Deafened != wantDeafened {
 				t.Fatalf("device_audio = %+v, want muted=%v deafened=%v", cmd, wantMuted, wantDeafened)
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("device_audio command did not reach the host")
 		}
-		saved, err := LoadSettings(directory)
+		if wantMuted != lastSavedAudio.Muted {
+			if got := textAt(child(idDeviceMute)); got != "Updating…" {
+				t.Fatalf("pending mute button = %q, want Updating…", got)
+			}
+		}
+		if wantDeafened != lastSavedAudio.Deafened {
+			if got := textAt(child(idDeviceDeafen)); got != "Updating…" {
+				t.Fatalf("pending deafen button = %q, want Updating…", got)
+			}
+		}
+		if wantMuted && !lastSavedAudio.Muted {
+			rowText := deviceRowText()
+			if !strings.Contains(rowText, "[Muting…]") || strings.Contains(rowText, "[Muted]") {
+				t.Fatalf("pending mute row = %q, want [Muting…] without [Muted]", rowText)
+			}
+		}
+		savedBefore, err := LoadSettings(directory)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := saved.DeviceAudio[phoneKey]
-		if got.Muted != wantMuted || got.Deafened != wantDeafened {
-			t.Fatalf("saved DeviceAudio = %+v, want muted=%v deafened=%v", got, wantMuted, wantDeafened)
+		if got := savedBefore.DeviceAudio[phoneKey]; got != lastSavedAudio {
+			t.Fatalf("unconfirmed DeviceAudio saved prematurely: %+v, want %+v", got, lastSavedAudio)
 		}
+		audio := *cmd.Audio
+		emit(Event{Kind: "device_audio", PhoneKey: cmd.Value, RequestID: cmd.RequestID, Audio: &audio})
+		wantMuteLabel, wantDeafenLabel := "Mute", "Deafen"
+		if wantMuted {
+			wantMuteLabel = "Unmute"
+		}
+		if wantDeafened {
+			wantDeafenLabel = "Undeafen"
+		}
+		wait(func() bool {
+			if textAt(child(idDeviceMute)) != wantMuteLabel || textAt(child(idDeviceDeafen)) != wantDeafenLabel {
+				return false
+			}
+			saved, err := LoadSettings(directory)
+			if err != nil {
+				return false
+			}
+			got := saved.DeviceAudio[phoneKey]
+			return got.Muted == wantMuted && got.Deafened == wantDeafened
+		})
+		lastSavedAudio = audio
 	}
 	if !themeEnabled(child(idDeviceMute)) || !themeEnabled(child(idDeviceDeafen)) {
 		t.Fatal("host mute/deafen controls were disabled for a selected phone")
@@ -398,10 +442,7 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if textAt(child(idDeviceMute)) != "Unmute" || textAt(child(idDeviceDeafen)) != "Deafen" {
 		t.Fatalf("mute toggled unexpected labels: %q / %q", textAt(child(idDeviceMute)), textAt(child(idDeviceDeafen)))
 	}
-	rowLen := int(send(child(idDeviceList), 0x18A, 0, 0))
-	rowBuf := make([]uint16, rowLen+1)
-	send(child(idDeviceList), 0x189, 0, uintptr(unsafe.Pointer(&rowBuf[0])))
-	if !strings.Contains(string(utf16.Decode(rowBuf[:rowLen])), "[Muted]") {
+	if !strings.Contains(deviceRowText(), "[Muted]") {
 		t.Fatal("muted device row missed [Muted] tag")
 	}
 	send(hwnd, 0x111, uintptr(idDeviceDeafen), 0)

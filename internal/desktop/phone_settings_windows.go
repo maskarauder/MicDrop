@@ -44,11 +44,12 @@ func (u *desktopWindow) renderConnections(state Snapshot) {
 		return
 	}
 	u.pruneSavedDeviceAudio(state)
+	u.syncConfirmedDeviceAudio(state)
 	selected := u.selectedDeviceKey()
 	var display strings.Builder
 	connected, paused := 0, 0
 	for _, device := range state.Connections {
-		fmt.Fprintf(&display, "%s\x00%s\x00%s\x00%t\x00%t\n", device.Key, device.Name, device.State, device.HostMuted, device.HostDeafened)
+		fmt.Fprintf(&display, "%s\x00%s\n", device.Key, deviceRowLabel(device))
 		if device.State == "connected" {
 			connected++
 		} else if device.State == "paused" || device.State == "interrupted" {
@@ -91,18 +92,20 @@ func (u *desktopWindow) renderConnections(state Snapshot) {
 	}
 	enabled(u.controls[idDeviceSettings].handle, found && phoneSettingsAvailable(device, time.Now()) && !u.closing)
 	canToggleAudio := found && !u.closing && (state.Phase == "ready" || state.Phase == "stopped")
-	muteLabel, muteRole := "Mute", buttonRoleDefault
-	if found && device.HostMuted {
-		muteLabel, muteRole = "Unmute", buttonRoleDestructive
+	muteLabel, muteActive := deviceMuteButton(device, found)
+	muteRole := buttonRoleDefault
+	if muteActive {
+		muteRole = buttonRoleDestructive
 	}
 	if textAt(u.controls[idDeviceMute].handle) != muteLabel {
 		setText(u.controls[idDeviceMute].handle, muteLabel)
 	}
 	u.setButtonRole(idDeviceMute, muteRole)
 	enabled(u.controls[idDeviceMute].handle, canToggleAudio)
-	deafenLabel, deafenRole := "Deafen", buttonRoleDefault
-	if found && device.HostDeafened {
-		deafenLabel, deafenRole = "Undeafen", buttonRoleDestructive
+	deafenLabel, deafenActive := deviceDeafenButton(device, found)
+	deafenRole := buttonRoleDefault
+	if deafenActive {
+		deafenRole = buttonRoleDestructive
 	}
 	if textAt(u.controls[idDeviceDeafen].handle) != deafenLabel {
 		setText(u.controls[idDeviceDeafen].handle, deafenLabel)
@@ -126,11 +129,23 @@ func (u *desktopWindow) toggleDeviceAudio(toggleMute, toggleDeafen bool) {
 		return
 	}
 	updated := DeviceAudioState{Muted: device.HostMuted, Deafened: device.HostDeafened}
+	if device.HostAudioPending {
+		updated = device.HostAudioDesired
+	}
 	if toggleMute {
 		updated.Muted = !updated.Muted
 	}
 	if toggleDeafen {
 		updated.Deafened = !updated.Deafened
+	}
+	if state.Phase == "ready" && device.Session != 0 {
+		audio := updated
+		if err := u.controller.Command(Command{Action: "device_audio", Value: key, Audio: &audio}); err != nil {
+			u.showErr(err)
+			return
+		}
+		u.renderConnections(u.controller.Snapshot())
+		return
 	}
 	previous := u.settings
 	next := u.settings.Clone()
@@ -187,6 +202,38 @@ func (u *desktopWindow) pruneSavedDeviceAudio(state Snapshot) {
 	next := u.settings.Clone()
 	for _, key := range stale {
 		next.SetDeviceAudio(key, DeviceAudioState{})
+	}
+	if err := SaveSettings(u.directory, next); err == nil {
+		u.settings = next
+	}
+}
+
+func (u *desktopWindow) syncConfirmedDeviceAudio(state Snapshot) {
+	if u.closing || state.Phase != "ready" || !state.PhonesLoaded {
+		return
+	}
+	allowed := make(map[string]bool, len(state.Phones))
+	for _, phone := range state.Phones {
+		allowed[phone.Key] = true
+	}
+	var next Settings
+	changed := false
+	for _, device := range state.Connections {
+		if !allowed[device.Key] || device.HostAudioPending {
+			continue
+		}
+		actual := DeviceAudioState{Muted: device.HostMuted, Deafened: device.HostDeafened}
+		if u.settings.DeviceAudio[device.Key] == actual {
+			continue
+		}
+		if !changed {
+			next = u.settings.Clone()
+			changed = true
+		}
+		next.SetDeviceAudio(device.Key, actual)
+	}
+	if !changed {
+		return
 	}
 	if err := SaveSettings(u.directory, next); err == nil {
 		u.settings = next

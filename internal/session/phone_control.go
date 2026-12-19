@@ -59,6 +59,33 @@ func (h *Host) PhoneStatus() *PhoneStatus {
 	return &list[0]
 }
 
+func (h *Host) phoneStatusFor(current *managedSession) *PhoneStatus {
+	if current == nil || current.server == nil {
+		return nil
+	}
+	client := current.client
+	if h.authority != nil && !h.authority.Allowed(client) {
+		return nil
+	}
+	s := current.server
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return nil
+	}
+	control, pending, message := s.phoneSettings.View(s.now())
+	hostMuted, hostDeafened := s.hostMuted, s.hostDeafened
+	report := clonePhoneReport(s.phoneReport)
+	reportAt, updatedAt := s.phoneReportAt, s.lastSeen
+	negotiated := s.phoneControl
+	s.mu.Unlock()
+	return &PhoneStatus{
+		Client: client, Session: current.resources.ID, Control: control, ControlNegotiated: negotiated,
+		Pending: pending, Message: message, Report: report, ReportAt: reportAt, UpdatedAt: updatedAt,
+		HostMuted: hostMuted, HostDeafened: hostDeafened,
+	}
+}
+
 func (h *Host) PhoneStatuses() []PhoneStatus {
 	h.mu.Lock()
 	if h.closed != "" {
@@ -69,27 +96,9 @@ func (h *Host) PhoneStatuses() []PhoneStatus {
 	h.mu.Unlock()
 	var results []PhoneStatus
 	for _, current := range sessions {
-		client := current.client
-		if h.authority != nil && !h.authority.Allowed(client) {
-			continue
+		if status := h.phoneStatusFor(current); status != nil {
+			results = append(results, *status)
 		}
-		s := current.server
-		s.mu.Lock()
-		if s.stopped {
-			s.mu.Unlock()
-			continue
-		}
-		control, pending, message := s.phoneSettings.View(s.now())
-		hostMuted, hostDeafened := s.hostMuted, s.hostDeafened
-		report := clonePhoneReport(s.phoneReport)
-		reportAt, updatedAt := s.phoneReportAt, s.lastSeen
-		negotiated := s.phoneControl
-		s.mu.Unlock()
-		results = append(results, PhoneStatus{
-			Client: client, Session: current.resources.ID, Control: control, ControlNegotiated: negotiated,
-			Pending: pending, Message: message, Report: report, ReportAt: reportAt, UpdatedAt: updatedAt,
-			HostMuted: hostMuted, HostDeafened: hostDeafened,
-		})
 	}
 	return results
 }

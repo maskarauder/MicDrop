@@ -380,25 +380,33 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 		servers = append(servers, localServer)
 		serve(localServer, localListener, false)
 	}
-	type watchdogResult struct {
-		statuses []session.SessionStatus
-		phones   map[uint64]session.PhoneStatus
-		err      error
+	type watchdogUpdate struct {
+		status session.SessionStatus
+		phone  *session.PhoneStatus
 	}
-	watchdogCh := make(chan watchdogResult, 1)
-	watchdogRunning := false
+	watchdogCh := make(chan watchdogUpdate, session.MaxConcurrentSessions*2)
+	stopWatchdog := make(chan struct{})
+	var stopWatchdogOnce sync.Once
+	closeWatchdog := func() {
+		stopWatchdogOnce.Do(func() { close(stopWatchdog) })
+	}
 	var advertisement *discovery.Advertisement
+	var deviceCommands *deviceCommandDispatcher
 	defer func() {
 		stopping.Store(true)
+		closeWatchdog()
+		if deviceCommands != nil {
+			deviceCommands.StopAccepting()
+		}
 		shutdownStreams(servers, func() {
 			control.Close(reason)
 			advertisement.Close()
 		})
 		cancelStream()
-		retention.Wait()
-		if watchdogRunning {
-			<-watchdogCh
+		if deviceCommands != nil {
+			deviceCommands.Wait()
 		}
+		retention.Wait()
 		fmt.Fprintln(stdout, "Stopped.")
 	}()
 	var commands <-chan string
@@ -438,6 +446,11 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 	var desktopCommands <-chan desktop.Command
 	if ui != nil {
 		desktopCommands = ui.Commands
+		deviceCommands = newDeviceCommandDispatcher(func(cmd desktop.Command) {
+			if !stopping.Load() && ctx.Err() == nil {
+				ui.command(cmd, manager, control, ip.String(), *port, formatInvitation)
+			}
+		})
 		message := "LAN control: " + net.JoinHostPort(*host, strconv.Itoa(*port))
 		if *remote {
 			message += " · Remote configured (reachability checked when connecting)"
@@ -458,7 +471,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 				continue
 			}
 			if !stopping.Load() && ctx.Err() == nil {
-				ui.command(command, manager, control, ip.String(), *port, formatInvitation)
+				ui.dispatchCommand(command, deviceCommands, manager, control, ip.String(), *port, formatInvitation)
 			}
 		case line, ok := <-commands:
 			if !ok {
@@ -481,41 +494,33 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 			fmt.Fprintln(stderr, "Control listener stopped")
 			return 1
 		case <-ticker.C:
-			if watchdogRunning {
-				continue
+			if !*paired && !time.Now().Before(expires) {
+				closeWatchdog()
 			}
-			watchdogRunning = true
-			includePhones := ui != nil
-			go func() {
-				statuses, checkErr := control.CheckAll()
-				var phones map[uint64]session.PhoneStatus
-				if includePhones && len(statuses) > 0 {
-					if list := control.PhoneStatuses(); len(list) > 0 {
-						phones = make(map[uint64]session.PhoneStatus, len(list))
-						for _, phone := range list {
-							phones[phone.Session] = phone
-						}
-					}
+			checkErr := control.StartChecks(ui != nil, func(entry session.SessionStatus, phone *session.PhoneStatus) {
+				if stopping.Load() {
+					return
 				}
-				watchdogCh <- watchdogResult{statuses: statuses, phones: phones, err: checkErr}
-			}()
-		case res := <-watchdogCh:
-			watchdogRunning = false
-			for _, entry := range res.statuses {
-				status := entry.Status
-				ui.emit(desktop.Event{Kind: "session_status", Session: entry.Session, PhoneKey: entry.Client, State: status.State})
-				if phone, ok := res.phones[entry.Session]; ok {
-					row := desktopPhoneState(&phone, &status)
-					ui.emit(desktop.Event{Kind: "phone_state", Session: entry.Session, PhoneKey: entry.Client, Connection: &row})
+				select {
+				case watchdogCh <- watchdogUpdate{status: entry, phone: phone}:
+				case <-stopWatchdog:
 				}
-				if !*paired {
-					_ = writeJSON(stdout, &status)
-				}
-			}
-			if res.err != nil {
+			})
+			if checkErr != nil {
 				reason = "connection_link_expired"
-				fmt.Fprintln(stdout, res.err)
+				fmt.Fprintln(stdout, checkErr)
 				return 0
+			}
+		case update := <-watchdogCh:
+			entry := update.status
+			status := entry.Status
+			ui.emit(desktop.Event{Kind: "session_status", Session: entry.Session, PhoneKey: entry.Client, State: status.State})
+			if update.phone != nil {
+				row := desktopPhoneState(update.phone, &status)
+				ui.emit(desktop.Event{Kind: "phone_state", Session: entry.Session, PhoneKey: entry.Client, Connection: &row})
+			}
+			if !*paired {
+				_ = writeJSON(stdout, &status)
 			}
 		}
 	}

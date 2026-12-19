@@ -74,11 +74,26 @@ func phoneSettingsUnavailableMessage(device DeviceConnection, found bool, now ti
 
 func deviceRowLabel(device DeviceConnection) string {
 	tags := ""
-	if device.HostMuted {
+	muteChanging := device.HostAudioPending && device.HostAudioDesired.Muted != device.HostMuted
+	deafenChanging := device.HostAudioPending && device.HostAudioDesired.Deafened != device.HostDeafened
+	switch {
+	case muteChanging && device.HostAudioDesired.Muted:
+		tags += " [Muting…]"
+	case muteChanging:
+		tags += " [Unmuting…]"
+	case device.HostMuted:
 		tags += " [Muted]"
 	}
-	if device.HostDeafened {
+	switch {
+	case deafenChanging && device.HostAudioDesired.Deafened:
+		tags += " [Deafening…]"
+	case deafenChanging:
+		tags += " [Undeafening…]"
+	case device.HostDeafened:
 		tags += " [Deafened]"
+	}
+	if device.HostAudioPending && !muteChanging && !deafenChanging {
+		tags += " [Updating…]"
 	}
 	maxName := 22
 	if tags != "" {
@@ -90,6 +105,38 @@ func deviceRowLabel(device DeviceConnection) string {
 	}
 	stateLabel := strings.TrimSuffix(connectionStateLabel(device.State), " (last reported)")
 	return string(name) + " · " + stateLabel + " · " + device.Key[:min(8, len(device.Key))] + tags
+}
+
+// DeviceRowLabel formats a phone row's status and server-side audio tags for
+// desktop presentation.
+func DeviceRowLabel(device DeviceConnection) string {
+	return deviceRowLabel(device)
+}
+
+func deviceMuteButton(device DeviceConnection, found bool) (label string, active bool) {
+	if !found {
+		return "Mute", false
+	}
+	if device.HostAudioPending && (device.HostAudioMutePending || device.HostAudioDesired.Muted != device.HostMuted) {
+		return "Updating…", device.HostMuted
+	}
+	if device.HostMuted {
+		return "Unmute", true
+	}
+	return "Mute", false
+}
+
+func deviceDeafenButton(device DeviceConnection, found bool) (label string, active bool) {
+	if !found {
+		return "Deafen", false
+	}
+	if device.HostAudioPending && (device.HostAudioDeafenPending || device.HostAudioDesired.Deafened != device.HostDeafened) {
+		return "Updating…", device.HostDeafened
+	}
+	if device.HostDeafened {
+		return "Undeafen", true
+	}
+	return "Deafen", false
 }
 
 func connectionMetricsLabel(device DeviceConnection, now time.Time) string {

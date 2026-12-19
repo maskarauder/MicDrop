@@ -40,6 +40,18 @@ func (d *desktopStream) phones(manager *pairing.Manager) {
 	}
 	d.emit(desktop.Event{Kind: "phones", Phones: phones})
 }
+func (d *desktopStream) dispatchCommand(command desktop.Command, dispatcher *deviceCommandDispatcher, manager *pairing.Manager, control *session.Host, host string, port int, format func(string) string) {
+	if dispatcher != nil {
+		switch command.Action {
+		case "device_audio", "phone_settings":
+			dispatcher.Submit(command)
+			return
+		case "revoke":
+			dispatcher.Cancel(command.Value)
+		}
+	}
+	d.command(command, manager, control, host, port, format)
+}
 func (d *desktopStream) command(command desktop.Command, manager *pairing.Manager, control *session.Host, host string, port int, format func(string) string) {
 	var err error
 	switch command.Action {
@@ -58,15 +70,16 @@ func (d *desktopStream) command(command desktop.Command, manager *pairing.Manage
 	case "device_audio":
 		if command.Value == "" || command.Audio == nil {
 			err = errors.New("no device audio state was supplied")
-		} else {
-			err = control.SetHostAudioMute(command.Value, command.Audio.Muted, command.Audio.Deafened)
+			d.emit(desktop.Event{Kind: "device_audio", PhoneKey: command.Value, RequestID: command.RequestID, Message: err.Error()})
+			return
 		}
-		if err != nil {
-			actual := control.HostAudioMute(command.Value)
-			synced := desktop.DeviceAudioState{Muted: actual.Muted, Deafened: actual.Deafened}
-			d.emit(desktop.Event{Kind: "device_audio", PhoneKey: command.Value, Audio: &synced})
-			d.emit(desktop.Event{Kind: "message", Message: err.Error()})
+		res, applyErr := control.ApplyHostAudioMute(command.Value, command.Audio.Muted, command.Audio.Deafened)
+		synced := desktop.DeviceAudioState{Muted: res.Applied.Muted, Deafened: res.Applied.Deafened}
+		if applyErr != nil {
+			d.emit(desktop.Event{Kind: "device_audio", PhoneKey: command.Value, RequestID: command.RequestID, Audio: &synced, Message: applyErr.Error()})
+			return
 		}
+		d.emit(desktop.Event{Kind: "device_audio", PhoneKey: command.Value, RequestID: command.RequestID, Audio: &synced})
 		return
 	case "pair":
 		var invitation pairing.Invitation

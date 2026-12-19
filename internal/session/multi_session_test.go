@@ -372,3 +372,414 @@ func TestApplyInitialDesktopMuteFailsClosedWithoutDesktopPeer(t *testing.T) {
 		t.Fatalf("expected 500 when peer lacks DesktopPeer while deafened, got %d", w.Code)
 	}
 }
+
+type blockingDuplexPeer struct {
+	mu           sync.Mutex
+	desktopMuted bool
+	micMuted     bool
+	desktopCalls []bool
+	micCalls     []bool
+	failDesktop  bool
+	failMic      bool
+	statusCalls  atomic.Int32
+
+	offerEntered  chan struct{}
+	offerRelease  chan struct{}
+	offerOnce     sync.Once
+	statusEntered chan struct{}
+	statusRelease chan struct{}
+	statusOnce    sync.Once
+
+	closeOnce sync.Once
+	closedCh  chan struct{}
+}
+
+func newBlockingDuplexPeer() *blockingDuplexPeer {
+	return &blockingDuplexPeer{
+		micMuted: true,
+		closedCh: make(chan struct{}),
+	}
+}
+
+func (p *blockingDuplexPeer) Offer() (string, error) {
+	p.mu.Lock()
+	entered, release := p.offerEntered, p.offerRelease
+	p.mu.Unlock()
+	if entered != nil {
+		p.offerOnce.Do(func() { close(entered) })
+	}
+	if release != nil {
+		select {
+		case <-release:
+		case <-p.closedCh:
+			return "", errors.New("peer closed")
+		}
+	}
+	return "test offer", nil
+}
+
+func (p *blockingDuplexPeer) Answer(string) error { return nil }
+
+func (p *blockingDuplexPeer) Status() (rtc.Status, error) {
+	p.statusCalls.Add(1)
+	p.mu.Lock()
+	entered, release := p.statusEntered, p.statusRelease
+	p.mu.Unlock()
+	if entered != nil {
+		p.statusOnce.Do(func() { close(entered) })
+	}
+	if release != nil {
+		select {
+		case <-release:
+		case <-p.closedCh:
+			return rtc.Status{}, errors.New("peer closed")
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return rtc.Status{
+		State:           "connected",
+		Direction:       "duplex",
+		DesktopMuted:    p.desktopMuted,
+		MicrophoneMuted: p.micMuted,
+	}, nil
+}
+
+func (p *blockingDuplexPeer) Close() {
+	p.closeOnce.Do(func() { close(p.closedCh) })
+}
+
+func (p *blockingDuplexPeer) SetDesktopMuted(muted bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.desktopCalls = append(p.desktopCalls, muted)
+	if p.failDesktop {
+		return errors.New("desktop playback failed")
+	}
+	p.desktopMuted = muted
+	return nil
+}
+
+func (p *blockingDuplexPeer) SetMicrophoneMuted(muted bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.micCalls = append(p.micCalls, muted)
+	if p.failMic {
+		return errors.New("microphone bridge failed")
+	}
+	p.micMuted = muted
+	return nil
+}
+
+func (p *blockingDuplexPeer) state() (desktopMuted, micMuted bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.desktopMuted, p.micMuted
+}
+
+func TestApplyHostAudioMuteReportsTruthfulStateAndReverseFailure(t *testing.T) {
+	connectDuplex := func(t *testing.T) (*Host, *multiAuthority, *blockingDuplexPeer, string) {
+		t.Helper()
+		auth := &multiAuthority{allowed: map[string]bool{"p1": true}}
+		peer := newBlockingDuplexPeer()
+		h, err := NewPairedHost(auth, func(time.Time, OfferOptions) (Resources, error) {
+			return Resources{ID: 1, Peer: peer}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.EnableDuplex(func(time.Time, OfferOptions) (Resources, error) {
+			return Resources{ID: 1, Peer: peer}, nil
+		})
+		do := func(path, token, body string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest("POST", "https://192.168.1.2"+path, strings.NewReader(body))
+			r.Header.Set("X-Test-Client", "p1")
+			if token != "" {
+				r.Header.Set("Authorization", "Bearer "+token)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			return w
+		}
+		w := do("/offer", "", duplexOffer)
+		var reply struct{ Session string }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &reply) != nil {
+			t.Fatalf("offer: %d %s", w.Code, w.Body.String())
+		}
+		if a := do("/answer", reply.Session, `{"version":3,"sdp":"answer"}`); a.Code != 200 {
+			t.Fatalf("answer: %d %s", a.Code, a.Body.String())
+		}
+		if m := do("/microphone", reply.Session, `{"version":3,"muted":false}`); m.Code != 200 {
+			t.Fatalf("microphone unmute: %d %s", m.Code, m.Body.String())
+		}
+		return h, auth, peer, reply.Session
+	}
+
+	t.Run("desktop_failure_rolls_back_deafen_and_enforces_mute", func(t *testing.T) {
+		h, _, peer, _ := connectDuplex(t)
+		defer h.Close("test")
+		peer.mu.Lock()
+		peer.failDesktop = true
+		peer.mu.Unlock()
+
+		res, err := h.ApplyHostAudioMute("p1", true, true)
+		if err == nil {
+			t.Fatal("expected desktop playback error")
+		}
+		if !res.Active || !res.Applied.Muted || res.Applied.Deafened {
+			t.Fatalf("unexpected ApplyHostAudioMute result: %+v", res)
+		}
+		if got := h.HostAudioMute("p1"); !got.Muted || got.Deafened {
+			t.Fatalf("HostAudioMute did not roll back failed deafen: %+v", got)
+		}
+		desktopMuted, micMuted := peer.state()
+		if desktopMuted || !micMuted {
+			t.Fatalf("peer gates = (desktop=%v, mic=%v), want (false, true)", desktopMuted, micMuted)
+		}
+	})
+
+	t.Run("microphone_failure_rolls_back_mute_and_keeps_applied_deafen", func(t *testing.T) {
+		h, _, peer, _ := connectDuplex(t)
+		defer h.Close("test")
+		peer.mu.Lock()
+		peer.failMic = true
+		peer.mu.Unlock()
+
+		// Deafen only succeeds without touching the failing microphone bridge.
+		res, err := h.ApplyHostAudioMute("p1", false, true)
+		if err != nil {
+			t.Fatalf("deafen-only failed unexpectedly: %v", err)
+		}
+		if !res.Active || res.Applied.Muted || !res.Applied.Deafened {
+			t.Fatalf("unexpected deafen-only result: %+v", res)
+		}
+
+		// Now request Mute=true while microphone bridge fails: mute rolls back,
+		// applied deafen stays truthful, and session stops.
+		res, err = h.ApplyHostAudioMute("p1", true, true)
+		if err == nil {
+			t.Fatal("expected microphone bridge error")
+		}
+		if !res.Active || res.Applied.Muted || !res.Applied.Deafened {
+			t.Fatalf("unexpected mic-failure result: %+v", res)
+		}
+		if got := h.HostAudioMute("p1"); got.Muted || !got.Deafened {
+			t.Fatalf("HostAudioMute did not roll back failed mute: %+v", got)
+		}
+		desktopMuted, micMuted := peer.state()
+		if !desktopMuted || micMuted {
+			t.Fatalf("peer gates = (desktop=%v, mic=%v), want (true, false)", desktopMuted, micMuted)
+		}
+	})
+
+	t.Run("revoked_and_closed_rejected", func(t *testing.T) {
+		h, auth, _, _ := connectDuplex(t)
+		auth.mu.Lock()
+		auth.allowed["p1"] = false
+		auth.mu.Unlock()
+		if _, err := h.ApplyHostAudioMute("p1", true, false); err == nil {
+			t.Fatal("expected revoked phone error")
+		}
+		auth.mu.Lock()
+		auth.allowed["p1"] = true
+		auth.mu.Unlock()
+		h.Close("host_stopped")
+		if _, err := h.ApplyHostAudioMute("p1", true, false); err == nil {
+			t.Fatal("expected closed host error")
+		}
+	})
+}
+
+func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testing.T) {
+	doReq := func(h *Host, client, path, token, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "https://192.168.1.2"+path, strings.NewReader(body))
+		r.Header.Set("X-Test-Client", client)
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+
+	t.Run("blocked_in_offer", func(t *testing.T) {
+		auth := &multiAuthority{allowed: map[string]bool{"p1": true, "p2": true}}
+		offerEntered := make(chan struct{})
+		offerRelease := make(chan struct{})
+		peerA := newBlockingDuplexPeer()
+		peerA.offerEntered = offerEntered
+		peerA.offerRelease = offerRelease
+		peerB := newBlockingDuplexPeer()
+		var nextID atomic.Uint64
+		factory := func(_ time.Time, opts OfferOptions) (Resources, error) {
+			if opts.ClientKey == "p1" {
+				return Resources{ID: nextID.Add(1), Peer: peerA}, nil
+			}
+			return Resources{ID: nextID.Add(1), Peer: peerB}, nil
+		}
+		h, err := NewPairedHost(auth, factory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.EnableDuplex(factory)
+		defer h.Close("test")
+
+		// Connect p2 and unmute its mic.
+		w := doReq(h, "p2", "/offer", "", duplexOffer)
+		var replyB struct{ Session string }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &replyB) != nil {
+			t.Fatalf("p2 offer: %d %s", w.Code, w.Body.String())
+		}
+		if a := doReq(h, "p2", "/answer", replyB.Session, `{"version":3,"sdp":"answer"}`); a.Code != 200 {
+			t.Fatalf("p2 answer: %d", a.Code)
+		}
+		if m := doReq(h, "p2", "/microphone", replyB.Session, `{"version":3,"muted":false}`); m.Code != 200 {
+			t.Fatalf("p2 mic unmute: %d", m.Code)
+		}
+
+		// Hold p1 in Offer.
+		offerDone := make(chan int, 1)
+		go func() {
+			offerDone <- doReq(h, "p1", "/offer", "", duplexOffer).Code
+		}()
+		select {
+		case <-offerEntered:
+		case <-time.After(3 * time.Second):
+			t.Fatal("p1 did not enter Offer")
+		}
+
+		// Before p1 is released, p2 can be checked (twice), muted, deafened, and stopped.
+		checkedB := make(chan *PhoneStatus, 4)
+		for pass := 0; pass < 2; pass++ {
+			if err := h.StartChecks(true, func(entry SessionStatus, phone *PhoneStatus) {
+				if entry.Client == "p2" {
+					checkedB <- phone
+				}
+			}); err != nil {
+				t.Fatalf("StartChecks %d: %v", pass, err)
+			}
+			select {
+			case ps := <-checkedB:
+				if ps == nil || ps.Client != "p2" {
+					t.Fatalf("pass %d: expected p2 PhoneStatus, got %+v", pass, ps)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatalf("pass %d: p2 check blocked while p1 held in Offer", pass)
+			}
+		}
+
+		res, err := h.ApplyHostAudioMute("p2", true, true)
+		if err != nil || !res.Active || !res.Applied.Muted || !res.Applied.Deafened {
+			t.Fatalf("p2 ApplyHostAudioMute during p1 Offer hold: res=%+v err=%v", res, err)
+		}
+		if d, m := peerB.state(); !d || !m {
+			t.Fatalf("peerB gates = (%v, %v), want (true, true)", d, m)
+		}
+		if sw := doReq(h, "p2", "/stop", replyB.Session, `{}`); sw.Code != 200 {
+			t.Fatalf("p2 /stop during p1 Offer hold = %d", sw.Code)
+		}
+
+		close(offerRelease)
+		if code := <-offerDone; code != 200 {
+			t.Fatalf("p1 offer after release = %d", code)
+		}
+	})
+
+	t.Run("blocked_in_status", func(t *testing.T) {
+		auth := &multiAuthority{allowed: map[string]bool{"p1": true, "p2": true}}
+		peerA := newBlockingDuplexPeer()
+		peerB := newBlockingDuplexPeer()
+		var nextID atomic.Uint64
+		factory := func(_ time.Time, opts OfferOptions) (Resources, error) {
+			if opts.ClientKey == "p1" {
+				return Resources{ID: nextID.Add(1), Peer: peerA}, nil
+			}
+			return Resources{ID: nextID.Add(1), Peer: peerB}, nil
+		}
+		h, err := NewPairedHost(auth, factory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.EnableDuplex(factory)
+		defer h.Close("test")
+
+		connect := func(client string) string {
+			w := doReq(h, client, "/offer", "", duplexOffer)
+			var reply struct{ Session string }
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &reply) != nil {
+				t.Fatalf("%s offer: %d %s", client, w.Code, w.Body.String())
+			}
+			if a := doReq(h, client, "/answer", reply.Session, `{"version":3,"sdp":"answer"}`); a.Code != 200 {
+				t.Fatalf("%s answer: %d", client, a.Code)
+			}
+			if m := doReq(h, client, "/microphone", reply.Session, `{"version":3,"muted":false}`); m.Code != 200 {
+				t.Fatalf("%s mic unmute: %d", client, m.Code)
+			}
+			return reply.Session
+		}
+		_ = connect("p1")
+		tokB := connect("p2")
+
+		// Arm status hold on p1.
+		statusEntered := make(chan struct{})
+		statusRelease := make(chan struct{})
+		peerA.mu.Lock()
+		peerA.statusEntered = statusEntered
+		peerA.statusRelease = statusRelease
+		peerA.mu.Unlock()
+
+		checkedB := make(chan SessionStatus, 4)
+		if err := h.StartChecks(true, func(entry SessionStatus, phone *PhoneStatus) {
+			if entry.Client == "p2" && phone != nil {
+				checkedB <- entry
+			}
+		}); err != nil {
+			t.Fatalf("StartChecks 1: %v", err)
+		}
+		select {
+		case <-statusEntered:
+		case <-time.After(2 * time.Second):
+			t.Fatal("p1 did not enter Status")
+		}
+		select {
+		case <-checkedB:
+		case <-time.After(2 * time.Second):
+			t.Fatal("p2 StartChecks 1 blocked by p1 Status")
+		}
+
+		// Second StartChecks AND direct CheckAll must still check p2 immediately
+		// while p1 remains held in Status (and never spawn a second p1 Status call).
+		if err := h.StartChecks(true, func(entry SessionStatus, phone *PhoneStatus) {
+			if entry.Client == "p2" && phone != nil {
+				checkedB <- entry
+			}
+		}); err != nil {
+			t.Fatalf("StartChecks 2: %v", err)
+		}
+		select {
+		case <-checkedB:
+		case <-time.After(2 * time.Second):
+			t.Fatal("p2 StartChecks 2 blocked by p1 Status")
+		}
+		statuses, err := h.CheckAll()
+		if err != nil || len(statuses) != 1 || statuses[0].Client != "p2" {
+			t.Fatalf("CheckAll while p1 held in Status = %+v (err %v), want only p2", statuses, err)
+		}
+		if got := peerA.statusCalls.Load(); got != 1 {
+			t.Fatalf("p1 received %d concurrent Status calls, want 1", got)
+		}
+
+		// p2 can also be muted, deafened, and stopped while p1 is still held in Status.
+		if res, err := h.ApplyHostAudioMute("p2", true, true); err != nil || !res.Applied.Muted || !res.Applied.Deafened {
+			t.Fatalf("p2 mute/deafen during p1 Status hold: %+v %v", res, err)
+		}
+		if d, m := peerB.state(); !d || !m {
+			t.Fatalf("peerB gates = (%v, %v), want (true, true)", d, m)
+		}
+		if sw := doReq(h, "p2", "/stop", tokB, `{}`); sw.Code != 200 {
+			t.Fatalf("p2 /stop during p1 Status hold = %d", sw.Code)
+		}
+
+		close(statusRelease)
+	})
+}

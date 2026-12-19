@@ -85,6 +85,78 @@ func TestDeviceRowLabelShowsHostAudioTags(t *testing.T) {
 	}
 }
 
+func TestDeviceRowLabelAndButtonsShowPendingAudioStates(t *testing.T) {
+	key := strings.Repeat("a", 64)
+	row := DeviceConnection{
+		Key:                  key,
+		Name:                 "Beta",
+		State:                "connected",
+		HostAudioPending:     true,
+		HostAudioDesired:     DeviceAudioState{Muted: true},
+		HostAudioMutePending: true,
+	}
+	if got := deviceRowLabel(row); !strings.HasSuffix(got, " [Muting…]") || strings.Contains(got, "[Muted]") {
+		t.Fatalf("pending mute row = %q", got)
+	}
+	if label, active := deviceMuteButton(row, true); label != "Updating…" || active {
+		t.Fatalf("pending mute button = (%q, %v), want (Updating…, false)", label, active)
+	}
+	if label, active := deviceDeafenButton(row, true); label != "Deafen" || active {
+		t.Fatalf("non-pending deafen button = (%q, %v), want (Deafen, false)", label, active)
+	}
+
+	// Rapid Mute -> Unmute while still waiting for backend confirmation.
+	row.HostAudioDesired = DeviceAudioState{}
+	if got := deviceRowLabel(row); !strings.HasSuffix(got, " [Updating…]") || strings.Contains(got, "[Muted]") {
+		t.Fatalf("rapid toggle row = %q", got)
+	}
+	if label, active := deviceMuteButton(row, true); label != "Updating…" || active {
+		t.Fatalf("rapid toggle mute button = (%q, %v), want (Updating…, false)", label, active)
+	}
+
+	// Already muted; now deafening while keeping applied [Muted].
+	row = DeviceConnection{
+		Key:                    key,
+		Name:                   "Beta",
+		State:                  "connected",
+		HostMuted:              true,
+		HostAudioPending:       true,
+		HostAudioDesired:       DeviceAudioState{Muted: true, Deafened: true},
+		HostAudioDeafenPending: true,
+	}
+	if got := deviceRowLabel(row); !strings.HasSuffix(got, " [Muted] [Deafening…]") || strings.Contains(got, "[Deafened]") {
+		t.Fatalf("muted+deafening row = %q", got)
+	}
+	if label, active := deviceMuteButton(row, true); label != "Unmute" || !active {
+		t.Fatalf("applied mute button = (%q, %v), want (Unmute, true)", label, active)
+	}
+	if label, active := deviceDeafenButton(row, true); label != "Updating…" || active {
+		t.Fatalf("pending deafen button = (%q, %v), want (Updating…, false)", label, active)
+	}
+
+	// Unmuting and undeafening keep applied destructive state truthful until confirmed.
+	row = DeviceConnection{
+		Key:                    key,
+		Name:                   "Beta",
+		State:                  "connected",
+		HostMuted:              true,
+		HostDeafened:           true,
+		HostAudioPending:       true,
+		HostAudioDesired:       DeviceAudioState{},
+		HostAudioMutePending:   true,
+		HostAudioDeafenPending: true,
+	}
+	if got := deviceRowLabel(row); !strings.HasSuffix(got, " [Unmuting…] [Undeafening…]") {
+		t.Fatalf("unmuting+undeafening row = %q", got)
+	}
+	if label, active := deviceMuteButton(row, true); label != "Updating…" || !active {
+		t.Fatalf("unmuting button = (%q, %v), want (Updating…, true)", label, active)
+	}
+	if label, active := deviceDeafenButton(row, true); label != "Updating…" || !active {
+		t.Fatalf("undeafening button = (%q, %v), want (Updating…, true)", label, active)
+	}
+}
+
 func TestHostStatusToneReflectsLifecycleState(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

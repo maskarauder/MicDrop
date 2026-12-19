@@ -528,17 +528,15 @@ func (s *Server) applyInitialDesktopMute() error {
 	return errors.New("desktop audio mute unavailable")
 }
 
-func (s *Server) setHostAudioMute(gen uint64, muted, deafened bool) error {
+func (s *Server) applyHostAudioMute(gen uint64, muted, deafened bool) (applied HostAudioState, stopped bool, stale bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if gen != 0 && gen < s.hostAudioGen {
-		return nil
+		return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, s.stopped, true, nil
 	}
 	s.hostAudioGen = gen
 	if s.stopped {
-		s.hostMuted = muted
-		s.hostDeafened = deafened
-		return nil
+		return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, true, false, nil
 	}
 	// A desktop playback error is returned only after the microphone gate
 	// below, so that it cannot leave a muted phone's microphone open.
@@ -548,31 +546,39 @@ func (s *Server) setHostAudioMute(gen uint64, muted, deafened bool) error {
 			if desktopErr = dp.SetDesktopMuted(deafened); desktopErr == nil {
 				s.hostDeafened = deafened
 			}
+		} else if deafened {
+			desktopErr = errors.New("desktop audio mute unavailable")
 		} else {
-			s.hostDeafened = deafened
+			s.hostDeafened = false
 		}
 	} else {
 		s.hostDeafened = deafened
 	}
-	prevMuted := s.hostMuted
-	s.hostMuted = muted
-	if s.microphone && s.answered {
-		effective := s.phoneMuted || s.hostMuted
-		if effective != s.appliedMicMuted {
-			if mp, ok := s.peer.(rtc.MicrophonePeer); ok {
-				if err := mp.SetMicrophoneMuted(effective); err != nil {
+	if !(desktopErr != nil && !muted) {
+		prevMuted := s.hostMuted
+		s.hostMuted = muted
+		if s.microphone && s.answered {
+			effective := s.phoneMuted || s.hostMuted
+			if effective != s.appliedMicMuted {
+				if mp, ok := s.peer.(rtc.MicrophonePeer); ok {
+					if micErr := mp.SetMicrophoneMuted(effective); micErr != nil {
+						s.hostMuted = prevMuted
+						s.stop("microphone_bridge_failed")
+						return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, false, false, micErr
+					}
+					s.appliedMicMuted = effective
+				} else if effective {
 					s.hostMuted = prevMuted
 					s.stop("microphone_bridge_failed")
-					return err
+					return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, false, false, errors.New("microphone mute unavailable")
 				}
-				s.appliedMicMuted = effective
 			}
 		}
 	}
 	if desktopErr != nil {
 		s.stop("audio_session_lost")
 	}
-	return desktopErr
+	return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, false, false, desktopErr
 }
 func respond(w http.ResponseWriter, value any) {
 	// Large trickle/status replies exceed net/http's automatic length buffer.

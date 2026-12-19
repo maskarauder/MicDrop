@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/maskarauder/MicDrop/internal/diagnostics"
@@ -24,6 +25,16 @@ const MaxConcurrentSessions = 4
 type HostAudioState struct {
 	Muted    bool
 	Deafened bool
+}
+
+// HostAudioResult describes the authoritative state after a host audio update.
+// Active reports whether the update targeted a live session; Applied reflects
+// the state enforced on that session (or the saved offline preference when
+// Active is false). Stale is true if a newer generation already superseded it.
+type HostAudioResult struct {
+	Applied HostAudioState
+	Active  bool
+	Stale   bool
 }
 
 // SessionStatus pairs one active session's identity with its latest rtc.Status.
@@ -62,6 +73,7 @@ type managedSession struct {
 	resources Resources
 	warn      sync.Once
 	finish    sync.Once
+	checking  atomic.Bool
 	done      chan struct{}
 }
 
@@ -414,39 +426,76 @@ func (h *Host) finish(current *managedSession, reason string) {
 // (applied to future connections too) and immediately enforces it on any active
 // session belonging to client. It never overrides phone-side mic consent.
 func (h *Host) SetHostAudioMute(client string, muted, deafened bool) error {
+	_, err := h.ApplyHostAudioMute(client, muted, deafened)
+	return err
+}
+
+// ApplyHostAudioMute stores independent server-side mute/deafen state for
+// client, enforces it on any active session belonging to client, and returns
+// the authoritative applied state (never merely the optimistically saved
+// preference when an active session fails to apply one or both flags).
+func (h *Host) ApplyHostAudioMute(client string, muted, deafened bool) (HostAudioResult, error) {
 	if client == "" {
-		return nil
+		return HostAudioResult{}, nil
+	}
+	if h.authority != nil && !h.authority.Allowed(client) {
+		return HostAudioResult{}, errors.New("that phone is no longer approved")
 	}
 	h.mu.Lock()
+	if h.closed != "" {
+		h.mu.Unlock()
+		return HostAudioResult{}, errors.New("host is stopped")
+	}
+	if h.authority != nil && !h.authority.Allowed(client) {
+		h.mu.Unlock()
+		return HostAudioResult{}, errors.New("that phone is no longer approved")
+	}
 	if h.hostAudio == nil {
 		h.hostAudio = make(map[string]HostAudioState)
 	}
 	if h.hostAudioGen == nil {
 		h.hostAudioGen = make(map[string]uint64)
 	}
+	desired := HostAudioState{Muted: muted, Deafened: deafened}
 	if !muted && !deafened {
 		delete(h.hostAudio, client)
 	} else {
-		h.hostAudio[client] = HostAudioState{Muted: muted, Deafened: deafened}
+		h.hostAudio[client] = desired
 	}
 	h.hostAudioGen[client]++
 	gen := h.hostAudioGen[client]
 	current := h.active[client]
 	var s *Server
-	if current != nil && h.closed == "" {
+	if current != nil {
 		s = current.server
 	}
 	h.mu.Unlock()
 	if s == nil {
-		return nil
+		return HostAudioResult{Applied: desired, Active: false}, nil
 	}
-	if err := s.setHostAudioMute(gen, muted, deafened); err != nil {
+	applied, stopped, stale, err := s.applyHostAudioMute(gen, muted, deafened)
+	if stale {
+		return HostAudioResult{Applied: applied, Active: !stopped, Stale: true}, nil
+	}
+	if stopped {
+		return HostAudioResult{Applied: desired, Active: false}, nil
+	}
+	if err != nil {
+		h.mu.Lock()
+		if h.hostAudioGen[client] == gen && (h.authority == nil || h.authority.Allowed(client)) {
+			if !applied.Muted && !applied.Deafened {
+				delete(h.hostAudio, client)
+			} else {
+				h.hostAudio[client] = applied
+			}
+		}
+		h.mu.Unlock()
 		if reason := s.EndReason(); reason != "" {
 			h.finish(current, reason)
 		}
-		return err
+		return HostAudioResult{Applied: applied, Active: true}, err
 	}
-	return nil
+	return HostAudioResult{Applied: applied, Active: true}, nil
 }
 
 // HostAudioMute returns the stored server-side mute/deafen state for client.
@@ -489,8 +538,78 @@ func (h *Host) Check() (*rtc.Status, error) {
 	return &status, nil
 }
 
-// CheckAll runs on the host watchdog across every active session. Failure
-// releases only the failing session; only credential expiry ends the listener.
+func (h *Host) checkOne(cur *managedSession, includePhone bool) (*SessionStatus, *PhoneStatus) {
+	if h.authority != nil && !h.authority.Allowed(cur.client) {
+		h.finish(cur, "device_revoked")
+		return nil, nil
+	}
+	status, err := cur.server.Check()
+	if status != nil {
+		cur.resources.Log.Host(*status)
+	}
+	if err == nil && cur.resources.LogWarning != nil {
+		if state := cur.resources.Log.State(); state == "full" || state == "unavailable" {
+			cur.warn.Do(cur.resources.LogWarning)
+		}
+	}
+	if err != nil {
+		h.finish(cur, cur.server.EndReason())
+	}
+	if status == nil {
+		return nil, nil
+	}
+	entry := &SessionStatus{Client: cur.client, Session: cur.resources.ID, Status: *status}
+	var phone *PhoneStatus
+	if includePhone {
+		phone = h.phoneStatusFor(cur)
+	}
+	return entry, phone
+}
+
+// StartChecks launches at most one concurrent watchdog check per ready session
+// and delivers each session's status (and optional phone status) to onResult as
+// soon as that session responds. A slow session blocked in Offer or Status does
+// not delay checks or status delivery for other phones, and Close waits for all
+// spawned checks to exit.
+func (h *Host) StartChecks(includePhone bool, onResult func(SessionStatus, *PhoneStatus)) error {
+	if !h.now().Before(h.expires) {
+		h.Close("connection_link_expired")
+		return errors.New("connection link expired; restart the host for a new link")
+	}
+	h.mu.Lock()
+	if h.closed != "" {
+		h.mu.Unlock()
+		return nil
+	}
+	sessions := h.snapshotReadyLocked()
+	var toCheck []*managedSession
+	for _, current := range sessions {
+		if current.checking.CompareAndSwap(false, true) {
+			toCheck = append(toCheck, current)
+		}
+	}
+	if len(toCheck) == 0 {
+		h.mu.Unlock()
+		return nil
+	}
+	h.checks.Add(len(toCheck))
+	h.mu.Unlock()
+	for _, current := range toCheck {
+		go func(cur *managedSession) {
+			defer h.checks.Done()
+			defer cur.checking.Store(false)
+			entry, phone := h.checkOne(cur, includePhone)
+			if entry != nil && onResult != nil {
+				onResult(*entry, phone)
+			}
+		}(current)
+	}
+	return nil
+}
+
+// CheckAll runs on the host watchdog across every ready session not already
+// being checked. Failure releases only the failing session; only credential
+// expiry ends the listener.
 func (h *Host) CheckAll() ([]SessionStatus, error) {
 	if !h.now().Before(h.expires) {
 		h.Close("connection_link_expired")
@@ -502,39 +621,28 @@ func (h *Host) CheckAll() ([]SessionStatus, error) {
 		return nil, nil
 	}
 	sessions := h.snapshotReadyLocked()
-	if len(sessions) == 0 {
+	var toCheck []*managedSession
+	for _, current := range sessions {
+		if current.checking.CompareAndSwap(false, true) {
+			toCheck = append(toCheck, current)
+		}
+	}
+	if len(toCheck) == 0 {
 		h.mu.Unlock()
 		return nil, nil
 	}
 	h.checks.Add(1)
 	h.mu.Unlock()
 	defer h.checks.Done()
-	slots := make([]*SessionStatus, len(sessions))
+	slots := make([]*SessionStatus, len(toCheck))
 	var wg sync.WaitGroup
-	for i, current := range sessions {
+	for i, current := range toCheck {
 		wg.Add(1)
 		go func(idx int, cur *managedSession) {
 			defer wg.Done()
-			if h.authority != nil && !h.authority.Allowed(cur.client) {
-				h.finish(cur, "device_revoked")
-				return
-			}
-			status, err := cur.server.Check()
-			if status != nil {
-				cur.resources.Log.Host(*status)
-			}
-			if err == nil && cur.resources.LogWarning != nil {
-				if state := cur.resources.Log.State(); state == "full" || state == "unavailable" {
-					cur.warn.Do(cur.resources.LogWarning)
-				}
-			}
-			if err != nil {
-				h.finish(cur, cur.server.EndReason())
-			}
-			if status != nil {
-				entry := SessionStatus{Client: cur.client, Session: cur.resources.ID, Status: *status}
-				slots[idx] = &entry
-			}
+			defer cur.checking.Store(false)
+			entry, _ := h.checkOne(cur, false)
+			slots[idx] = entry
 		}(i, current)
 	}
 	wg.Wait()

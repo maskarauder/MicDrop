@@ -1,0 +1,838 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/maskarauder/MicDrop/internal/desktop"
+	"github.com/maskarauder/MicDrop/internal/pairing"
+	"github.com/maskarauder/MicDrop/internal/rtc"
+	"github.com/maskarauder/MicDrop/internal/session"
+)
+
+const testDuplexOfferBody = `{"version":3,"microphone_return_version":1,"duplex_version":1}`
+
+type dispatcherTestPeer struct {
+	mu           sync.Mutex
+	desktopMuted bool
+	micMuted     bool
+	desktopCalls []bool
+	micCalls     []bool
+	failDesktop  bool
+	failMic      bool
+	statusCalls  atomic.Int32
+
+	offerEntered  chan struct{}
+	offerRelease  chan struct{}
+	offerOnce     sync.Once
+	statusEntered chan struct{}
+	statusRelease chan struct{}
+	statusOnce    sync.Once
+	micEntered    chan struct{}
+	micRelease    chan struct{}
+	micOnce       sync.Once
+}
+
+func newDispatcherTestPeer() *dispatcherTestPeer {
+	return &dispatcherTestPeer{micMuted: true}
+}
+
+func (p *dispatcherTestPeer) Offer() (string, error) {
+	p.mu.Lock()
+	entered, release := p.offerEntered, p.offerRelease
+	p.mu.Unlock()
+	if entered != nil {
+		p.offerOnce.Do(func() { close(entered) })
+	}
+	if release != nil {
+		<-release
+	}
+	return "test offer", nil
+}
+
+func (p *dispatcherTestPeer) Answer(string) error { return nil }
+
+func (p *dispatcherTestPeer) Status() (rtc.Status, error) {
+	p.statusCalls.Add(1)
+	p.mu.Lock()
+	entered, release := p.statusEntered, p.statusRelease
+	p.mu.Unlock()
+	if entered != nil {
+		p.statusOnce.Do(func() { close(entered) })
+	}
+	if release != nil {
+		<-release
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return rtc.Status{
+		State:           "connected",
+		Direction:       "duplex",
+		DesktopMuted:    p.desktopMuted,
+		MicrophoneMuted: p.micMuted,
+	}, nil
+}
+
+func (p *dispatcherTestPeer) Close() {}
+
+func (p *dispatcherTestPeer) SetDesktopMuted(muted bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.desktopCalls = append(p.desktopCalls, muted)
+	if p.failDesktop {
+		return errors.New("desktop playback failed")
+	}
+	p.desktopMuted = muted
+	return nil
+}
+
+func (p *dispatcherTestPeer) SetMicrophoneMuted(muted bool) error {
+	p.mu.Lock()
+	entered, release := p.micEntered, p.micRelease
+	p.mu.Unlock()
+	if entered != nil {
+		p.micOnce.Do(func() { close(entered) })
+	}
+	if release != nil {
+		<-release
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.micCalls = append(p.micCalls, muted)
+	if p.failMic {
+		return errors.New("microphone bridge failed")
+	}
+	p.micMuted = muted
+	return nil
+}
+
+func (p *dispatcherTestPeer) state() (desktopMuted, micMuted bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.desktopMuted, p.micMuted
+}
+
+type dispatcherHarness struct {
+	t          *testing.T
+	keyA       string
+	keyB       string
+	manager    *pairing.Manager
+	host       *session.Host
+	controller *desktop.Controller
+	ui         *desktopStream
+	dispatcher *deviceCommandDispatcher
+
+	mu    sync.Mutex
+	peers map[string][]*dispatcherTestPeer
+	next  map[string]*dispatcherTestPeer
+}
+
+func newDispatcherHarness(t *testing.T, peerA, peerB *dispatcherTestPeer) *dispatcherHarness {
+	t.Helper()
+	keyA := strings.Repeat("a", 64)
+	keyB := strings.Repeat("b", 64)
+	store := &resetTestStore{data: resetTestState(strings.Repeat("1", 64), keyA, keyB)}
+	manager := resetTestManager(t, store)
+
+	h := &dispatcherHarness{
+		t:       t,
+		keyA:    keyA,
+		keyB:    keyB,
+		manager: manager,
+		peers:   make(map[string][]*dispatcherTestPeer),
+		next:    map[string]*dispatcherTestPeer{keyA: peerA, keyB: peerB},
+	}
+
+	var nextID atomic.Uint64
+	factory := func(_ time.Time, offer session.OfferOptions) (session.Resources, error) {
+		id := nextID.Add(1)
+		h.ui.emit(desktopSessionBegin(id, offer))
+		h.mu.Lock()
+		peer := h.next[offer.ClientKey]
+		if peer == nil {
+			peer = newDispatcherTestPeer()
+		}
+		h.next[offer.ClientKey] = nil
+		h.peers[offer.ClientKey] = append(h.peers[offer.ClientKey], peer)
+		h.mu.Unlock()
+		return session.Resources{
+			ID:   id,
+			Peer: peer,
+			End: func(reason string, _ error, _ *rtc.Status) {
+				for _, ev := range desktopSessionEnd(id, reason, nil) {
+					h.ui.emit(ev)
+				}
+			},
+		}, nil
+	}
+
+	control, err := session.NewPairedHost(resetTestAuthority{manager}, factory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	control.EnableDuplex(factory)
+	h.host = control
+
+	ready := make(chan struct{})
+	controller := desktop.NewController(desktop.Backend{
+		Run: func(ctx context.Context, _ desktop.Settings, commands <-chan desktop.Command, emit func(desktop.Event)) error {
+			ui := &desktopStream{Commands: commands, Emit: emit}
+			h.ui = ui
+			dispatcher := newDeviceCommandDispatcher(func(cmd desktop.Command) {
+				if ctx.Err() == nil {
+					ui.command(cmd, manager, control, "192.168.1.2", 9844, nil)
+				}
+			})
+			h.dispatcher = dispatcher
+			defer func() {
+				dispatcher.StopAccepting()
+				control.Close("host_stopped")
+				dispatcher.Wait()
+			}()
+			emit(desktop.Event{Kind: "ready", Message: "ready"})
+			ui.phones(manager)
+			close(ready)
+			for {
+				select {
+				case cmd, ok := <-commands:
+					if !ok {
+						return nil
+					}
+					ui.dispatchCommand(cmd, dispatcher, manager, control, "192.168.1.2", 9844, nil)
+				case <-ctx.Done():
+					return nil
+				}
+			}
+		},
+	})
+	h.controller = controller
+	if err := controller.Start(desktop.Defaults()); err != nil {
+		t.Fatal(err)
+	}
+	<-ready
+	return h
+}
+
+func (h *dispatcherHarness) stop() {
+	<-h.controller.Stop()
+}
+
+func (h *dispatcherHarness) do(client, path, token, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, "https://192.168.1.2"+path, strings.NewReader(body))
+	r.Header.Set("X-Test-Key", client)
+	if token != "" {
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
+	w := httptest.NewRecorder()
+	h.host.ServeHTTP(w, r)
+	return w
+}
+
+func (h *dispatcherHarness) connectDuplex(client string) string {
+	h.t.Helper()
+	w := h.do(client, "/offer", "", testDuplexOfferBody)
+	var reply struct{ Session string }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &reply) != nil {
+		h.t.Fatalf("%s offer = %d %s", client, w.Code, w.Body.String())
+	}
+	if a := h.do(client, "/answer", reply.Session, `{"version":3,"sdp":"answer"}`); a.Code != 200 {
+		h.t.Fatalf("%s answer = %d %s", client, a.Code, a.Body.String())
+	}
+	if m := h.do(client, "/microphone", reply.Session, `{"version":3,"muted":false}`); m.Code != 200 {
+		h.t.Fatalf("%s mic unmute = %d %s", client, m.Code, m.Body.String())
+	}
+	return reply.Session
+}
+
+func (h *dispatcherHarness) triggerCheck(onClient func(string)) {
+	h.t.Helper()
+	if err := h.host.StartChecks(true, func(entry session.SessionStatus, phone *session.PhoneStatus) {
+		status := entry.Status
+		h.ui.emit(desktop.Event{Kind: "session_status", Session: entry.Session, PhoneKey: entry.Client, State: status.State})
+		if phone != nil {
+			row := desktopPhoneState(phone, &status)
+			h.ui.emit(desktop.Event{Kind: "phone_state", Session: entry.Session, PhoneKey: entry.Client, Connection: &row})
+		}
+		if onClient != nil {
+			onClient(entry.Client)
+		}
+	}); err != nil {
+		h.t.Fatalf("StartChecks: %v", err)
+	}
+}
+
+func (h *dispatcherHarness) row(key string) (desktop.DeviceConnection, bool) {
+	for _, row := range h.controller.Snapshot().Connections {
+		if row.Key == key {
+			return row, true
+		}
+	}
+	return desktop.DeviceConnection{}, false
+}
+
+func (h *dispatcherHarness) waitRow(key string, check func(desktop.DeviceConnection) bool) desktop.DeviceConnection {
+	h.t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		row, ok := h.row(key)
+		if ok && check(row) {
+			return row
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("timed out waiting for row %s (last=%+v ok=%v)", key[:8], row, ok)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestDispatcherIsolatesSlowPhoneInOffer(t *testing.T) {
+	offerEntered := make(chan struct{})
+	offerRelease := make(chan struct{})
+	peerA := newDispatcherTestPeer()
+	peerA.offerEntered = offerEntered
+	peerA.offerRelease = offerRelease
+	peerB := newDispatcherTestPeer()
+
+	h := newDispatcherHarness(t, peerA, peerB)
+	released := false
+	defer func() {
+		if !released {
+			close(offerRelease)
+		}
+		h.stop()
+	}()
+
+	tokB := h.connectDuplex(h.keyB)
+	h.triggerCheck(nil)
+	h.waitRow(h.keyB, func(r desktop.DeviceConnection) bool { return r.State == "connected" })
+
+	// Hold phone A inside Offer.
+	offerDone := make(chan int, 1)
+	go func() {
+		offerDone <- h.do(h.keyA, "/offer", "", testDuplexOfferBody).Code
+	}()
+	select {
+	case <-offerEntered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("phone A did not enter Offer")
+	}
+	h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool { return r.Session != 0 })
+
+	// Submit A first, then B through the real dispatcher.
+	if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyA, Audio: &desktop.DeviceAudioState{Deafened: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyB, Audio: &desktop.DeviceAudioState{Muted: true, Deafened: true}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Phone B must complete mute, deafen, check, and stop BEFORE A is released.
+	rowB := h.waitRow(h.keyB, func(r desktop.DeviceConnection) bool {
+		return !r.HostAudioPending && r.HostMuted && r.HostDeafened
+	})
+	if label := desktop.DeviceRowLabel(rowB); !strings.HasSuffix(label, " [Muted] [Deafened]") {
+		t.Fatalf("phone B label = %q", label)
+	}
+	if d, m := peerB.state(); !d || !m {
+		t.Fatalf("peerB gates = (desktop=%v, mic=%v), want (true, true)", d, m)
+	}
+
+	// Phone A must still be pending (never optimistically [Deafened]).
+	rowA, _ := h.row(h.keyA)
+	if rowA.HostDeafened || !rowA.HostAudioPending {
+		t.Fatalf("phone A should still be pending during Offer hold: %+v", rowA)
+	}
+	if label := desktop.DeviceRowLabel(rowA); !strings.Contains(label, "[Deafening…]") || strings.Contains(label, "[Deafened]") {
+		t.Fatalf("phone A pending label = %q", label)
+	}
+
+	checkedB := make(chan struct{}, 2)
+	h.triggerCheck(func(client string) {
+		if client == h.keyB {
+			checkedB <- struct{}{}
+		}
+	})
+	select {
+	case <-checkedB:
+	case <-time.After(2 * time.Second):
+		t.Fatal("phone B check did not finish before phone A was released")
+	}
+
+	if sw := h.do(h.keyB, "/stop", tokB, `{}`); sw.Code != 200 {
+		t.Fatalf("phone B /stop = %d", sw.Code)
+	}
+	h.waitRow(h.keyB, func(r desktop.DeviceConnection) bool { return r.Session == 0 && r.State == "disconnected" })
+
+	// Release phone A and verify its queued deafen completes on both peer and label.
+	released = true
+	close(offerRelease)
+	if code := <-offerDone; code != 200 {
+		t.Fatalf("phone A /offer = %d", code)
+	}
+	rowA = h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool {
+		return !r.HostAudioPending && r.HostDeafened
+	})
+	if label := desktop.DeviceRowLabel(rowA); !strings.HasSuffix(label, " [Deafened]") {
+		t.Fatalf("phone A final label = %q", label)
+	}
+	if d, _ := peerA.state(); !d {
+		t.Fatal("peerA was not deafened after Offer release")
+	}
+}
+
+func TestDispatcherIsolatesSlowPhoneInStatus(t *testing.T) {
+	peerA := newDispatcherTestPeer()
+	peerB := newDispatcherTestPeer()
+	h := newDispatcherHarness(t, peerA, peerB)
+
+	statusEntered := make(chan struct{})
+	statusRelease := make(chan struct{})
+	released := false
+	defer func() {
+		if !released {
+			close(statusRelease)
+		}
+		h.stop()
+	}()
+
+	_ = h.connectDuplex(h.keyA)
+	tokB := h.connectDuplex(h.keyB)
+	h.triggerCheck(nil)
+	h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool { return r.State == "connected" })
+	h.waitRow(h.keyB, func(r desktop.DeviceConnection) bool { return r.State == "connected" })
+
+	// Arm a Status hold on phone A and start a watchdog pass.
+	peerA.mu.Lock()
+	peerA.statusEntered = statusEntered
+	peerA.statusRelease = statusRelease
+	peerA.mu.Unlock()
+
+	checkedB := make(chan struct{}, 4)
+	h.triggerCheck(func(client string) {
+		if client == h.keyB {
+			checkedB <- struct{}{}
+		}
+	})
+	select {
+	case <-statusEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("phone A did not enter Status")
+	}
+	select {
+	case <-checkedB:
+	case <-time.After(2 * time.Second):
+		t.Fatal("phone B first check blocked by phone A Status")
+	}
+
+	// Enqueue Mute on A (blocked behind A's Status lock) and Mute+Deafen on B.
+	if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyA, Audio: &desktop.DeviceAudioState{Muted: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyB, Audio: &desktop.DeviceAudioState{Muted: true, Deafened: true}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Phone B must complete Mute+Deafen, another check, and Stop BEFORE A is released.
+	rowB := h.waitRow(h.keyB, func(r desktop.DeviceConnection) bool {
+		return !r.HostAudioPending && r.HostMuted && r.HostDeafened
+	})
+	if label := desktop.DeviceRowLabel(rowB); !strings.HasSuffix(label, " [Muted] [Deafened]") {
+		t.Fatalf("phone B label = %q", label)
+	}
+	if d, m := peerB.state(); !d || !m {
+		t.Fatalf("peerB gates = (desktop=%v, mic=%v), want (true, true)", d, m)
+	}
+	rowA, _ := h.row(h.keyA)
+	if rowA.HostMuted || !rowA.HostAudioPending {
+		t.Fatalf("phone A should still be pending while held in Status: %+v", rowA)
+	}
+	if label := desktop.DeviceRowLabel(rowA); !strings.Contains(label, "[Muting…]") || strings.Contains(label, "[Muted]") {
+		t.Fatalf("phone A pending label = %q", label)
+	}
+
+	h.triggerCheck(func(client string) {
+		if client == h.keyB {
+			checkedB <- struct{}{}
+		}
+	})
+	select {
+	case <-checkedB:
+	case <-time.After(2 * time.Second):
+		t.Fatal("phone B second check blocked by phone A Status")
+	}
+
+	if sw := h.do(h.keyB, "/stop", tokB, `{}`); sw.Code != 200 {
+		t.Fatalf("phone B /stop = %d", sw.Code)
+	}
+	h.waitRow(h.keyB, func(r desktop.DeviceConnection) bool { return r.Session == 0 && r.State == "disconnected" })
+
+	// Release phone A and confirm its pending mute completes on both peer and label.
+	released = true
+	close(statusRelease)
+	rowA = h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool {
+		return !r.HostAudioPending && r.HostMuted
+	})
+	if label := desktop.DeviceRowLabel(rowA); !strings.HasSuffix(label, " [Muted]") {
+		t.Fatalf("phone A final label = %q", label)
+	}
+	if _, m := peerA.state(); !m {
+		t.Fatal("peerA microphone was not muted after Status release")
+	}
+}
+
+func TestDispatcherRapidToggleCoalescingAndPhoneConsent(t *testing.T) {
+	peerA := newDispatcherTestPeer()
+	peerB := newDispatcherTestPeer()
+	h := newDispatcherHarness(t, peerA, peerB)
+	defer h.stop()
+
+	tokA := h.connectDuplex(h.keyA)
+	_ = h.connectDuplex(h.keyB)
+	h.triggerCheck(nil)
+	h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool { return r.State == "connected" })
+	h.waitRow(h.keyB, func(r desktop.DeviceConnection) bool { return r.State == "connected" })
+
+	// Hold the first microphone mute in flight while sending rapid Mute->Unmute->Mute->Unmute.
+	micEntered := make(chan struct{})
+	micRelease := make(chan struct{})
+	peerA.mu.Lock()
+	peerA.micEntered = micEntered
+	peerA.micRelease = micRelease
+	peerA.mu.Unlock()
+
+	if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyA, Audio: &desktop.DeviceAudioState{Muted: true}}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-micEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first mute did not reach peerA")
+	}
+
+	for _, muted := range []bool{false, true, false} {
+		if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyA, Audio: &desktop.DeviceAudioState{Muted: muted}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rowA, _ := h.row(h.keyA)
+	if !rowA.HostAudioPending || rowA.HostMuted {
+		t.Fatalf("expected pending unconfirmed state during rapid toggles: %+v", rowA)
+	}
+	if label := desktop.DeviceRowLabel(rowA); !strings.Contains(label, "[Updating…]") || strings.Contains(label, "[Muted]") {
+		t.Fatalf("rapid toggle pending label = %q", label)
+	}
+
+	close(micRelease)
+	rowA = h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool { return !r.HostAudioPending })
+	if rowA.HostMuted || rowA.HostDeafened {
+		t.Fatalf("phone A did not settle on latest rapid toggle (unmuted): %+v", rowA)
+	}
+	if label := desktop.DeviceRowLabel(rowA); strings.Contains(label, "[Muted]") || strings.Contains(label, "[Updating…]") {
+		t.Fatalf("unexpected settled label for phone A: %q", label)
+	}
+	if d, m := peerA.state(); d || m {
+		t.Fatalf("peerA gates = (%v, %v), want (false, false)", d, m)
+	}
+
+	// Phone B remained completely unchanged in both peer gates and desktop label.
+	rowB, _ := h.row(h.keyB)
+	if rowB.HostMuted || rowB.HostDeafened || rowB.HostAudioPending {
+		t.Fatalf("unchanged phone B was affected: %+v", rowB)
+	}
+	if label := desktop.DeviceRowLabel(rowB); strings.Contains(label, "[") {
+		t.Fatalf("unchanged phone B label got unexpected tag: %q", label)
+	}
+	if d, m := peerB.state(); d || m {
+		t.Fatalf("unchanged peerB gates = (%v, %v), want (false, false)", d, m)
+	}
+
+	// Phone-side microphone consent stays authoritative across host mute/unmute.
+	if mw := h.do(h.keyA, "/microphone", tokA, `{"version":3,"muted":true}`); mw.Code != 200 {
+		t.Fatalf("phone A self-mute = %d", mw.Code)
+	}
+	if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyA, Audio: &desktop.DeviceAudioState{Muted: true}}); err != nil {
+		t.Fatal(err)
+	}
+	h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool { return !r.HostAudioPending && r.HostMuted })
+	if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyA, Audio: &desktop.DeviceAudioState{Muted: false}}); err != nil {
+		t.Fatal(err)
+	}
+	rowA = h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool { return !r.HostAudioPending && !r.HostMuted })
+	if strings.Contains(desktop.DeviceRowLabel(rowA), "[Muted]") {
+		t.Fatalf("host unmute label still showed [Muted]: %q", desktop.DeviceRowLabel(rowA))
+	}
+	if _, m := peerA.state(); !m {
+		t.Fatal("host unmute bypassed phone-side microphone consent")
+	}
+}
+
+func TestDispatcherPeerFailureReconnectRevokeAndShutdown(t *testing.T) {
+	t.Run("peer_failure_and_unchanged_second_phone", func(t *testing.T) {
+		peerA := newDispatcherTestPeer()
+		peerB := newDispatcherTestPeer()
+		h := newDispatcherHarness(t, peerA, peerB)
+		defer h.stop()
+
+		_ = h.connectDuplex(h.keyA)
+		_ = h.connectDuplex(h.keyB)
+		h.triggerCheck(nil)
+		h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool { return r.State == "connected" })
+		h.waitRow(h.keyB, func(r desktop.DeviceConnection) bool { return r.State == "connected" })
+
+		peerA.mu.Lock()
+		peerA.failDesktop = true
+		peerA.mu.Unlock()
+
+		if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyA, Audio: &desktop.DeviceAudioState{Muted: true, Deafened: true}}); err != nil {
+			t.Fatal(err)
+		}
+		rowA := h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool { return !r.HostAudioPending && r.HostMuted })
+		if rowA.HostDeafened {
+			t.Fatalf("failed deafen stayed true on rowA: %+v", rowA)
+		}
+		if label := desktop.DeviceRowLabel(rowA); !strings.Contains(label, "[Muted]") || strings.Contains(label, "[Deafened]") {
+			t.Fatalf("rowA failure label = %q", label)
+		}
+		if d, m := peerA.state(); d || !m {
+			t.Fatalf("peerA gates = (%v, %v), want (false, true)", d, m)
+		}
+		// Wait for the failed session to finish cleanup and verify phone B stays healthy.
+		h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool { return r.Session == 0 })
+		rowB, _ := h.row(h.keyB)
+		if rowB.State != "connected" || rowB.HostMuted || rowB.HostDeafened || rowB.HostAudioPending {
+			t.Fatalf("phone B was disturbed by phone A failure: %+v", rowB)
+		}
+		if d, m := peerB.state(); d || m {
+			t.Fatalf("peerB gates = (%v, %v), want (false, false)", d, m)
+		}
+	})
+
+	t.Run("stop_and_reconnect_with_outstanding_command", func(t *testing.T) {
+		offerEntered := make(chan struct{})
+		offerRelease := make(chan struct{})
+		peerA1 := newDispatcherTestPeer()
+		peerA1.offerEntered = offerEntered
+		peerA1.offerRelease = offerRelease
+		peerB := newDispatcherTestPeer()
+		h := newDispatcherHarness(t, peerA1, peerB)
+		released := false
+		defer func() {
+			if !released {
+				close(offerRelease)
+			}
+			h.stop()
+		}()
+
+		offerResp := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			offerResp <- h.do(h.keyA, "/offer", "", testDuplexOfferBody)
+		}()
+		select {
+		case <-offerEntered:
+		case <-time.After(2 * time.Second):
+			t.Fatal("phone A did not enter Offer")
+		}
+		h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool { return r.Session != 0 })
+
+		// Queue Mute while A is in Offer, then release, Stop, and reconnect A.
+		if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyA, Audio: &desktop.DeviceAudioState{Muted: true}}); err != nil {
+			t.Fatal(err)
+		}
+		released = true
+		close(offerRelease)
+		w := <-offerResp
+		var reply struct{ Session string }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &reply) != nil {
+			t.Fatalf("phone A offer = %d %s", w.Code, w.Body.String())
+		}
+		if sw := h.do(h.keyA, "/stop", reply.Session, `{}`); sw.Code != 200 {
+			t.Fatalf("phone A /stop = %d", sw.Code)
+		}
+		h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool { return r.Session == 0 && !r.HostAudioPending })
+
+		peerA2 := newDispatcherTestPeer()
+		h.mu.Lock()
+		h.next[h.keyA] = peerA2
+		h.mu.Unlock()
+		_ = h.connectDuplex(h.keyA)
+		h.triggerCheck(nil)
+		rowA := h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool {
+			return r.State == "connected" && !r.HostAudioPending && r.HostMuted
+		})
+		if label := desktop.DeviceRowLabel(rowA); !strings.HasSuffix(label, " [Muted]") {
+			t.Fatalf("reconnected phone A label = %q", label)
+		}
+		if _, m := peerA2.state(); !m {
+			t.Fatal("reconnected peerA2 did not inherit host mute")
+		}
+	})
+
+	t.Run("revoke_with_outstanding_work_and_bounded_shutdown", func(t *testing.T) {
+		offerEntered := make(chan struct{})
+		offerRelease := make(chan struct{})
+		peerA := newDispatcherTestPeer()
+		peerA.offerEntered = offerEntered
+		peerA.offerRelease = offerRelease
+		peerB := newDispatcherTestPeer()
+		h := newDispatcherHarness(t, peerA, peerB)
+		released := false
+		defer func() {
+			if !released {
+				close(offerRelease)
+			}
+			h.stop()
+		}()
+
+		_ = h.connectDuplex(h.keyB)
+		h.triggerCheck(nil)
+		h.waitRow(h.keyB, func(r desktop.DeviceConnection) bool { return r.State == "connected" })
+
+		offerDone := make(chan int, 1)
+		go func() {
+			offerDone <- h.do(h.keyA, "/offer", "", testDuplexOfferBody).Code
+		}()
+		select {
+		case <-offerEntered:
+		case <-time.After(2 * time.Second):
+			t.Fatal("phone A did not enter Offer")
+		}
+		h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool { return r.Session != 0 })
+
+		// Queue multiple commands on A, then revoke A while A is still blocked in Offer.
+		if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyA, Audio: &desktop.DeviceAudioState{Muted: true}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyA, Audio: &desktop.DeviceAudioState{Muted: true, Deafened: true}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.controller.Command(desktop.Command{Action: "revoke", Value: h.keyA}); err != nil {
+			t.Fatal(err)
+		}
+
+		// Phone A disappears from paired phones and Phone B remains responsive before A releases.
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			if _, ok := h.row(h.keyA); !ok {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("revoked phone A was not removed from controller")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyB, Audio: &desktop.DeviceAudioState{Deafened: true}}); err != nil {
+			t.Fatal(err)
+		}
+		h.waitRow(h.keyB, func(r desktop.DeviceConnection) bool { return !r.HostAudioPending && r.HostDeafened })
+		if d, _ := peerB.state(); !d {
+			t.Fatal("phone B was not deafened after revoking phone A")
+		}
+
+		released = true
+		close(offerRelease)
+		<-offerDone
+	})
+
+	t.Run("dispatcher_coalesces_queued_device_audio_and_preserves_order", func(t *testing.T) {
+		started := make(chan struct{})
+		release := make(chan struct{})
+		var mu sync.Mutex
+		var seen []uint64
+		d := newDeviceCommandDispatcher(func(cmd desktop.Command) {
+			mu.Lock()
+			seen = append(seen, cmd.RequestID)
+			first := len(seen) == 1
+			mu.Unlock()
+			if first {
+				close(started)
+				<-release
+			}
+		})
+		if !d.Submit(desktop.Command{Action: "device_audio", Value: "a", RequestID: 1}) {
+			t.Fatal("submit 1 failed")
+		}
+		<-started
+		// Rapid unstarted device_audio commands coalesce to the newest RequestID.
+		for _, id := range []uint64{2, 3, 4} {
+			if !d.Submit(desktop.Command{Action: "device_audio", Value: "a", RequestID: id}) {
+				t.Fatalf("submit %d failed", id)
+			}
+		}
+		// Interleaved phone_settings preserves FIFO order and prevents coalescing across it.
+		if !d.Submit(desktop.Command{Action: "phone_settings", Value: "a", RequestID: 10}) {
+			t.Fatal("submit settings failed")
+		}
+		if !d.Submit(desktop.Command{Action: "device_audio", Value: "a", RequestID: 5}) {
+			t.Fatal("submit 5 failed")
+		}
+		if !d.Submit(desktop.Command{Action: "device_audio", Value: "a", RequestID: 6}) {
+			t.Fatal("submit 6 failed")
+		}
+		close(release)
+		d.Wait()
+		mu.Lock()
+		defer mu.Unlock()
+		want := []uint64{1, 4, 10, 6}
+		if len(seen) != len(want) {
+			t.Fatalf("executed order = %v, want %v", seen, want)
+		}
+		for i := range want {
+			if seen[i] != want[i] {
+				t.Fatalf("executed order = %v, want %v", seen, want)
+			}
+		}
+	})
+
+	t.Run("dispatcher_close_drops_queued_work_and_waits_for_inflight", func(t *testing.T) {
+		started := make(chan struct{})
+		release := make(chan struct{})
+		var executed atomic.Int32
+		d := newDeviceCommandDispatcher(func(cmd desktop.Command) {
+			if executed.Add(1) == 1 {
+				close(started)
+				<-release
+			}
+		})
+		if !d.Submit(desktop.Command{Action: "device_audio", Value: "a", RequestID: 1}) {
+			t.Fatal("first submit failed")
+		}
+		<-started
+		// Queue additional work for "a" (must be dropped on StopAccepting).
+		if !d.Submit(desktop.Command{Action: "phone_settings", Value: "a"}) {
+			t.Fatal("queued submit failed")
+		}
+		d.StopAccepting()
+		if d.Submit(desktop.Command{Action: "device_audio", Value: "b", RequestID: 2}) {
+			t.Fatal("submit succeeded after StopAccepting")
+		}
+		waitDone := make(chan struct{})
+		go func() {
+			d.Wait()
+			close(waitDone)
+		}()
+		select {
+		case <-waitDone:
+			t.Fatal("Wait returned before in-flight worker exited")
+		case <-time.After(30 * time.Millisecond):
+		}
+		close(release)
+		select {
+		case <-waitDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("Wait did not return after in-flight worker exited")
+		}
+		if got := executed.Load(); got != 1 {
+			t.Fatalf("executed = %d, want 1 (queued item should have been dropped)", got)
+		}
+	})
+}
