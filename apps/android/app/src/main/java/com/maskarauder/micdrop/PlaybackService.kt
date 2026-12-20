@@ -48,6 +48,7 @@ class PlaybackService : MediaLibraryService() {
         inForeground = { foregroundServiceType and ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK != 0 })
     private var link: String? = null
     private var fast = true
+    private var adaptiveJitterHold = false
     private var outputEnabled = true
     private var outputSelection = lastView.outputSelection
     private var outputPause: OutputPause? = null
@@ -56,7 +57,8 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var audio: AudioManager
     private val saved get() = SavedConnections.get(applicationContext)
     private data class PendingConnection(val id: String, val text: String, val fast: Boolean,
-        val baseline: OutputSnapshot?, val keepFocus: Boolean, val reconnect: Boolean, val resume: SessionResume.Reason?)
+        val adaptiveJitterHold: Boolean, val baseline: OutputSnapshot?, val keepFocus: Boolean,
+        val reconnect: Boolean, val resume: SessionResume.Reason?)
 
     internal class LocalBinder(service: PlaybackService) : Binder() {
         @Volatile var service: PlaybackService? = service
@@ -166,16 +168,19 @@ class PlaybackService : MediaLibraryService() {
     }
 
     internal fun connectFromActivity(text: String, fastRecovery: Boolean, baseline: OutputSnapshot?, reconnect: Boolean,
-        enabledOutput: Boolean = true, selectedOutput: OutputSelection = outputSelection) {
+        enabledOutput: Boolean = true, selectedOutput: OutputSelection = outputSelection,
+        adaptiveJitterHold: Boolean = false) {
         expireInterruptionIfNeeded()
         if (sessionState.view.busy) return
         outputPause = null; protectedDefaultSpeaker = false
         record("app_connect")
-        beginConnection(text, fastRecovery, baseline, false, reconnect, enabledOutput, selectedOutput)
+        beginConnection(text, fastRecovery, baseline, false, reconnect, enabledOutput, selectedOutput,
+            adaptiveJitterHold = adaptiveJitterHold)
     }
 
     private fun beginConnection(text: String, fastRecovery: Boolean, baseline: OutputSnapshot?, keepFocus: Boolean, reconnect: Boolean,
-        enabledOutput: Boolean = outputEnabled, selectedOutput: OutputSelection = outputSelection, resume: SessionResume.Reason? = null) {
+        enabledOutput: Boolean = outputEnabled, selectedOutput: OutputSelection = outputSelection, resume: SessionResume.Reason? = null,
+        adaptiveJitterHold: Boolean = this.adaptiveJitterHold) {
         // A retained playback card or delayed saved-link lookup cannot compete
         // with an explicit microphone/duplex session for focus or the audio ADM.
         if (MicrophoneService.lastView.ownsSession) return
@@ -198,10 +203,10 @@ class PlaybackService : MediaLibraryService() {
                 finish(id, getString(R.string.output_reselect), true); return
             }
             PausedPlayback.clear(this)
-            link = text.trim(); fast = fastRecovery
+            link = text.trim(); fast = fastRecovery; this.adaptiveJitterHold = adaptiveJitterHold
             outputEnabled = enabledOutput
             sessionState.setDestination(id, "Computer: ${invitation.host}:${invitation.port}")
-            pending = PendingConnection(id, text, fastRecovery, baseline, keepFocus, reconnect, resume)
+            pending = PendingConnection(id, text, fastRecovery, adaptiveJitterHold, baseline, keepFocus, reconnect, resume)
             handler.removeCallbacks(startTimeout); handler.postDelayed(startTimeout, 10000)
             publish()
             triggerNotificationUpdate()
@@ -253,6 +258,7 @@ class PlaybackService : MediaLibraryService() {
                     }
                 } },
                 { end -> handler.post { if (!destroyed) finish(id, end.message, end.reason == StopReason.FAILURE, end.diagnostics) } }, connection.reconnect,
+                adaptiveJitterHold = connection.adaptiveJitterHold,
                 resume = connection.resume,
                 phoneControlBinding = PhoneControlBinding(current = {
                     if (destroyed || sessionState.token != id || !sessionState.view.active ||
@@ -351,7 +357,8 @@ class PlaybackService : MediaLibraryService() {
         playLookup.start(mainExecutor, { loadSaved(ticket) }) { text ->
             if (destroyed || sessionState.token != id || sessionState.view.phase != SessionPhase.PAUSED) return@start
             if (text == null) stopSession(id, StopReason.FAILURE)
-            else beginConnection(text, ticket.fast, null, false, true, resume = SessionResume.Reason.MANUAL)
+            else beginConnection(text, ticket.fast, null, false, true, resume = SessionResume.Reason.MANUAL,
+                adaptiveJitterHold = ticket.adaptiveJitterHold)
         }
     }
 
@@ -396,7 +403,8 @@ class PlaybackService : MediaLibraryService() {
         val text = link ?: return
         record(if (userRequested) "manual_resume" else "focus_resume")
         cancelInterruption()
-        beginConnection(text, fast, null, !userRequested, true, resume = SessionResume.resumed(userRequested))
+        beginConnection(text, fast, null, !userRequested, true, resume = SessionResume.resumed(userRequested),
+            adaptiveJitterHold = adaptiveJitterHold)
     }
 
     private fun stopSession(id: String, reason: StopReason) {
@@ -435,15 +443,17 @@ class PlaybackService : MediaLibraryService() {
         if (sessionState.view.phase != SessionPhase.PAUSED) return
         val text = link ?: return
         val recovery = fast
+        val jitterHold = adaptiveJitterHold
         saveTicket(id)
         val queued = sessionState.playAfterPause
         releaseTransport(); link = null; resumable = false
-        if (queued) beginConnection(text, recovery, null, false, true, resume = SessionResume.Reason.MANUAL)
+        if (queued) beginConnection(text, recovery, null, false, true, resume = SessionResume.Reason.MANUAL,
+            adaptiveJitterHold = jitterHold)
         else publish() // Retain the same MediaSession, playlist and MediaStyle card.
     }
 
     private fun saveTicket(id: String) {
-        link?.let { PausedPlayback.save(this, ResumeTicket(id, ResumeTicket.fingerprint(it), fast)) }
+        link?.let { PausedPlayback.save(this, ResumeTicket(id, ResumeTicket.fingerprint(it), fast, adaptiveJitterHold)) }
     }
     private val interruptionTimeout: Runnable = object : Runnable {
         override fun run() {

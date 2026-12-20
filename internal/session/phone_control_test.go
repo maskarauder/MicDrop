@@ -132,7 +132,8 @@ func TestStaleDesktopCommandCannotReachSamePhoneSuccessor(t *testing.T) {
 			t.Fatal("queued desktop edit crossed session boundary", stale)
 		}
 	}
-	if _, err := h.QueuePhoneSettings("phone", newID, edit); err != nil {
+	commandID, err := h.QueuePhoneSettings("phone", newID, edit)
+	if err != nil {
 		t.Fatal("current session rejected valid edit", err)
 	}
 	// Reaching the command deadline must stop delivery, even with a healthy
@@ -141,6 +142,9 @@ func TestStaleDesktopCommandCannotReachSamePhoneSuccessor(t *testing.T) {
 	w := microphoneCall(h, "phone", "/status", token, settingsBody(snapshot))
 	if w.Code != 200 || strings.Contains(w.Body.String(), "phone_control_command") || h.PhoneStatus().Pending {
 		t.Fatal("expired command was delivered", w.Code, w.Body.String())
+	}
+	if status := h.PhoneStatus(); status.SettingsCommandID != commandID || status.Message == "" {
+		t.Fatal("the desktop cannot match the timeout to its request")
 	}
 	authority.revoked.Store(true)
 	if _, err := h.QueuePhoneSettings("phone", newID, edit); err == nil || h.PhoneStatus() != nil {

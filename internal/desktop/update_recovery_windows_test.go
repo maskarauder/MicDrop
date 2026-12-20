@@ -197,6 +197,159 @@ func TestFailedInstallKeepsMuteAndDeafenFromTheMeantime(t *testing.T) {
 	f.noRun()
 }
 
+func TestConfirmedDeviceAudioPersistsBeforeTickOnStopExitCrashAndUpdate(t *testing.T) {
+	phoneKey := strings.Repeat("c3", 32)
+	makeFixture := func(t *testing.T) (*failedInstall, func(Event), chan Command) {
+		t.Helper()
+		cmds := make(chan Command, 8)
+		var emitFn atomic.Pointer[func(Event)]
+		f := &failedInstall{
+			t:        t,
+			runs:     make(chan Settings, 8),
+			crash:    make(chan error, 1),
+			cleanup:  make(chan struct{}),
+			outcomes: make(chan error, 1),
+			failure:  errors.New("installer failed"),
+		}
+		controller := NewController(Backend{Run: func(ctx context.Context, s Settings, ch <-chan Command, send func(Event)) error {
+			emitFn.Store(&send)
+			f.runs <- s
+			send(Event{Kind: "ready"})
+			send(Event{Kind: "phones", Phones: []Phone{{Key: phoneKey, Name: "Phone"}}})
+			send(Event{Kind: "session_begin", Session: 1, PhoneKey: phoneKey})
+			send(Event{Kind: "session_status", Session: 1, State: "connected"})
+			for {
+				select {
+				case cmd := <-ch:
+					cmds <- cmd
+				case err := <-f.crash:
+					return err
+				case <-ctx.Done():
+					<-f.cleanup
+					return nil
+				}
+			}
+		}})
+		updates := offering(Backend{CanInstall: true, InstallUpdate: func(ctx context.Context, _ updater.Release, resumeHost func() bool, _ func(string)) error {
+			select {
+			case err := <-f.outcomes:
+				f.resume.Store(resumeHost())
+				return err
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}})
+		f.u = &desktopWindow{controller: controller, updates: updates, settings: Defaults(), directory: t.TempDir()}
+		t.Cleanup(func() {
+			updates.Close()
+			f.finishCleanup()
+			select {
+			case <-controller.Stop():
+			case <-time.After(2 * time.Second):
+				t.Error("host did not stop")
+			}
+		})
+		if err := controller.Start(f.u.settings); err != nil {
+			t.Fatal(err)
+		}
+		f.nextRun(f.u.settings.Port)
+		f.await("phone connected", func() bool {
+			snap := controller.Snapshot()
+			return snap.Phase == "ready" && snap.PhonesLoaded && len(snap.Connections) == 1 && snap.Connections[0].Session == 1
+		})
+		emit := func(e Event) { (*emitFn.Load())(e) }
+		return f, emit, cmds
+	}
+
+	confirmLiveAudio := func(t *testing.T, f *failedInstall, emit func(Event), cmds chan Command, audio DeviceAudioState) {
+		t.Helper()
+		a := audio
+		if err := f.u.controller.Command(Command{Action: "device_audio", Value: phoneKey, Audio: &a}); err != nil {
+			t.Fatal(err)
+		}
+		cmd := <-cmds
+		emit(Event{Kind: "device_audio", PhoneKey: phoneKey, RequestID: cmd.RequestID, Audio: &a})
+		f.await("device_audio confirmed in controller", func() bool {
+			for _, row := range f.u.controller.Snapshot().Connections {
+				if row.Key == phoneKey {
+					return !row.HostAudioPending && row.HostMuted == audio.Muted && row.HostDeafened == audio.Deafened
+				}
+			}
+			return false
+		})
+	}
+
+	t.Run("stop_before_tick", func(t *testing.T) {
+		f, emit, cmds := makeFixture(t)
+		want := DeviceAudioState{Muted: true}
+		confirmLiveAudio(t, f, emit, cmds, want)
+		// Call action(idStop) without any intermediate tick().
+		f.u.action(idStop)
+		f.finishCleanup()
+		f.stopped()
+		saved, err := LoadSettings(f.u.directory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved.DeviceAudio[phoneKey] != want || f.u.settings.DeviceAudio[phoneKey] != want {
+			t.Fatalf("after immediate Stop: disk=%+v mem=%+v, want %+v", saved.DeviceAudio[phoneKey], f.u.settings.DeviceAudio[phoneKey], want)
+		}
+	})
+
+	t.Run("exit_before_tick", func(t *testing.T) {
+		f, emit, cmds := makeFixture(t)
+		want := DeviceAudioState{Deafened: true}
+		confirmLiveAudio(t, f, emit, cmds, want)
+		f.u.action(idExit)
+		f.finishCleanup()
+		f.stopped()
+		saved, err := LoadSettings(f.u.directory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved.DeviceAudio[phoneKey] != want || f.u.settings.DeviceAudio[phoneKey] != want {
+			t.Fatalf("after immediate Exit: disk=%+v mem=%+v, want %+v", saved.DeviceAudio[phoneKey], f.u.settings.DeviceAudio[phoneKey], want)
+		}
+	})
+
+	t.Run("stop_for_update_before_tick", func(t *testing.T) {
+		f, emit, cmds := makeFixture(t)
+		want := DeviceAudioState{Muted: true, Deafened: true}
+		confirmLiveAudio(t, f, emit, cmds, want)
+		f.confirmInstall()
+		f.finishCleanup()
+		f.stopped()
+		f.failInstall(f.failure)
+		if err := f.u.failedUpdate(); !errors.Is(err, f.failure) {
+			t.Fatalf("failedUpdate = %v, want %v", err, f.failure)
+		}
+		select {
+		case s := <-f.runs:
+			if s.DeviceAudio[phoneKey] != want {
+				t.Fatalf("restarted host after failed update got %+v, want %+v", s.DeviceAudio[phoneKey], want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("host did not restart after failed update")
+		}
+	})
+
+	t.Run("host_crash_before_tick", func(t *testing.T) {
+		f, emit, cmds := makeFixture(t)
+		want := DeviceAudioState{Muted: true}
+		confirmLiveAudio(t, f, emit, cmds, want)
+		f.crash <- errors.New("unexpected host exit")
+		f.stopped()
+		f.u.syncConfirmedDeviceAudio(f.u.controller.Snapshot())
+		saved, err := LoadSettings(f.u.directory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved.DeviceAudio[phoneKey] != want || f.u.settings.DeviceAudio[phoneKey] != want {
+			t.Fatalf("after unexpected host exit: disk=%+v mem=%+v, want %+v", saved.DeviceAudio[phoneKey], f.u.settings.DeviceAudio[phoneKey], want)
+		}
+	})
+}
+
 // A host stopped for Install update comes back when the installer never
 // starts, but a Stop, Start, Save or Exit after the install began is the newer
 // choice. TestFailedInstallLeavesAStopThatWasUnderWay has the Stop before it.

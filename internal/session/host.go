@@ -69,6 +69,7 @@ type managedSession struct {
 	client    string  // v3: SPKI identity that owns every request for this stream.
 	attempt   string  // optional client nonce, scoped to this connection attempt
 	cancelled bool    // protected by Host.mu, including while the factory runs
+	revoked   bool    // protected by Host.mu, including while the factory runs
 	server    *Server // published under Host.mu after factory completion
 	resources Resources
 	warn      sync.Once
@@ -86,6 +87,7 @@ type Host struct {
 	active            map[string]*managedSession
 	hostAudio         map[string]HostAudioState
 	hostAudioGen      map[string]uint64
+	nextHostAudioGen  uint64
 	clientLimits      map[string]*requestLimits
 	closed            string
 	invitation        string
@@ -202,7 +204,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	closed := h.closed != ""
 	current := h.active[client]
 	var s *Server
-	if current != nil {
+	if current != nil && !current.revoked {
 		s = current.server
 	}
 	var others []*Server
@@ -314,6 +316,7 @@ func (h *Host) offer(w http.ResponseWriter, r *http.Request, client string) {
 	h.mu.Lock()
 	current.resources = resources
 	closed := h.closed
+	revoked := current.revoked
 	cancelled := current.cancelled
 	expired := !h.now().Before(h.expires)
 	audio := h.hostAudio[client]
@@ -330,6 +333,8 @@ func (h *Host) offer(w http.ResponseWriter, r *http.Request, client string) {
 		switch {
 		case closed != "":
 			current.server.stop(closed)
+		case revoked:
+			current.server.stop("device_revoked")
 		case cancelled:
 			current.server.stop("offer_cancelled")
 		case expired:
@@ -341,6 +346,11 @@ func (h *Host) offer(w http.ResponseWriter, r *http.Request, client string) {
 	if closed != "" {
 		h.finish(current, closed)
 		http.Error(w, "Host stopped", 410)
+		return
+	}
+	if revoked {
+		h.finish(current, "device_revoked")
+		http.Error(w, "Device authorization ended", 403)
 		return
 	}
 	if cancelled {
@@ -462,11 +472,12 @@ func (h *Host) ApplyHostAudioMute(client string, muted, deafened bool) (HostAudi
 	} else {
 		h.hostAudio[client] = desired
 	}
-	h.hostAudioGen[client]++
-	gen := h.hostAudioGen[client]
+	h.nextHostAudioGen++
+	gen := h.nextHostAudioGen
+	h.hostAudioGen[client] = gen
 	current := h.active[client]
 	var s *Server
-	if current != nil {
+	if current != nil && !current.revoked && !current.cancelled {
 		s = current.server
 	}
 	h.mu.Unlock()
@@ -475,14 +486,30 @@ func (h *Host) ApplyHostAudioMute(client string, muted, deafened bool) (HostAudi
 	}
 	applied, stopped, stale, err := s.applyHostAudioMute(gen, muted, deafened)
 	if stale {
+		h.mu.Lock()
+		revokedOrClosed := h.closed != "" || current.revoked || current.cancelled || h.active[client] != current || (h.authority != nil && !h.authority.Allowed(client))
+		currentAudio := h.hostAudio[client]
+		h.mu.Unlock()
+		if revokedOrClosed {
+			return HostAudioResult{Applied: currentAudio, Active: false, Stale: true}, nil
+		}
 		return HostAudioResult{Applied: applied, Active: !stopped, Stale: true}, nil
 	}
 	if stopped {
+		h.mu.Lock()
+		superseded := h.closed != "" || current.revoked || h.hostAudioGen[client] != gen || (h.authority != nil && !h.authority.Allowed(client))
+		currentAudio := h.hostAudio[client]
+		h.mu.Unlock()
+		if superseded {
+			return HostAudioResult{Applied: currentAudio, Active: false, Stale: true}, nil
+		}
 		return HostAudioResult{Applied: desired, Active: false}, nil
 	}
 	if err != nil {
 		h.mu.Lock()
-		if h.hostAudioGen[client] == gen && (h.authority == nil || h.authority.Allowed(client)) {
+		superseded := h.closed != "" || current.revoked || h.hostAudioGen[client] != gen || (h.authority != nil && !h.authority.Allowed(client))
+		currentAudio := h.hostAudio[client]
+		if !superseded {
 			if !applied.Muted && !applied.Deafened {
 				delete(h.hostAudio, client)
 			} else {
@@ -493,7 +520,17 @@ func (h *Host) ApplyHostAudioMute(client string, muted, deafened bool) (HostAudi
 		if reason := s.EndReason(); reason != "" {
 			h.finish(current, reason)
 		}
+		if superseded {
+			return HostAudioResult{Applied: currentAudio, Active: false, Stale: true}, nil
+		}
 		return HostAudioResult{Applied: applied, Active: true}, err
+	}
+	h.mu.Lock()
+	superseded := h.closed != "" || current.revoked || h.hostAudioGen[client] != gen || (h.authority != nil && !h.authority.Allowed(client))
+	currentAudio := h.hostAudio[client]
+	h.mu.Unlock()
+	if superseded {
+		return HostAudioResult{Applied: currentAudio, Active: false, Stale: true}, nil
 	}
 	return HostAudioResult{Applied: applied, Active: true}, nil
 }
@@ -511,7 +548,7 @@ func (h *Host) snapshotReadyLocked() []*managedSession {
 	}
 	list := make([]*managedSession, 0, len(h.active))
 	for _, current := range h.active {
-		if current != nil && current.server != nil {
+		if current != nil && current.server != nil && !current.revoked {
 			list = append(list, current)
 		}
 	}
@@ -669,6 +706,9 @@ func (h *Host) Revoke(client string) {
 		}
 	}
 	current := h.active[client]
+	if current != nil {
+		current.revoked = true
+	}
 	ready := current != nil && current.server != nil
 	h.mu.Unlock()
 	if ready {

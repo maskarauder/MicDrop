@@ -79,3 +79,7 @@ func (s *State) View(now time.Time) (*Snapshot, bool, string) {
 	s.Expire(now)
 	return CloneSnapshot(s.snapshot), s.pending != nil, s.message
 }
+
+// LastCommandID identifies the update described by View, including after a
+// timeout or opt-out when the phone may still report an older acknowledgment.
+func (s *State) LastCommandID() string { return s.lastID }

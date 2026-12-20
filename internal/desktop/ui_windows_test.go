@@ -86,7 +86,7 @@ func TestWindowsDesktopControls(t *testing.T) {
 					if command.Action == "pair" {
 						emit(Event{Kind: "invitation", Link: "micdrop://pair/v1/test-fixture-not-a-credential", Expires: time.Now().Add(time.Minute)})
 					} else if command.Action == "phone_settings" {
-						emit(Event{Kind: "phone_settings_queued", PhoneKey: command.Value, Session: command.Session})
+						emit(Event{Kind: "phone_settings_queued", PhoneKey: command.Value, Session: command.Session, SettingsCommandID: strings.Repeat("c", 32)})
 						phoneEdits <- command
 					} else if command.Action == "device_audio" {
 						deviceAudio <- command
@@ -302,10 +302,26 @@ func TestWindowsDesktopControls(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("device setting did not reach the host")
 	}
+	// Deliver a pre-queue report, then a current poll carrying the last edit's
+	// acknowledgment. Neither may end the wait or overwrite the user's choice.
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &phoneState})
+	send(hwnd, 0x113, 1, 0) // WM_TIMER renders the pending editor.
+	if themeEnabled(child(idPhoneSettingsReload)) || !strings.Contains(textAt(child(idPhoneSettingsStatus)), "Waiting for the phone") {
+		t.Fatal("an older report ended the wait for confirmation")
+	}
+	pending := copyConnection(phoneState)
+	pending.SettingsCommandID, pending.SettingsPending = strings.Repeat("c", 32), true
+	pending.Settings.Ack = &phonecontrol.Ack{ID: strings.Repeat("a", 32), Status: "applied", Message: "Earlier edit."}
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &pending})
+	send(hwnd, 0x113, 1, 0)
+	if checked(child(idPhoneFieldBool)) || themeEnabled(child(idPhoneSettingsApply)) {
+		t.Fatal("an unrelated acknowledgment reloaded the editor")
+	}
 	phoneSettings = phonecontrol.CloneSnapshot(phoneSettings)
 	phoneSettings.Revision = strings.Repeat("b", 64)
 	phoneSettings.Fields[0].Value = json.RawMessage("false")
 	phoneSettings.Ack = &phonecontrol.Ack{ID: strings.Repeat("c", 32), Status: "applied", Message: "Setting applied on the phone."}
+	phoneState.SettingsCommandID = phoneSettings.Ack.ID
 	phoneState.Settings, phoneState.UpdatedAt, phoneState.SettingsMessage = phoneSettings, time.Now(), "Setting applied on the phone."
 	emit(Event{Kind: "phone_state", Session: 1, Connection: &phoneState})
 	wait(func() bool { return !checked(child(idPhoneFieldBool)) && themeEnabled(child(idPhoneSettingsApply)) })
@@ -330,6 +346,7 @@ func TestWindowsDesktopControls(t *testing.T) {
 		t.Fatal("second device setting did not reach the host")
 	}
 	emit(Event{Kind: "phone_settings_error", Session: 1, PhoneKey: phoneKey, Message: "Phone rejected that change."})
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &phoneState})
 	wait(func() bool {
 		return strings.Contains(textAt(child(idPhoneSettingsStatus)), "Phone rejected that change.") && !themeEnabled(child(idPhoneSettingsApply))
 	})
@@ -362,6 +379,7 @@ func TestWindowsDesktopControls(t *testing.T) {
 	}
 	emit(Event{Kind: "session_begin", Session: 2, PhoneKey: phoneKey, Resuming: true})
 	emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+	phoneState.clearSettingsCommand()
 	phoneState.UpdatedAt = time.Now()
 	emit(Event{Kind: "phone_state", Session: 2, Connection: &phoneState})
 	wait(func() bool {

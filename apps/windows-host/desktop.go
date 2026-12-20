@@ -56,15 +56,16 @@ func (d *desktopStream) command(command desktop.Command, manager *pairing.Manage
 	var err error
 	switch command.Action {
 	case "phone_settings":
+		var id string
 		if command.Settings == nil {
 			err = errors.New("no phone settings changes were supplied")
 		} else {
-			_, err = control.QueuePhoneSettings(command.Value, command.Session, *command.Settings)
+			id, err = control.QueuePhoneSettings(command.Value, command.Session, *command.Settings)
 		}
 		if err != nil {
 			d.emit(desktop.Event{Kind: "phone_settings_error", PhoneKey: command.Value, Session: command.Session, Message: err.Error()})
 		} else {
-			d.emit(desktop.Event{Kind: "phone_settings_queued", PhoneKey: command.Value, Session: command.Session})
+			d.emit(desktop.Event{Kind: "phone_settings_queued", PhoneKey: command.Value, Session: command.Session, SettingsCommandID: id})
 		}
 		return
 	case "device_audio":
@@ -74,6 +75,9 @@ func (d *desktopStream) command(command desktop.Command, manager *pairing.Manage
 			return
 		}
 		res, applyErr := control.ApplyHostAudioMute(command.Value, command.Audio.Muted, command.Audio.Deafened)
+		if res.Stale {
+			return
+		}
 		synced := desktop.DeviceAudioState{Muted: res.Applied.Muted, Deafened: res.Applied.Deafened}
 		if applyErr != nil {
 			d.emit(desktop.Event{Kind: "device_audio", PhoneKey: command.Value, RequestID: command.RequestID, Audio: &synced, Message: applyErr.Error()})

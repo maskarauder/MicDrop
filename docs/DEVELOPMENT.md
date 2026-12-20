@@ -204,8 +204,10 @@ preallocated and capped at 64 MiB, then copied to Go after capture (up to roughl
 recordings fail before starting; choose a shorter duration. Capacity exhaustion
 during capture is an explicit error and discards the recording.
 
-The capture requests the shared mix format with event-driven loopback and the
-engine's default period. It handles float32 and signed PCM16/24/32, including
+The capture requests the shared mix format with event-driven loopback, the
+engine's default period, a 100 ms OS capture ring buffer (falling back to the
+engine's default buffer if rejected), and Windows MMCSS `Pro Audio` thread
+priority. It handles float32 and signed PCM16/24/32, including
 valid bits left aligned in larger containers. It preserves sample rate, channel
 count/order, and channel mask. WAV output is 16-bit PCM with a
 WAVEFORMATEXTENSIBLE header; there is no resampling or downmixing. Nonfinite
@@ -456,7 +458,7 @@ probe generator and shared-timebase WAV analysis. They are not included in teste
 packages, and Python is not needed to run MicDrop. Validate the tools with:
 
 ```sh
-python -m pip install -r tools/latency/requirements.txt
+python -m pip install --require-hashes --only-binary=:all: -r tools/latency/requirements.txt
 python -m unittest discover -s tools/latency -p 'test_*.py' -v
 ```
 
@@ -668,10 +670,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Windows payload preparation failed.' }
 ./tools/build_windows_installer.ps1 -PayloadDirectory build/host -OutputDirectory build/windows-installer
 ```
 
-On non-PR CI runs when the Azure Artifact Signing secrets are configured, CI signs
-`build/host/MicDrop.exe` and `build/host/micdrop_rtc.dll` via `tools/windows_signing.py`
-and passes `-SignInstaller` to `build_windows_installer.ps1` (while local developer and
-pull-request builds run unsigned). `tools/windows_payload.json` is the shared release
+On non-PR `refs/heads/main` CI runs, `host (windows-2022)` uploads the unsigned
+`windows-x64-unsigned-payload` (1-day retention) to the dedicated `sign-windows`
+job (`needs: [host]`, `environment: release-signing`, `permissions: id-token: write`),
+which signs `build/host/MicDrop.exe` and `build/host/micdrop_rtc.dll` via
+`tools/windows_signing.py` (when Azure Artifact Signing secrets are configured),
+passes `-SignInstaller` to `build_windows_installer.ps1`, runs installer and
+Defender verification, and uploads `windows-x64-harness`,
+`windows-x64-installer`, `windows-defender-scan`, and their `*-retained`
+release bundles (while local developer and pull-request builds run unsigned
+inside `host` without OIDC or signing secrets). `tools/windows_payload.json` is the shared release
 allowlist. The working `build/host` directory and internal `windows-x64-harness` artifact
 may also contain the console program; never ZIP that whole directory for testers.
 [Draft assembly](RELEASING.md) creates the curated portable ZIP and verifies its runtime,
@@ -697,14 +705,16 @@ dependency or in the pinned Go release; the fix is usually a newer patch release
 `go.mod`.
 A separate API 35 KVM emulator job on `ubuntu-24.04` checks Android Keystore signing
 and Conscrypt mutual TLS. Linux checks the known-offset measurement fixtures in an
-isolated Python virtual environment. Windows, Linux (`linux-x64-host`:
+isolated Python virtual environment (`pip install --require-hashes --only-binary=:all: -r tools/latency/requirements.txt`).
+Windows, Linux (`linux-x64-host`:
 `MicDrop-linux-x64-host.tar.gz`), and macOS (`macos-arm64-host`:
 `MicDrop-macos-arm64-host.tar.gz` and `macos-arm64-app`: `MicDrop-macos-arm64-app.zip`)
 jobs also package, extract, and smoke-test the Go host with its native WebRTC shared
 library (`doctor`, `rtc-check`, and `tone`) without requiring a physical audio endpoint;
-non-PR `refs/heads/main` runs with configured `release-signing` secrets Authenticode-sign
-and timestamp the Windows payload/installer and Developer ID sign + Apple-notarize the
-macOS packages.
+on non-PR `refs/heads/main` runs with configured `release-signing` secrets, the
+dedicated `sign-windows` job Authenticode-signs, timestamps, verifies, and
+Defender-scans the Windows payload/installer while the `host (macos-26)` job
+Developer ID signs and Apple-notarizes the macOS packages.
 
 On pushes to `main` and manual workflow runs (`upload_artifacts` defaults to `true`),
 CI uploads build outputs and verification reports to GitHub Actions for 14 days

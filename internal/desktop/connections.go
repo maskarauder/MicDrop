@@ -26,8 +26,10 @@ type DeviceConnection struct {
 	Metrics                ConnectionMetrics
 	Settings               *phonecontrol.Snapshot
 	SettingsSupported      bool
+	SettingsCommandID      string
 	SettingsPending        bool
 	SettingsMessage        string
+	settingsQueueFailed    bool
 }
 
 func copyNumber(value *float64) *float64 {
@@ -102,12 +104,16 @@ func (c *Controller) connectionState(key, state string) {
 		return
 	}
 	row := c.connection(key)
+	// Reconnecting keeps the same authenticated session and its outstanding edit.
 	row.State = state
-	if state != "connected" {
-		row.SettingsPending = false
-		row.SettingsMessage = ""
-	}
 	c.connections[key] = row
+}
+
+func (row *DeviceConnection) clearSettingsCommand() {
+	row.SettingsCommandID = ""
+	row.SettingsPending = false
+	row.SettingsMessage = ""
+	row.settingsQueueFailed = false
 }
 
 func (c *Controller) disconnectAll() {
@@ -125,8 +131,7 @@ func (c *Controller) disconnectAll() {
 	for key, row := range c.connections {
 		row.Session = 0
 		row.State = "disconnected"
-		row.SettingsPending = false
-		row.SettingsMessage = ""
+		row.clearSettingsCommand()
 		c.connections[key] = c.applyDeviceAudioFields(key, row)
 	}
 }
@@ -166,7 +171,10 @@ func (c *Controller) syncPhones() {
 	}
 	for key := range c.deviceAudioLatest {
 		if !allowed[key] {
-			delete(c.deviceAudioLatest, key)
+			// Keep a strict watermark past every pre-revoke RequestID so an in-flight
+			// command cannot overwrite or fail on the same phone after re-pairing.
+			c.deviceAudioSeq++
+			c.deviceAudioLatest[key] = c.deviceAudioSeq
 		}
 	}
 	changed := c.state.PhoneKey != "" && !allowed[c.state.PhoneKey]

@@ -140,7 +140,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 					if command.Action == "pair" {
 						emit(Event{Kind: "invitation", Link: "micdrop://pair/v1/test-fixture-not-a-credential", Expires: time.Now().Add(time.Minute)})
 					} else if command.Action == "phone_settings" {
-						emit(Event{Kind: "phone_settings_queued", PhoneKey: command.Value, Session: command.Session})
+						emit(Event{Kind: "phone_settings_queued", PhoneKey: command.Value, Session: command.Session, SettingsCommandID: strings.Repeat("c", 32)})
 						phoneEdits <- command
 					} else if command.Action == "device_audio" {
 						deviceAudio <- command
@@ -433,6 +433,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 	phoneSettings.Revision = strings.Repeat("b", 64)
 	phoneSettings.Fields[0].Value = json.RawMessage("false")
 	phoneSettings.Ack = &phonecontrol.Ack{ID: strings.Repeat("c", 32), Status: "applied", Message: "Setting applied on the phone."}
+	phoneState.SettingsCommandID = phoneSettings.Ack.ID
 	phoneState.Settings, phoneState.UpdatedAt, phoneState.SettingsMessage = phoneSettings, time.Now(), "Setting applied on the phone."
 	emit(Event{Kind: "phone_state", Session: 1, Connection: &phoneState})
 	wait(func() bool { return !uiCheckedAt(idPhoneFieldBool) && uiEnabledAt(idPhoneSettingsApply) })
@@ -480,6 +481,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 
 	emit(Event{Kind: "session_begin", Session: 2, PhoneKey: phoneKey, Resuming: true})
 	emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+	phoneState.clearSettingsCommand()
 	phoneState.UpdatedAt = time.Now()
 	emit(Event{Kind: "phone_state", Session: 2, Connection: &phoneState})
 	wait(func() bool {

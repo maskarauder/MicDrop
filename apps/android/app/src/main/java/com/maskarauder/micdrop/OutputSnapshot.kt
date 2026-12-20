@@ -46,17 +46,20 @@ internal object OutputTiming {
 }
 
 internal data class RecoverySnapshot(val fastAccelerate: Boolean, val phase: String,
-    val episodeMs: Long, val settledAfterMs: Long?, val peakBufferMs: Double?) {
+    val episodeMs: Long, val settledAfterMs: Long?, val peakBufferMs: Double?,
+    val adaptiveJitterHold: Boolean = false) {
     fun fields(): Map<String, Any?> = linkedMapOf("fast_accelerate" to fastAccelerate,
         "phase" to phase, "episode_ms" to episodeMs, "settled_after_ms" to settledAfterMs,
         "peak_buffer_ms" to peakBufferMs)
     fun text() = "Buffer recovery: $phase · Fast recovery: $fastAccelerate · " +
+        "Adaptive jitter hold: $adaptiveJitterHold · " +
         "Settled after: ${settledAfterMs?.let { "$it ms" } ?: "unavailable"}"
 }
 
 // Observes recovery; never flushes audio or restarts a peer. 'Settled' means
 // three consecutive valid windows at <= max(80 ms, target + 20 ms).
-internal class RecoveryMonitor(private val fastAccelerate: Boolean) {
+internal class RecoveryMonitor(private val fastAccelerate: Boolean,
+    private val adaptiveJitterHold: Boolean = false) {
     private var started: Long? = null
     private var routeEpoch: Pair<Int, Int>? = null
     private var stable = 0
@@ -68,7 +71,7 @@ internal class RecoveryMonitor(private val fastAccelerate: Boolean) {
         val epoch = output?.let { it.trackGeneration to it.routeChanges }
         if (!running) {
             started = null; stable = 0; settled = null; peak = null; routeEpoch = epoch
-            return RecoverySnapshot(fastAccelerate, "waiting", 0, null, null)
+            return RecoverySnapshot(fastAccelerate, "waiting", 0, null, null, adaptiveJitterHold)
         }
         if (started == null || (epoch != null && routeEpoch != null && epoch != routeEpoch)) {
             started = nowMs; stable = 0; settled = null; peak = null
@@ -83,6 +86,6 @@ internal class RecoveryMonitor(private val fastAccelerate: Boolean) {
         }
         if (stable >= 3 && settled == null) settled = elapsed
         return RecoverySnapshot(fastAccelerate, if (settled != null) "settled" else "settling",
-            elapsed, settled, peak)
+            elapsed, settled, peak, adaptiveJitterHold)
     }
 }

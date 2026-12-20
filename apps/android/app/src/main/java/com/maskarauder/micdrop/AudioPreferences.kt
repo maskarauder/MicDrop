@@ -11,7 +11,8 @@ internal data class AudioPreferences(
     val preferredOutputKind: OutputKind? = OutputKind.DEFAULT,
     val echoCancellation: Boolean = false,
     val noiseReduction: Boolean = false,
-    val keepMicrophoneActive: Boolean = false
+    val keepMicrophoneActive: Boolean = false,
+    val adaptiveJitterHold: Boolean = false
 ) {
     val connectionMode: StreamMode get() = when {
         microphoneEnabled && outputEnabled -> StreamMode.DUPLEX
@@ -38,7 +39,8 @@ internal data class AudioPreferences(
         "preferredInputKind" to (preferredInputKind?.name ?: ""),
         "preferredOutputKind" to (preferredOutputKind?.name ?: ""),
         "echoCancellation" to echoCancellation, "noiseReduction" to noiseReduction,
-        "keepMicrophoneActive" to keepMicrophoneActive)
+        "keepMicrophoneActive" to keepMicrophoneActive,
+        "adaptiveJitterHold" to adaptiveJitterHold)
 
     companion object {
         fun from(fields: Map<String, *>): AudioPreferences = AudioPreferences(
@@ -52,7 +54,8 @@ internal data class AudioPreferences(
                 else OutputKind.entries.firstOrNull { it.name == fields["preferredOutputKind"] },
             echoCancellation = fields["echoCancellation"] as? Boolean ?: false,
             noiseReduction = fields["noiseReduction"] as? Boolean ?: false,
-            keepMicrophoneActive = fields["keepMicrophoneActive"] as? Boolean ?: false)
+            keepMicrophoneActive = fields["keepMicrophoneActive"] as? Boolean ?: false,
+            adaptiveJitterHold = fields["adaptiveJitterHold"] as? Boolean ?: false)
     }
 }
 

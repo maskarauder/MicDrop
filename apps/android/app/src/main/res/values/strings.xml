@@ -125,6 +125,8 @@
   <string name="local_output_status">Tap Play click in Diagnostics. Stop ends the test.</string>
   <string name="play_click">Play click</string>
   <string name="fast_recovery">Faster recovery after audio interruptions</string>
+  <string name="adaptive_jitter_hold">Hold jitter buffer longer after spikes</string>
+  <string name="adaptive_jitter_hold_help">Keeps normal playback latency unchanged on clean Wi-Fi, while holding extra jitter buffer longer after a spike to reduce repeated glitches. Applies on next connection.</string>
   <string name="local_output_instructions">Tap Play click and listen for the response. This audio-only test uses matching streaming output settings. Tap-to-sound includes touch and scheduling delay; it is not a calibrated latency measurement. Stop, then connect to your computer to include this baseline in the combined log.</string>
   <string name="stop">Stop</string>
   <string name="focus_denied">Audio is busy. Try again after other playback stops.</string>

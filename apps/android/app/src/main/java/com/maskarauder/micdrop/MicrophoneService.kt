@@ -65,6 +65,7 @@ class MicrophoneService : Service() {
     private val usesMediaOutput get() = mode.usesMediaOutput(input.kind)
     private val followsDefaultMedia get() = usesMediaOutput && !outputSelection.explicit
     private var fastRecovery = true
+    private var adaptiveJitterHold = false
     private var changing = false
     private var destroyed = false
     private var mode = StreamMode.MICROPHONE
@@ -113,13 +114,15 @@ class MicrophoneService : Service() {
 
     internal fun connectFromActivity(text: String, requestedMode: StreamMode = StreamMode.MICROPHONE,
         requestedInput: MicrophoneSelection = MicrophoneSelection(), enabledOutput: Boolean = requestedMode.playback,
-        fast: Boolean = true, selectedOutput: OutputSelection = outputSelection) {
+        fast: Boolean = true, selectedOutput: OutputSelection = outputSelection,
+        adaptiveJitterHold: Boolean = false) {
         if (state.view.retained) return
         inputSwitchActionOrigin = null
         phoneEnabledCapture = false
         sessionOptions = MicrophoneSessionOptions.forConnect(AppAudioSettings.load(this))
         outputEnabled = enabledOutput && requestedMode.playback
         fastRecovery = fast
+        this.adaptiveJitterHold = adaptiveJitterHold
         outputSelection = selectedOutput
         outputPause = null; mediaFocus.granted(); protectedDefaultSpeaker = false
         beginConnection(text, requestedMode, requestedInput, false, false)
@@ -209,6 +212,7 @@ class MicrophoneService : Service() {
                 } } },
                 { end -> handler.post { if (!destroyed) finish(id, end) } },
                 reconnect = true, mode = mode, microphoneSelection = input, initiallyMicrophoneMuted = initiallyMuted,
+                adaptiveJitterHold = adaptiveJitterHold,
                 resume = resume,
                 phoneControlBinding = PhoneControlBinding(current = {
                     if (!acceptReceiverUpdate(id) || state.token != id || !state.view.active ||

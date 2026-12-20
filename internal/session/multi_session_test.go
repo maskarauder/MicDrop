@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -591,6 +592,25 @@ func TestApplyHostAudioMuteReportsTruthfulStateAndReverseFailure(t *testing.T) {
 }
 
 func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testing.T) {
+	// StartChecks delivers the result before its deferred reset of checking.
+	// Wait for p2 alone to be eligible for the next check while p1 stays blocked.
+	waitForP2Check := func(t *testing.T, h *Host) {
+		t.Helper()
+		h.mu.Lock()
+		p2 := h.active["p2"]
+		h.mu.Unlock()
+		if p2 == nil {
+			t.Fatal("p2 disappeared after its check")
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		for p2.checking.Load() {
+			if time.Now().After(deadline) {
+				t.Fatal("p2 check did not finish while p1 was blocked")
+			}
+			runtime.Gosched()
+		}
+	}
+
 	doReq := func(h *Host, client, path, token, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "https://192.168.1.2"+path, strings.NewReader(body))
 		r.Header.Set("X-Test-Client", client)
@@ -638,6 +658,8 @@ func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testi
 		}
 
 		// Hold p1 in Offer.
+		releaseOffer := sync.OnceFunc(func() { close(offerRelease) })
+		defer releaseOffer() // Unblock the peer before h.Close even on t.Fatal.
 		offerDone := make(chan int, 1)
 		go func() {
 			offerDone <- doReq(h, "p1", "/offer", "", duplexOffer).Code
@@ -666,6 +688,7 @@ func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testi
 			case <-time.After(2 * time.Second):
 				t.Fatalf("pass %d: p2 check blocked while p1 held in Offer", pass)
 			}
+			waitForP2Check(t, h)
 		}
 
 		res, err := h.ApplyHostAudioMute("p2", true, true)
@@ -679,7 +702,7 @@ func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testi
 			t.Fatalf("p2 /stop during p1 Offer hold = %d", sw.Code)
 		}
 
-		close(offerRelease)
+		releaseOffer()
 		if code := <-offerDone; code != 200 {
 			t.Fatalf("p1 offer after release = %d", code)
 		}
@@ -723,6 +746,7 @@ func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testi
 		// Arm status hold on p1.
 		statusEntered := make(chan struct{})
 		statusRelease := make(chan struct{})
+		defer close(statusRelease) // Release before h.Close on every exit path.
 		peerA.mu.Lock()
 		peerA.statusEntered = statusEntered
 		peerA.statusRelease = statusRelease
@@ -746,6 +770,7 @@ func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testi
 		case <-time.After(2 * time.Second):
 			t.Fatal("p2 StartChecks 1 blocked by p1 Status")
 		}
+		waitForP2Check(t, h)
 
 		// Second StartChecks AND direct CheckAll must still check p2 immediately
 		// while p1 remains held in Status (and never spawn a second p1 Status call).
@@ -761,6 +786,7 @@ func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testi
 		case <-time.After(2 * time.Second):
 			t.Fatal("p2 StartChecks 2 blocked by p1 Status")
 		}
+		waitForP2Check(t, h)
 		statuses, err := h.CheckAll()
 		if err != nil || len(statuses) != 1 || statuses[0].Client != "p2" {
 			t.Fatalf("CheckAll while p1 held in Status = %+v (err %v), want only p2", statuses, err)
@@ -779,7 +805,164 @@ func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testi
 		if sw := doReq(h, "p2", "/stop", tokB, `{}`); sw.Code != 200 {
 			t.Fatalf("p2 /stop during p1 Status hold = %d", sw.Code)
 		}
-
-		close(statusRelease)
 	})
+}
+
+func TestApplyHostAudioMuteStaleOnRevokeRepairAndOfflineSupersede(t *testing.T) {
+	const duplexOffer = `{"version":3,"microphone_return_version":1,"duplex_version":1}`
+	doReq := func(h *Host, client, path, token, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "https://192.168.1.2"+path, strings.NewReader(body))
+		r.Header.Set("X-Test-Client", client)
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+
+	for _, tc := range []struct {
+		name           string
+		applyOffline   bool
+		wantFinalAudio HostAudioState
+	}{
+		{name: "revoked_and_repaired_without_new_command", applyOffline: false, wantFinalAudio: HostAudioState{}},
+		{name: "revoked_repaired_and_superseded_offline_no_gen_aba", applyOffline: true, wantFinalAudio: HostAudioState{Deafened: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			auth := &multiAuthority{allowed: map[string]bool{"p1": true}}
+			peer := newBlockingDuplexPeer()
+			var nextID atomic.Uint64
+			factory := func(_ time.Time, _ OfferOptions) (Resources, error) {
+				return Resources{ID: nextID.Add(1), Peer: peer}, nil
+			}
+			h, err := NewPairedHost(auth, factory)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.EnableDuplex(factory)
+			defer h.Close("test")
+
+			w := doReq(h, "p1", "/offer", "", duplexOffer)
+			var reply struct{ Session string }
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &reply) != nil {
+				t.Fatalf("offer: %d %s", w.Code, w.Body.String())
+			}
+			if a := doReq(h, "p1", "/answer", reply.Session, `{"version":3,"sdp":"answer"}`); a.Code != 200 {
+				t.Fatalf("answer: %d", a.Code)
+			}
+			if m := doReq(h, "p1", "/microphone", reply.Session, `{"version":3,"muted":false}`); m.Code != 200 {
+				t.Fatalf("mic unmute: %d", m.Code)
+			}
+
+			// Hold p1's session mutex inside Status() so ApplyHostAudioMute blocks after releasing Host.mu.
+			statusEntered := make(chan struct{})
+			statusRelease := make(chan struct{})
+			peer.mu.Lock()
+			peer.statusEntered = statusEntered
+			peer.statusRelease = statusRelease
+			peer.mu.Unlock()
+			if err := h.StartChecks(false, nil); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-statusEntered:
+			case <-time.After(2 * time.Second):
+				t.Fatal("p1 did not enter Status")
+			}
+
+			type applyOutcome struct {
+				res HostAudioResult
+				err error
+			}
+			call1Done := make(chan applyOutcome, 1)
+			go func() {
+				res, applyErr := h.ApplyHostAudioMute("p1", true, false)
+				call1Done <- applyOutcome{res: res, err: applyErr}
+			}()
+
+			// Wait until call 1 has acquired and released Host.mu (publishing Muted=true).
+			deadline := time.Now().Add(2 * time.Second)
+			for !h.HostAudioMute("p1").Muted {
+				if time.Now().After(deadline) {
+					close(statusRelease)
+					t.Fatal("call 1 did not publish desired state under Host.mu")
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+
+			// Revoke p1 while s.mu is still held, then re-approve p1.
+			auth.mu.Lock()
+			auth.allowed["p1"] = false
+			auth.mu.Unlock()
+			revokeDone := make(chan struct{})
+			go func() {
+				h.Revoke("p1")
+				close(revokeDone)
+			}()
+			deadline = time.Now().Add(2 * time.Second)
+			for {
+				h.mu.Lock()
+				cleared := !h.hostAudio["p1"].Muted && h.hostAudioGen["p1"] == 0
+				h.mu.Unlock()
+				if cleared {
+					break
+				}
+				if time.Now().After(deadline) {
+					close(statusRelease)
+					t.Fatal("Revoke did not clear p1 host audio and generation")
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+
+			auth.mu.Lock()
+			auth.allowed["p1"] = true
+			auth.mu.Unlock()
+
+			if tc.applyOffline {
+				call2Done := make(chan applyOutcome, 1)
+				go func() {
+					res2, err2 := h.ApplyHostAudioMute("p1", false, true)
+					call2Done <- applyOutcome{res: res2, err: err2}
+				}()
+				// Post-repair ApplyHostAudioMute must ignore the dying revoked session
+				// and return offline immediately without blocking on or mutating it.
+				select {
+				case out2 := <-call2Done:
+					if out2.err != nil || out2.res.Stale || out2.res.Active || out2.res.Applied != tc.wantFinalAudio {
+						close(statusRelease)
+						t.Fatalf("post-repair call 2 = (%+v, %v), want Stale=false Active=false Applied=%+v", out2.res, out2.err, tc.wantFinalAudio)
+					}
+				case <-time.After(2 * time.Second):
+					close(statusRelease)
+					t.Fatal("post-repair call 2 blocked on dying revoked session")
+				}
+				if desktopMuted, _ := peer.state(); desktopMuted {
+					close(statusRelease)
+					t.Fatal("post-repair call 2 mutated dying revoked peer")
+				}
+			}
+
+			close(statusRelease)
+			<-revokeDone
+			select {
+			case out := <-call1Done:
+				if out.err != nil {
+					t.Fatalf("stale pre-revoke call 1 returned error: %v", out.err)
+				}
+				if !out.res.Stale || out.res.Active {
+					t.Fatalf("stale pre-revoke call 1 = %+v, want Stale=true Active=false", out.res)
+				}
+				if out.res.Applied != tc.wantFinalAudio {
+					t.Fatalf("stale pre-revoke call 1 Applied = %+v, want %+v", out.res.Applied, tc.wantFinalAudio)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("call 1 did not finish after statusRelease")
+			}
+
+			if got := h.HostAudioMute("p1"); got != tc.wantFinalAudio {
+				t.Fatalf("final HostAudioMute(p1) = %+v, want %+v", got, tc.wantFinalAudio)
+			}
+		})
+	}
 }

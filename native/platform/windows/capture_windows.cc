@@ -12,6 +12,7 @@
 #include "bridge.h"
 #include "bridge_signal.h"
 #include "pcm.h"
+#include "wasapi_tuning.h"
 #include <chrono>
 #include <cstdio>
 #include <cwchar>
@@ -24,6 +25,14 @@ namespace {
 // not supply the KS data-format symbols used by the MSVC headers.
 constexpr GUID pcm_subtype = {STATIC_KSDATAFORMAT_SUBTYPE_PCM};
 constexpr GUID float_subtype = {STATIC_KSDATAFORMAT_SUBTYPE_IEEE_FLOAT};
+
+#ifdef AUDCLNT_E_BUFFER_SIZE_ERROR
+static_assert(micdrop::wasapi::kHresultBufferSizeError == static_cast<int32_t>(AUDCLNT_E_BUFFER_SIZE_ERROR));
+#endif
+#ifdef AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED
+static_assert(micdrop::wasapi::kHresultBufferSizeNotAligned == static_cast<int32_t>(AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED));
+#endif
+static_assert(micdrop::wasapi::kHresultInvalidArg == static_cast<int32_t>(E_INVALIDARG));
 
 struct Failure { HRESULT hr; const char* operation; };
 void check(HRESULT hr, const char* operation) { if (FAILED(hr)) throw Failure{hr, operation}; }
@@ -52,10 +61,11 @@ struct COM {
 };
 template<class T> struct Interface {
   T* p = nullptr;
-  ~Interface() { if (p) p->Release(); }
+  ~Interface() { reset(); }
   Interface() = default;
   Interface(const Interface&) = delete;
   Interface& operator=(const Interface&) = delete;
+  void reset() { if (p) { p->Release(); p = nullptr; } }
   void** address() { return reinterpret_cast<void**>(&p); }
 };
 struct TaskMemory {
@@ -239,9 +249,18 @@ static int capture_run(const char* endpoint_id, uint32_t duration_ms, int store_
     REFERENCE_TIME period = 0, minimum = 0;
     check(client.p->GetDevicePeriod(&period, &minimum), "Get device periods");
     report->default_period_100ns = period; report->minimum_period_100ns = minimum;
-    check(client.p->Initialize(AUDCLNT_SHAREMODE_SHARED,
-        AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-        0, 0, mix.get(), nullptr), "Initialize shared event-driven loopback");
+    const DWORD loopback_flags = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
+    const REFERENCE_TIME requested_buffer = micdrop::wasapi::loopback_buffer_duration_100ns(period);
+    HRESULT init_hr = client.p->Initialize(AUDCLNT_SHAREMODE_SHARED, loopback_flags,
+        requested_buffer, 0, mix.get(), nullptr);
+    if (micdrop::wasapi::should_retry_default_loopback_buffer(static_cast<int32_t>(init_hr))) {
+      client.reset();
+      check(device.p->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, client.address()),
+          "Re-activate output capture for default buffer");
+      init_hr = client.p->Initialize(AUDCLNT_SHAREMODE_SHARED, loopback_flags,
+          0, 0, mix.get(), nullptr);
+    }
+    check(init_hr, "Initialize shared event-driven loopback");
     check(client.p->SetEventHandle(ready.h), "Set capture event");
     UINT32 buffer_frames = 0;
     check(client.p->GetBufferSize(&buffer_frames), "Get actual endpoint buffer size");
@@ -265,6 +284,7 @@ static int capture_run(const char* endpoint_id, uint32_t duration_ms, int store_
     StopStream stop{client.p};
     if (format_sink) require(format_sink(context, report) == 0, "Streaming adapter rejected the device format");
     if (WaitForSingleObject(cancel->stop.h, 0) == WAIT_OBJECT_0) return 2;
+    micdrop::wasapi::AudioThreadPriority audio_priority(L"Pro Audio");
     check(client.p->Start(), "Start loopback capture");
     stop.started = true;
     const auto start = std::chrono::steady_clock::now();
@@ -440,6 +460,7 @@ extern "C" int mdw_bridge_check(const char* endpoint_id, uint32_t duration_ms,
       report->frames_written += frames; ++report->writes;
     };
     if (WaitForSingleObject(cancel->stop.h, 0) == WAIT_OBJECT_0) return 2;
+    micdrop::wasapi::AudioThreadPriority audio_priority(L"Pro Audio");
     write(static_cast<UINT32>(std::min<uint64_t>(total_frames, report->buffer_frames)));
     check(client.p->Start(), "Start selected bridge output");
     stop.started = true;
@@ -540,6 +561,7 @@ extern "C" int mdw_bridge_live(const char* endpoint_id, mdw_cancel* cancel, void
       check(hr, "Submit microphone cable buffer");
       report.frames_written += frames; ++report.writes;
     };
+    micdrop::wasapi::AudioThreadPriority audio_priority(L"Pro Audio");
     auto revision = gate(context);
     write(report.buffer_frames);
     check(client.p->Start(), "Start microphone cable renderer");
