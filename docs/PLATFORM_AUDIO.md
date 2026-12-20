@@ -12,8 +12,16 @@ Use shared-mode WASAPI loopback capture on the selected render endpoint. Event-d
 Enumerate endpoints by stable identity where available. Offer “follow default output” and “use this endpoint” as distinct choices. Track invalidation and default-device changes; flush stale samples when rebuilding the path.
 
 The capture path implements default-at-start and explicit endpoint selection.
-It keeps the selected endpoint for the run; a default-device change is not a live
-migration promise. Native streaming, format adaptation and bounded network
+In live multi-phone streaming, choosing **Follow default output** resolves the
+current Windows default endpoint for each new playback or duplex session while
+already-connected sessions remain on their original output; a default-device
+change is not a live migration promise. Event-driven loopback capture requests a 100 ms shared-mode
+OS ring buffer (at least 4× the default engine period, capped at 500 ms, falling
+back to the engine default if rejected) while still draining packets every
+engine period, and both the Windows loopback capture and microphone-bridge
+threads register with Windows MMCSS (`Pro Audio` via System32 `avrt.dll`, with a
+`THREAD_PRIORITY_HIGHEST` fallback) so transient host scheduling delays are less
+likely to drop frames. Native streaming, format adaptation and bounded network
 recovery are implemented. Device invalidation and route changes still require
 focused hardware testing.
 

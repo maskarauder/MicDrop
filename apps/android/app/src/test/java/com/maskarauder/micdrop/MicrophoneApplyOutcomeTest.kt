@@ -2,10 +2,56 @@ package com.maskarauder.micdrop
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MicrophoneApplyOutcomeTest {
+    @Test fun cancellingQueuedUnmuteRequiresOneMuteEvenWhenWindowsIsStillMuted() {
+        val control = MicrophoneMuteControl(initiallyMuted = true)
+        assertEquals(true, control.beginApply(appliedMuted = null))
+        assertNull(control.beginApply(appliedMuted = true))
+
+        control.request(false)
+        control.request(true)
+        assertFalse(shouldWaitForControlSignal(
+            closed = false, networkHeld = false, microphoneReturn = true,
+            appliedMuted = true, desiredMuted = control.desiredMuted, controlDirty = control.dirty,
+        ))
+        assertEquals(true, control.beginApply(appliedMuted = true))
+        assertNull(control.beginApply(appliedMuted = true))
+    }
+
+    @Test fun cancellingDuringRouteProbeSurvivesEarlyReturnAndAllowsUnmuteAgain() {
+        val control = MicrophoneMuteControl(initiallyMuted = true)
+        control.request(false)
+        assertEquals(false, control.beginApply(appliedMuted = true))
+
+        // While the output switches, the phone permits Mute even during Unmute.
+        val switching = MicrophoneView(SessionView(SessionPhase.SWITCHING), muted = false,
+            changing = true, mode = StreamMode.DUPLEX)
+        assertTrue(switching.canSetMuted(true))
+        control.request(true)
+        // The probe exits before sending anything to Windows.
+        assertTrue(control.desiredMuted)
+        assertEquals(true, control.beginApply(appliedMuted = true))
+        assertFalse(control.dirty)
+        control.request(false)
+        assertEquals(false, control.beginApply(appliedMuted = true))
+        assertNull(control.beginApply(appliedMuted = false))
+    }
+
+    @Test fun networkRetryAndVerifiedHeadsetRestoreReconcileTheCurrentPreference() {
+        val control = MicrophoneMuteControl(initiallyMuted = false)
+        control.retry()
+        assertEquals(false, control.beginApply(appliedMuted = false))
+        control.request(true)
+        control.restored()
+        assertNull(control.beginApply(appliedMuted = true))
+        control.request(false)
+        assertEquals(false, control.beginApply(appliedMuted = true))
+    }
+
     @Test fun commitsSteadyMuteAndUnmuteWithoutPending() {
         val muted = resolveMicrophoneApplyOutcome(muted = true, desired = true, captureEnabled = false, previousApplied = false)
         assertEquals(true, muted.appliedMuted)

@@ -14,11 +14,17 @@ internal object PausedPlayback {
         val prefs = prefs(context)
         val id = prefs.getString("id", null) ?: return null
         val digest = prefs.getString("digest", null) ?: return null
-        return ResumeTicket(id, digest, prefs.getBoolean("fast", true))
+        return ResumeTicket(
+            id,
+            digest,
+            prefs.getBoolean("fast", true),
+            prefs.getBoolean("adaptive_jitter_hold", false),
+        )
     }
     fun save(context: Context, ticket: ResumeTicket) {
         prefs(context).edit().putString("id", ticket.id).putString("digest", ticket.digest)
-            .putBoolean("fast", ticket.fast).apply()
+            .putBoolean("fast", ticket.fast)
+            .putBoolean("adaptive_jitter_hold", ticket.adaptiveJitterHold).apply()
     }
     fun clear(context: Context) { prefs(context).edit().clear().apply() }
     fun open(context: Context): PendingIntent = PendingIntent.getActivity(context, 0,

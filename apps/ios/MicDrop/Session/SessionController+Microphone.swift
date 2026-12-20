@@ -14,16 +14,8 @@ extension SessionController {
     /// (`StreamReceiver.kt:301-313`): the local sample gate closes immediately for Mute **and** Unmute; only the worker
     /// reopens it after route verification and the host acknowledgment.
     func setMicrophoneMuted(_ muted: Bool) {
-        let accepted = withAudioLock { () -> Bool in
-            guard microphoneReturn, !isClosed else { return false }
-            if microphoneAppliedMuted.value == muted && microphoneDesiredMuted.value == muted { return false }
-            microphoneDesiredMuted.value = muted
-            closeMicrophoneSampleGateLocked()
-            return true
-        }
-        guard accepted else { return }
-        emitMicrophoneState(muted: muted, pending: true)
-        controlSignal.notify()
+        guard microphoneReturn else { return }
+        microphoneHooks.requestMicrophoneMute(muted) { closeMicrophoneSampleGateLocked() }
     }
 
     /// Scene `.active` changes for the microphone-only background keep-alive. The worker applies the policy on its next
@@ -260,10 +252,10 @@ extension SessionController {
             set { owner?.microphoneAppliedMuted.value = newValue }
         }
 
-        /// `microphoneControlDirty` (worker).
+        /// Shared by receiver commands and the session worker.
         var controlDirty: Bool {
-            get { owner?.microphoneControlDirty ?? false }
-            set { owner?.microphoneControlDirty = newValue }
+            get { owner?.microphoneControlDirty.value ?? false }
+            set { owner?.microphoneControlDirty.value = newValue }
         }
 
         /// scene state (`applicationActiveFlag`).

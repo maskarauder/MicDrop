@@ -11,6 +11,8 @@ class ResumeTicketTest {
         assertFalse(ticket.matches("micdrop://v2/different-credential"))
         assertEquals(64, ticket.digest.length)
         assertFalse(ticket.digest.contains("credential"))
+        assertFalse(ticket.adaptiveJitterHold)
+        assertTrue(ResumeTicket("random-action-id", ticket.digest, true, adaptiveJitterHold = true).adaptiveJitterHold)
     }
 
     @Test fun onlyAnExplicitBusyRejectionCanBeRetriedForFiveSeconds() {

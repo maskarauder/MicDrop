@@ -353,3 +353,76 @@ func TestControllerDeviceAudioPendingCorrelationFailureAndLifecycle(t *testing.T
 		t.Fatalf("offline gamma lost its separate saved preference: %+v", gamma)
 	}
 }
+
+func TestRevokeAndRepairDropsPreRevokeDeviceAudioEvent(t *testing.T) {
+	kPhone := strings.Repeat("a", 64)
+	commands := make(chan Command, 8)
+	var emit func(Event)
+	ready := make(chan struct{})
+	c := NewController(Backend{Run: func(ctx context.Context, _ Settings, cmds <-chan Command, send func(Event)) error {
+		emit = send
+		send(Event{Kind: "ready"})
+		send(Event{Kind: "phones", Phones: []Phone{{Key: kPhone, Name: "Phone"}}})
+		send(Event{Kind: "session_begin", Session: 1, PhoneKey: kPhone})
+		send(Event{Kind: "session_status", Session: 1, State: "connected"})
+		close(ready)
+		for {
+			select {
+			case cmd := <-cmds:
+				commands <- cmd
+			case <-ctx.Done():
+				return nil
+			}
+		}
+	}})
+	if err := c.Start(Defaults()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { <-c.Stop() }()
+	<-ready
+
+	row := func() DeviceConnection {
+		t.Helper()
+		for _, r := range c.Snapshot().Connections {
+			if r.Key == kPhone {
+				return r
+			}
+		}
+		t.Fatalf("phone %s missing from snapshot", kPhone)
+		return DeviceConnection{}
+	}
+
+	// Issue a mute command while connected, then revoke and re-pair the same key before any reply arrives.
+	if err := c.Command(Command{Action: "device_audio", Value: kPhone, Audio: &DeviceAudioState{Muted: true}}); err != nil {
+		t.Fatal(err)
+	}
+	req1 := <-commands
+	emit(Event{Kind: "phones", Phones: nil})
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: kPhone, Name: "Phone"}}})
+
+	// Late pre-revoke completion and error events carrying req1 must both be dropped.
+	emit(Event{Kind: "device_audio", PhoneKey: kPhone, RequestID: req1.RequestID, Audio: &DeviceAudioState{Muted: true}})
+	emit(Event{Kind: "device_audio", PhoneKey: kPhone, RequestID: req1.RequestID, Audio: &DeviceAudioState{}, Message: "that phone is no longer approved"})
+
+	snap := c.Snapshot()
+	got := row()
+	if got.HostMuted || got.HostDeafened || got.HostAudioPending {
+		t.Fatalf("stale pre-revoke event corrupted re-paired phone: %+v", got)
+	}
+	if strings.Contains(snap.Message, "no longer approved") {
+		t.Fatalf("stale pre-revoke error surfaced on re-paired phone: %q", snap.Message)
+	}
+
+	// A fresh command after re-pairing gets a higher RequestID and applies normally.
+	if err := c.Command(Command{Action: "device_audio", Value: kPhone, Audio: &DeviceAudioState{Deafened: true}}); err != nil {
+		t.Fatal(err)
+	}
+	req2 := <-commands
+	if req2.RequestID <= req1.RequestID {
+		t.Fatalf("post-repair RequestID = %d, want > %d", req2.RequestID, req1.RequestID)
+	}
+	got = row()
+	if !got.HostDeafened || got.HostMuted || got.HostAudioPending {
+		t.Fatalf("post-repair offline toggle did not apply cleanly: %+v", got)
+	}
+}

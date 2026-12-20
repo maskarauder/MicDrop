@@ -50,8 +50,11 @@ does not identify which installer action caused a detection.
   metadata. Ship only the allowlisted runtime, notices and current guides.
 - Sign the project's Windows executables, DLL, uninstaller and final installer
   consistently via Microsoft Azure Artifact Signing (`tools/windows_signing.py`)
-  on non-`pull_request` `refs/heads/main` builds (`push` to `main` and
-  `workflow_dispatch` on `main`, using the `release-signing` GitHub Environment):
+  in the dedicated `sign-windows` job (`needs: [host]`, `environment: release-signing`,
+  `permissions: id-token: write`) on non-`pull_request` `refs/heads/main` builds
+  (`push` to `main` and `workflow_dispatch` on `main`), downloading the unsigned
+  `windows-x64-unsigned-payload` produced by `host (windows-2022)` so OIDC and
+  Azure credentials never touch the `host` matrix:
   1. Sign `MicDrop.exe` and `micdrop_rtc.dll` in `build/host` before packaging so
      portable and installer copies share identical signed bytes.
   2. Sign `MicDrop-maintenance.exe` inside `tools/build_windows_installer.ps1`
@@ -86,10 +89,13 @@ trusted publisher.
 
 ## CI Azure Artifact Signing configuration
 
-`build.yml` binds the `main`-only `release-signing` GitHub Environment and
-reads Azure signing secrets only on non-`pull_request` runs on `refs/heads/main`
-(`push` to `main` and `workflow_dispatch` on `main`), wiping ephemeral
-tokens/secrets under `if: always()`:
+`build.yml` isolates Windows OIDC signing and installer packaging into the
+`main`-only `sign-windows` job (`needs: [host]`, `environment: release-signing`,
+`permissions: id-token: write`), reading Azure signing secrets only on
+non-`pull_request` runs on `refs/heads/main` (`push` to `main` and
+`workflow_dispatch` on `main`), verifying signatures and Defender scans, and
+wiping ephemeral tokens/secrets under `if: always()` (while `host` on PRs and
+non-`main` runs unsigned without `id-token: write` or `release-signing`):
 
 | Secret | Required | Purpose |
 | --- | --- | --- |

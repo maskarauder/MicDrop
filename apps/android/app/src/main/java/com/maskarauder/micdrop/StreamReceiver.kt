@@ -51,6 +51,7 @@ internal class StreamReceiver(
     private val onHostAudioState: (Boolean, Boolean) -> Unit = { _, _ -> },
     private val connectionPreferences: ConnectionPreferences = AppConnectionSettings.load(context),
     private val resume: SessionResume.Reason? = null,
+    private val adaptiveJitterHold: Boolean = false,
     phoneControlBinding: PhoneControlBinding? = null
 ) {
     private val closed = AtomicBoolean(false)
@@ -111,7 +112,7 @@ internal class StreamReceiver(
     private val metrics = SessionMetrics(mode)
     private val microphoneInput = MicrophoneInput()
     private val microphoneRouting = MicrophoneRouting(context, microphoneSelection) { inputRouteLost() }
-    private val microphoneDesiredMuted = AtomicBoolean(initiallyMicrophoneMuted)
+    private val microphoneControl = MicrophoneMuteControl(initiallyMicrophoneMuted)
     private val headsetRecovery = HeadsetRecovery(bluetoothRecoveryMs.toLong())
     private var restoringEpisode: Long? = null
     private var restorationHostMuted = false
@@ -147,7 +148,6 @@ internal class StreamReceiver(
     private val speakerMuted get() = outputGate.muted || networkHeld.get() ||
         (usesMediaOutput && (defaultOutput.held || outputFocus != null))
     @Volatile private var microphoneAppliedMuted: Boolean? = null
-    private var microphoneControlDirty = false
     @Volatile private var microphoneCaptureRetained = false
     @Volatile private var recordStarted = false
     private var microphoneTrack: AudioTrack? = null
@@ -176,7 +176,7 @@ internal class StreamReceiver(
     }
     private var journalActive = false // Only the worker holding AudioSessionOwner writes.
     private val outputDiagnostics = WebRtcOutputDiagnostics()
-    private val recoveryMonitor = RecoveryMonitor(fastRecovery)
+    private val recoveryMonitor = RecoveryMonitor(fastRecovery, adaptiveJitterHold)
     private var tlsContext: javax.net.ssl.SSLContext? = null
     private var tls: SSLSocketFactory? = null
     @Volatile private var stage = ConnectionStage.WAITING
@@ -189,7 +189,7 @@ internal class StreamReceiver(
     private val workerWait = SessionWorkerWait(worker) { closed.get() }
 
     fun start() = worker.start()
-    fun microphoneMuteRequested(): Boolean = microphoneDesiredMuted.get()
+    fun microphoneMuteRequested(): Boolean = microphoneControl.desiredMuted
 
     fun outputEnabled(): Boolean = synchronized(audioLock) { outputGate.enabled }
     fun outputSwitchPending(): Boolean = usesMediaOutput && synchronized(audioLock) { outputRoute.pending && outputRoute.selection.explicit }
@@ -335,11 +335,12 @@ internal class StreamReceiver(
         // gate so a delayed acknowledgment cannot undo a newer Mute request.
         synchronized(audioLock) {
             if (!microphoneReturn || closed.get()) return
-            if (microphoneAppliedMuted == muted && microphoneDesiredMuted.get() == muted) return
-            microphoneDesiredMuted.set(muted)
+            if (microphoneAppliedMuted == muted && microphoneMuteRequested() == muted) return
+            microphoneControl.request(muted)
             audio?.setMicrophoneMute(true)
         }
-        onMicrophoneState(muted, true)
+        // MicrophoneService already marks the tap pending. Only the worker
+        // posts progress so a late UI post cannot overtake its completion.
         synchronized(controlSignal) { controlSignal.notifyAll() }
     }
 
@@ -401,6 +402,17 @@ internal class StreamReceiver(
                 microphoneRouting.prepare { closed.get() }
             } else null
             if (microphoneReturn && mode.playback) microphoneRouting.validateDuplexOutput()
+            val settleMs = PlaybackBufferPolicy.focusRegainSettleDelayMs(
+                resume = resume,
+                mode = mode,
+                usesMediaOutput = usesMediaOutput,
+                outputSelection = outputSelection,
+                expectedBluetoothRoute = runCatching {
+                    val expected = environment.snapshot(PlaybackEnvironment.attributes()).expectedRoutes
+                    expected?.any { it.startsWith("Bluetooth ") || it == "hearing aid" } ?: outputDevices.bluetoothAvailable
+                }.getOrDefault(false),
+            )
+            if (settleMs > 0L) workerWait.await { Thread.sleep(settleMs) }
             step(ConnectionStage.PAIRING)
             val sslContext = invitation.tlsContext()
             tlsContext = sslContext
@@ -506,6 +518,7 @@ internal class StreamReceiver(
             }
             workerWait.checkpoint()
             val rtcFactory = PeerConnectionFactory.builder().setOptions(factoryOptions)
+                .apply { PlaybackBufferPolicy.webrtcFieldTrials(adaptiveJitterHold)?.let(::setFieldTrials) }
                 .setAudioDeviceModule(module).createPeerConnectionFactory()
             factory = rtcFactory
             // Transfer native ownership to the factory while its worker lives.
@@ -864,8 +877,8 @@ internal class StreamReceiver(
                                 networkHeld = networkHeld.get(),
                                 microphoneReturn = microphoneReturn,
                                 appliedMuted = microphoneAppliedMuted,
-                                desiredMuted = microphoneDesiredMuted.get(),
-                                controlDirty = microphoneControlDirty,
+                                desiredMuted = microphoneMuteRequested(),
+                                controlDirty = microphoneControl.dirty,
                             ))
                             controlSignal.wait(if (networkHandoff.waiting()) 100 else if (networkHeld.get()) 500 else if (headsetRecovery.pending() || outputSwitchPending() || outputProbing()) 20 else 2000)
                     }
@@ -1360,8 +1373,7 @@ internal class StreamReceiver(
     }
 
     private fun applyMicrophoneControl(connection: PeerConnection, module: JavaAudioDeviceModule, token: String) {
-        val muted = microphoneDesiredMuted.get()
-        if (microphoneAppliedMuted == muted && !microphoneControlDirty) return
+        val muted = synchronized(audioLock) { microphoneControl.beginApply(microphoneAppliedMuted) } ?: return
         onMicrophoneState(muted, true)
         module.setMicrophoneMute(true)
         microphoneTrack?.setEnabled(false)
@@ -1394,12 +1406,16 @@ internal class StreamReceiver(
             val deadline = android.os.SystemClock.elapsedRealtime() + (if (microphoneSelection.kind.bluetooth) 5000 else 2000)
             fun verified() = microphoneInput.matches(module, microphoneRouting) &&
                 (!mode.playback || !microphoneSelection.kind.bluetooth || outputDiagnostics.matches(module, microphoneRouting))
-            while (!closed.get() && !headsetRecovery.pending() && !microphoneDesiredMuted.get() &&
+            while (!closed.get() && !headsetRecovery.pending() && !microphoneMuteRequested() &&
                 !verified() &&
                 android.os.SystemClock.elapsedRealtime() < deadline) workerWait.await { Thread.sleep(20) }
             if (closed.get()) return
             if (headsetRecovery.pending()) return
-            if (microphoneDesiredMuted.get()) { connection.setAudioRecording(false); return }
+            if (microphoneMuteRequested()) {
+                microphoneTrack?.setEnabled(false)
+                connection.setAudioRecording(false)
+                return
+            }
             if (!verified() || !microphoneInput.watch(module, microphoneRouting) { inputRouteLost() } ||
                 (mode.playback && microphoneSelection.kind.bluetooth &&
                     !outputDiagnostics.watchRoute(module, microphoneRouting) { inputRouteLost() })) {
@@ -1419,11 +1435,11 @@ internal class StreamReceiver(
             // muted. Verify its new output track before enabling listening;
             // initially muted capture stays stopped throughout this path.
             val deadline = android.os.SystemClock.elapsedRealtime() + 5000
-            while (!closed.get() && !headsetRecovery.pending() && microphoneDesiredMuted.get() &&
+            while (!closed.get() && !headsetRecovery.pending() && microphoneMuteRequested() &&
                 !outputDiagnostics.matches(module, microphoneRouting) &&
                 android.os.SystemClock.elapsedRealtime() < deadline) workerWait.await { Thread.sleep(20) }
             if (closed.get() || headsetRecovery.pending()) return
-            if (!microphoneDesiredMuted.get()) return
+            if (!microphoneMuteRequested()) return
             if (!outputDiagnostics.matches(module, microphoneRouting) ||
                 !outputDiagnostics.watchRoute(module, microphoneRouting) { inputRouteLost() }) {
                 fail("The selected headset output could not be verified. Stop and select the input again.", SessionFailure.INPUT_UNVERIFIED)
@@ -1435,7 +1451,7 @@ internal class StreamReceiver(
         setHostMicrophoneGate(token, muted)
         if (closed.get() || headsetRecovery.pending()) return
         var captureEnabled = false
-        if (!muted && !microphoneDesiredMuted.get()) {
+        if (!muted && !microphoneMuteRequested()) {
             if (!microphoneInput.matches(module, microphoneRouting) ||
                 (mode.playback && microphoneSelection.kind.bluetooth && !outputDiagnostics.matches(module, microphoneRouting))) {
                 inputRouteLost()
@@ -1443,7 +1459,7 @@ internal class StreamReceiver(
             }
             // Serialize the last local gate with Stop, UI mute and route loss.
             synchronized(audioLock) {
-                if (!closed.get() && !networkHeld.get() && !headsetRecovery.pending() && !microphoneDesiredMuted.get()) {
+                if (!closed.get() && !networkHeld.get() && !headsetRecovery.pending() && !microphoneMuteRequested()) {
                     module.setMicrophoneMute(false)
                     captureEnabled = true
                     if (mode.playback && microphoneSelection.kind.bluetooth) {
@@ -1461,21 +1477,21 @@ internal class StreamReceiver(
                 return
             }
             synchronized(audioLock) {
-                if (!closed.get() && !headsetRecovery.pending() && microphoneDesiredMuted.get()) {
+                if (!closed.get() && !headsetRecovery.pending() && microphoneMuteRequested()) {
                     outputGate.verified(); module.setSpeakerMute(speakerMuted)
                 }
             }
         }
         val outcome = resolveMicrophoneApplyOutcome(
             muted = muted,
-            desired = microphoneDesiredMuted.get(),
+            desired = microphoneMuteRequested(),
             captureEnabled = captureEnabled,
             previousApplied = microphoneAppliedMuted,
         )
         microphoneAppliedMuted = outcome.appliedMuted
-        microphoneControlDirty = outcome.controlDirty
+        if (outcome.controlDirty) microphoneControl.retry()
         onMicrophoneSelection(microphoneRouting.currentSelection())
-        onMicrophoneState(outcome.desiredMuted, outcome.pending)
+        onMicrophoneState(outcome.desiredMuted, outcome.pending || microphoneControl.dirty)
     }
 
     private fun setHostMicrophoneGate(token: String, muted: Boolean, timeout: Int? = null) {
@@ -1532,7 +1548,7 @@ internal class StreamReceiver(
         if (closed.get()) return
         // Mute must stop a silenced capture probe even while Android has not
         // exposed the original route again. Do not wait for restoreInput.
-        if (microphoneDesiredMuted.get() && restorationRecording) {
+        if (microphoneMuteRequested() && restorationRecording) {
             microphoneInput.clear(); microphoneTrack?.setEnabled(false)
             connection.setAudioRecording(false); restorationRecording = false
         }
@@ -1543,7 +1559,7 @@ internal class StreamReceiver(
         if (closed.get() || remaining() == 0L) return
         // Present the user's requested mute, not the temporary sample gate.
         // Mute remains available even while a previous Unmute is pending.
-        val requestedMute = microphoneDesiredMuted.get()
+        val requestedMute = microphoneMuteRequested()
         if (restorationReportedMute != requestedMute) {
             restorationReportedMute = requestedMute
             onMicrophoneState(requestedMute, false)
@@ -1604,7 +1620,7 @@ internal class StreamReceiver(
             restorationPlayoutStopped = false
             connection.setAudioPlayout(true)
         }
-        val muted = microphoneDesiredMuted.get()
+        val muted = microphoneMuteRequested()
         if (muted && restorationRecording) {
             microphoneInput.clear(); microphoneTrack?.setEnabled(false)
             connection.setAudioRecording(false); restorationRecording = false
@@ -1634,10 +1650,10 @@ internal class StreamReceiver(
         var restored = false
         var captureEnabled = false
         synchronized(audioLock) {
-            if (!closed.get() && microphoneDesiredMuted.get() == muted && verified() && microphoneRouting.healthy() &&
+            if (!closed.get() && microphoneMuteRequested() == muted && verified() && microphoneRouting.healthy() &&
                 headsetRecovery.complete(ticket, android.os.SystemClock.elapsedRealtime())) {
                 microphoneAppliedMuted = muted
-                microphoneControlDirty = false
+                microphoneControl.restored()
                 if (!muted && !networkHeld.get()) {
                     module.setMicrophoneMute(false)
                     captureEnabled = true
@@ -1649,7 +1665,7 @@ internal class StreamReceiver(
         if (restored) {
             if (captureEnabled) onMicrophoneCaptureEnabled()
             onMicrophoneSelection(microphoneRouting.currentSelection())
-            onMicrophoneState(microphoneDesiredMuted.get(), false)
+            onMicrophoneState(muted, false)
             onStatus("Selected headset restored.${if (muted) " Microphone remains muted." else ""}")
         } else {
             // A late callback, Mute, or Stop invalidates the probe/acknowledgment.
@@ -1704,7 +1720,7 @@ internal class StreamReceiver(
             microphoneCaptureRetained = false
             microphoneInput.clear(); connection.setAudioRecording(false)
             microphoneAppliedMuted = true
-            onMicrophoneState(microphoneDesiredMuted.get(), false)
+            onMicrophoneState(microphoneMuteRequested(), false)
         }
         // Keep playout consuming live NetEq frames while the ADM writes silence;
         // no application catch-up queue or stale recording is retained.
@@ -1714,7 +1730,7 @@ internal class StreamReceiver(
         synchronized(audioLock) {
             if (closed.get() || lanRecovery.pending || state != "Connected" || !iceConnected) return
             networkHeld.set(false)
-            if (microphoneReturn) microphoneControlDirty = true
+            if (microphoneReturn) microphoneControl.retry()
             module.setSpeakerMute(speakerMuted)
             networkAudioSuspended = false
         }

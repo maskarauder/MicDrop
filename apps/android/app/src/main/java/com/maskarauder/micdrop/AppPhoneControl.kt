@@ -122,6 +122,7 @@ internal class AppPhoneControl(private val context: Context, private val binding
             fields += PhoneSetting(key, title, "Audio", "bool", value)
         }
         bool("audio.fast_recovery", "Fast buffer recovery", options.fastRecovery)
+        bool("audio.adaptive_jitter_hold", "Hold jitter buffer longer after spikes", options.adaptiveJitterHold)
         bool("audio.echo_cancellation", "Microphone echo reduction (phone / wired input)", options.echoCancellation)
         bool("audio.noise_reduction", "Microphone noise reduction (phone / wired input)", options.noiseReduction)
         bool("audio.keep_microphone_active", "Keep microphone active while muted", options.keepMicrophoneActive)
@@ -198,6 +199,7 @@ internal class AppPhoneControl(private val context: Context, private val binding
         }
         AppAudioSettings.update(context) { previous -> previous.copy(
             fastRecovery = changes["audio.fast_recovery"] as? Boolean ?: previous.fastRecovery,
+            adaptiveJitterHold = changes["audio.adaptive_jitter_hold"] as? Boolean ?: previous.adaptiveJitterHold,
             echoCancellation = changes["audio.echo_cancellation"] as? Boolean ?: previous.echoCancellation,
             noiseReduction = changes["audio.noise_reduction"] as? Boolean ?: previous.noiseReduction,
             keepMicrophoneActive = changes["audio.keep_microphone_active"] as? Boolean ?: previous.keepMicrophoneActive,

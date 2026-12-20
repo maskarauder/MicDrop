@@ -137,6 +137,7 @@ open class MainActivity : ComponentActivity() {
     private lateinit var localButton: Button
     private lateinit var clickButton: Button
     private lateinit var fastRecovery: CheckBox
+    private lateinit var adaptiveJitterHold: CheckBox
     private lateinit var keepMicrophoneActive: CheckBox
     private lateinit var allowWindowsSettings: CheckBox
     private lateinit var microphoneInputButton: Button
@@ -573,6 +574,12 @@ open class MainActivity : ComponentActivity() {
             addView(echoCancellation); addView(noiseReduction); addView(processingHelp)
         }
 
+        adaptiveJitterHold = CheckBox(this).apply {
+            setText(R.string.adaptive_jitter_hold); minHeight = dp(48); isSaveEnabled = false
+            setOnCheckedChangeListener { _, checked -> if (!renderingControls) {
+                preferences = AppAudioSettings.update(this@MainActivity) { it.copy(adaptiveJitterHold = checked) }
+            } }
+        }
         fastRecovery = CheckBox(this).apply {
             setText(R.string.fast_recovery); minHeight = dp(48); isSaveEnabled = false
             setOnCheckedChangeListener { _, checked -> if (!renderingControls) {
@@ -639,6 +646,8 @@ open class MainActivity : ComponentActivity() {
             addView(help(R.string.keep_microphone_active_help))
             addView(learnMoreLink(R.string.keep_microphone_active, R.string.keep_microphone_active_details))
             addView(fastRecovery)
+            addView(adaptiveJitterHold)
+            addView(help(R.string.adaptive_jitter_hold_help))
         }
         diagnosticsSection.body.apply {
             addView(help(R.string.diagnostics_help))
@@ -1020,7 +1029,8 @@ open class MainActivity : ComponentActivity() {
         preferences = AppAudioSettings.update(this) {
             it.copy(outputEnabled = true, microphoneEnabled = true,
                 echoCancellation = true, noiseReduction = true,
-                fastRecovery = true, keepMicrophoneActive = false)
+                fastRecovery = true, keepMicrophoneActive = false,
+                adaptiveJitterHold = false)
         }
         runCatching {
             val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -1216,7 +1226,7 @@ open class MainActivity : ComponentActivity() {
         try {
             invitationInput.text.clear()
             latestDiagnostics = null; copyButton.isEnabled = false
-            playback?.connectFromActivity(text, preferences.fastRecovery, localBaseline, reconnect, preferences.outputEnabled, selectedOutput)
+            playback?.connectFromActivity(text, preferences.fastRecovery, localBaseline, reconnect, preferences.outputEnabled, selectedOutput, preferences.adaptiveJitterHold)
         } catch (_: RuntimeException) {
             pendingConnect = false; updateControls()
             showConnectionFailure("Android could not start playback. Keep MicDrop open and try Connect again.")
@@ -1478,7 +1488,7 @@ open class MainActivity : ComponentActivity() {
             latestDiagnostics = null; copyButton.isEnabled = false
             invitationInput.text.clear()
             rememberedInput = selectedMicrophone
-            microphone?.connectFromActivity(text, mode, selectedMicrophone, preferences.outputEnabled, preferences.fastRecovery, selectedOutput)
+            microphone?.connectFromActivity(text, mode, selectedMicrophone, preferences.outputEnabled, preferences.fastRecovery, selectedOutput, preferences.adaptiveJitterHold)
         } catch (error: MicrophoneRouteException) {
             showConnectionFailure(error.problem.detail)
         } catch (_: Exception) {
@@ -1625,7 +1635,7 @@ open class MainActivity : ComponentActivity() {
         if (!hasFocus) { showConnectionFailure(getString(R.string.focus_denied)); return }
         val current = ++generation
         connectButton.isEnabled = false; localButton.isEnabled = false
-        fastRecovery.isEnabled = false; keepMicrophoneActive.isEnabled = false
+        fastRecovery.isEnabled = false; adaptiveJitterHold.isEnabled = false; keepMicrophoneActive.isEnabled = false
         invitationInput.isEnabled = false; stopButton.isEnabled = true
         clickButton.isEnabled = true
         localBaseline = null; latestDiagnostics = null; copyButton.isEnabled = false
@@ -1792,6 +1802,7 @@ open class MainActivity : ComponentActivity() {
             processingHelp.setText(if (selection.kind.bluetooth) R.string.microphone_processing_bluetooth else R.string.microphone_processing_help)
             allowWindowsSettings.isChecked = AppPhoneControlSettings.enabled(this)
             fastRecovery.isChecked = preferences.fastRecovery
+            adaptiveJitterHold.isChecked = preferences.adaptiveJitterHold
             keepMicrophoneActive.isChecked = preferences.keepMicrophoneActive
 
             val resume = duplexPaused && microphone != null && !setupPending
@@ -1839,6 +1850,7 @@ open class MainActivity : ComponentActivity() {
             addressButton.visibility = if (savedState.paired) View.VISIBLE else View.GONE
             localButton.isEnabled = idle
             fastRecovery.isEnabled = idle
+            adaptiveJitterHold.isEnabled = idle
             keepMicrophoneActive.isEnabled = idle
             invitationInput.isEnabled = idle
             clickButton.isEnabled = localProbe != null

@@ -122,7 +122,12 @@ the next connection. It covers an already selected Bluetooth microphone/headset
 and an explicitly selected Bluetooth media output; it does not govern default
 Android output policy. Repeated callbacks, port rebinding and playout recreation
 cannot renew an episode's deadline. Initial route verification and the separate
-20-second input-switch teardown budget are unchanged. Reports include the
+20-second input-switch teardown budget are unchanged. On automatic focus regain
+(`AUDIOFOCUS_GAIN`, such as after a phone call) with a Bluetooth media output,
+Android waits 750 ms inside the already-promoted foreground worker before
+requesting `/offer` and opening `AudioTrack` so Bluetooth can finish switching
+back from call audio without requiring unlocking or foregrounding the app (the
+wait cancels immediately on Stop and adds no audio latency). Reports include the
 effective Bluetooth window; timeout messages use that value.
 
 Explicit Bluetooth choices with a usable stable address are remembered across
@@ -178,6 +183,21 @@ same sheet, and its copy report prints it on its own line rather than in
 `Connection timing (ms)`. iPhone remembered devices
 use the route's `AVAudioSessionPortDescription.uid`, and wired ports are not
 remembered. See the [iPhone app guide](DEVELOPMENT.md#iphone-app).
+
+## Hold jitter buffer longer after spikes
+
+This Android **Advanced** checkbox is **off by default** and applies on the next
+connection (it is also exposed to desktop **Device settings…** as
+`audio.adaptive_jitter_hold` alongside `audio.fast_recovery`, and preserved by
+paused playback resume tickets). When enabled, MicDrop configures WebRTC's
+per-session `PeerConnectionFactory` NetEq delay manager
+(`WebRTC-Audio-NetEqDelayManagerConfig/quantile:0.99,forget_factor:0.996,resample_interval_ms:500/`):
+on a clean Wi-Fi link, NetEq stays at its normal low target without adding
+normal-case delay, while after a jitter spike it holds the elevated jitter
+buffer longer (roughly a minute after one spike, or around two minutes on
+repeated spikes, instead of dropping back after ~8 seconds) before relaxing once
+the stream is quiet. The copied stream report prints `Adaptive jitter hold: true`
+or `false` on the `Buffer recovery` line.
 
 ## Allow computer to change phone settings
 

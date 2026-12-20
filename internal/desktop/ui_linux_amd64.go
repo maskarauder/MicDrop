@@ -1094,6 +1094,7 @@ func (u *desktopWindow) action(id int) {
 	if u.closing || u.destroyed || (u.modal && id != idStop && id != idExit) {
 		return
 	}
+	u.syncConfirmedDeviceAudio(state)
 	switch id {
 	case idAudio:
 		u.selectPage(0)

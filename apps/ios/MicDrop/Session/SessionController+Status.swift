@@ -307,7 +307,7 @@ extension SessionController {
     func waitAfterReport() throws {
         let microphonePending =
             microphoneReturn
-            && (microphoneAppliedMuted.value != microphoneDesiredMuted.value || microphoneControlDirty)
+            && (microphoneAppliedMuted.value != microphoneDesiredMuted.value || microphoneControlDirty.value)
         guard !isClosed, networkHeld || !microphonePending else { return }
         try waitForSignal(ms: loopWaitMs())
     }
