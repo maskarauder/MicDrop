@@ -233,6 +233,33 @@ func TestCommandsAreBoundedSessionLocalAndAcknowledged(t *testing.T) {
 	}
 }
 
+func TestViewWithholdsExpiredSettingsWithoutLosingPendingCommand(t *testing.T) {
+	now := time.Now()
+	var state State
+	snapshot := testSnapshot()
+	state.Receive(snapshot, now)
+	lastFresh := now.Add(CommandTimeout - time.Nanosecond)
+	if view, _, _ := state.View(lastFresh); view == nil {
+		t.Fatal("hid settings before the edit deadline")
+	}
+	id, err := state.Queue(testEdit(snapshot), lastFresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expired := now.Add(CommandTimeout)
+	if view, pending, _ := state.View(expired); view != nil || !pending || state.LastCommandID() != id {
+		t.Fatal("snapshot expiry must hide the fields but preserve the outstanding edit")
+	}
+	if cmd := state.Command(expired); cmd == nil || cmd.ID != id {
+		t.Fatal("snapshot expiry interrupted delivery of an accepted edit")
+	}
+	snapshot.Ack = &Ack{ID: id, Status: "applied", Message: "Saved."}
+	state.Receive(snapshot, expired)
+	if view, pending, msg := state.View(expired); view == nil || pending || msg != snapshot.Ack.Message {
+		t.Fatal("a fresh snapshot did not restore the confirmed settings")
+	}
+}
+
 func TestTimeoutRequiresNewSnapshotAndOptOutCancels(t *testing.T) {
 	now := time.Now()
 	var state State
@@ -241,15 +268,26 @@ func TestTimeoutRequiresNewSnapshotAndOptOutCancels(t *testing.T) {
 		t.Fatal("queued without a phone snapshot")
 	}
 	state.Receive(snapshot, now)
-	state.Queue(testEdit(snapshot), now)
+	if _, err := state.Queue(testEdit(snapshot), now); err != nil {
+		t.Fatal(err)
+	}
+	// A recent snapshot with no acknowledgment predates the timeout. It
+	// cannot be used to reload the editor until the phone reports again.
+	state.Receive(snapshot, now.Add(CommandTimeout-time.Second))
 	later := now.Add(CommandTimeout)
 	if state.Command(later) != nil {
 		t.Fatal("expired command still delivered")
+	}
+	if view, pending, message := state.View(later); view != nil || pending || message == "" {
+		t.Fatal("timeout offered pre-timeout settings for reload or lost the timeout message")
 	}
 	if _, err := state.Queue(testEdit(snapshot), later); err == nil {
 		t.Fatal("timeout permitted retry from old data")
 	}
 	state.Receive(snapshot, later)
+	if view, _, _ := state.View(later); view == nil {
+		t.Fatal("a new snapshot with the same revision must allow reload")
+	}
 	if _, err := state.Queue(testEdit(snapshot), later); err != nil {
 		t.Fatal("fresh snapshot did not restore editing", err)
 	}
