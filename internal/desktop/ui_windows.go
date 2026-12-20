@@ -1682,6 +1682,7 @@ func desktopProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uint
 	case 0x11:
 		// A normal Exit remains asynchronous. Windows logoff gets a bounded cleanup
 		// opportunity; process termination will release any remaining OS resources.
+		u.syncConfirmedDeviceAudio(u.controller.Snapshot())
 		u.resumeHost.Store(nil)
 		select {
 		case <-u.controller.Stop():

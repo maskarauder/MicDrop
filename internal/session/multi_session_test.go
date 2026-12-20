@@ -895,35 +895,32 @@ func TestApplyHostAudioMuteStaleOnRevokeRepairAndOfflineSupersede(t *testing.T) 
 			auth.allowed["p1"] = true
 			auth.mu.Unlock()
 
-			var call2Done chan applyOutcome
 			if tc.applyOffline {
-				call2Done = make(chan applyOutcome, 1)
+				call2Done := make(chan applyOutcome, 1)
 				go func() {
 					res2, err2 := h.ApplyHostAudioMute("p1", false, true)
 					call2Done <- applyOutcome{res: res2, err: err2}
 				}()
-				deadline = time.Now().Add(2 * time.Second)
-				for !h.HostAudioMute("p1").Deafened {
-					if time.Now().After(deadline) {
+				// Post-repair ApplyHostAudioMute must ignore the dying revoked session
+				// and return offline immediately without blocking on or mutating it.
+				select {
+				case out2 := <-call2Done:
+					if out2.err != nil || out2.res.Stale || out2.res.Active || out2.res.Applied != tc.wantFinalAudio {
 						close(statusRelease)
-						t.Fatal("call 2 did not publish post-repair state under Host.mu")
+						t.Fatalf("post-repair call 2 = (%+v, %v), want Stale=false Active=false Applied=%+v", out2.res, out2.err, tc.wantFinalAudio)
 					}
-					time.Sleep(5 * time.Millisecond)
+				case <-time.After(2 * time.Second):
+					close(statusRelease)
+					t.Fatal("post-repair call 2 blocked on dying revoked session")
+				}
+				if desktopMuted, _ := peer.state(); desktopMuted {
+					close(statusRelease)
+					t.Fatal("post-repair call 2 mutated dying revoked peer")
 				}
 			}
 
 			close(statusRelease)
 			<-revokeDone
-			if call2Done != nil {
-				select {
-				case out2 := <-call2Done:
-					if out2.err != nil || out2.res.Stale || out2.res.Applied != tc.wantFinalAudio {
-						t.Fatalf("post-repair call 2 = (%+v, %v), want Stale=false Applied=%+v", out2.res, out2.err, tc.wantFinalAudio)
-					}
-				case <-time.After(2 * time.Second):
-					t.Fatal("call 2 did not finish after statusRelease")
-				}
-			}
 			select {
 			case out := <-call1Done:
 				if out.err != nil {

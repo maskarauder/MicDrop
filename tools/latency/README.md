@@ -51,7 +51,7 @@ Requires Python 3.11+ and the pinned NumPy package. In a repository checkout use
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install --require-hashes --only-binary=:all: -r requirements.txt
 .\.venv\Scripts\python.exe latency.py generate probe.wav
 ```
 

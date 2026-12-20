@@ -198,7 +198,10 @@ class ReleaseWorkflowHardeningTests(unittest.TestCase):
     def test_oidc_id_token_write_is_restricted_to_main_only_windows_signing_job(self):
         oidc_jobs = set()
         for workflow_path in sorted(WORKFLOWS_DIR.glob("*.yml")):
-            jobs = parse_workflow(workflow_path.read_text(encoding="utf-8"))
+            text = workflow_path.read_text(encoding="utf-8")
+            top_level = text.split("\njobs:", 1)[0]
+            self.assertNotIn("id-token: write", top_level, f"Top-level OIDC permission in {workflow_path.name}")
+            jobs = parse_workflow(text)
             for job_id, job in jobs.items():
                 if "id-token: write" in job["header"]:
                     oidc_jobs.add(f"{workflow_path.name}:{job_id}")

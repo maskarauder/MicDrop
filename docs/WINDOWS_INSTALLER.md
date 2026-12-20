@@ -168,13 +168,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Windows payload preparation failed.' }
     -OutputDirectory build/windows-installer
 ```
 
-On non-PR CI runs when the Azure Artifact Signing secrets are configured, CI signs
-`build/host/MicDrop.exe` and `build/host/micdrop_rtc.dll` beforehand via
-`tools/windows_signing.py` and passes `-SignInstaller` to
+On non-PR `refs/heads/main` CI runs, `build.yml` isolates Windows signing and
+installer packaging into the dedicated `sign-windows` job (`needs: [host]`,
+`environment: release-signing`, `permissions: id-token: write`), which downloads
+the unsigned payload from `host (windows-2022)`, signs `build/host/MicDrop.exe`
+and `build/host/micdrop_rtc.dll` beforehand via `tools/windows_signing.py` (when
+Azure Artifact Signing secrets are configured), and passes `-SignInstaller` to
 `build_windows_installer.ps1` so `MicDrop-maintenance.exe` (before
 `payload-manifest.json` hashing), `unins000.exe`, and the outer setup executable
-are Authenticode-signed and RFC 3161 timestamped. Local developer builds omit
-`-SignInstaller` and compile cleanly unsigned.
+are Authenticode-signed and RFC 3161 timestamped. Local developer and pull-request
+builds omit `-SignInstaller` and compile cleanly unsigned without signing secrets.
 
 The build uses a pinned, checksum-verified **Inno Setup 7.1.0** compiler. Its source,
 release downloads and license are maintained by
@@ -183,9 +186,9 @@ select a license for MicDrop or grant redistribution rights to its dependencies.
 The package keeps the project license, source information, and existing
 dependency notices.
 
-On pushes to `main` and manual `workflow_dispatch` runs with `upload_artifacts`
-enabled (the default), CI uploads `windows-x64-installer` and
-`windows-x64-harness` for 14 days, and `main` pushes also retain
+On pushes to `main` and manual `workflow_dispatch` runs on `main` with
+`upload_artifacts` enabled (the default), the `sign-windows` job uploads
+`windows-x64-installer` and `windows-x64-harness` for 14 days and retains
 `windows-x64-installer-retained` and `windows-x64-harness-retained` with build
 identity and hashes for [draft release assembly](RELEASING.md). Pull-request
 runs skip artifact upload.

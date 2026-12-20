@@ -245,6 +245,7 @@ final class MicrophoneControl: @unchecked Sendable {
                 if hooks.nowMs() &- started >= budget { break }
                 try hooks.sleep(ms: Timing.pollMs)
             }
+            if hooks.closed || recovery.pending() || hooks.desiredMuted { return }
             guard capture.inputInitialization == .succeeded else {
                 hooks.fail(MicrophoneStatusText.Messages.microphoneInitFailed, .microphoneInit)
                 return

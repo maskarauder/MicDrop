@@ -16,7 +16,7 @@ Android and the draft package names read that same version; `MicDrop.app` uses
 `tools/macos_app_bundle.py` and the iPhone build uses `tools/ios_version.py`.
 Set the same version and build number as the local defaults in
 `apps/ios/project.yml`; a tools test compares them.
-Current metadata is `0.1.4` with Android version code `12`.
+Current metadata is `0.1.5` with Android version code `13`.
 
 Use `MAJOR.MINOR.PATCH`, optionally followed by `-alpha.N`, `-beta.N` or `-rc.N`.
 Each numeric Windows component is at most 65535. Increase `android_version_code`
@@ -50,12 +50,15 @@ to non-`pull_request` runs on `refs/heads/main` via the `main`-only
 receive no signing secrets (including `MICDROP_DEBUG_KEYSTORE_BASE64`). Linux
 x64 packages remain unsigned. On non-PR `main` builds (`push` to `main` or
 `workflow_dispatch` on `main`) with Azure Artifact Signing secrets configured in
-`release-signing`, Windows x64 packages (`MicDrop.exe`, `micdrop_rtc.dll`,
+`release-signing`, the dedicated `sign-windows` job (`needs: [host]`,
+`environment: release-signing`, `permissions: id-token: write`) downloads the
+unsigned Windows payload from `host (windows-2022)` and Authenticode-signs and
+RFC 3161 timestamps the Windows x64 packages (`MicDrop.exe`, `micdrop_rtc.dll`,
 `MicDrop-maintenance.exe`, `unins000.exe`, and
-`MicDrop-<version>-windows-x64-setup.exe`) are Authenticode-signed and RFC 3161
-timestamped via `tools/windows_signing.py` (see [WINDOWS_SECURITY.md](WINDOWS_SECURITY.md)),
-while pull-request and non-`main` builds fall back to unsigned packages without
-exposing secrets. Likewise, on non-PR `main` builds with Apple signing secrets
+`MicDrop-<version>-windows-x64-setup.exe`) via `tools/windows_signing.py` (see
+[WINDOWS_SECURITY.md](WINDOWS_SECURITY.md)), keeping OIDC tokens and Azure
+credentials isolated from the `host` matrix, while pull-request and non-`main`
+builds package unsigned outputs inside `host` without exposing secrets. Likewise, on non-PR `main` builds with Apple signing secrets
 configured in `release-signing`, macOS arm64 packages
 (`com.maskarauder.micdrop.mac`) are signed with `Developer ID Application` +
 Hardened Runtime and notarized with Apple (`MicDrop.app` includes a stapled
@@ -254,7 +257,7 @@ workflow runs or dispatch fresh `main` builds:
 ```powershell
 $ErrorActionPreference = 'Stop'
 $MicDropRepo = 'maskarauder/MicDrop'
-$MicDropVersion = '0.1.4'
+$MicDropVersion = '0.1.5'
 $MicDropTag = "v$MicDropVersion"
 
 gh workflow run build.yml --repo $MicDropRepo --ref main
