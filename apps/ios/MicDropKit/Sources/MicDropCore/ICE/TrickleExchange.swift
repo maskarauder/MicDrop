@@ -114,7 +114,7 @@ public final class TrickleExchange: CustomStringConvertible, CustomReflectable {
     /// `SETUP_FAILED`).
     public init(remoteDescription: String, relayOnly: Bool) throws {
         self.relayOnly = relayOnly
-        self.remoteSections = try ICEDescription.parse(remoteDescription).sections
+        self.remoteSections = try ICEDescription.parse(remoteDescription, relayOnly: relayOnly).sections
     }
 
     /// Adds the local description's new candidates (`observe`, `TrickleIce.kt:30-41`). Read `complete` (gathering

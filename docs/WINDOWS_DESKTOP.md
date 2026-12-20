@@ -124,10 +124,16 @@ phones), and shows the selected phone's Connecting, Connected, Reconnecting,
 Paused, Interrupted or Offline state. Use the **Mute** and **Deafen** buttons
 below **Device settings…** to toggle independent server-side microphone mute
 (blocks that phone's mic from entering the virtual cable) and desktop-audio
-deafen (sends silence to that phone) per device; active states appear as
-`[Muted]` and `[Deafened]` tags in the device list and persist in
-`desktop-v1.json` across restarts (updated Android and iPhone apps display
-**Muted by computer** / **Deafened by computer** in the status card while active).
+deafen (sends silence to that phone) per device. On an active session, changes
+dispatch asynchronously per phone so one slow phone never delays another; while
+waiting for the host to confirm, the row shows a pending tag (`[Muting…]`,
+`[Unmuting…]`, `[Deafening…]`, `[Undeafening…]`, or `[Updating…]`) and the
+toggled button reads **Updating…**. Confirmed active states appear as `[Muted]`
+and `[Deafened]` tags in the device list and persist in `desktop-v1.json` across
+restarts (offline or stopped toggles persist immediately; failed active updates
+roll back to the truthful applied state and display the error). Updated Android
+and iPhone apps display **Muted by computer**, **Deafened by computer**, or
+**Muted and deafened by computer** in the status card while active.
 Pausing closes the transport; Paused is explicitly a last-reported state rather
 than proof the phone is reachable. Settings controls and live statistics are
 unavailable until it reconnects. Stale telemetry is never displayed as current.
@@ -211,7 +217,7 @@ modify the VPS, bypass TLS or distribute relay credentials in preferences/logs.
 
 When a newer stable release is available, MicDrop shows a dismissible banner at the top of the window and sends a single tray notification per version (when notifications are enabled). Active audio sessions are never interrupted:
 
-- **Installed, Authenticode-signed Windows copies** (installed via `MicDrop-<version>-windows-x64-setup.exe` with `unins000.exe` and `payload-manifest.json` alongside `MicDrop.exe`): clicking **Install update** refuses if a phone session is active, prompts for confirmation, stops the host (and starts it again if the installer does not start), downloads the new installer into `%LOCALAPPDATA%\MicDrop\updates\`, verifies its exact byte size, SHA-256 hash against `release-manifest.json`, Windows Authenticode trust chain, and matching publisher certificate subject against the running `MicDrop.exe`, then launches the verified installer to upgrade in place while preserving settings and pairings. If the update interrupts a running host, setup's last page offers **Start MicDrop and its host again**, which brings the new version back in the notification area with the host running. That is the host **Install update** stopped, unless you have stopped it or changed its settings in the meantime, or a host you started while the update downloaded. Otherwise the last page offers **Start MicDrop**, which opens the window with the host stopped.
+- **Installed, Authenticode-signed Windows copies** (installed via `MicDrop-<version>-windows-x64-setup.exe` with `unins000.exe` and `payload-manifest.json` alongside `MicDrop.exe`): clicking **Install update** refuses if a phone session is active, prompts for confirmation, stops the host (and starts it again if the installer does not start), downloads the new installer into `%LOCALAPPDATA%\MicDrop\updates\`, opens it with a read-only lock held through launch, re-verifies its exact byte size and SHA-256 hash against `release-manifest.json`, verifies its Windows Authenticode trust chain with online revocation checking directly against that open handle and matching publisher certificate subject against the running `MicDrop.exe`, then launches the verified installer to upgrade in place while preserving settings and pairings. If the update interrupts a running host, setup's last page offers **Start MicDrop and its host again**, which brings the new version back in the notification area with the host running. That is the host **Install update** stopped, unless you have stopped it or changed its settings in the meantime, or a host you started while the update downloaded. Otherwise the last page offers **Start MicDrop**, which opens the window with the host stopped.
 - **Portable ZIP or unsigned local builds**: clicking **Download update** opens the verified GitHub Releases page for that tag in the default browser.
 
 If the installer does not start, or you close setup without installing, MicDrop says what went wrong and starts the host that **Install update** stopped again, unless you have stopped or started the host or changed its settings in the meantime.
@@ -228,8 +234,9 @@ is not a success. Repeated status polls and intermediate recovery failures do no
 produce repeated notices; each interrupted episode can produce one restoration
 notice. Intentional phone Stop, host Stop, revocation and Exit are quiet.
 
-Notifications contain fixed status text, not pairing links, tokens, fingerprints
-or device names. Clicking a notice opens MicDrop; a pending approval opens Phones.
+Session notifications may include the saved paired phone's label, while pending
+approval notices omit unverified phone names; notifications never contain
+pairing links, tokens or fingerprints. Clicking a notice opens MicDrop; a pending approval opens Phones.
 They use the Windows notification area, so Windows notification/quiet-time policy
 controls visibility. They do not grant approval, start capture, or promise a
 persistent Notification Center history. The icon is restored after Explorer

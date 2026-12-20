@@ -118,19 +118,24 @@ func (s *Server) Close() {
 	s.workers.Wait()
 }
 
+func rejectHTTP(w http.ResponseWriter, message string, code int) {
+	w.Header().Set("Connection", "close")
+	http.Error(w, message, code)
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.TLS == nil || r.TLS.Version < tls.VersionTLS13 {
-		http.Error(w, "TLS 1.3 required", http.StatusUpgradeRequired)
+		rejectHTTP(w, "TLS 1.3 required", http.StatusUpgradeRequired)
 		return
 	}
 	if r.Method != http.MethodGet || r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.RawPath != "" || (r.URL.Path != "/v1/tunnel" && r.URL.Path != "/v1/ice") {
-		http.Error(w, "Unsupported request", http.StatusBadRequest)
+		rejectHTTP(w, "Unsupported request", http.StatusBadRequest)
 		return
 	}
 	if len(r.Header.Values("Origin")) != 0 || r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
-		http.Error(w, "Unsupported request", http.StatusBadRequest)
+		rejectHTTP(w, "Unsupported request", http.StatusBadRequest)
 		return
 	}
 	headers := r.Header.Values("Authorization")
@@ -142,7 +147,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		http.Error(w, "Unavailable", http.StatusServiceUnavailable)
+		rejectHTTP(w, "Unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	now := s.now()
@@ -154,15 +159,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		allowed := s.unauth.allow(now, 1)
 		s.mu.Unlock()
 		if !allowed {
-			http.Error(w, "Try later", http.StatusTooManyRequests)
+			rejectHTTP(w, "Try later", http.StatusTooManyRequests)
 			return
 		}
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		rejectHTTP(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 	if !p.requests.allow(now, 1) || !s.global.allow(now, 1) {
 		s.mu.Unlock()
-		http.Error(w, "Try later", http.StatusTooManyRequests)
+		rejectHTTP(w, "Try later", http.StatusTooManyRequests)
 		return
 	}
 	// Register every accepted handler before Close may start waiting.
@@ -174,13 +179,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Header.Get("Sec-WebSocket-Protocol") != Subprotocol {
-		http.Error(w, "Unsupported tunnel protocol", http.StatusBadRequest)
+		rejectHTTP(w, "Unsupported tunnel protocol", http.StatusBadRequest)
 		return
 	}
 	s.mu.Lock()
 	if s.closed || p.route.count[p.role] >= MaxConnectionsPerRole {
 		s.mu.Unlock()
-		http.Error(w, "Tunnel capacity unavailable", http.StatusServiceUnavailable)
+		rejectHTTP(w, "Tunnel capacity unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	p.route.count[p.role]++
@@ -240,7 +245,11 @@ func (s *Server) match(e *endpoint) {
 	opposite := 1 - e.principal.role
 	for len(r.waiting[opposite]) > 0 {
 		peer := r.waiting[opposite][0]
+		r.waiting[opposite][0] = nil
 		r.waiting[opposite] = r.waiting[opposite][1:]
+		if len(r.waiting[opposite]) == 0 {
+			r.waiting[opposite] = nil
+		}
 		if peer.ctx.Err() != nil {
 			continue
 		}
@@ -273,7 +282,13 @@ func (s *Server) detach(e *endpoint) {
 	r, role := e.principal.route, e.principal.role
 	for i, pending := range r.waiting[role] {
 		if pending == e {
-			r.waiting[role] = append(r.waiting[role][:i], r.waiting[role][i+1:]...)
+			last := len(r.waiting[role]) - 1
+			copy(r.waiting[role][i:], r.waiting[role][i+1:])
+			r.waiting[role][last] = nil
+			r.waiting[role] = r.waiting[role][:last]
+			if len(r.waiting[role]) == 0 {
+				r.waiting[role] = nil
+			}
 			break
 		}
 	}

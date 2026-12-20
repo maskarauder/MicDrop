@@ -16,7 +16,7 @@ internal data class TrickleSection(val mid: String, val ufrag: String, val index
 }
 
 internal class TrickleIce(remote: String, private val relayOnly: Boolean) {
-    private val remoteSections = parse(remote).first
+    private val remoteSections = parse(remote, relayOnly).first
     private var localSections: List<TrickleSection>? = null
     private val local = mutableListOf<TrickleCandidate>()
     private val received = mutableListOf<TrickleCandidate>()
@@ -91,7 +91,7 @@ internal class TrickleIce(remote: String, private val relayOnly: Boolean) {
             return true
         }
 
-        fun parse(sdp: String): Pair<List<TrickleSection>, List<TrickleCandidate>> {
+        fun parse(sdp: String, relayOnly: Boolean = false): Pair<List<TrickleSection>, List<TrickleCandidate>> {
             require(sdp.length in 1..MAX_BYTES && '\u0000' !in sdp) { "Invalid ICE description" }
             val sections = mutableListOf<TrickleSection>()
             val raw = mutableListOf<MutableList<String>>()
@@ -117,7 +117,7 @@ internal class TrickleIce(remote: String, private val relayOnly: Boolean) {
                 require(token(section.mid, 64) && token(section.ufrag, 256)) { "Invalid ICE transport" }
                 for (line in raw[i]) {
                     val c = TrickleCandidate(section.mid, i, section.ufrag, line)
-                    require(valid(c, sections, false) && candidates.size < MAX_CANDIDATES) { "Invalid ICE candidate" }
+                    require(valid(c, sections, relayOnly) && candidates.size < MAX_CANDIDATES) { "Invalid ICE candidate" }
                     candidates.add(c)
                 }
             }

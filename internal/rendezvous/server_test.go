@@ -538,3 +538,78 @@ func TestPreReadyBinaryFrameDetachesImmediatelyWithoutPoisoningQueue(t *testing.
 	closed(t, host)
 	awaitEmpty(t, s)
 }
+
+func TestRejectedResponsesCloseKeepAliveConnections(t *testing.T) {
+	c := testConfig()
+	s, h := testService(t, c, func(s *Server) { s.now = timeFixture })
+
+	// Plaintext (426) via direct handler check.
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest("GET", "/v1/ice", nil))
+	if w.Code != http.StatusUpgradeRequired || w.Header().Get("Connection") != "close" {
+		t.Fatalf("426 response: code=%d connection=%q", w.Code, w.Header().Get("Connection"))
+	}
+
+	// Unauthenticated (401), malformed query (400), missing subprotocol (400).
+	for _, tc := range []struct {
+		path, token string
+		code        int
+	}{
+		{"/v1/ice", "invalid-token", http.StatusUnauthorized},
+		{"/v1/ice?extra=1", c.Routes[0].HostToken, http.StatusBadRequest},
+		{"/v1/tunnel", c.Routes[0].HostToken, http.StatusBadRequest},
+	} {
+		resp := request(t, h, tc.path, tc.token)
+		resp.Body.Close()
+		if resp.StatusCode != tc.code || !resp.Close {
+			t.Fatalf("%s (%d): status=%d close=%v", tc.path, tc.code, resp.StatusCode, resp.Close)
+		}
+	}
+
+	// Closed server (503).
+	s.Close()
+	resp := request(t, h, "/v1/ice", c.Routes[0].HostToken)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable || !resp.Close {
+		t.Fatalf("503 response: status=%d close=%v", resp.StatusCode, resp.Close)
+	}
+}
+
+func TestWaitingQueueReleasesEndpointReferences(t *testing.T) {
+	c := testConfig()
+	s, h := testService(t, c, func(s *Server) { s.waitTimeout = 10 * time.Second })
+
+	// 1. Match path releases waiting slice backing array when drained.
+	host := rawDial(t, h, c.Routes[0].HostToken)
+	client := rawDial(t, h, c.Routes[0].ClientToken)
+	ready(t, host)
+	ready(t, client)
+	host.CloseNow()
+	closed(t, client)
+	awaitEmpty(t, s)
+
+	s.mu.Lock()
+	for _, p := range s.principals {
+		if p.route.waiting[0] != nil || p.route.waiting[1] != nil {
+			s.mu.Unlock()
+			t.Fatalf("matched waiting slices retained backing array: %#v", p.route.waiting)
+		}
+	}
+	s.mu.Unlock()
+
+	// 2. Detach path clears vacated tail pointers and releases slice when empty.
+	waiter1 := rawDial(t, h, c.Routes[0].HostToken)
+	waiter2 := rawDial(t, h, c.Routes[0].HostToken)
+	waiter1.CloseNow()
+	waiter2.CloseNow()
+	awaitEmpty(t, s)
+
+	s.mu.Lock()
+	for _, p := range s.principals {
+		if p.route.waiting[0] != nil || p.route.waiting[1] != nil {
+			s.mu.Unlock()
+			t.Fatalf("detached waiting slices retained backing array: %#v", p.route.waiting)
+		}
+	}
+	s.mu.Unlock()
+}

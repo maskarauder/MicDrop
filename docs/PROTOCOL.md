@@ -35,7 +35,10 @@ Paired remote callers opt in with `X-MicDrop-Trickle-ICE: 1` on `/offer`.
 The response confirms `trickle_ice_version:1` before either side sends an early,
 potentially candidate-free description. Later candidates are exchanged in bounded,
 ordered, idempotent `ice` batches on the existing POST `/status`. Credentials,
-media section and session ownership are checked on receipt.
+media section and session ownership are checked on receipt. When `force_relay`
+is enabled, non-`relay` candidates are rejected across initial trickle,
+continuous ICE, `/offer`, `/answer`, `/recover-offer`, and `/recover-answer`
+(including non-trickle fallback).
 No candidate details enter diagnostic logs. The initial generation retires at
 an ICE restart unless both endpoints negotiate the following extension.
 
@@ -277,8 +280,9 @@ Allowed reasons are `user_stop`, `user_pause`, `focus_loss`,
 `service_stopped`, and `connection_failed`; an omitted reason retains legacy
 user-stop behavior. Unknown fields/reasons fail. On paired v3 hosts each
 approved client SPKI gets its own limiter of four in-flight handlers and 120
-requests per minute (legacy v2 listeners and unauthenticated `/pair` callers
-share a single four-in-flight, 120-requests-per-minute bucket). It rejects plaintext,
+requests per minute, while `/pair` and unpaired or revoked callers share a
+separate unauthenticated four-in-flight, 120-requests-per-minute bucket (legacy
+v2 listeners use one four-in-flight, 120-requests-per-minute bucket). It rejects plaintext,
 browser Origin headers, query strings, unknown endpoints, and unauthenticated
 commands. HTTP header/body and native operation timeouts are bounded. No cookies,
 redirects, invitation-in-URL requests, audio uploads, or retained recordings are
@@ -442,7 +446,7 @@ Force-stop does not automatically resume.
 Android labels each resume for the host as follows. `manual`: Play from
 Paused (also from a media item restored after process death), Play while
 waiting for audio focus, a Play queued during Pausing, in-app or notification
-**Resume duplex** and a queued duplex Resume. `focus_regain`: `AUDIOFOCUS_GAIN`
+**Resume listen & talk** and a queued duplex Resume. `focus_regain`: `AUDIOFOCUS_GAIN`
 while waiting for focus, or a focus return during Pausing, in playback and
 duplex alike. `automatic`: the microphone or duplex input-switch replacement,
 which ends the old session with `user_pause`. The iPhone uses the same three

@@ -54,7 +54,7 @@ Responses use `Cache-Control: no-store`; tokens must never appear in URLs or log
 | --- | --- |
 | `GET /v1/tunnel`, WebSocket subprotocol `micdrop-tls-v1` | Match opposite roles on the token's route; same-role sockets and different routes cannot match |
 | First server frame after matching | Text frame exactly `micdrop-tls-v1 ready` to each endpoint, before any forwarded bytes |
-| Subsequent frames | Nonempty binary messages carrying the inner TLS byte stream; frame boundaries have no inner protocol meaning |
+| Subsequent frames | Nonempty binary messages carrying the inner TLS byte stream; frame boundaries have no inner protocol meaning. Any binary frame arriving before `micdrop-tls-v1 ready` closes the socket immediately |
 | `GET /v1/ice` | JSON `version: 1`, Unix-second `expires_at`, and `ice_servers` containing configured STUN/TURN URLs and temporary TURN username/credential |
 
 Disconnect, timeout, shutdown or a protocol/limit violation closes both matched
@@ -70,7 +70,7 @@ bounded authenticated request to Windows.
 | Configuration | 64 KiB; 1–16 routes; all host/client tokens distinct |
 | Accepted TCP connections | 160, including TLS handshakes and ordinary requests |
 | HTTP headers | 4 KiB configured maximum; five-second header deadline |
-| Requests | Global 60/second per route with burst 120; per token 12/second with burst 24 |
+| Requests | Authenticated global 60/second per route with burst 120; per token 12/second with burst 24; isolated unauthenticated bucket 30/second per route with burst 60. Rejected HTTP responses include `Connection: close` |
 | WebSockets per route | Eight host and eight client sockets, including waiters |
 | Waiting for opposite role | 25 seconds |
 | Active socket | 30 seconds without application data; five-second write deadline; one-hour absolute lifetime |
