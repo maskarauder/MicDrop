@@ -5,11 +5,10 @@ import MicDropCore
 /// owned by `SessionController` for MICROPHONE and DUPLEX.
 ///
 /// Threading: `loopStep`/`apply`/`restoreHeadset`/teardown run synchronously on the dedicated session worker thread and
-/// throw; `setMicrophoneMuted`, `inputRouteLost` and the gate helpers may run on any thread. The session's state that
-/// Android keeps in `StreamReceiver` (`microphoneDesiredMuted`, `microphoneAppliedMuted`, `microphoneControlDirty`,
-/// `closed`, `networkHeld`, the scene activity flag, the audio lock) stays in `SessionController` — it must exist
-/// before the worker builds this object — and is reached through `Hooks`; this type keeps only the restoration and
-/// keep-alive state.
+/// throw. `setMicrophoneMuted`, `inputRouteLost` and the gate helpers may run on any thread. The session's state
+/// (requested and applied mute, pending work, `closed`, `networkHeld`, the scene activity flag, the audio lock)
+/// stays in `SessionController` because it must exist before the worker builds this object.
+/// `Hooks` exposes that state. This type keeps only the restoration and keep-alive state.
 ///
 /// Guarantees ported exactly: Mute closes the local gate synchronously, stops capture, then tells Windows; Unmute
 /// probes with every gate closed, verifies the actual route (2 s, 5 s Bluetooth, 20 ms polls), gets the host's unmute
@@ -124,21 +123,9 @@ final class MicrophoneControl: @unchecked Sendable {
 
     // MARK: - Any thread
 
-    /// `setMicrophoneMuted(muted)` (`StreamReceiver.kt:301-313`): under the audio lock, ignored when closed or when
-    /// applied and desired already equal `muted`; sets desired and closes the local gate even for Unmute; then
-    /// publishes `(muted, pending: true)` and wakes the worker. `SessionController.setMicrophoneMuted` implements the
-    /// same algorithm itself (it must work before this object exists); either may be used.
+    /// Share the receiver's request path even when the capture engine is provided by a test.
     func setMicrophoneMuted(_ muted: Bool) {
-        let changed: Bool = hooks.withAudioLock {
-            if hooks.closed { return false }
-            if hooks.appliedMuted == muted && hooks.desiredMuted == muted { return false }
-            hooks.desiredMuted = muted
-            capture.closeSampleGate()
-            return true
-        }
-        guard changed else { return }
-        hooks.onMicrophoneState(muted, pending: true)
-        hooks.notifyControl()
+        hooks.requestMicrophoneMute(muted) { capture.closeSampleGate() }
     }
 
     /// `microphoneMuteRequested()` = desired mute.
@@ -221,12 +208,18 @@ final class MicrophoneControl: @unchecked Sendable {
     /// budgets); unmute: re-verify (else `inputRouteLost()`), open the gate under the audio lock only if `!closed &&
     /// !networkHeld && !recovery.pending && !desired` (+ Bluetooth duplex `verifyOutputForHeadset()`); muted Bluetooth
     /// duplex: output/health re-check (else `inputRouteLost()`), then `verifyOutputForHeadset()` under the lock.
-    /// Finally `appliedMuted = muted`, `controlDirty = false`, `onMicrophoneSelection(routing.currentSelection())`,
-    /// `onMicrophoneState(desired, pending: false)`. The retained capture is published when a change starts (so an
-    /// Unmute withdraws "kept open" before any gate opens) and on every exit.
+    /// Finally report the applied state and any work that arrived during this step.
+    /// Publish retained capture at the start and on every exit so Unmute withdraws "kept open" before any gate opens.
     func apply(token: String) throws {
-        let muted = hooks.desiredMuted
-        guard hooks.appliedMuted != muted || hooks.controlDirty else { return }
+        // Claim the current request under the same lock as the tap. A newer Mute can arrive
+        // during input setup or the Windows request, even if the previous state was muted.
+        let requested: Bool? = hooks.withAudioLock {
+            let desired = hooks.desiredMuted
+            guard hooks.appliedMuted != desired || hooks.controlDirty else { return nil }
+            hooks.controlDirty = false
+            return desired
+        }
+        guard let muted = requested else { return }
         defer { publishCaptureRetained() }
         hooks.onMicrophoneState(muted, pending: true)
         capture.closeSampleGate()
@@ -333,9 +326,8 @@ final class MicrophoneControl: @unchecked Sendable {
             return
         }
         hooks.appliedMuted = muted
-        hooks.controlDirty = false
         hooks.onMicrophoneSelection(routing.currentSelection())
-        hooks.onMicrophoneState(desired, pending: desired != muted)
+        hooks.onMicrophoneState(desired, pending: desired != muted || hooks.controlDirty)
     }
 
     private func verifiedInputAndOutput() -> Bool {
@@ -486,7 +478,7 @@ final class MicrophoneControl: @unchecked Sendable {
         if restored {
             if !muted { hooks.onCaptureEnabled() }
             hooks.onMicrophoneSelection(routing.currentSelection())
-            hooks.onMicrophoneState(hooks.desiredMuted, pending: false)
+            hooks.onMicrophoneState(muted, pending: false)
             hooks.onStatus(MicrophoneStatusText.Messages.headsetRestored(muted: muted))
         } else {
             stopProbe()
@@ -692,7 +684,7 @@ extension MicrophoneControl {
         var desiredMuted: Bool { get set }
         /// Kotlin `microphoneAppliedMuted` (`nil` until the first applied control).
         var appliedMuted: Bool? { get set }
-        /// Kotlin `microphoneControlDirty` (worker).
+        /// Shared pending work. A tap and the worker's claim serialize on the audio lock.
         var controlDirty: Bool { get set }
         /// scene state (`SessionController.applicationActiveFlag`, set by `setApplicationActive`).
         var applicationActive: Bool { get }
@@ -724,6 +716,18 @@ extension MicrophoneControl {
 }
 
 extension MicrophoneControl.Hooks {
+    /// The UI already marks a tap pending. Only the worker posts progress and completion, in order.
+    func requestMicrophoneMute(_ muted: Bool, closeGate: () -> Void) {
+        let changed = withAudioLock {
+            guard !closed, appliedMuted != muted || desiredMuted != muted else { return false }
+            desiredMuted = muted
+            controlDirty = true
+            closeGate()
+            return true
+        }
+        if changed { notifyControl() }
+    }
+
     /// Hosts that show no retained-capture state (test fakes) ignore it.
     func onCaptureRetainedWhileMuted(_ retained: Bool) {}
     func onCaptureEnabled() {}

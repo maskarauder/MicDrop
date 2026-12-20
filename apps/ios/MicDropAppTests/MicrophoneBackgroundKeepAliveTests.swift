@@ -222,6 +222,65 @@ final class MicrophoneBackgroundKeepAliveTests: XCTestCase {
 
     // MARK: - Verified capture evidence
 
+    func testMuteCancelsQueuedUnmuteBeforeTheWorkerRuns() throws {
+        let f = try fixture(mode: .duplex)
+        try f.control.apply(token: "test-token")
+        f.control.setMicrophoneMuted(false)
+        f.control.setMicrophoneMuted(true)
+        try assertCancelledUnmuteCanRetry(f)
+    }
+
+    func testMuteCancelsUnmuteDuringInputStart() throws {
+        let f = try fixture(mode: .duplex)
+        try f.control.apply(token: "test-token")
+        f.control.setMicrophoneMuted(false)
+        f.engine.onStart = { [control = f.control] in control.setMicrophoneMuted(true) }
+        try f.control.apply(token: "test-token")
+        f.engine.onStart = nil
+        try assertCancelledUnmuteCanRetry(f)
+    }
+
+    func testMuteJustAfterTheGateOpensSurvivesTheOlderCompletion() throws {
+        let f = try fixture(mode: .duplex)
+        try f.control.apply(token: "test-token")
+        f.control.setMicrophoneMuted(false)
+        f.hooks.onEnabled = { [control = f.control] in control.setMicrophoneMuted(true) }
+        try f.control.apply(token: "test-token")
+        f.hooks.onEnabled = nil
+        XCTAssertTrue(f.hooks.controlDirty)
+        XCTAssertFalse(f.capture.sampleGateOpen, "the new tap closes the local gate immediately")
+        XCTAssertEqual(f.hooks.reportedMuted, [true], "the older apply cannot finish the new tap")
+
+        try f.control.apply(token: "test-token")
+        XCTAssertEqual(f.host.muted, [true, false, true])
+        XCTAssertEqual(f.hooks.reportedMuted, [true, true])
+        XCTAssertFalse(f.capture.captureActive)
+        XCTAssertFalse(f.hooks.controlDirty)
+    }
+
+    private func assertCancelledUnmuteCanRetry(_ f: Fixture) throws {
+        // The last applied state never left Mute. The second tap still needs its own completion.
+        XCTAssertTrue(f.hooks.desiredMuted)
+        XCTAssertEqual(f.hooks.appliedMuted, true)
+        XCTAssertEqual(f.host.muted, [true])
+        XCTAssertFalse(f.capture.captureActive)
+        XCTAssertFalse(f.capture.sampleGateOpen)
+        XCTAssertEqual(f.hooks.captureEnabledCount, 0)
+
+        for _ in 0..<3 { try f.control.apply(token: "test-token") }
+        XCTAssertEqual(f.hooks.reportedMuted, [true, true])
+        XCTAssertEqual(f.host.muted, [true, true])
+        XCTAssertFalse(f.hooks.controlDirty)
+        XCTAssertFalse(f.engine.gates.contains(true))
+
+        f.control.setMicrophoneMuted(false)
+        try f.control.apply(token: "test-token")
+        XCTAssertEqual(f.hooks.reportedMuted.last, false)
+        XCTAssertTrue(f.capture.sampleGateOpen)
+        XCTAssertEqual(f.hooks.captureEnabledCount, 1)
+        XCTAssertTrue(f.hooks.failureCodes.isEmpty)
+    }
+
     func testOnlyAVerifiedUnmutedGateOpeningReportsCaptureEnabled() throws {
         let f = try fixture()
         f.hooks.desiredMuted = false

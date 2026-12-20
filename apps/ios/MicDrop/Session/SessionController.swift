@@ -203,8 +203,8 @@ final class SessionController: StreamReceiving, @unchecked Sendable {
     let microphoneDesiredMuted: Guarded<Bool>
     /// Kotlin `microphoneAppliedMuted` (`nil` until the first applied control).
     let microphoneAppliedMuted = Guarded<Bool?>(nil)
-    /// Kotlin `microphoneControlDirty` (worker).
-    var microphoneControlDirty = false
+    /// The worker also checks for pending microphone work outside the audio lock before waiting.
+    let microphoneControlDirty = Guarded(false)
     /// Thread-safe headset recovery window of `configuration.bluetoothRecoveryMs`; cancelled by `close`.
     let headsetRecovery: HeadsetRecovery
     /// Route prepare/activate/verify/close; created at INPUT_ROUTE.
