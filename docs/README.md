@@ -1,6 +1,6 @@
 # MicDrop documentation
 
-These guides describe the Windows, Android, and iPhone (`v0.1.5`)
+These guides describe the Windows, Android, and iPhone (`v0.1.6`)
 implementations as well as the experimental Linux x64 and Apple Silicon macOS
 14.2+ hosts, along with each platform's verified scope and remaining checks.
 
@@ -30,7 +30,7 @@ implementations as well as the experimental Linux x64 and Apple Silicon macOS
 - [Licensing](LICENSING.md): MPL-2.0, source availability, notices and funding.
 - [Contributing](../CONTRIBUTING.md): contribution workflow, checks and engineering conventions.
 - [Roadmap](ROADMAP.md): current priorities and deferred work.
-- [Release notes](releases/): per-version release notes (starting with [`0.1.0`](releases/0.1.0.md); latest: [`0.1.5`](releases/0.1.5.md)).
+- [Release notes](releases/): per-version release notes (starting with [`0.1.0`](releases/0.1.0.md); latest: [`0.1.6`](releases/0.1.6.md)).
 
 ## Technical references
 

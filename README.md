@@ -6,7 +6,7 @@ experimental Linux x64 and Apple Silicon macOS 14.2+ desktop and CLI host suppor
 
 **[Official Website](https://maskarauder.com/micdrop/)** · **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)** · **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)** · **[Latest Releases](https://github.com/maskarauder/MicDrop/releases)** · **[Setup & Audio Guides](https://maskarauder.com/guides/)** · **[Audio Tools](https://maskarauder.com/tools/)** · **[Privacy Policy](https://maskarauder.com/micdrop/privacy/)**
 
-**Current release (`v0.1.5`):** Windows 11, Android ([Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)),
+**Current release (`v0.1.6`):** Windows 11, Android ([Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)),
 and iPhone ([App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593))
 are publicly released. Linux x64 and Apple Silicon macOS 14.2+ desktop/CLI hosts
 remain **experimental** — physical Apple Silicon Mac hardware feedback is

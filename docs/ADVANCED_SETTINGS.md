@@ -197,7 +197,9 @@ normal-case delay, while after a jitter spike it holds the elevated jitter
 buffer longer (roughly a minute after one spike, or around two minutes on
 repeated spikes, instead of dropping back after ~8 seconds) before relaxing once
 the stream is quiet. The copied stream report prints `Adaptive jitter hold: true`
-or `false` on the `Buffer recovery` line.
+or `false` on the `Buffer recovery` line. For Windows Wi-Fi adapter and Android
+battery steps to pair with this option when periodic blips occur, see the
+[Wi-Fi audio stuttering & jitter guide](https://maskarauder.com/guides/fix-wifi-audio-stuttering-jitter/).
 
 ## Allow computer to change phone settings
 
@@ -223,6 +225,9 @@ The Android platform TLS test checks timeout headers on offers only through the
 real WSS/inner-TLS transport. Bluetooth regressions cover custom fixed deadlines,
 invalid saved values, stale callbacks, identity/profile restoration on recreated
 ports, and unavailable/ambiguous identity. Preference tests cover the opt-in
-capture default without enabling microphone transmission or granting consent.
+capture default without enabling microphone transmission or granting consent, as
+well as adaptive jitter hold field-trial policy, post-call Bluetooth settle
+delays, resume-ticket persistence, and pinned WebRTC AAR
+`PeerConnectionFactory.Builder.setFieldTrials` compatibility.
 Actual capture lifetime, mute privacy, route selection and handoff behavior still
 require focused physical-device checks across target routes and networks.

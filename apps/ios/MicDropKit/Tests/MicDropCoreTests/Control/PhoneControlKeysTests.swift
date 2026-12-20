@@ -3,7 +3,7 @@ import XCTest
 @testable import MicDropCore
 
 /// Key parity of phone settings exchange v1 (D046): the iPhone advertises Android's keys in Android's order, with
-/// Android's groups, kinds, `int` bounds and `int` defaults, except the two it omits with a reason. `android` is
+/// Android's groups, kinds, `int` bounds and `int` defaults, except the three it omits with a reason. `android` is
 /// derived from `A/AppPhoneControl.kt:96-136` (keys, groups, kinds and `advanced.max_restarts` 1-10) and
 /// `A/ConnectionPreferences.kt:16-35, :51` (every `ConnectionTimeout`, `BLUETOOTH_RECOVERY` included, and the
 /// `maxRestarts` default). An Android key that is added or changed must be added here, and then either advertised by
@@ -33,8 +33,8 @@ final class PhoneControlKeysTests: XCTestCase {
     }
 
     private static let android: [AndroidKey] = [
-        bool("audio.fast_recovery"), bool("audio.echo_cancellation"), bool("audio.noise_reduction"),
-        bool("audio.keep_microphone_active"), bool("audio.le_stereo"),
+        bool("audio.fast_recovery"), bool("audio.adaptive_jitter_hold"), bool("audio.echo_cancellation"),
+        bool("audio.noise_reduction"), bool("audio.keep_microphone_active"), bool("audio.le_stereo"),
         choice("audio.input", .audio), choice("audio.output", .audio),
         choice("advanced.initial_order", .advanced), choice("advanced.recovery_order", .advanced),
         AndroidKey(key: "advanced.max_restarts", group: .advanced, kind: .int, bounds: 1...10, defaultValue: 2),
@@ -52,10 +52,10 @@ final class PhoneControlKeysTests: XCTestCase {
         AndroidKey(key: "live.volume", group: .live, kind: .int),
     ]
 
-    /// 31 of Android's 33 keys, in Android's order, each with Android's group, kind and bounds.
-    func testTheIPhoneAdvertisesAndroidsKeysInOrderExceptTheTwoOmitted() {
-        XCTAssertEqual(Self.android.count, 33)
-        XCTAssertEqual(Set(Self.android.map(\.key)).count, 33, "the fixture has no duplicate")
+    /// 31 of Android's 34 keys, in Android's order, each with Android's group, kind and bounds.
+    func testTheIPhoneAdvertisesAndroidsKeysInOrderExceptTheThreeOmitted() {
+        XCTAssertEqual(Self.android.count, 34)
+        XCTAssertEqual(Set(Self.android.map(\.key)).count, 34, "the fixture has no duplicate")
         let expected = Self.android.filter { PhoneControlKeys.omitted[$0.key] == nil }
         let advertised = PhoneControlKeys.advertised
         XCTAssertEqual(advertised.count, 31)
@@ -68,11 +68,15 @@ final class PhoneControlKeysTests: XCTestCase {
         }
     }
 
-    /// `audio.le_stereo` and `live.volume`, and nothing else, are omitted, each with its reason; the omitted keys are
-    /// Android keys and none is advertised.
-    func testExactlyTheTwoUnsupportedKeysAreOmittedWithTheirReason() {
-        XCTAssertEqual(Set(PhoneControlKeys.omitted.keys), [PhoneControlKeys.leStereo, PhoneControlKeys.volume])
-        XCTAssertEqual([PhoneControlKeys.leStereo, PhoneControlKeys.volume], ["audio.le_stereo", "live.volume"])
+    /// `audio.adaptive_jitter_hold`, `audio.le_stereo` and `live.volume`, and nothing else, are omitted, each with its
+    /// reason; the omitted keys are Android keys and none is advertised.
+    func testExactlyTheThreeUnsupportedKeysAreOmittedWithTheirReason() {
+        XCTAssertEqual(
+            Set(PhoneControlKeys.omitted.keys),
+            [PhoneControlKeys.adaptiveJitterHold, PhoneControlKeys.leStereo, PhoneControlKeys.volume])
+        XCTAssertEqual(
+            [PhoneControlKeys.adaptiveJitterHold, PhoneControlKeys.leStereo, PhoneControlKeys.volume],
+            ["audio.adaptive_jitter_hold", "audio.le_stereo", "live.volume"])
         let androidKeys = Set(Self.android.map(\.key))
         let advertised = Set(PhoneControlKeys.advertised.map(\.key))
         for (key, reason) in PhoneControlKeys.omitted {
@@ -81,6 +85,7 @@ final class PhoneControlKeysTests: XCTestCase {
             XCTAssertFalse(reason.trimmingCharacters(in: .whitespaces).isEmpty, key)
         }
         XCTAssertEqual(advertised.union(PhoneControlKeys.omitted.keys), androidKeys)
+        XCTAssertTrue(PhoneControlKeys.omitted[PhoneControlKeys.adaptiveJitterHold]?.contains("jitter") == true)
         XCTAssertTrue(PhoneControlKeys.omitted[PhoneControlKeys.volume]?.contains("system volume") == true)
         XCTAssertTrue(PhoneControlKeys.omitted[PhoneControlKeys.leStereo]?.contains("LE Audio") == true)
     }

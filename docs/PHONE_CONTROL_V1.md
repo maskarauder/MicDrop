@@ -147,9 +147,10 @@ also fit within 64 KiB, even when JSON values use escape sequences.
 The iPhone client (PR #40) implements this version with the same negotiation,
 snapshot, command validation order, acknowledgments, revision checks and bounds
 (D049). Its opt-in is **Advanced → Allow computer to change phone settings**, as
-on Android, off by default. It exposes 31 of Android's 33 keys: iOS has no
+on Android, off by default. It exposes 31 of Android's 34 keys: iOS has no
 public API to set the system volume, so the iPhone omits `live.volume`, and it
-omits Android-only `audio.le_stereo`. Windows can unmute the iPhone microphone
+omits Android-only `audio.le_stereo` and `audio.adaptive_jitter_hold`. Windows
+can unmute the iPhone microphone
 only after the iPhone itself has enabled microphone capture in that session,
 while microphone permission remains granted, and while MicDrop is in the
 foreground or its muted background capture is already running. Desktop edits to

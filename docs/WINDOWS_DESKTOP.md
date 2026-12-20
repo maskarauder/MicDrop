@@ -188,9 +188,9 @@ Advanced timeouts are marked for the next connection: save them, then
 explicitly Stop and Connect on the phone; the keep-microphone option is read
 only at that explicit Connect. Windows cannot grant phone permissions, change
 pairing credentials, authorize microphone capture, or start a new microphone
-session remotely. An iPhone advertises no volume and no LE Audio stereo
-setting (31 of Android's 33); the editor lists only the settings the phone
-advertises.
+session remotely. An iPhone advertises no volume, LE Audio stereo, or adaptive
+jitter hold setting (31 of Android's 34); the editor lists only the settings the
+phone advertises.
 
 The phone validates every change. If a local edit or reconnect makes the Windows
 editor stale, choose **Reload** before trying again. Pending changes are bound to

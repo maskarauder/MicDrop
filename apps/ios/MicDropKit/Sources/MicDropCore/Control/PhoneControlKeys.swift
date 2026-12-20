@@ -1,8 +1,9 @@
 import Foundation
 
-/// The phone settings keys the iPhone advertises (D046, phone settings exchange v1) and the two Android keys it omits.
-/// Names, order, groups, kinds and `int` bounds are Android's (`A/AppPhoneControl.kt:96-136`; the timeout bounds
-/// `A/ConnectionPreferences.kt:16-35`), less `audio.le_stereo` and `live.volume`: 31 of Android's 33 keys.
+/// The phone settings keys the iPhone advertises (D046, phone settings exchange v1) and the three Android keys it
+/// omits. Names, order, groups, kinds and `int` bounds are Android's (`A/AppPhoneControl.kt:96-136`; the timeout bounds
+/// `A/ConnectionPreferences.kt:16-35`), less `audio.adaptive_jitter_hold`, `audio.le_stereo` and `live.volume`: 31 of
+/// Android's 34 keys.
 ///
 /// `PhoneControlAdapter` advertises its fields under these names, in this order and with these bounds; its tests check
 /// every snapshot field against `advertised`. The portable key-parity test (`PhoneControlKeysTests`) pins `advertised`
@@ -23,6 +24,8 @@ public enum PhoneControlKeys {
     public static let bluetoothRecovery = "advanced.bluetooth_recovery"
     public static let outputEnabled = "live.output_enabled"
     public static let microphoneMuted = "live.microphone_muted"
+    /// Android's opt-in adaptive jitter hold (`A/AppPhoneControl.kt:125`), never advertised (`omitted`).
+    public static let adaptiveJitterHold = "audio.adaptive_jitter_hold"
     /// Android's LE Audio stereo input preference (`A/AppPhoneControl.kt:100`), never advertised (`omitted`).
     public static let leStereo = "audio.le_stereo"
     /// Android's system media or voice volume (`A/AppPhoneControl.kt:134-136`), never advertised (`omitted`).
@@ -79,6 +82,9 @@ public enum PhoneControlKeys {
     /// Android keys the iPhone never advertises, each with its reason. A Windows command that names one is rejected
     /// like any other key outside the snapshot.
     public static let omitted: [String: String] = [
+        adaptiveJitterHold:
+            "Android-only opt-in NetEq jitter-buffer hold for periodic screen-off Wi-Fi spikes; the iPhone does not "
+            + "expose this preference.",
         leStereo:
             "The iPhone has no LE Audio microphone input and never reads this preference; Bluetooth LE outputs are "
             + "ordinary audio.output choices.",

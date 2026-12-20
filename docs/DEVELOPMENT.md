@@ -490,9 +490,9 @@ authorized session ([phone settings exchange v1](PHONE_CONTROL_V1.md)). Both
 phones allow Windows to unmute only after the phone itself has enabled microphone
 capture in that session and while microphone permission remains granted, and keep
 Windows `live.output_enabled` and Unmute changes session-only (only a Mute is
-also saved for the next Connect). The iPhone offers Windows no volume or LE
-stereo setting and no wired device; pairing, permissions and microphone consent
-stay on the phone.
+also saved for the next Connect). The iPhone offers Windows no volume, LE
+stereo, or adaptive jitter hold setting and no wired device; pairing,
+permissions and microphone consent stay on the phone.
 
 Matching Android, the iPhone app has Connection setup, Audio output, Microphone,
 **Advanced** and **Diagnostics** sections and uses the Windows desktop's dark

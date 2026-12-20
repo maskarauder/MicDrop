@@ -44,7 +44,8 @@ checks skipped with a reason.
 ## Settings and diagnostics
 
 [Advanced settings](ADVANCED_SETTINGS.md) covers remote/LAN ordering, timeouts,
-microphone processing, and desktop control permission. Most connection settings
+buffer/jitter-hold recovery, microphone processing, and desktop control
+permission. Most connection settings
 are saved for the next explicit Stop/Connect. Desktop-originated changes require
 the phone's **Allow computer to change phone settings** opt-in. Neither the
 desktop host nor saved preferences can grant Android permissions.

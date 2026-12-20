@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Before filing, check [connected but no sound](https://maskarauder.com/guides/micdrop-no-sound/) and the [LAN connection checklist](https://maskarauder.com/guides/micdrop-connection-troubleshooting/).
+        Before filing, check [connected but no sound](https://maskarauder.com/guides/micdrop-no-sound/), the [LAN connection checklist](https://maskarauder.com/guides/micdrop-connection-troubleshooting/), and the [Wi-Fi stuttering & jitter guide](https://maskarauder.com/guides/fix-wifi-audio-stuttering-jitter/).
 
         **Never post pairing links, relay credentials, or private audio here.** Review a diagnostic report before you paste it. Report security or privacy problems privately, as [SECURITY.md](https://github.com/maskarauder/MicDrop/blob/main/SECURITY.md) explains.
   - type: input
@@ -12,7 +12,7 @@ body:
     attributes:
       label: MicDrop version
       description: On the desktop and on the phone, if they differ.
-      placeholder: "0.1.5"
+      placeholder: "0.1.6"
     validations:
       required: true
   - type: input
