@@ -30,7 +30,7 @@ class AudioPreferencesTest {
     @Test fun rememberedSettingsContainNoDeviceIdentityOrCaptureTicket() {
         val original = AudioPreferences(false, true, false, false, MicrophoneKind.SCO, OutputKind.BLUETOOTH)
         assertEquals(original, AudioPreferences.from(original.fields()))
-        assertEquals(setOf("outputEnabled", "microphoneEnabled", "fastRecovery", "leStereo", "preferredInputKind", "preferredOutputKind", "echoCancellation", "noiseReduction", "keepMicrophoneActive"),
+        assertEquals(setOf("outputEnabled", "microphoneEnabled", "fastRecovery", "leStereo", "preferredInputKind", "preferredOutputKind", "echoCancellation", "noiseReduction", "keepMicrophoneActive", "adaptiveJitterHold"),
             original.fields().keys)
         assertFalse(AudioPreferences().microphoneEnabled)
         assertEquals(StreamMode.PLAYBACK, AudioPreferences.from(emptyMap<String, Any>()).connectionMode)
@@ -109,5 +109,15 @@ class AudioPreferencesTest {
         assertEquals(saved, restored)
         assertFalse(restored.microphoneEnabled)
         assertEquals(StreamMode.PLAYBACK, restored.connectionMode)
+    }
+
+    @Test fun adaptiveJitterHoldIsOptInAndRejectsMalformedCoercion() {
+        assertFalse(AudioPreferences().adaptiveJitterHold)
+        assertFalse(AudioPreferences.from(emptyMap<String, Any>()).adaptiveJitterHold)
+        assertFalse(AudioPreferences.from(mapOf("adaptiveJitterHold" to "true")).adaptiveJitterHold)
+        assertFalse(AudioPreferences.from(mapOf("adaptiveJitterHold" to 1)).adaptiveJitterHold)
+        val enabled = AudioPreferences(adaptiveJitterHold = true)
+        assertEquals(enabled, AudioPreferences.from(enabled.fields()))
+        assertTrue(AudioPreferences.from(enabled.fields()).adaptiveJitterHold)
     }
 }

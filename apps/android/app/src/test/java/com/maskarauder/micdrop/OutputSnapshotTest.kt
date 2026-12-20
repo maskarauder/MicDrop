@@ -61,5 +61,12 @@ class OutputSnapshotTest {
         assertNotNull(report.fields(true)["local_output_baseline"])
         assertTrue(output.text().contains("not queue occupancy"))
         assertTrue(output.text().contains("unavailable"))
+        val adaptive = RecoveryMonitor(true, adaptiveJitterHold = true)
+            .update(1000, true, output, 60.0, 40.0)
+        assertTrue(adaptive.text().contains("Adaptive jitter hold: true"))
+        assertEquals(
+            setOf("fast_accelerate", "phase", "episode_ms", "settled_after_ms", "peak_buffer_ms"),
+            adaptive.fields().keys,
+        )
     }
 }

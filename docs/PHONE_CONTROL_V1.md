@@ -39,7 +39,8 @@ their existing limits.
   "revision": "64-lowercase-hex-SHA256-of-current-fields-and-enabled-state",
   "enabled": false,
   "fields": [
-    {"key":"audio.fast_recovery","label":"Fast buffer recovery","group":"Audio","kind":"bool","value":true,"effect":"next_connection"}
+    {"key":"audio.fast_recovery","label":"Fast buffer recovery","group":"Audio","kind":"bool","value":true,"effect":"next_connection"},
+    {"key":"audio.adaptive_jitter_hold","label":"Hold jitter buffer longer after spikes","group":"Audio","kind":"bool","value":false,"effect":"next_connection"}
   ]
 }
 ```

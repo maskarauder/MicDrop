@@ -51,6 +51,7 @@ internal class StreamReceiver(
     private val onHostAudioState: (Boolean, Boolean) -> Unit = { _, _ -> },
     private val connectionPreferences: ConnectionPreferences = AppConnectionSettings.load(context),
     private val resume: SessionResume.Reason? = null,
+    private val adaptiveJitterHold: Boolean = false,
     phoneControlBinding: PhoneControlBinding? = null
 ) {
     private val closed = AtomicBoolean(false)
@@ -175,7 +176,7 @@ internal class StreamReceiver(
     }
     private var journalActive = false // Only the worker holding AudioSessionOwner writes.
     private val outputDiagnostics = WebRtcOutputDiagnostics()
-    private val recoveryMonitor = RecoveryMonitor(fastRecovery)
+    private val recoveryMonitor = RecoveryMonitor(fastRecovery, adaptiveJitterHold)
     private var tlsContext: javax.net.ssl.SSLContext? = null
     private var tls: SSLSocketFactory? = null
     @Volatile private var stage = ConnectionStage.WAITING
@@ -401,6 +402,17 @@ internal class StreamReceiver(
                 microphoneRouting.prepare { closed.get() }
             } else null
             if (microphoneReturn && mode.playback) microphoneRouting.validateDuplexOutput()
+            val settleMs = PlaybackBufferPolicy.focusRegainSettleDelayMs(
+                resume = resume,
+                mode = mode,
+                usesMediaOutput = usesMediaOutput,
+                outputSelection = outputSelection,
+                expectedBluetoothRoute = runCatching {
+                    val expected = environment.snapshot(PlaybackEnvironment.attributes()).expectedRoutes
+                    expected?.any { it.startsWith("Bluetooth ") || it == "hearing aid" } ?: outputDevices.bluetoothAvailable
+                }.getOrDefault(false),
+            )
+            if (settleMs > 0L) workerWait.await { Thread.sleep(settleMs) }
             step(ConnectionStage.PAIRING)
             val sslContext = invitation.tlsContext()
             tlsContext = sslContext
@@ -506,6 +518,7 @@ internal class StreamReceiver(
             }
             workerWait.checkpoint()
             val rtcFactory = PeerConnectionFactory.builder().setOptions(factoryOptions)
+                .apply { PlaybackBufferPolicy.webrtcFieldTrials(adaptiveJitterHold)?.let(::setFieldTrials) }
                 .setAudioDeviceModule(module).createPeerConnectionFactory()
             factory = rtcFactory
             // Transfer native ownership to the factory while its worker lives.

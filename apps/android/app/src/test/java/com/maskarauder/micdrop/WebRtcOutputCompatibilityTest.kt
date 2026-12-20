@@ -22,7 +22,16 @@ class WebRtcOutputCompatibilityTest {
             fields("org/webrtc/audio/WebRtcAudioRecord.class")["audioRecord"])
     }
 
-    private fun fields(path: String): Map<String, String> {
+    @Test fun pinnedAarExposesPerFactoryFieldTrialsForAdaptiveJitterHold() {
+        assertEquals("(Ljava/lang/String;)Lorg/webrtc/PeerConnectionFactory\$Builder;",
+            methods("org/webrtc/PeerConnectionFactory\$Builder.class")["setFieldTrials"])
+    }
+
+    private fun fields(path: String): Map<String, String> = members(path).first
+
+    private fun methods(path: String): Map<String, String> = members(path).second
+
+    private fun members(path: String): Pair<Map<String, String>, Map<String, String>> {
         val resource = requireNotNull(javaClass.classLoader?.getResourceAsStream(path))
         return DataInputStream(resource).use { input ->
             assertEquals(0xcafebabe.toInt(), input.readInt())
@@ -43,9 +52,9 @@ class WebRtcOutputCompatibilityTest {
             }
             input.skipNBytes(6) // class access / this / super
             input.skipNBytes(2L * input.readUnsignedShort()) // interfaces
-            buildMap {
+            fun readTable(): Map<String, String> = buildMap {
                 repeat(input.readUnsignedShort()) {
-                    input.readUnsignedShort() // field access
+                    input.readUnsignedShort() // access
                     val name = requireNotNull(utf8[input.readUnsignedShort()])
                     val descriptor = requireNotNull(utf8[input.readUnsignedShort()])
                     put(name, descriptor)
@@ -55,6 +64,7 @@ class WebRtcOutputCompatibilityTest {
                     }
                 }
             }
+            readTable() to readTable()
         }
     }
 }
