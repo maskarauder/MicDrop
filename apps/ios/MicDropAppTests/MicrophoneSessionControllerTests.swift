@@ -947,7 +947,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         XCTAssertEqual(made.outputSaves, 1, "the saved output is the session's: the update is saved")
 
         let speaker = OutputSelection.restored(.phone)
-        store.saveOutputForNextConnection(speaker)
+        try store.saveForNextConnection(.init(output: speaker))
         duplex.callbacks.onOutputSelection(OutputSelection())
         XCTAssertEqual(made.outputSaves, 1, "the other choice is neither of the session's endpoints")
         XCTAssertEqual(store.restoredOutputSelection(), speaker)

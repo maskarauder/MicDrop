@@ -87,19 +87,12 @@ final class PhoneControlAdapter: @unchecked Sendable {
         /// again before a command is applied.
         var allowWindows: @MainActor () -> Bool
         var audio: @MainActor () -> AudioPreferences
-        /// `AudioPreferencesStore.update`: one locked read-modify-write of every key.
-        var updateAudio: @MainActor (_ change: (AudioPreferences) -> AudioPreferences) -> Void
+        /// Persist the audio preferences and next-connection selections together before acknowledging them.
+        var saveAudio: @MainActor (AudioPreferencesStore.Edit) throws -> Void
         /// `AudioPreferencesStore.restoredMicrophoneSelection` / `restoredOutputSelection`: the saved selections a
         /// later Connect would use.
         var savedInput: @MainActor () -> MicrophoneSelection
         var savedOutput: @MainActor () -> OutputSelection
-        /// Saves a selection for the next connection; it never switches a live route or starts capture. Production:
-        /// `AudioPreferencesStore.saveInputForNextConnection` / `saveOutputForNextConnection`, which also bump
-        /// `selectionGeneration` so the idle rows adopt the choice once the session is gone. `rememberOutput` serves
-        /// only a session without an output (microphone-only); any other output choice goes through
-        /// `PhoneControlBinding.applyOutput`.
-        var rememberInput: @MainActor (MicrophoneSelection) -> Void
-        var rememberOutput: @MainActor (OutputSelection) -> Void
         var connection: @MainActor () -> ConnectionPreferences
         var saveConnection: @MainActor (ConnectionPreferences) throws -> Void
         var advanced: @MainActor () -> AdvancedAudioPreferences
@@ -121,11 +114,9 @@ final class PhoneControlAdapter: @unchecked Sendable {
         init(
             allowWindows: @escaping @MainActor () -> Bool,
             audio: @escaping @MainActor () -> AudioPreferences,
-            updateAudio: @escaping @MainActor (_ change: (AudioPreferences) -> AudioPreferences) -> Void,
+            saveAudio: @escaping @MainActor (AudioPreferencesStore.Edit) throws -> Void,
             savedInput: @escaping @MainActor () -> MicrophoneSelection,
             savedOutput: @escaping @MainActor () -> OutputSelection,
-            rememberInput: @escaping @MainActor (MicrophoneSelection) -> Void,
-            rememberOutput: @escaping @MainActor (OutputSelection) -> Void,
             connection: @escaping @MainActor () -> ConnectionPreferences,
             saveConnection: @escaping @MainActor (ConnectionPreferences) throws -> Void,
             advanced: @escaping @MainActor () -> AdvancedAudioPreferences,
@@ -137,11 +128,9 @@ final class PhoneControlAdapter: @unchecked Sendable {
         ) {
             self.allowWindows = allowWindows
             self.audio = audio
-            self.updateAudio = updateAudio
+            self.saveAudio = saveAudio
             self.savedInput = savedInput
             self.savedOutput = savedOutput
-            self.rememberInput = rememberInput
-            self.rememberOutput = rememberOutput
             self.connection = connection
             self.saveConnection = saveConnection
             self.advanced = advanced
@@ -430,7 +419,6 @@ final class PhoneControlAdapter: @unchecked Sendable {
         guard binding.current() != nil, !closed(), environment.allowWindows() else {
             throw ApplyFailure("session or opt-in unavailable")
         }
-        let audioKeys = [Key.fastRecovery, Key.echoCancellation, Key.noiseReduction]
         let input = try changes[Key.input].map { value -> MicrophoneSelection in
             guard let token = value.stringValue, let selection = inputs[token] else {
                 throw ApplyFailure("unknown input")
@@ -491,17 +479,12 @@ final class PhoneControlAdapter: @unchecked Sendable {
         }
         guard !closed(), binding.current() != nil else { throw ApplyFailure("session ended") }
 
-        if audioKeys.contains(where: { changes[$0] != nil }) {
-            environment.updateAudio { previous in
-                var next = previous
-                next.fastRecovery = changes[Key.fastRecovery]?.boolValue ?? previous.fastRecovery
-                next.echoCancellation = changes[Key.echoCancellation]?.boolValue ?? previous.echoCancellation
-                next.noiseReduction = changes[Key.noiseReduction]?.boolValue ?? previous.noiseReduction
-                return next
-            }
-        }
-        if let input { environment.rememberInput(input) }
-        if let savedOutput { environment.rememberOutput(savedOutput) }
+        let audio = AudioPreferencesStore.Edit(
+            fastRecovery: changes[Key.fastRecovery]?.boolValue,
+            echoCancellation: changes[Key.echoCancellation]?.boolValue,
+            noiseReduction: changes[Key.noiseReduction]?.boolValue,
+            input: input, output: savedOutput)
+        if audio != AudioPreferencesStore.Edit() { try environment.saveAudio(audio) }
         if let connection { try environment.saveConnection(connection) }
         if let advanced { try environment.saveAdvanced(advanced) }
     }

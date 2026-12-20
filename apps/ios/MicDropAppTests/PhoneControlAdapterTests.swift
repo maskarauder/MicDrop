@@ -69,7 +69,7 @@ final class PhoneControlFixture: @unchecked Sendable {
     /// Replaces the default output apply (which makes the request the session's output).
     let applyOutputOverride = Locked<(@Sendable (OutputSelection) throws -> Void)?>(nil)
     let changes = Locked(0)
-    /// Store writes in order: `audio`, `input`, `output`, `connection`, `advanced`.
+    /// Store writes in order. Audio includes saved input and output choices.
     let writes = Locked<[String]>([])
 
     let clock = Clock()
@@ -158,20 +158,12 @@ final class PhoneControlFixture: @unchecked Sendable {
         environment = PhoneControlAdapter.Environment(
             allowWindows: { optIn.allowWindows() },
             audio: { audio.load() },
-            updateAudio: { change in
+            saveAudio: { edit in
                 writes.withLock { $0.append("audio") }
-                _ = audio.update(change)
+                try audio.saveForNextConnection(edit)
             },
             savedInput: { audio.restoredMicrophoneSelection() },
             savedOutput: { audio.restoredOutputSelection() },
-            rememberInput: { selection in
-                writes.withLock { $0.append("input") }
-                audio.saveInputForNextConnection(selection)
-            },
-            rememberOutput: { selection in
-                writes.withLock { $0.append("output") }
-                audio.saveOutputForNextConnection(selection)
-            },
             connection: { connection.load() },
             saveConnection: { preferences in
                 writes.withLock { $0.append("connection") }
@@ -778,9 +770,115 @@ final class PhoneControlAdapterTests: XCTestCase {
         XCTAssertEqual(fixture.audio.selectionGeneration, 2, "the idle rows adopt it after the session")
         XCTAssertEqual(fixture.appliedOutputs.value.count, 1, "a microphone-only session has no output to switch")
         XCTAssertEqual(
-            fixture.writes.value, ["audio", "connection", "connection", "connection", "advanced", "input", "output"])
+            fixture.writes.value, ["audio", "connection", "connection", "connection", "advanced", "audio", "audio"])
         XCTAssertEqual(fixture.changes.value, 9, "the controller republishes after every command")
         XCTAssertNil(adapter.current().hostValidationError())
+    }
+
+    @MainActor
+    func testFailedAudioSaveRejectsTheCommandUntilAnExplicitRetry() throws {
+        let fixture = try Fixture(self)
+        let adapter = fixture.adapter()
+        let before = adapter.current().revision
+        let file = fixture.directory.appendingPathComponent(AudioPreferences.fileName)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        let command = Fixture.command(1, base: before, [(Key.fastRecovery, .bool(false))])
+        adapter.receiveOnMain(command)
+
+        XCTAssertEqual(adapter.acknowledgment?.status, .rejected)
+        XCTAssertEqual(adapter.acknowledgment?.message, PhoneControlSession.failedText)
+        XCTAssertEqual(adapter.current().revision, before)
+        XCTAssertTrue(fixture.audio.load().fastRecovery)
+        try FileManager.default.removeItem(at: file)
+        XCTAssertTrue(AudioPreferencesStore(directory: fixture.directory).load().fastRecovery)
+
+        adapter.receiveOnMain(command)
+        XCTAssertEqual(adapter.acknowledgment?.status, .rejected, "a repeated command keeps its failure")
+        XCTAssertEqual(fixture.writes.value, ["audio"])
+        adapter.receiveOnMain(Fixture.command(2, base: before, [(Key.fastRecovery, .bool(false))]))
+        XCTAssertEqual(adapter.acknowledgment?.status, .applied)
+        XCTAssertFalse(AudioPreferencesStore(directory: fixture.directory).load().fastRecovery)
+    }
+
+    @MainActor
+    func testFailedDeviceSaveDoesNotPublishOrAdoptASelection() throws {
+        for key in [Key.input, Key.output] {
+            let fixture = try Fixture(self)
+            fixture.live.value = Fixture.microphoneOnly
+            fixture.route.value = [Fixture.bluetooth]
+            let adapter = fixture.adapter()
+            let before = adapter.current()
+            let field = try Self.field(before, key)
+            let token = try XCTUnwrap(field.choices.first { $0.value != field.value.stringValue }).value
+            let file = fixture.directory.appendingPathComponent(RememberedAudioDevices.fileName)
+            try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+
+            adapter.receiveOnMain(
+                Fixture.command(1, base: before.revision, [(Key.echoCancellation, .bool(true)), (key, .string(token))]))
+            XCTAssertEqual(adapter.acknowledgment?.status, .rejected, key)
+            XCTAssertEqual(adapter.acknowledgment?.message, PhoneControlSession.failedText, key)
+            XCTAssertEqual(adapter.current().revision, before.revision, key)
+            XCTAssertEqual(fixture.audio.selectionGeneration, 0, key)
+            XCTAssertEqual(fixture.audio.load(), AudioPreferences(), key)
+            XCTAssertEqual(AudioPreferencesStore(directory: fixture.directory).load(), AudioPreferences(), key)
+            XCTAssertTrue(fixture.appliedOutputs.value.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testFailedKindSaveKeepsThePreviousDeviceFile() throws {
+        let fixture = try Fixture(self)
+        let devices = RememberedAudioDevices(output: Fixture.bluetoothPin)
+        let pins = fixture.directory.appendingPathComponent(RememberedAudioDevices.fileName)
+        try devices.encodedJSON().write(to: pins)
+        let adapter = fixture.adapter()
+        let before = adapter.current()
+        let field = try Self.field(before, Key.input)
+        let usb = try XCTUnwrap(field.choices.first { $0.label.hasPrefix("USB microphone") })
+        let file = fixture.directory.appendingPathComponent(AudioPreferences.fileName)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+
+        adapter.receiveOnMain(Fixture.command(1, base: before.revision, [(Key.input, .string(usb.value))]))
+        XCTAssertEqual(adapter.acknowledgment?.status, .rejected)
+        XCTAssertEqual(fixture.audio.selectionGeneration, 0)
+        XCTAssertEqual(fixture.audio.rememberedDevices(), devices)
+        XCTAssertEqual(try Data(contentsOf: pins), try devices.encodedJSON())
+        XCTAssertEqual(adapter.current().revision, before.revision)
+    }
+
+    @MainActor
+    func testFirstDeviceSaveRollsBackAndACombinedRetrySurvivesRelaunch() throws {
+        let fixture = try Fixture(self)
+        fixture.live.value = Fixture.microphoneOnly
+        fixture.route.value = [Fixture.bluetooth]
+        let adapter = fixture.adapter()
+        let before = adapter.current()
+        let input = try Self.field(before, Key.input)
+        let usb = try XCTUnwrap(input.choices.first { $0.label.hasPrefix("USB microphone") })
+        let output = try XCTUnwrap(try Self.field(before, Key.output).choices.last)
+        let changes: [(String, ControlJSON.Value)] = [
+            (Key.input, .string(usb.value)), (Key.output, .string(output.value)), (Key.noiseReduction, .bool(true)),
+        ]
+        let file = fixture.directory.appendingPathComponent(AudioPreferences.fileName)
+        let pins = fixture.directory.appendingPathComponent(RememberedAudioDevices.fileName)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+
+        adapter.receiveOnMain(Fixture.command(1, base: before.revision, changes))
+        XCTAssertEqual(adapter.acknowledgment?.status, .rejected)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pins.path))
+        XCTAssertEqual(fixture.audio.selectionGeneration, 0)
+        XCTAssertEqual(adapter.current().revision, before.revision)
+
+        try FileManager.default.removeItem(at: file)
+        adapter.receiveOnMain(Fixture.command(2, base: before.revision, changes))
+        XCTAssertEqual(adapter.acknowledgment?.status, .applied)
+        XCTAssertEqual(fixture.audio.selectionGeneration, 2)
+        let restored = AudioPreferencesStore(directory: fixture.directory)
+        XCTAssertEqual(restored.restoredOutputSelection(), Fixture.bluetoothPin)
+        XCTAssertEqual(
+            restored.restoredMicrophoneSelection(), try XCTUnwrap(MicrophoneSelection(port: Fixture.usbPort)))
+        XCTAssertTrue(restored.load().noiseReduction)
+        XCTAssertFalse(restored.load().microphoneEnabled)
     }
 
     // MARK: - Output

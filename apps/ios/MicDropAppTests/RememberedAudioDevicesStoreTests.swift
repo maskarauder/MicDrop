@@ -66,10 +66,10 @@ final class RememberedAudioDevicesStoreTests: XCTestCase {
         XCTAssertEqual(store.selectionGeneration, 0, "local choices and verified session routes")
 
         let headset = try XCTUnwrap(MicrophoneSelection(port: Self.headsetPort))
-        store.saveInputForNextConnection(headset)
+        try store.saveForNextConnection(.init(input: headset))
         XCTAssertEqual(store.selectionGeneration, 1)
         XCTAssertEqual(store.restoredMicrophoneSelection(), headset)
-        store.saveOutputForNextConnection(Self.pin)
+        try store.saveForNextConnection(.init(output: Self.pin))
         XCTAssertEqual(store.selectionGeneration, 2)
         XCTAssertEqual(store.restoredOutputSelection(), Self.pin)
 
@@ -94,8 +94,8 @@ final class RememberedAudioDevicesStoreTests: XCTestCase {
             "Windows changed nothing: an idle temporary speaker is kept")
 
         let usb = try XCTUnwrap(MicrophoneSelection(port: Self.usbPort))
-        store.saveInputForNextConnection(usb)
-        store.saveOutputForNextConnection(Self.pin)
+        try store.saveForNextConnection(.init(input: usb))
+        try store.saveForNextConnection(.init(output: Self.pin))
         XCTAssertNil(
             MainViewModel.windowsSelectionAdoption(idle: false, adopted: adopted, settings: store),
             "retained, or a setup is pending: the rows keep the session's selections")

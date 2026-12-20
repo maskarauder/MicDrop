@@ -500,7 +500,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
         XCTAssertEqual(store.load().preferredOutputKind, .default, "the saved output was the session's: saved")
 
         let speaker = OutputSelection.restored(.phone)
-        store.saveOutputForNextConnection(speaker)
+        try store.saveForNextConnection(.init(output: speaker))
         receiver.callbacks.onOutputSelection(OutputSelection())
         XCTAssertEqual(store.restoredOutputSelection(), speaker, "the other choice is kept for the next Connect")
         XCTAssertEqual(store.load().preferredOutputKind, .phone)

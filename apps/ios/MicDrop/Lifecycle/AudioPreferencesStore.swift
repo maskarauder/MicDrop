@@ -108,35 +108,69 @@ final class AudioPreferencesStore: @unchecked Sendable {
 
     // MARK: - Windows edits (phone settings exchange v1)
 
-    /// Counts the selections Windows saved for the next connection in this process (`saveInputForNextConnection`,
-    /// `saveOutputForNextConnection`). Local choices and a session's verified routes never change it, so the idle
-    /// rows re-read the saved selections only after a Windows edit (`MainActivity.kt:1273-1277`) and keep idle-only
-    /// state such as the temporary speaker otherwise. Process memory only; any thread.
+    /// Counts the selections Windows saved for the next connection in this process. Local choices and verified
+    /// routes leave this counter alone, so the idle rows keep temporary selections until a desktop edit succeeds.
     var selectionGeneration: UInt64 {
         lock.lock()
         defer { lock.unlock() }
         return generation
     }
 
-    /// `audio.input` from Windows: `rememberInput` plus a new `selectionGeneration`. The running session keeps its
-    /// input; the next Connect verifies the saved one.
-    func saveInputForNextConnection(_ selection: MicrophoneSelection) {
-        lock.lock()
-        defer { lock.unlock() }
-        _ = rememberInputLocked(selection)
-        generation &+= 1
+    /// Only the fields a desktop command can save here. Live output switches go through the session controller.
+    struct Edit: Equatable, Sendable {
+        var fastRecovery: Bool?
+        var echoCancellation: Bool?
+        var noiseReduction: Bool?
+        var input: MicrophoneSelection?
+        var output: OutputSelection?
     }
 
-    /// `audio.output` from Windows during a session without an output (microphone-only): `rememberOutput` plus a new
-    /// `selectionGeneration`. Later automatic route updates of another session do not overwrite this choice (the
-    /// controllers persist a verified route only while the saved output is that session's endpoint,
-    /// `PlaybackService.kt:246-251`). A playback or duplex session applies a Windows choice through its controller's
-    /// `setOutputSelection` instead, which saves it with `rememberOutput`.
-    func saveOutputForNextConnection(_ selection: OutputSelection) {
+    /// The desktop receives a "Saved" acknowledgment only after the protected writes succeed.
+    /// Keep every audio field in the same command under one lock and publish the new values together.
+    func saveForNextConnection(_ edit: Edit) throws {
         lock.lock()
         defer { lock.unlock() }
-        _ = rememberOutputLocked(selection)
-        generation &+= 1
+        var next = loadLocked()
+        if let value = edit.fastRecovery { next.fastRecovery = value }
+        if let value = edit.echoCancellation { next.echoCancellation = value }
+        if let value = edit.noiseReduction { next.noiseReduction = value }
+        if let input = edit.input { next.preferredInputKind = input.kind }
+        if let output = edit.output { next.preferredOutputKind = output.preferenceKind }
+        let settings = try next.encodedJSON()
+        let url = try fileURL()
+
+        guard edit.input != nil || edit.output != nil else {
+            try Self.writeProtected(settings, to: url)
+            cached = next
+            return
+        }
+
+        var devices = devicesLocked()
+        if let input = edit.input { devices = devices.remembering(input: input) }
+        if let output = edit.output { devices = devices.remembering(output: output) }
+        let pins = try devicesURL()
+        let previous = FileManager.default.fileExists(atPath: pins.path) ? try Data(contentsOf: pins) : nil
+        try Self.writeProtected(devices.encodedJSON(), to: pins)
+        do {
+            try Self.writeProtected(settings, to: url)
+        } catch {
+            // Restore the original identities if the kind write fails. If storage also refuses the restore,
+            // discard the new file so a rejected choice of the same kind cannot become active on relaunch.
+            if let previous {
+                do {
+                    try Self.writeProtected(previous, to: pins)
+                } catch {
+                    try FileManager.default.removeItem(at: pins)
+                }
+            } else {
+                try FileManager.default.removeItem(at: pins)
+            }
+            throw error
+        }
+        cachedDevices = devices
+        cached = next
+        if edit.input != nil { generation &+= 1 }
+        if edit.output != nil { generation &+= 1 }
     }
 
     /// Drops the in-memory copies (tests; the next read re-reads the files).

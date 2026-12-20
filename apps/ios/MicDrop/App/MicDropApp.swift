@@ -235,11 +235,9 @@ final class AppEnvironment {
         return PhoneControlAdapter.Environment(
             allowWindows: { optIn.allowWindows() },
             audio: { preferences.load() },
-            updateAudio: { change in _ = preferences.update(change) },
+            saveAudio: { try preferences.saveForNextConnection($0) },
             savedInput: { preferences.restoredMicrophoneSelection() },
             savedOutput: { preferences.restoredOutputSelection() },
-            rememberInput: { preferences.saveInputForNextConnection($0) },
-            rememberOutput: { preferences.saveOutputForNextConnection($0) },
             connection: { connection.load() },
             saveConnection: { try connection.save($0) },
             advanced: { advanced.load() },
