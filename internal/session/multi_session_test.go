@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -591,6 +592,25 @@ func TestApplyHostAudioMuteReportsTruthfulStateAndReverseFailure(t *testing.T) {
 }
 
 func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testing.T) {
+	// StartChecks delivers the result before its deferred reset of checking.
+	// Wait for p2 alone to be eligible for the next check while p1 stays blocked.
+	waitForP2Check := func(t *testing.T, h *Host) {
+		t.Helper()
+		h.mu.Lock()
+		p2 := h.active["p2"]
+		h.mu.Unlock()
+		if p2 == nil {
+			t.Fatal("p2 disappeared after its check")
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		for p2.checking.Load() {
+			if time.Now().After(deadline) {
+				t.Fatal("p2 check did not finish while p1 was blocked")
+			}
+			runtime.Gosched()
+		}
+	}
+
 	doReq := func(h *Host, client, path, token, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "https://192.168.1.2"+path, strings.NewReader(body))
 		r.Header.Set("X-Test-Client", client)
@@ -638,6 +658,8 @@ func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testi
 		}
 
 		// Hold p1 in Offer.
+		releaseOffer := sync.OnceFunc(func() { close(offerRelease) })
+		defer releaseOffer() // Unblock the peer before h.Close even on t.Fatal.
 		offerDone := make(chan int, 1)
 		go func() {
 			offerDone <- doReq(h, "p1", "/offer", "", duplexOffer).Code
@@ -666,6 +688,7 @@ func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testi
 			case <-time.After(2 * time.Second):
 				t.Fatalf("pass %d: p2 check blocked while p1 held in Offer", pass)
 			}
+			waitForP2Check(t, h)
 		}
 
 		res, err := h.ApplyHostAudioMute("p2", true, true)
@@ -679,7 +702,7 @@ func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testi
 			t.Fatalf("p2 /stop during p1 Offer hold = %d", sw.Code)
 		}
 
-		close(offerRelease)
+		releaseOffer()
 		if code := <-offerDone; code != 200 {
 			t.Fatalf("p1 offer after release = %d", code)
 		}
@@ -723,6 +746,7 @@ func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testi
 		// Arm status hold on p1.
 		statusEntered := make(chan struct{})
 		statusRelease := make(chan struct{})
+		defer close(statusRelease) // Release before h.Close on every exit path.
 		peerA.mu.Lock()
 		peerA.statusEntered = statusEntered
 		peerA.statusRelease = statusRelease
@@ -746,6 +770,7 @@ func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testi
 		case <-time.After(2 * time.Second):
 			t.Fatal("p2 StartChecks 1 blocked by p1 Status")
 		}
+		waitForP2Check(t, h)
 
 		// Second StartChecks AND direct CheckAll must still check p2 immediately
 		// while p1 remains held in Status (and never spawn a second p1 Status call).
@@ -761,6 +786,7 @@ func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testi
 		case <-time.After(2 * time.Second):
 			t.Fatal("p2 StartChecks 2 blocked by p1 Status")
 		}
+		waitForP2Check(t, h)
 		statuses, err := h.CheckAll()
 		if err != nil || len(statuses) != 1 || statuses[0].Client != "p2" {
 			t.Fatalf("CheckAll while p1 held in Status = %+v (err %v), want only p2", statuses, err)
@@ -779,7 +805,5 @@ func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testi
 		if sw := doReq(h, "p2", "/stop", tokB, `{}`); sw.Code != 200 {
 			t.Fatalf("p2 /stop during p1 Status hold = %d", sw.Code)
 		}
-
-		close(statusRelease)
 	})
 }
