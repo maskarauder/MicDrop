@@ -108,6 +108,8 @@ extension SessionController {
                 remoteDescription: offerDescription, relayOnly: configuration.forceRelay, generation: 0)
         } else if useTrickle {
             trickle = try TrickleExchange(remoteDescription: offerDescription, relayOnly: configuration.forceRelay)
+        } else if configuration.forceRelay {
+            _ = try ICEDescription.parse(offerDescription, relayOnly: true)
         }
         return true
     }

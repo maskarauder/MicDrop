@@ -66,4 +66,14 @@ class TrickleIceTest {
         }
         assertFalse(a.text().contains("192.0.2.1")); assertFalse(a.text().contains("phone"))
     }
+
+    @Test fun forceRelayRejectsEmbeddedNonRelayCandidatesInOfferSdp() {
+        for (kind in listOf("host", "srflx", "prflx")) {
+            assertThrows(IllegalArgumentException::class.java) { TrickleIce(sdp("host", 1, kind), true) }
+            assertThrows(IllegalArgumentException::class.java) { TrickleIce.parse(sdp("host", 1, kind), relayOnly = true) }
+        }
+        TrickleIce(sdp("host", 1, "relay"), true)
+        val parsed = TrickleIce.parse(sdp("host", 1, "relay"), relayOnly = true)
+        assertEquals(1, parsed.second.size)
+    }
 }

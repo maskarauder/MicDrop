@@ -81,6 +81,55 @@ final class RendezvousPipelineTests: XCTestCase {
         }
     }
 
+    func testExcessiveContinuationFramesPingFloodAndDisallowedNonFinOpcodeAreRejected() throws {
+        // Pre-ready non-FIN binary is rejected eagerly without buffering.
+        do {
+            let (channel, adapter, latch) = try frameChannel()
+            defer { _ = try? channel.finish() }
+            try channel.writeInbound(frame(.binary, [1], fin: false))
+            XCTAssertEqual(adapter.state, .closed)
+            XCTAssertFalse(latch.readySeen)
+            XCTAssertEqual(latch.outer as? ControlIOError, ControlIOError(.invalidRendezvousStream))
+        }
+        // Post-ready non-FIN text is rejected eagerly without buffering.
+        do {
+            let (channel, adapter, latch) = try frameChannel()
+            defer { _ = try? channel.finish() }
+            try channel.writeInbound(frame(.text, RendezvousFrameAdapter.ready))
+            try channel.writeInbound(frame(.text, [1], fin: false))
+            XCTAssertEqual(adapter.state, .closed)
+            XCTAssertEqual(latch.outer as? ControlIOError, ControlIOError(.invalidRendezvousStream))
+        }
+        // Unbounded empty non-FIN continuation frames are rejected past maxFragments.
+        do {
+            let (channel, adapter, latch) = try frameChannel()
+            defer { _ = try? channel.finish() }
+            try channel.writeInbound(frame(.text, RendezvousFrameAdapter.ready))
+            try channel.writeInbound(frame(.binary, [1], fin: false))
+            for _ in 1..<RendezvousFrameAdapter.maxFragments {
+                try channel.writeInbound(frame(.continuation, [], fin: false))
+                XCTAssertEqual(adapter.state, .open)
+            }
+            try channel.writeInbound(frame(.continuation, [], fin: false))
+            XCTAssertEqual(adapter.state, .closed)
+            XCTAssertEqual(latch.outer as? ControlIOError, ControlIOError(.invalidRendezvousStream))
+        }
+        // Excessive inbound ping frames are rejected past maxPings.
+        do {
+            let (channel, adapter, latch) = try frameChannel()
+            defer { _ = try? channel.finish() }
+            try channel.writeInbound(frame(.text, RendezvousFrameAdapter.ready))
+            for _ in 0..<RendezvousFrameAdapter.maxPings {
+                try channel.writeInbound(frame(.ping, []))
+                _ = try channel.readOutbound(as: WebSocketFrame.self)
+            }
+            XCTAssertEqual(adapter.state, .open)
+            try channel.writeInbound(frame(.ping, []))
+            XCTAssertEqual(adapter.state, .closed)
+            XCTAssertEqual(latch.outer as? ControlIOError, ControlIOError(.invalidRendezvousStream))
+        }
+    }
+
     func testUpgradeAndReadyCanArriveInOneRead() throws {
         let channel = EmbeddedChannel()
         let latch = TerminalErrorLatch(tunnelled: true)

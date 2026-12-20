@@ -37,6 +37,10 @@ public final class RendezvousFrameAdapter: ChannelDuplexHandler, RemovableChanne
     public static let ready: [UInt8] = Array("micdrop-tls-v1 ready".utf8)
     /// Largest accepted inbound message (`server.go:18`).
     public static let maxMessage = 65_536
+    /// Largest accepted non-FIN fragment count per inbound message (`RemoteTunnel.kt:57`).
+    public static let maxFragments = 64
+    /// Largest accepted inbound ping count per tunnel exchange.
+    public static let maxPings = 64
     /// Largest outbound binary frame (`RemoteTunnel.kt:124`; Go host `client.go:65-78`).
     public static let maxOutboundFrame = 16_384
 
@@ -53,7 +57,8 @@ public final class RendezvousFrameAdapter: ChannelDuplexHandler, RemovableChanne
     private let closer: TransportCloser
     private let classifyTransportError: (Error) -> Error?
     private let onReady: (ChannelHandlerContext) throws -> [ChannelHandler]
-    private var message: (opcode: WebSocketOpcode, payload: ByteBuffer)?
+    private var message: (opcode: WebSocketOpcode, payload: ByteBuffer, fragments: Int)?
+    private var pings = 0
 
     /// - Parameters:
     ///   - classifyTransportError: maps a non-WebSocket error to an outer error (`nil` = EOF-like).
@@ -88,6 +93,11 @@ public final class RendezvousFrameAdapter: ChannelDuplexHandler, RemovableChanne
                 return
             }
             if frame.opcode == .ping {
+                pings += 1
+                guard pings <= Self.maxPings else {
+                    reject()
+                    return
+                }
                 context.writeAndFlush(
                     wrapOutboundOut(
                         WebSocketFrame(
@@ -98,18 +108,20 @@ public final class RendezvousFrameAdapter: ChannelDuplexHandler, RemovableChanne
                 closer.abort()
             }
         case .text, .binary:
-            guard message == nil else {
+            let expectedOpcode: WebSocketOpcode = state == .awaitingReady ? .text : .binary
+            guard message == nil, frame.opcode == expectedOpcode else {
                 reject()
                 return
             }
             if frame.fin {
                 accept(opcode: frame.opcode, payload: payload, context: context)
             } else {
-                message = (frame.opcode, payload)
+                message = (frame.opcode, payload, 1)
             }
         case .continuation:
             guard var pending = message,
-                payload.readableBytes <= Self.maxMessage - pending.payload.readableBytes
+                payload.readableBytes <= Self.maxMessage - pending.payload.readableBytes,
+                frame.fin || pending.fragments < Self.maxFragments
             else {
                 reject()
                 return
@@ -119,6 +131,7 @@ public final class RendezvousFrameAdapter: ChannelDuplexHandler, RemovableChanne
                 message = nil
                 accept(opcode: pending.opcode, payload: pending.payload, context: context)
             } else {
+                pending.fragments += 1
                 message = pending
             }
         default: reject()

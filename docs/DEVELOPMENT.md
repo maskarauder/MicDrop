@@ -204,8 +204,10 @@ preallocated and capped at 64 MiB, then copied to Go after capture (up to roughl
 recordings fail before starting; choose a shorter duration. Capacity exhaustion
 during capture is an explicit error and discards the recording.
 
-The capture requests the shared mix format with event-driven loopback and the
-engine's default period. It handles float32 and signed PCM16/24/32, including
+The capture requests the shared mix format with event-driven loopback, the
+engine's default period, a 100 ms OS capture ring buffer (falling back to the
+engine's default buffer if rejected), and Windows MMCSS `Pro Audio` thread
+priority. It handles float32 and signed PCM16/24/32, including
 valid bits left aligned in larger containers. It preserves sample rate, channel
 count/order, and channel mask. WAV output is 16-bit PCM with a
 WAVEFORMATEXTENSIBLE header; there is no resampling or downmixing. Nonfinite

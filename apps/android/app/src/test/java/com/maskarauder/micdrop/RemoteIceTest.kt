@@ -1,5 +1,11 @@
 package com.maskarauder.micdrop
 
+import java.net.InetAddress
+import java.net.Socket
+import javax.net.ssl.HandshakeCompletedListener
+import javax.net.ssl.SSLSession
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -23,5 +29,44 @@ class RemoteIceTest {
             iceExpiryFault(Long.MIN_VALUE, now, false), iceExpiryFault(1_060L, now, true), iceExpiryFault(1_661L, now, true))) {
             assertNotNull(fault); assertFalse(fault is IceClockFailure)
         }
+    }
+
+    @Test fun tls13SocketFactoryRestrictsEnabledProtocolsToTls13() {
+        var capturedProtocols: Array<String>? = null
+        val stubSocket = object : SSLSocket() {
+            override fun getSupportedCipherSuites() = emptyArray<String>()
+            override fun getEnabledCipherSuites() = emptyArray<String>()
+            override fun setEnabledCipherSuites(suites: Array<String>?) {}
+            override fun getSupportedProtocols() = arrayOf("TLSv1.2", "TLSv1.3")
+            override fun getEnabledProtocols() = capturedProtocols ?: arrayOf("TLSv1.2", "TLSv1.3")
+            override fun setEnabledProtocols(protocols: Array<String>?) {
+                capturedProtocols = protocols?.copyOf()
+            }
+            override fun getSession(): SSLSession = throw UnsupportedOperationException()
+            override fun addHandshakeCompletedListener(listener: HandshakeCompletedListener?) {}
+            override fun removeHandshakeCompletedListener(listener: HandshakeCompletedListener?) {}
+            override fun startHandshake() {}
+            override fun setUseClientMode(mode: Boolean) {}
+            override fun getUseClientMode() = true
+            override fun setNeedClientAuth(need: Boolean) {}
+            override fun getNeedClientAuth() = false
+            override fun setWantClientAuth(want: Boolean) {}
+            override fun getWantClientAuth() = false
+            override fun setEnableSessionCreation(flag: Boolean) {}
+            override fun getEnableSessionCreation() = true
+        }
+        val delegate = object : SSLSocketFactory() {
+            override fun getDefaultCipherSuites() = emptyArray<String>()
+            override fun getSupportedCipherSuites() = emptyArray<String>()
+            override fun createSocket(): Socket = stubSocket
+            override fun createSocket(s: Socket?, host: String?, port: Int, autoClose: Boolean): Socket = stubSocket
+            override fun createSocket(host: String?, port: Int): Socket = stubSocket
+            override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket = stubSocket
+            override fun createSocket(host: InetAddress?, port: Int): Socket = stubSocket
+            override fun createSocket(address: InetAddress?, port: Int, localAddress: InetAddress?, localPort: Int): Socket = stubSocket
+        }
+        val factory = Tls13SocketFactory(delegate)
+        val socket = factory.createSocket() as SSLSocket
+        assertArrayEquals(arrayOf("TLSv1.3"), socket.enabledProtocols)
     }
 }

@@ -97,10 +97,12 @@ public enum ICEDescription {
         }
     }
 
-    /// `ICEDescription.parse(sdp) throws -> (sections, candidates)` — exact port of `TrickleIce.kt:94-125`. Throws the
+    /// `ICEDescription.parse(sdp, relayOnly:)` — exact port of `TrickleIce.kt:94-125`. Throws the
     /// `ICEProtocolError` constants `invalidDescription`, `sectionLimit`, `sectionsUnavailable`, `invalidTransport`,
     /// `invalidCandidate`.
-    public static func parse(_ sdp: String) throws -> (sections: [Section], candidates: [ICECandidateWire]) {
+    public static func parse(
+        _ sdp: String, relayOnly: Bool = false
+    ) throws -> (sections: [Section], candidates: [ICECandidateWire]) {
         let size = sdp.utf8.count
         guard (1...maxBytes).contains(size), !sdp.utf8.contains(0) else {
             throw ICEProtocolError.invalidDescription
@@ -131,7 +133,8 @@ public enum ICEDescription {
             }
             for line in raw[index] {
                 let candidate = ICECandidateWire(mid: section.mid, index: index, ufrag: section.ufrag, candidate: line)
-                guard isValid(candidate, sections: sections, relayOnly: false), candidates.count < maxCandidates else {
+                guard isValid(candidate, sections: sections, relayOnly: relayOnly), candidates.count < maxCandidates
+                else {
                     throw ICEProtocolError.invalidCandidate
                 }
                 candidates.append(candidate)

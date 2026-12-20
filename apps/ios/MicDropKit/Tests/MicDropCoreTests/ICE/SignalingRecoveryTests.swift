@@ -193,4 +193,18 @@ final class SignalingRecoveryTests: XCTestCase {
         let timeout = ConnectionFailure.describe(stage: .playback, error: ControlIOError(.timedOut))
         XCTAssertTrue(timeout.hasPrefix("Receiving audio failed [TIMEOUT]."), timeout)
     }
+
+    func testForceRelayRejectsEmbeddedNonRelayCandidatesInOfferSdp() throws {
+        func offer(kind: String) -> String {
+            "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=ice-ufrag:host\r\n"
+                + "a=candidate:1 1 udp 123 192.0.2.1 5000 typ \(kind)\r\n"
+        }
+        for kind in ["host", "srflx", "prflx"] {
+            XCTAssertThrowsError(try TrickleExchange(remoteDescription: offer(kind: kind), relayOnly: true))
+            XCTAssertThrowsError(try ICEDescription.parse(offer(kind: kind), relayOnly: true))
+        }
+        _ = try TrickleExchange(remoteDescription: offer(kind: "relay"), relayOnly: true)
+        let parsed = try ICEDescription.parse(offer(kind: "relay"), relayOnly: true)
+        XCTAssertEqual(parsed.candidates.count, 1)
+    }
 }

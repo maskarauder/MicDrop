@@ -20,6 +20,7 @@ import (
 	"strings"
 	"unsafe"
 
+	"github.com/maskarauder/MicDrop/internal/version"
 	"golang.org/x/sys/windows"
 )
 
@@ -383,10 +384,12 @@ func (c *Client) DownloadAndVerifyInstaller(ctx context.Context, rel Release, pr
 // should offer to start the host again when it is done; nil means no.
 // It then waits for the wizard: see setupEnded for what its return means.
 func (c *Client) DownloadAndInstall(ctx context.Context, rel Release, resumeHost func() bool, progress func(string)) error {
-	if c.CurrentVersion != "" {
-		if cmp, err := CompareVersions(rel.Version, c.CurrentVersion); err != nil || cmp <= 0 {
-			return errors.New("downloaded update is not newer than the installed version")
-		}
+	current := c.CurrentVersion
+	if current == "" {
+		current = version.Current().Version
+	}
+	if cmp, err := CompareVersions(rel.Version, current); err != nil || cmp <= 0 {
+		return errors.New("downloaded update is not newer than the installed version")
 	}
 	exePath, err := os.Executable()
 	if err != nil || !hasInstallMarkers(exePath) {

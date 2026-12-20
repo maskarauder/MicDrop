@@ -19,6 +19,9 @@ SIGNING_JOBS = {
     "build.yml:android",
     "ios.yml:ios",
 }
+DEDICATED_SIGNING_JOBS = {
+    "build.yml:sign-windows",
+}
 STORE_PUBLISH_JOBS = {
     "build.yml:publish-play",
     "ios.yml:publish-testflight",
@@ -143,6 +146,14 @@ class ReleaseWorkflowHardeningTests(unittest.TestCase):
                             )
                             self.assertIn(DISPATCH_EXPR, job_if, f"{label} must require workflow_dispatch")
                             self.assertIn(MAIN_REF_EXPR, job_if, f"{label} must require refs/heads/main")
+                        elif label in DEDICATED_SIGNING_JOBS:
+                            self.assertEqual(
+                                job_env,
+                                "release-signing",
+                                f"{label} must bind environment: release-signing",
+                            )
+                            self.assertIn(NON_PR_EXPR, job_if, f"{label} must exclude pull_request")
+                            self.assertIn(MAIN_REF_EXPR, job_if, f"{label} must require refs/heads/main")
                         elif label in SIGNING_JOBS:
                             self.assertIn("'release-signing'", job_env, f"{label} must bind release-signing on main")
                             self.assertIn(NON_PR_EXPR, job_env, f"{label} environment must exclude pull_request")
@@ -156,7 +167,7 @@ class ReleaseWorkflowHardeningTests(unittest.TestCase):
                         else:
                             self.fail(f"Unexpected secret reference in unhardened job {label}: {stripped}")
 
-        self.assertEqual(seen_secret_jobs, SIGNING_JOBS | STORE_PUBLISH_JOBS)
+        self.assertEqual(seen_secret_jobs, SIGNING_JOBS | DEDICATED_SIGNING_JOBS | STORE_PUBLISH_JOBS)
 
     def test_release_signing_environments_bind_main_non_pr_only(self):
         build_jobs = parse_workflow(BUILD_WORKFLOW.read_text(encoding="utf-8"))
@@ -165,8 +176,14 @@ class ReleaseWorkflowHardeningTests(unittest.TestCase):
         host_env = header_field(build_jobs["host"]["header"], "environment")
         self.assertIn(NON_PR_EXPR, host_env)
         self.assertIn(MAIN_REF_EXPR, host_env)
-        self.assertIn("matrix.os != 'ubuntu-24.04'", host_env)
+        self.assertIn("matrix.os == 'macos-26'", host_env)
         self.assertIn("'release-signing'", host_env)
+
+        sign_win_header = build_jobs["sign-windows"]["header"]
+        self.assertEqual(header_field(sign_win_header, "environment"), "release-signing")
+        sign_win_if = header_field(sign_win_header, "if")
+        self.assertIn(NON_PR_EXPR, sign_win_if)
+        self.assertIn(MAIN_REF_EXPR, sign_win_if)
 
         android_env = header_field(build_jobs["android"]["header"], "environment")
         self.assertIn(NON_PR_EXPR, android_env)
@@ -177,6 +194,21 @@ class ReleaseWorkflowHardeningTests(unittest.TestCase):
         self.assertIn(NON_PR_EXPR, ios_env)
         self.assertIn(MAIN_REF_EXPR, ios_env)
         self.assertIn("'release-signing'", ios_env)
+
+    def test_oidc_id_token_write_is_restricted_to_main_only_windows_signing_job(self):
+        oidc_jobs = set()
+        for workflow_path in sorted(WORKFLOWS_DIR.glob("*.yml")):
+            jobs = parse_workflow(workflow_path.read_text(encoding="utf-8"))
+            for job_id, job in jobs.items():
+                if "id-token: write" in job["header"]:
+                    oidc_jobs.add(f"{workflow_path.name}:{job_id}")
+        self.assertEqual(oidc_jobs, {"build.yml:sign-windows"})
+
+    def test_latency_pip_install_requires_hashes_and_wheels(self):
+        build_text = BUILD_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("--require-hashes --only-binary=:all: --requirement tools/latency/requirements.txt", build_text)
+        req_text = (REPO_ROOT / "tools" / "latency" / "requirements.txt").read_text(encoding="utf-8")
+        self.assertIn("--hash=sha256:", req_text)
 
     def test_android_debug_keystore_is_not_exposed_on_pull_requests_or_feature_branches(self):
         build_jobs = parse_workflow(BUILD_WORKFLOW.read_text(encoding="utf-8"))
