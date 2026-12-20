@@ -22,20 +22,21 @@ type Command struct {
 type Phone struct{ Name, Key string }
 type Pending struct{ ID, Name, Key string }
 type Event struct {
-	Kind         string
-	Message      string
-	Session      uint64
-	RequestID    uint64
-	PhoneKey     string
-	Resuming     bool
-	ResumeReason string // Host-validated label; meaningful only with Resuming.
-	State        string
-	Link         string
-	Expires      time.Time
-	Pending      Pending
-	Phones       []Phone
-	Connection   *DeviceConnection
-	Audio        *DeviceAudioState
+	Kind              string
+	Message           string
+	Session           uint64
+	RequestID         uint64
+	SettingsCommandID string
+	PhoneKey          string
+	Resuming          bool
+	ResumeReason      string // Host-validated label; meaningful only with Resuming.
+	State             string
+	Link              string
+	Expires           time.Time
+	Pending           Pending
+	Phones            []Phone
+	Connection        *DeviceConnection
+	Audio             *DeviceAudioState
 }
 type Backend struct {
 	Run           func(context.Context, Settings, <-chan Command, func(Event)) error
@@ -462,6 +463,7 @@ func (c *Controller) Command(command Command) error {
 		if command.Action == "phone_settings" {
 			settingsSession.settingsQueued = true
 			row := c.connections[command.Value]
+			row.clearSettingsCommand()
 			row.SettingsPending = true
 			row.SettingsMessage = "Waiting for the phone to confirm…"
 			c.connections[command.Value] = row
@@ -542,17 +544,29 @@ func (c *Controller) publish(generation uint64, e Event) {
 		}
 		row := copyConnection(*e.Connection)
 		previous := c.connection(row.Key)
+		// The watchdog and per-phone command worker publish independently.
+		// A report captured before Queue succeeded cannot settle this edit.
+		if previous.SettingsCommandID != "" && row.SettingsCommandID != previous.SettingsCommandID {
+			return
+		}
 		row.Name, row.State, row.Session = previous.Name, previous.State, e.Session
 		// Keep controller's applied and pending deviceAudio authoritative so
 		// an in-flight watchdog snapshot cannot flicker or clear pending state.
 		row = c.applyDeviceAudioFields(row.Key, row)
-		if sess.settingsQueued {
+		if sess.settingsQueued || previous.settingsQueueFailed {
+			// A local queue error has no host command ID. Keep it visible even
+			// when a report arrives before the editor next renders.
+			row.SettingsCommandID = ""
 			row.SettingsPending, row.SettingsMessage = previous.SettingsPending, previous.SettingsMessage
+			row.settingsQueueFailed = previous.settingsQueueFailed
 		}
 		c.connections[row.Key] = row
 	case "phone_settings_queued":
-		if sess, ok := c.sessions[e.Session]; ok && sess.key == e.PhoneKey {
+		if sess, ok := c.sessions[e.Session]; ok && sess.key == e.PhoneKey && sess.settingsQueued {
 			sess.settingsQueued = false
+			row := c.connection(e.PhoneKey)
+			row.SettingsCommandID = e.SettingsCommandID
+			c.connections[e.PhoneKey] = row
 		}
 	case "phone_settings_error":
 		sess, ok := c.sessions[e.Session]
@@ -564,7 +578,8 @@ func (c *Controller) publish(generation uint64, e Event) {
 			return
 		}
 		row := c.connection(e.PhoneKey)
-		row.SettingsPending = false
+		row.clearSettingsCommand()
+		row.settingsQueueFailed = true
 		row.SettingsMessage = e.Message
 		c.connections[e.PhoneKey] = row
 	case "invitation":
@@ -611,8 +626,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 			row := c.connection(e.PhoneKey)
 			row.Session = e.Session
 			row.State = "connecting"
-			row.SettingsPending = false
-			row.SettingsMessage = ""
+			row.clearSettingsCommand()
 			// The last session's report does not describe this one: settings
 			// and statistics wait for the phone's first report on it, and
 			// nothing can be edited before that. SettingsSupported stays, so
@@ -726,8 +740,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 			row := c.connection(sess.key)
 			row.Session = 0
 			row.State = endState
-			row.SettingsPending = false
-			row.SettingsMessage = ""
+			row.clearSettingsCommand()
 			c.connections[sess.key] = row
 		}
 		c.refreshAggregate(0, sess.key, endState)

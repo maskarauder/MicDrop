@@ -246,6 +246,95 @@ func TestPhoneSettingsCommandRequiresFreshSelectedSessionAndCopiesPatch(t *testi
 	}
 }
 
+func TestQueuedSettingsSurviveDelayedReportsAndReconnect(t *testing.T) {
+	c, emit, input := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: "one"}}})
+	emit(Event{Kind: "session_begin", Session: 9, PhoneKey: "one"})
+	emit(Event{Kind: "session_status", Session: 9, State: "connected"})
+	old := DeviceConnection{Key: "one", UpdatedAt: time.Now(), Settings: controlSnapshot(),
+		SettingsCommandID: strings.Repeat("a", 32), SettingsMessage: "Previous change applied."}
+	old.Settings.Ack = &phonecontrol.Ack{ID: old.SettingsCommandID, Status: "applied", Message: old.SettingsMessage}
+	emit(Event{Kind: "phone_state", Session: 9, Connection: &old})
+	edit := Command{Action: "phone_settings", Value: "one", Settings: &phonecontrol.Edit{
+		BaseRevision: old.Settings.Revision, Changes: map[string]json.RawMessage{"audio.fast_recovery": json.RawMessage("false")},
+	}}
+	submit := func() {
+		t.Helper()
+		if err := c.Command(edit); err != nil {
+			t.Fatal(err)
+		}
+		<-input
+	}
+	checkWaiting := func() {
+		t.Helper()
+		if row := c.Snapshot().Connections[0]; !row.SettingsPending || row.SettingsMessage == old.SettingsMessage {
+			t.Fatalf("unconfirmed command lost its pending state: %+v", row)
+		}
+		if err := c.Command(edit); err == nil {
+			t.Fatal("accepted an overlapping edit")
+		}
+	}
+	submit()
+	emit(Event{Kind: "session_status", Session: 9, State: "checking"})
+	emit(Event{Kind: "session_status", Session: 9, State: "connected"})
+	checkWaiting()
+	// The watchdog captured old before the host worker accepted the request,
+	// but its buffered result reaches the controller after queue acceptance.
+	id := strings.Repeat("b", 32)
+	emit(Event{Kind: "phone_settings_queued", Session: 9, PhoneKey: "one", SettingsCommandID: id})
+	emit(Event{Kind: "phone_state", Session: 9, Connection: &old})
+	checkWaiting()
+
+	current := old
+	current.SettingsCommandID = id
+	current.Settings = controlSnapshot()
+	current.Settings.Ack = &phonecontrol.Ack{ID: id, Status: "rejected", Message: "Phone declined."}
+	current.SettingsMessage = current.Settings.Ack.Message
+	emit(Event{Kind: "phone_state", Session: 9, Connection: &current})
+	emit(Event{Kind: "phone_state", Session: 9, Connection: &old})
+	if row := c.Snapshot().Connections[0]; row.SettingsPending || row.SettingsMessage != current.SettingsMessage {
+		t.Fatalf("lost the current reply: %+v", row)
+	}
+
+	// A failed submission has no new ID. A status poll can arrive before the UI draws the error.
+	submit()
+	emit(Event{Kind: "phone_settings_error", Session: 9, PhoneKey: "one", Message: "Reload first."})
+	emit(Event{Kind: "phone_state", Session: 9, Connection: &current})
+	if row := c.Snapshot().Connections[0]; row.SettingsPending || row.SettingsMessage != "Reload first." {
+		t.Fatalf("lost the queue error: %+v", row)
+	}
+	submit()
+	checkWaiting()
+	emit(Event{Kind: "session_end", Session: 9, Message: "receiver_pause"})
+	emit(Event{Kind: "session_begin", Session: 10, PhoneKey: "one", Resuming: true})
+	emit(Event{Kind: "phone_settings_queued", Session: 9, PhoneKey: "one", SettingsCommandID: id})
+	if row := c.Snapshot().Connections[0]; row.SettingsPending || row.SettingsCommandID != "" || row.SettingsMessage != "" {
+		t.Fatalf("new session inherited the old edit: %+v", row)
+	}
+}
+
+func TestPhoneEditorRequiresTheMatchingAcknowledgment(t *testing.T) {
+	editor := phoneSettingsEditor{session: 9, awaiting: true}
+	row := DeviceConnection{Session: 9, Settings: controlSnapshot(), SettingsPending: true, SettingsCommandID: strings.Repeat("b", 32)}
+	row.Settings.Ack = &phonecontrol.Ack{ID: strings.Repeat("a", 32), Status: "applied", Message: "Earlier edit."}
+	if editor.finishEdit(row) || !editor.awaiting || editor.stale {
+		t.Fatal("an unrelated acknowledgment reloaded the pending editor")
+	}
+	row.SettingsPending = false
+	row.SettingsMessage = "Confirmation timed out."
+	if editor.finishEdit(row) || editor.awaiting || !editor.stale || editor.errorMessage != row.SettingsMessage {
+		t.Fatal("a timeout with an older acknowledgment must require Reload")
+	}
+	row.Settings.Ack.ID = row.SettingsCommandID
+	for _, status := range []string{"applied", "rejected"} {
+		editor = phoneSettingsEditor{session: 9, awaiting: true}
+		row.Settings.Ack.Status = status
+		if !editor.finishEdit(row) || editor.awaiting || editor.stale {
+			t.Fatalf("did not load the matching %s response", status)
+		}
+	}
+}
+
 func TestNewSessionWaitsForItsOwnPhoneReport(t *testing.T) {
 	c, emit, _ := testController(t, nil)
 	row := func(key string) DeviceConnection {

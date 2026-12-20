@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http/httptest"
 	"strings"
@@ -64,6 +65,71 @@ func TestDesktopRowCarriesTheOffersSettingsCapability(t *testing.T) {
 	row := desktopPhoneState(&session.PhoneStatus{Client: "phone", Control: snapshot, ControlNegotiated: true, Pending: true, Message: "Setting applied on the phone."}, nil)
 	if row.Settings != snapshot || !row.SettingsSupported || !row.SettingsPending || row.SettingsMessage != "Setting applied on the phone." {
 		t.Fatal(row)
+	}
+}
+
+func TestDesktopSettingsKeepTheHostCommandIDAcrossDelayedStatus(t *testing.T) {
+	h := newDispatcherHarness(t, newDispatcherTestPeer(), nil)
+	defer h.stop()
+	r := httptest.NewRequest("POST", "https://paired.test/offer", strings.NewReader(testDuplexOfferBody))
+	r.Header.Set("X-Test-Key", h.keyA)
+	r.Header.Set(phonecontrol.Header, "1")
+	w := httptest.NewRecorder()
+	h.host.ServeHTTP(w, r)
+	var offer struct{ Session string }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &offer) != nil {
+		t.Fatal("offer", w.Code)
+	}
+	if result := h.do(h.keyA, "/answer", offer.Session, `{"version":3,"sdp":"answer"}`); result.Code != 200 {
+		t.Fatal("answer", result.Code)
+	}
+	settings := &phonecontrol.Snapshot{Version: 1, Enabled: true, Revision: strings.Repeat("a", 64),
+		Fields: []phonecontrol.Field{{Key: "audio.fast_recovery", Label: "Fast recovery", Group: "Audio", Kind: "bool", Value: json.RawMessage("true"), Effect: "next_connection"}}}
+	poll := func() *phonecontrol.Update {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"version": 3, "phone_control": settings})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := h.do(h.keyA, "/status", offer.Session, string(body))
+		var reply struct {
+			Update *phonecontrol.Update `json:"phone_control_command"`
+		}
+		if result.Code != 200 || json.Unmarshal(result.Body.Bytes(), &reply) != nil {
+			t.Fatal("status", result.Code)
+		}
+		return reply.Update
+	}
+	poll()
+	old := desktopPhoneState(h.host.PhoneStatus(), nil)
+	h.ui.emit(desktop.Event{Kind: "session_status", Session: old.Session, State: "connected"})
+	delayed := desktop.Event{Kind: "phone_state", Session: old.Session, Connection: &old}
+	h.ui.emit(delayed)
+	err := h.controller.Command(desktop.Command{Action: "phone_settings", Value: h.keyA, Session: old.Session, Settings: &phonecontrol.Edit{
+		BaseRevision: settings.Revision, Changes: map[string]json.RawMessage{"audio.fast_recovery": json.RawMessage("false")},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued := h.waitRow(h.keyA, func(row desktop.DeviceConnection) bool { return row.SettingsCommandID != "" })
+	h.ui.emit(delayed)
+	if row, _ := h.row(h.keyA); !row.SettingsPending {
+		t.Fatal("status captured before queue acceptance cleared the edit")
+	}
+	update := poll()
+	if update == nil || update.ID != queued.SettingsCommandID {
+		t.Fatal("the desktop and phone received different command IDs")
+	}
+	settings.Ack = &phonecontrol.Ack{ID: update.ID, Status: "applied", Message: "Saved for the next connection."}
+	settings.Revision = strings.Repeat("b", 64)
+	settings.Fields[0].Value = json.RawMessage("false")
+	if poll() != nil {
+		t.Fatal("confirmed command was sent again")
+	}
+	h.triggerCheck(nil)
+	row := h.waitRow(h.keyA, func(row desktop.DeviceConnection) bool { return !row.SettingsPending })
+	if row.SettingsCommandID != update.ID || row.SettingsMessage != settings.Ack.Message || row.Settings.Revision != settings.Revision {
+		t.Fatal("the matching response did not reach the editor")
 	}
 }
 

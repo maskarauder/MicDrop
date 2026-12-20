@@ -10,7 +10,8 @@ func desktopPhoneState(phone *session.PhoneStatus, native *rtc.Status) desktop.D
 	row := desktop.DeviceConnection{
 		Key: phone.Client, Session: phone.Session, HostMuted: phone.HostMuted, HostDeafened: phone.HostDeafened,
 		UpdatedAt: phone.UpdatedAt, MetricsAt: phone.ReportAt,
-		Settings: phone.Control, SettingsSupported: phone.ControlNegotiated, SettingsPending: phone.Pending, SettingsMessage: phone.Message,
+		Settings: phone.Control, SettingsSupported: phone.ControlNegotiated, SettingsCommandID: phone.SettingsCommandID,
+		SettingsPending: phone.Pending, SettingsMessage: phone.Message,
 	}
 	if native != nil {
 		switch native.Direction {

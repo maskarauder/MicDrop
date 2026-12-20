@@ -14,15 +14,6 @@ import (
 	"github.com/maskarauder/MicDrop/internal/phonecontrol"
 )
 
-type phoneSettingsEditor struct {
-	key, group, field, lastAck, baselineMessage, errorMessage string
-	session                                                   uint64
-	snapshot                                                  *phonecontrol.Snapshot
-	indices                                                   []int
-	awaiting, stale                                           bool
-	queuedAt                                                  time.Time
-}
-
 func (u *desktopWindow) selectedDeviceKey() string {
 	index := uiListSelected(idDeviceList)
 	if index >= 0 && index < len(u.deviceKeys) {
@@ -260,10 +251,6 @@ func (u *desktopWindow) loadPhoneSettings(device DeviceConnection) {
 	e.session = device.Session
 	e.stale = false
 	e.errorMessage = ""
-	e.lastAck = ""
-	if e.snapshot != nil && e.snapshot.Ack != nil {
-		e.lastAck = e.snapshot.Ack.ID
-	}
 	uiSetText(idPhoneSettingsTitle, "Phone settings — "+device.Name+" · "+device.Key[:min(12, len(device.Key))])
 	groups := []string{"Live", "Audio", "Advanced"}
 	selection := 0
@@ -388,21 +375,9 @@ func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 	device, found := deviceByKey(state, e.key)
 	unavailable := phoneSettingsUnavailableMessage(device, found, time.Now())
 	available := unavailable == ""
-	if e.awaiting && (device.Session == 0 || e.session != device.Session) {
-		e.awaiting = false
-		e.stale = true
-	}
-	if e.awaiting && device.Settings != nil && device.Settings.Ack != nil && device.Settings.Ack.ID != e.lastAck {
-		e.awaiting = false
+	if e.finishEdit(device) {
 		u.loadPhoneSettings(device)
 		return
-	}
-	if e.awaiting && !device.SettingsPending && (device.SettingsMessage != e.baselineMessage || time.Since(e.queuedAt) > 20*time.Second) {
-		e.awaiting = false
-		e.stale = true
-		if device.SettingsMessage != "" && device.SettingsMessage != e.baselineMessage {
-			e.errorMessage = device.SettingsMessage
-		}
 	}
 	if available && e.snapshot == nil && !e.awaiting {
 		u.loadPhoneSettings(device)
@@ -421,7 +396,7 @@ func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 		message = e.errorMessage
 	case stale:
 		message = "Settings changed or unconfirmed. Reload before making another change."
-	case device.SettingsMessage != "":
+	case device.SettingsMessage != "" && !device.settingsQueueFailed:
 		message = device.SettingsMessage
 	}
 	uiSetText(idPhoneSettingsStatus, message)
@@ -484,8 +459,6 @@ func (u *desktopWindow) applyPhoneSetting() {
 		return
 	}
 	e.awaiting = true
-	e.queuedAt = time.Now()
 	e.errorMessage = ""
-	e.baselineMessage = "Waiting for the phone to confirm…"
 	u.updatePhoneEditor(u.controller.Snapshot())
 }
