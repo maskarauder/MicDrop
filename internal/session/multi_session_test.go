@@ -783,3 +783,165 @@ func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testi
 		close(statusRelease)
 	})
 }
+
+func TestApplyHostAudioMuteStaleOnRevokeRepairAndOfflineSupersede(t *testing.T) {
+	const duplexOffer = `{"version":3,"microphone_return_version":1,"duplex_version":1}`
+	doReq := func(h *Host, client, path, token, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "https://192.168.1.2"+path, strings.NewReader(body))
+		r.Header.Set("X-Test-Client", client)
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+
+	for _, tc := range []struct {
+		name           string
+		applyOffline   bool
+		wantFinalAudio HostAudioState
+	}{
+		{name: "revoked_and_repaired_without_new_command", applyOffline: false, wantFinalAudio: HostAudioState{}},
+		{name: "revoked_repaired_and_superseded_offline_no_gen_aba", applyOffline: true, wantFinalAudio: HostAudioState{Deafened: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			auth := &multiAuthority{allowed: map[string]bool{"p1": true}}
+			peer := newBlockingDuplexPeer()
+			var nextID atomic.Uint64
+			factory := func(_ time.Time, _ OfferOptions) (Resources, error) {
+				return Resources{ID: nextID.Add(1), Peer: peer}, nil
+			}
+			h, err := NewPairedHost(auth, factory)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.EnableDuplex(factory)
+			defer h.Close("test")
+
+			w := doReq(h, "p1", "/offer", "", duplexOffer)
+			var reply struct{ Session string }
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &reply) != nil {
+				t.Fatalf("offer: %d %s", w.Code, w.Body.String())
+			}
+			if a := doReq(h, "p1", "/answer", reply.Session, `{"version":3,"sdp":"answer"}`); a.Code != 200 {
+				t.Fatalf("answer: %d", a.Code)
+			}
+			if m := doReq(h, "p1", "/microphone", reply.Session, `{"version":3,"muted":false}`); m.Code != 200 {
+				t.Fatalf("mic unmute: %d", m.Code)
+			}
+
+			// Hold p1's session mutex inside Status() so ApplyHostAudioMute blocks after releasing Host.mu.
+			statusEntered := make(chan struct{})
+			statusRelease := make(chan struct{})
+			peer.mu.Lock()
+			peer.statusEntered = statusEntered
+			peer.statusRelease = statusRelease
+			peer.mu.Unlock()
+			if err := h.StartChecks(false, nil); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-statusEntered:
+			case <-time.After(2 * time.Second):
+				t.Fatal("p1 did not enter Status")
+			}
+
+			type applyOutcome struct {
+				res HostAudioResult
+				err error
+			}
+			call1Done := make(chan applyOutcome, 1)
+			go func() {
+				res, applyErr := h.ApplyHostAudioMute("p1", true, false)
+				call1Done <- applyOutcome{res: res, err: applyErr}
+			}()
+
+			// Wait until call 1 has acquired and released Host.mu (publishing Muted=true).
+			deadline := time.Now().Add(2 * time.Second)
+			for !h.HostAudioMute("p1").Muted {
+				if time.Now().After(deadline) {
+					close(statusRelease)
+					t.Fatal("call 1 did not publish desired state under Host.mu")
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+
+			// Revoke p1 while s.mu is still held, then re-approve p1.
+			auth.mu.Lock()
+			auth.allowed["p1"] = false
+			auth.mu.Unlock()
+			revokeDone := make(chan struct{})
+			go func() {
+				h.Revoke("p1")
+				close(revokeDone)
+			}()
+			deadline = time.Now().Add(2 * time.Second)
+			for {
+				h.mu.Lock()
+				cleared := !h.hostAudio["p1"].Muted && h.hostAudioGen["p1"] == 0
+				h.mu.Unlock()
+				if cleared {
+					break
+				}
+				if time.Now().After(deadline) {
+					close(statusRelease)
+					t.Fatal("Revoke did not clear p1 host audio and generation")
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+
+			auth.mu.Lock()
+			auth.allowed["p1"] = true
+			auth.mu.Unlock()
+
+			var call2Done chan applyOutcome
+			if tc.applyOffline {
+				call2Done = make(chan applyOutcome, 1)
+				go func() {
+					res2, err2 := h.ApplyHostAudioMute("p1", false, true)
+					call2Done <- applyOutcome{res: res2, err: err2}
+				}()
+				deadline = time.Now().Add(2 * time.Second)
+				for !h.HostAudioMute("p1").Deafened {
+					if time.Now().After(deadline) {
+						close(statusRelease)
+						t.Fatal("call 2 did not publish post-repair state under Host.mu")
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+			}
+
+			close(statusRelease)
+			<-revokeDone
+			if call2Done != nil {
+				select {
+				case out2 := <-call2Done:
+					if out2.err != nil || out2.res.Stale || out2.res.Applied != tc.wantFinalAudio {
+						t.Fatalf("post-repair call 2 = (%+v, %v), want Stale=false Applied=%+v", out2.res, out2.err, tc.wantFinalAudio)
+					}
+				case <-time.After(2 * time.Second):
+					t.Fatal("call 2 did not finish after statusRelease")
+				}
+			}
+			select {
+			case out := <-call1Done:
+				if out.err != nil {
+					t.Fatalf("stale pre-revoke call 1 returned error: %v", out.err)
+				}
+				if !out.res.Stale || out.res.Active {
+					t.Fatalf("stale pre-revoke call 1 = %+v, want Stale=true Active=false", out.res)
+				}
+				if out.res.Applied != tc.wantFinalAudio {
+					t.Fatalf("stale pre-revoke call 1 Applied = %+v, want %+v", out.res.Applied, tc.wantFinalAudio)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("call 1 did not finish after statusRelease")
+			}
+
+			if got := h.HostAudioMute("p1"); got != tc.wantFinalAudio {
+				t.Fatalf("final HostAudioMute(p1) = %+v, want %+v", got, tc.wantFinalAudio)
+			}
+		})
+	}
+}

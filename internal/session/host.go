@@ -86,6 +86,7 @@ type Host struct {
 	active            map[string]*managedSession
 	hostAudio         map[string]HostAudioState
 	hostAudioGen      map[string]uint64
+	nextHostAudioGen  uint64
 	clientLimits      map[string]*requestLimits
 	closed            string
 	invitation        string
@@ -462,8 +463,9 @@ func (h *Host) ApplyHostAudioMute(client string, muted, deafened bool) (HostAudi
 	} else {
 		h.hostAudio[client] = desired
 	}
-	h.hostAudioGen[client]++
-	gen := h.hostAudioGen[client]
+	h.nextHostAudioGen++
+	gen := h.nextHostAudioGen
+	h.hostAudioGen[client] = gen
 	current := h.active[client]
 	var s *Server
 	if current != nil {
@@ -478,11 +480,20 @@ func (h *Host) ApplyHostAudioMute(client string, muted, deafened bool) (HostAudi
 		return HostAudioResult{Applied: applied, Active: !stopped, Stale: true}, nil
 	}
 	if stopped {
+		h.mu.Lock()
+		superseded := h.closed != "" || h.hostAudioGen[client] != gen || (h.authority != nil && !h.authority.Allowed(client))
+		currentAudio := h.hostAudio[client]
+		h.mu.Unlock()
+		if superseded {
+			return HostAudioResult{Applied: currentAudio, Active: false, Stale: true}, nil
+		}
 		return HostAudioResult{Applied: desired, Active: false}, nil
 	}
 	if err != nil {
 		h.mu.Lock()
-		if h.hostAudioGen[client] == gen && (h.authority == nil || h.authority.Allowed(client)) {
+		superseded := h.closed != "" || h.hostAudioGen[client] != gen || (h.authority != nil && !h.authority.Allowed(client))
+		currentAudio := h.hostAudio[client]
+		if !superseded {
 			if !applied.Muted && !applied.Deafened {
 				delete(h.hostAudio, client)
 			} else {
@@ -493,7 +504,17 @@ func (h *Host) ApplyHostAudioMute(client string, muted, deafened bool) (HostAudi
 		if reason := s.EndReason(); reason != "" {
 			h.finish(current, reason)
 		}
+		if superseded {
+			return HostAudioResult{Applied: currentAudio, Active: false, Stale: true}, nil
+		}
 		return HostAudioResult{Applied: applied, Active: true}, err
+	}
+	h.mu.Lock()
+	superseded := h.closed != "" || h.hostAudioGen[client] != gen || (h.authority != nil && !h.authority.Allowed(client))
+	currentAudio := h.hostAudio[client]
+	h.mu.Unlock()
+	if superseded {
+		return HostAudioResult{Applied: currentAudio, Active: false, Stale: true}, nil
 	}
 	return HostAudioResult{Applied: applied, Active: true}, nil
 }

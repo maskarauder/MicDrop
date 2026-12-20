@@ -209,7 +209,7 @@ func (u *desktopWindow) pruneSavedDeviceAudio(state Snapshot) {
 }
 
 func (u *desktopWindow) syncConfirmedDeviceAudio(state Snapshot) {
-	if u.closing || state.Phase != "ready" || !state.PhonesLoaded {
+	if state.Phase == "starting" || !state.PhonesLoaded {
 		return
 	}
 	allowed := make(map[string]bool, len(state.Phones))

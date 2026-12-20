@@ -166,7 +166,10 @@ func (c *Controller) syncPhones() {
 	}
 	for key := range c.deviceAudioLatest {
 		if !allowed[key] {
-			delete(c.deviceAudioLatest, key)
+			// Keep a strict watermark past every pre-revoke RequestID so an in-flight
+			// command cannot overwrite or fail on the same phone after re-pairing.
+			c.deviceAudioSeq++
+			c.deviceAudioLatest[key] = c.deviceAudioSeq
 		}
 	}
 	changed := c.state.PhoneKey != "" && !allowed[c.state.PhoneKey]

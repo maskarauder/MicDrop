@@ -1122,9 +1122,11 @@ type stoppedHost struct {
 func (u *desktopWindow) stopForUpdate(phase string) {
 	u.updateErr = nil // An earlier install's failure is out of date now.
 	if phase == "ready" || phase == "starting" {
+		u.syncConfirmedDeviceAudio(u.controller.Snapshot())
 		shown, err := u.preferences()
 		u.resumeHost.Store(&stoppedHost{u.settings.Clone(), shown.Clone(), err == nil})
 		u.controller.Stop()
+		u.syncConfirmedDeviceAudio(u.controller.Snapshot())
 	}
 }
 
@@ -1185,6 +1187,7 @@ func (u *desktopWindow) action(id int) {
 	if u.closing || u.destroyed || (u.modal && id != idStop && id != idExit) {
 		return
 	}
+	u.syncConfirmedDeviceAudio(state)
 	switch id {
 	case idAudio:
 		u.selectPage(0)

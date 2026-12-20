@@ -835,4 +835,75 @@ func TestDispatcherPeerFailureReconnectRevokeAndShutdown(t *testing.T) {
 			t.Fatalf("executed = %d, want 1 (queued item should have been dropped)", got)
 		}
 	})
+
+	t.Run("stale_device_audio_result_emits_no_event", func(t *testing.T) {
+		peerA := newDispatcherTestPeer()
+		peerB := newDispatcherTestPeer()
+		h := newDispatcherHarness(t, peerA, peerB)
+
+		_ = h.connectDuplex(h.keyA)
+
+		micEntered := make(chan struct{})
+		micRelease := make(chan struct{})
+		peerA.mu.Lock()
+		peerA.micEntered = micEntered
+		peerA.micRelease = micRelease
+		peerA.mu.Unlock()
+
+		var emittedMu sync.Mutex
+		var emitted []desktop.Event
+		stream := &desktopStream{Emit: func(e desktop.Event) {
+			emittedMu.Lock()
+			emitted = append(emitted, e)
+			emittedMu.Unlock()
+		}}
+
+		cmdDone := make(chan struct{})
+		go func() {
+			defer close(cmdDone)
+			stream.command(
+				desktop.Command{Action: "device_audio", Value: h.keyA, RequestID: 1, Audio: &desktop.DeviceAudioState{Muted: true}},
+				h.manager, h.host, "127.0.0.1", 9844, nil,
+			)
+		}()
+		select {
+		case <-micEntered:
+		case <-time.After(2 * time.Second):
+			t.Fatal("device_audio worker did not enter SetMicrophoneMuted")
+		}
+
+		if err := h.manager.Revoke(h.keyA); err != nil {
+			close(micRelease)
+			t.Fatal(err)
+		}
+		revokeDone := make(chan struct{})
+		go func() {
+			h.host.Revoke(h.keyA)
+			close(revokeDone)
+		}()
+		deadline := time.Now().Add(2 * time.Second)
+		for h.host.HostAudioMute(h.keyA).Muted {
+			if time.Now().After(deadline) {
+				close(micRelease)
+				t.Fatal("Revoke did not clear phone A before releasing mic lock")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+
+		close(micRelease)
+		<-revokeDone
+		select {
+		case <-cmdDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("device_audio command did not finish after micRelease")
+		}
+
+		emittedMu.Lock()
+		defer emittedMu.Unlock()
+		for _, ev := range emitted {
+			if ev.Kind == "device_audio" {
+				t.Fatalf("stale pre-revoke device_audio emitted event: %+v", ev)
+			}
+		}
+	})
 }
