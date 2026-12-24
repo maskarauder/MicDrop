@@ -74,6 +74,14 @@ func TestPairingPrintsOneInvitationAndMatchingQRWithoutApproval(t *testing.T) {
 		if output.writes != 1 {
 			t.Fatal("session messages can interleave with the QR")
 		}
+		for _, action := range []string{"Scan pairing QR", "Connect", "request ID"} {
+			if !strings.Contains(output.String(), action) {
+				t.Errorf("missing phone pairing instruction %q", action)
+			}
+		}
+		if strings.Contains(output.String(), "on Android") || strings.Contains(output.String(), "into Android") {
+			t.Error("pairing must work with both phone apps")
+		}
 		link := strings.Split(output.String(), "\n")[1]
 		if link == previous {
 			t.Fatal("pair must open a fresh window")
@@ -94,5 +102,18 @@ func TestPairingPrintsOneInvitationAndMatchingQRWithoutApproval(t *testing.T) {
 	}
 	if len(manager.Devices()) != 0 || store.saves != 0 {
 		t.Fatal("displaying an invitation must not approve a phone")
+	}
+}
+
+func TestConsoleDevicesShowsApprovalWithoutAssumingAudioMode(t *testing.T) {
+	key := strings.Repeat("b", 64)
+	store := &resetTestStore{data: resetTestState(strings.Repeat("a", 64), key)}
+	manager := resetTestManager(t, store)
+	var output, stderr bytes.Buffer
+	if pairingCommand("devices", manager, nil, "192.168.1.2", 9844, &output, &stderr) || stderr.Len() != 0 {
+		t.Fatal("could not list paired phones")
+	}
+	if output.String() != key+"  Test phone  approved\n" {
+		t.Error("devices should identify the grant independently of the session mode")
 	}
 }
