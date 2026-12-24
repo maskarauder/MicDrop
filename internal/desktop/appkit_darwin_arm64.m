@@ -568,8 +568,7 @@ static char* mdDupUTF8(NSString* s) {
 static MicDropAppController* gApp = nil;
 static int gTestTerminateApprovedCount = 0;
 
-static void mdPostStopLoop(void) {
-  [NSApp stop:nil];
+static void mdPostWakeEvent(void) {
   NSEvent* wake = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
                                      location:NSMakePoint(0, 0)
                                 modifierFlags:0
@@ -581,6 +580,21 @@ static void mdPostStopLoop(void) {
                                         data2:0];
   if (wake != nil) {
     [NSApp postEvent:wake atStart:YES];
+  }
+}
+
+static void mdPostStopLoop(void) {
+  [NSApp stop:nil];
+  mdPostWakeEvent();
+}
+
+static void mdDismissModal(void) {
+  if ([NSApp modalWindow] != nil) {
+    // Use stopModalWithCode rather than abortModal: abortModal raises
+    // NSAbortModalException and immediately unwinds past the caller, skipping
+    // goMicDropEvent and NSTerminateLater.
+    [NSApp stopModalWithCode:NSModalResponseAbort];
+    mdPostWakeEvent();
   }
 }
 
@@ -629,9 +643,7 @@ static void mdPostStopLoop(void) {
 
 - (void)handleQuit:(id)sender {
   (void)sender;
-  if ([NSApp modalWindow] != nil) {
-    [NSApp abortModal];
-  }
+  mdDismissModal();
   goMicDropEvent(self.exitControlID, MD_EVENT_CLICK);
 }
 
@@ -652,9 +664,7 @@ static void mdPostStopLoop(void) {
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender {
   (void)sender;
   self.pendingSystemTerminate = YES;
-  if ([NSApp modalWindow] != nil) {
-    [NSApp abortModal];
-  }
+  mdDismissModal();
   goMicDropEvent(self.exitControlID, MD_EVENT_CLICK);
   return NSTerminateLater;
 }
@@ -906,6 +916,12 @@ void md_app_stop_loop(void) {
       return;
     }
     mdPostStopLoop();
+  }
+}
+
+void md_app_dismiss_modal(void) {
+  @autoreleasepool {
+    mdDismissModal();
   }
 }
 
@@ -1832,6 +1848,71 @@ int md_ui_request_terminate_for_test(void) {
       return -1;
     }
     return (int)[gApp applicationShouldTerminate:NSApp];
+  }
+}
+
+static NSWindow* mdCreateTestModalWindow(void) {
+  NSWindow* modal = [[NSWindow alloc]
+      initWithContentRect:NSMakeRect(0, 0, 220, 100)
+                styleMask:NSWindowStyleMaskTitled
+                  backing:NSBackingStoreBuffered
+                    defer:NO];
+  modal.releasedWhenClosed = NO;
+  return modal;
+}
+
+int md_ui_run_modal_terminate_for_test(int* out_modal_result) {
+  @autoreleasepool {
+    if (gApp == nil) {
+      return -1;
+    }
+    NSWindow* modal = mdCreateTestModalWindow();
+    __block int reply = -1;
+    CFRunLoopRef mainLoop = CFRunLoopGetMain();
+    NSArray<NSRunLoopMode>* modes = @[ NSModalPanelRunLoopMode ];
+    CFRunLoopPerformBlock(mainLoop, (__bridge CFTypeRef)modes, ^{
+      @autoreleasepool {
+        if (gApp != nil) {
+          reply = (int)[gApp applicationShouldTerminate:NSApp];
+        }
+      }
+    });
+    CFRunLoopWakeUp(mainLoop);
+    NSModalResponse modalResult = [NSApp runModalForWindow:modal];
+    [modal orderOut:nil];
+    [modal close];
+    if (out_modal_result != NULL) {
+      *out_modal_result = (int)modalResult;
+    }
+    return reply;
+  }
+}
+
+int md_ui_run_modal_quit_for_test(int* out_modal_result) {
+  @autoreleasepool {
+    if (gApp == nil) {
+      return 0;
+    }
+    NSWindow* modal = mdCreateTestModalWindow();
+    __block int returned = 0;
+    CFRunLoopRef mainLoop = CFRunLoopGetMain();
+    NSArray<NSRunLoopMode>* modes = @[ NSModalPanelRunLoopMode ];
+    CFRunLoopPerformBlock(mainLoop, (__bridge CFTypeRef)modes, ^{
+      @autoreleasepool {
+        if (gApp != nil) {
+          [gApp handleQuit:nil];
+          returned = 1;
+        }
+      }
+    });
+    CFRunLoopWakeUp(mainLoop);
+    NSModalResponse modalResult = [NSApp runModalForWindow:modal];
+    [modal orderOut:nil];
+    [modal close];
+    if (out_modal_result != NULL) {
+      *out_modal_result = (int)modalResult;
+    }
+    return returned;
   }
 }
 

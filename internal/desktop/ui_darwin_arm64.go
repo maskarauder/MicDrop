@@ -122,6 +122,7 @@ type desktopWindow struct {
 	busy, closing, destroyed   bool
 	modal                      bool
 	requestShow                atomic.Bool
+	requestQuit                atomic.Bool
 	releaseLock                func()
 	jobs                       chan uiResult
 	closed                     chan struct{}
@@ -232,10 +233,15 @@ func runWindow(backend Backend, directory string, background bool, headlessTest 
 	}
 
 	var reopenCh chan os.Signal
+	var termCh chan os.Signal
 	if !headlessTest {
 		reopenCh = make(chan os.Signal, 1)
 		signal.Notify(reopenCh, syscall.SIGUSR1)
 		defer signal.Stop(reopenCh)
+
+		termCh = make(chan os.Signal, 1)
+		signal.Notify(termCh, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		defer signal.Stop(termCh)
 	}
 
 	lockFile, alreadyRunning, err := acquireInstanceLock(directory)
@@ -293,12 +299,15 @@ func runWindow(backend Backend, directory string, background bool, headlessTest 
 	}()
 	u.updates.SetWake(func() { C.md_app_dispatch_wake() })
 
-	if reopenCh != nil {
+	if reopenCh != nil || termCh != nil {
 		go func() {
 			for {
 				select {
 				case <-reopenCh:
 					u.requestShow.Store(true)
+					C.md_app_dispatch_wake()
+				case <-termCh:
+					u.requestQuit.Store(true)
 					C.md_app_dispatch_wake()
 				case <-u.closed:
 					return
@@ -846,7 +855,15 @@ func (u *desktopWindow) tick() {
 	if u.destroyed {
 		return
 	}
-	if u.requestShow.Swap(false) {
+	if u.requestQuit.Swap(false) && !u.closing {
+		u.closing = true
+		u.updates.Close()
+		u.controller.Stop()
+	}
+	if u.closing && u.modal {
+		C.md_app_dismiss_modal()
+	}
+	if u.requestShow.Swap(false) && !u.closing {
 		u.show()
 	}
 	select {
@@ -861,7 +878,7 @@ func (u *desktopWindow) tick() {
 		if r.err != nil {
 			if u.modal && !u.closing {
 				uiSetText(idMessage, r.err.Error())
-			} else {
+			} else if !u.closing {
 				u.showErr(r.err)
 			}
 		} else if r.message != "" {
@@ -1262,6 +1279,34 @@ func capturePNGForTest(path string) bool {
 
 func requestTerminateForTest() int {
 	return int(C.md_ui_request_terminate_for_test())
+}
+
+func runModalTerminateForTest() (reply int, modalResult int) {
+	u := activeWindow
+	if u != nil {
+		u.modal = true
+	}
+	var res C.int
+	r := int(C.md_ui_run_modal_terminate_for_test(&res))
+	if u != nil {
+		u.modal = false
+		u.tick()
+	}
+	return r, int(res)
+}
+
+func runModalQuitForTest() (returned bool, modalResult int) {
+	u := activeWindow
+	if u != nil {
+		u.modal = true
+	}
+	var res C.int
+	ok := C.md_ui_run_modal_quit_for_test(&res) != 0
+	if u != nil {
+		u.modal = false
+		u.tick()
+	}
+	return ok, int(res)
 }
 
 func terminateApprovedCountForTest() int {
