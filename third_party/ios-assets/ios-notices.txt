@@ -69,8 +69,8 @@ with this exception:
     otherwise be required by Sections 4(a), 4(b) and 4(d) of the License.
 
 
-== swift-certificates 1.21.2 (ac5e08be49ab662815859ef1029b757fa857ae2c) ==
-https://github.com/apple/swift-certificates/tree/1.21.2
+== swift-certificates 1.22.0 (64101f4859486cba9480e325a1faeac9343a1300) ==
+https://github.com/apple/swift-certificates/tree/1.22.0
 Used by MicDrop: X509.
 
                             The SwiftCertificates Project
@@ -180,7 +180,7 @@ with this exception:
 
 == swift-crypto 5.2.0 (b0b1963823fe828065ef49c09c8c9489f43cf7be) ==
 https://github.com/apple/swift-crypto/tree/5.2.0
-Used by MicDrop: Crypto and _CryptoExtras.
+Used by MicDrop: Crypto and CryptoExtras.
 
                             The SwiftCrypto Project
                             =======================
@@ -226,8 +226,8 @@ This product contains a derivation of various files from SwiftNIO.
     * https://github.com/apple/swift-nio
 
 
-== swift-nio 2.105.3 (7b21dca05cdb80b9806b3000ccc375d3306544e5) ==
-https://github.com/apple/swift-nio/tree/2.105.3
+== swift-nio 2.106.0 (7934ad32eaff7925ae07ec4eb1b06e7cfaabd0c8) ==
+https://github.com/apple/swift-nio/tree/2.106.0
 Used by MicDrop: NIOCore, NIOPosix, NIOHTTP1, NIOWebSocket.
 
                             The SwiftNIO Project
@@ -337,8 +337,8 @@ This product contains a derivation of "TokenBucket.swift" from Swift Package Man
     * https://github.com/swiftlang/swift-package-manager
 
 
-== swift-nio-ssl 2.37.8 (e6f8ff479955f619238063b7897269997e739fa6) ==
-https://github.com/apple/swift-nio-ssl/tree/2.37.8
+== swift-nio-ssl 2.38.1 (ed3f2e75492a4a9349119cfab0a9d3d8121b18f2) ==
+https://github.com/apple/swift-nio-ssl/tree/2.38.1
 Used by MicDrop: NIOSSL.
 
                             The SwiftNIO Project
@@ -427,7 +427,7 @@ with this exception:
 
 
 == llhttp (MIT) ==
-Embedded in swift-nio 2.105.3 as Sources/CNIOLLHTTP (HTTP/1.1 parsing for NIOHTTP1).
+Embedded in swift-nio 2.106.0 as Sources/CNIOLLHTTP (HTTP/1.1 parsing for NIOHTTP1).
 
 MIT License
 
@@ -454,7 +454,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
 == sha1.c from FreeBSD (BSD-3-Clause) ==
-Embedded in swift-nio 2.105.3 as Sources/CNIOSHA1/c_nio_sha1.c (WebSocket handshake for NIOWebSocket).
+Embedded in swift-nio 2.106.0 as Sources/CNIOSHA1/c_nio_sha1.c (WebSocket handshake for NIOWebSocket).
 
 Copyright notice and license from that file:
 
@@ -489,7 +489,7 @@ SUCH DAMAGE.
 
 
 == cpp_magic.h from uSHET (MIT) ==
-Embedded in swift-nio 2.105.3 as Sources/CNIOAtomics/src/cpp_magic.h, from
+Embedded in swift-nio 2.106.0 as Sources/CNIOAtomics/src/cpp_magic.h, from
 https://github.com/18sg/uSHET/blob/c09e0acafd86720efe42dc15c63e0cc228244c32/lib/cpp_magic.h. License from that
 repository's LICENSE at the same commit:
 
@@ -518,7 +518,7 @@ THE SOFTWARE.
 
 
 == musl libc time conversion (MIT) ==
-Code derived from musl in swift-certificates 1.21.2, Sources/X509/X509BaseTypes/TimeCalculations.swift.
+Code derived from musl in swift-certificates 1.22.0, Sources/X509/X509BaseTypes/TimeCalculations.swift.
 Copyright notice and license from that file:
 
 Copyright © 2005-2020 Rich Felker, et al.
@@ -543,9 +543,9 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-== BoringSSL (8eb25be6fa18d475291122887a7bccd3762ff236) ==
-Vendored by swift-nio-ssl 2.37.8 as Sources/CNIOBoringSSL. License from
-https://boringssl.googlesource.com/boringssl/+/8eb25be6fa18d475291122887a7bccd3762ff236/LICENSE:
+== BoringSSL (f4fa657fc07c4a3741fc0bfd03905d7c84d147af) ==
+Vendored by swift-nio-ssl 2.38.1 as Sources/CNIOBoringSSL. License from
+https://boringssl.googlesource.com/boringssl/+/f4fa657fc07c4a3741fc0bfd03905d7c84d147af/LICENSE:
 
                                  Apache License
                            Version 2.0, January 2004
@@ -786,7 +786,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 == BoringSSL (0226f30467f540a3f62ef48d453f93927da199b6) ==
-Vendored by swift-crypto 5.2.0 as Sources/CCryptoBoringSSL (used by _CryptoExtras on iOS). License from
+Vendored by swift-crypto 5.2.0 as Sources/CCryptoBoringSSL (used by CryptoExtras on iOS). License from
 https://boringssl.googlesource.com/boringssl/+/0226f30467f540a3f62ef48d453f93927da199b6/LICENSE:
 
                                  Apache License
