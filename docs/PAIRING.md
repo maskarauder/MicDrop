@@ -107,9 +107,12 @@ column count. A standard monospace font and normal light/dark contrast work best
 Pasting remains available if the console font, zoom, color theme or camera makes
 scanning difficult. No QR image file or local web server is created.
 
-Android's bundled scanner works offline without Google Play services or a model
-download. Camera permission is requested only after **Scan pairing QR**. Denying
-permission, cancelling, or an unavailable camera leaves manual entry available.
+Both phone apps scan offline. Android uses a bundled scanner and iPhone uses
+the built-in camera and Vision frameworks. The phone asks for camera access
+only after you tap **Scan pairing QR**. If you cancel, deny permission or have
+no usable camera, paste the invitation and tap **Connect**. On iPhone, tap
+**Open Settings** after a denial to change camera access.
+
 Only `micdrop://pair/v1/` invitations (and `micdrop://remote/v1/` invitations
 wrapping a `micdrop://pair/v1/` payload) are accepted by the scanner; it never
 opens web links, imports saved pairing records or starts audio. Malformed/unrelated

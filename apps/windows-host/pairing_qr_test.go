@@ -74,13 +74,10 @@ func TestPairingPrintsOneInvitationAndMatchingQRWithoutApproval(t *testing.T) {
 		if output.writes != 1 {
 			t.Fatal("session messages can interleave with the QR")
 		}
-		for _, action := range []string{"Scan pairing QR", "Connect", "request ID"} {
+		for _, action := range []string{"on your phone", "Scan pairing QR", "Connect", "request ID"} {
 			if !strings.Contains(output.String(), action) {
 				t.Errorf("missing phone pairing instruction %q", action)
 			}
-		}
-		if strings.Contains(output.String(), "on Android") || strings.Contains(output.String(), "into Android") {
-			t.Error("pairing must work with both phone apps")
 		}
 		link := strings.Split(output.String(), "\n")[1]
 		if link == previous {
@@ -102,6 +99,32 @@ func TestPairingPrintsOneInvitationAndMatchingQRWithoutApproval(t *testing.T) {
 	}
 	if len(manager.Devices()) != 0 || store.saves != 0 {
 		t.Fatal("displaying an invitation must not approve a phone")
+	}
+}
+
+func TestPairingKeepsManualEntryWhenQRIsTooLarge(t *testing.T) {
+	store := &qrTestStore{}
+	manager, err := pairing.New(store, strings.Repeat("a", 64), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output qrTestWriter
+	var displayed string
+	// Force the encoding error without changing the invitation in the manager.
+	oversize := func(link string) string {
+		displayed = link + strings.Repeat("x", 4096)
+		return displayed
+	}
+	if err := printPairing(manager, "192.168.1.20", 9844, &output, oversize); err != nil {
+		t.Fatal(err)
+	}
+	text := output.String()
+	if displayed == "" || strings.Count(text, "\n"+displayed+"\n") != 1 ||
+		!strings.Contains(text, "QR unavailable. Paste") || strings.Contains(text, "Scan pairing QR") {
+		t.Error("expected one complete manual invitation and no scan prompt")
+	}
+	if output.writes != 1 || store.saves != 0 {
+		t.Error("the fallback must use one write and leave approval pending")
 	}
 }
 
