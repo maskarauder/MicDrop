@@ -233,7 +233,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 				recorder, path, logErr = diagnostics.CreateInDirectory(*logDirectory, source, started)
 				retention.Request()
 				if logErr != nil {
-					fmt.Fprintln(stderr, "Combined log could not be created. Audio can continue; use Android's copy report fallback.")
+					fmt.Fprintln(stderr, "Could not create the combined log. Audio can continue. On your phone, open Diagnostics and select Copy last stream report.")
 				}
 			}
 			fmt.Fprintln(stdout, "Session initializing.")
@@ -289,7 +289,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 					}
 				}
 			}, LogWarning: func() {
-				fmt.Fprintln(stderr, "Combined logging stopped (disk error or size limit); audio continues. Use Android's copy report fallback.")
+				fmt.Fprintln(stderr, "Combined logging stopped (disk error or size limit). Audio continues. On your phone, open Diagnostics and select Copy last stream report.")
 			}}
 			var peer rtc.Peer
 			var openErr error
@@ -421,9 +421,11 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 		} else {
 			fmt.Fprintln(stdout, "LAN discovery disabled. QR/manual connections remain available.")
 		}
-		fmt.Fprintln(stdout, "Paired playback ready. Stop ends only the current stream; restarting Windows preserves approved phones.")
+		fmt.Fprintln(stdout, "Paired playback ready. Stop ends the current stream. Approved phones stay paired when the host restarts.")
 		if microphoneFlag {
-			fmt.Fprintln(stdout, "Phone microphone and duplex available to approved devices. Android: Send phone microphone, or Listen + send microphone for both directions.")
+			fmt.Fprintln(stdout, "On an approved phone, turn on Send microphone before connecting. For two-way audio, also turn on Play desktop audio.")
+		} else {
+			fmt.Fprintln(stdout, "For playback, turn on Play desktop audio and leave Send microphone off. This host started without --microphone-device.")
 		}
 		fmt.Fprintln(stdout, pairingHelp)
 		if *pair {
@@ -437,10 +439,10 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 		}
 	} else {
 		invitation := session.Invitation{Host: ip.String(), Port: *port, Fingerprint: fingerprint, Token: secret, ExpiresAt: expires.Unix()}
-		fmt.Fprintln(stdout, "Paste this private, reusable connection link into MicDrop on Android:")
+		fmt.Fprintln(stdout, "Paste this private, reusable connection link into MicDrop on your phone and tap Connect.")
 		fmt.Fprintln(stdout, invitation.String())
 		fmt.Fprintln(stdout, "Connection link expires:", expires.Format(time.RFC3339))
-		fmt.Fprintln(stdout, "Stop ends only the current stream. Reconnect on Android to start another; Ctrl+C stops the host and revokes this link.")
+		fmt.Fprintln(stdout, "Stop ends the current stream. Tap Reconnect on your phone to start another. Ctrl+C stops the host and revokes this link.")
 	}
 	fmt.Fprintln(stdout, "Waiting for a connection. No capture or session log is opened while idle.")
 	var desktopCommands <-chan desktop.Command

@@ -8,35 +8,35 @@ documents the developer console and protocol.
 
 ## Try it
 
-For these console commands, use the developer harness from [Development](DEVELOPMENT.md),
-with its matching Android APK. The Windows desktop app provides the same
-approval and removal under **Phones → Pair a phone**, **Approve** and
-**Remove phone**; since 2026-10-27 both phones' pairing and
-not-approved messages name those controls rather than console commands, while
-the console host's own text is unchanged. Start the Windows host in an
-interactive PowerShell window, using this PC's private IPv4 address:
+Use MicDrop on iPhone or Android. For a normal desktop session, open
+**Phones → Pair a phone** and follow the [desktop setup guide](BETA_TESTING.md).
+For a console test, start the [developer host](DEVELOPMENT.md) in an interactive
+PowerShell window. Replace the example address with this PC's private IPv4
+address. The example sends a quiet test tone. Omit `--probe` for desktop audio.
 
 ```powershell
-.\windows-host.exe stream --host 192.168.1.20 --paired --pair
+.\windows-host.exe stream --host 192.168.1.20 --paired --pair --probe
 ```
 
-1. Maximize the Windows console. On Android tap **Scan pairing QR**, allow camera
-   access, and point at the entire code including its border. The scanned invitation
-   fills the input; tap **Connect**. Alternatively, paste the complete
-   `micdrop://pair/v1/` line and tap **Connect** without camera permission.
-   Connect selects enrollment from the link type. Keep the app open while approving.
-2. Compare the request ID shown on both devices. In the same Windows console,
-   enter `approve <request-id>` (in the desktop app, open Phones, check the ID
-   and select **Approve**). The phone name is only an unverified label.
-3. Android shows **Paired Windows** after saving. If MicDrop remains open, the
-   original Connect continues once with the current audio/microphone options and
-   their normal permissions. If you left or rotated the app, tap **Reconnect**.
-   Scanning, discovery and saved enrollment alone never start capture or playback.
-4. Use the normal Pause/Play/Stop controls. Each stream still has a separate
-   combined log, finalized when that stream ends. The listener stays available.
-5. After restarting Windows, use `stream --host <IP> --paired` without `--pair`.
-   Android's saved Reconnect continues to work. App updates preserve the pairing;
-   uninstalling or clearing app data does not.
+1. Turn on **Play desktop audio** and leave **Send microphone** off for this
+   test. Under **Connection setup**, tap **Scan pairing QR** and allow camera
+   access. Keep the entire code and border visible. You can also paste the full
+   invitation into MicDrop without using the camera.
+2. Tap **Connect** and keep MicDrop open. Compare the request ID on the phone
+   with the ID in the console. The phone name is an unverified label. If the IDs
+   match, type `approve <request-id>` in that console. If they differ, type
+   `reject <request-id>` using the ID from the console.
+3. Look for **Paired computer** on the phone. The original Connect can continue
+   once after approval. If the phone stays idle after saving, tap **Reconnect**.
+4. Tap **Stop** to end the stream. The listener stays available. To check that
+   pairing survived a restart, type `quit`, rerun the command without `--pair`,
+   and tap **Reconnect**. No second scan is needed.
+
+Pairing belongs to the installed app. If your iPhone has both an App Store
+copy and a sideloaded test copy with a different bundle ID, open the copy you
+intend to use. Each needs its own pairing. If it shows **No saved connection**,
+type `pair` in the running console to get a fresh invitation. Existing approvals
+stay in place.
 
 If you tried the first Android pairing build (`f0106a4`), tap **Forget saved
 connection** once after updating, then enter `pair` in Windows and connect with
@@ -83,7 +83,11 @@ only phone grants and enrollment receipts. Old invitations and pending requests
 cannot restore approval after the reset. Android does not need an update or a
 new Windows host pin; use the fresh pairing invitation to obtain approval again.
 
-The `devices` console command above lists phone fingerprints. The separate
+The `devices` console command lists each approved phone's fingerprint and label.
+Approval stays the same across playback, microphone and two-way sessions.
+For microphone return, configure a [virtual cable](VIRTUAL_AUDIO_CABLE.md) with
+`--microphone-device` and enable **Send microphone** on the phone before
+connecting. Leave **Play desktop audio** on for two-way audio. The separate
 `windows-host.exe devices` command lists Windows audio endpoints.
 
 Android **Change computer address** updates only the private IPv4/port.
@@ -103,9 +107,12 @@ column count. A standard monospace font and normal light/dark contrast work best
 Pasting remains available if the console font, zoom, color theme or camera makes
 scanning difficult. No QR image file or local web server is created.
 
-Android's bundled scanner works offline without Google Play services or a model
-download. Camera permission is requested only after **Scan pairing QR**. Denying
-permission, cancelling, or an unavailable camera leaves manual entry available.
+Both phone apps scan offline. Android uses a bundled scanner and iPhone uses
+the built-in camera and Vision frameworks. The phone asks for camera access
+only after you tap **Scan pairing QR**. If you cancel, deny permission or have
+no usable camera, paste the invitation and tap **Connect**. On iPhone, tap
+**Open Settings** after a denial to change camera access.
+
 Only `micdrop://pair/v1/` invitations (and `micdrop://remote/v1/` invitations
 wrapping a `micdrop://pair/v1/` payload) are accepted by the scanner; it never
 opens web links, imports saved pairing records or starts audio. Malformed/unrelated
