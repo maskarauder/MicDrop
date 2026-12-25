@@ -42,7 +42,10 @@ func openPairedStream(ip net.IP, directory string, stdout io.Writer, observers .
 			observers[0](p)
 			return
 		}
-		fmt.Fprintf(stdout, "\nPair request %s from %s (device name is unverified).\nPhone key: %s\nCompare the request ID on Android, then enter: approve %s\nOr enter: reject %s\n", p.ID, p.Label, p.Fingerprint, p.ID, p.ID)
+		fmt.Fprintf(stdout, "\nPair request %s from %s (device name is unverified).\nPhone key: %s\n"+
+			"Compare the request ID with the one on your phone.\n"+
+			"If the IDs match, enter approve %s\nOtherwise enter reject %s\n",
+			p.ID, p.Label, p.Fingerprint, p.ID, p.ID)
 	})
 	if err != nil {
 		grants.Close()
@@ -84,16 +87,18 @@ func printPairing(manager *pairing.Manager, host string, port int, stdout io.Wri
 	if len(formatters) > 0 && formatters[0] != nil {
 		link = formatters[0](link)
 	}
-	fmt.Fprintln(&out, "Private, single-use pairing invitation (paste into Android and tap Connect):")
+	fmt.Fprintln(&out, "Private, single-use pairing invitation. Paste into MicDrop on your phone and tap Connect.")
 	fmt.Fprintln(&out, link)
 	qr, columns, err := pairingQR(link)
 	if err == nil {
-		fmt.Fprintf(&out, "\nOr tap Scan pairing QR in Android, then Connect. Keep the entire code visible.\nMaximize this console: the code needs %d columns. Do not share it.\n", columns)
+		fmt.Fprintf(&out, "\nOr tap Scan pairing QR, scan the entire code, then tap Connect.\n"+
+			"Keep all %d columns visible, including the border. Do not share the code.\n", columns)
 		out.WriteString(qr)
 	} else {
 		// QR is a convenience; failure must not hide or invalidate the manual link.
 		fmt.Fprintln(&out, "QR unavailable. Paste the invitation above instead.")
 	}
+	fmt.Fprintln(&out, "Keep MicDrop open. Approve here only if the request ID matches your phone.")
 	fmt.Fprintln(&out, "Approval window expires:", time.Unix(i.ExpiresAt, 0).Format(time.RFC3339))
 	_, err = io.WriteString(stdout, out.String())
 	return err
@@ -102,7 +107,7 @@ func printPairing(manager *pairing.Manager, host string, port int, stdout io.Wri
 func pairingQR(link string) (string, int, error) {
 	// Low ECC keeps the current invitation below 80 terminal columns, including
 	// its four-module quiet zone. Half-block glyphs pack two rows into one line.
-	// Android scans both polarities so light and dark console themes work.
+	// Both phone scanners support light and dark console themes.
 	code, err := qrcode.New(link, qrcode.Low)
 	if err != nil {
 		return "", 0, err
@@ -162,7 +167,7 @@ func pairingCommand(line string, manager *pairing.Manager, control *session.Host
 	case len(args) == 2 && args[0] == "approve":
 		err = manager.Approve(args[1])
 		if err == nil {
-			fmt.Fprintln(stdout, "Phone approved. Android connects after pairing if setup is still open; otherwise tap Reconnect.")
+			fmt.Fprintln(stdout, "Phone approved. Keep MicDrop open to finish connecting. If the phone shows Paired computer but stays idle, tap Reconnect.")
 		}
 	case len(args) == 2 && args[0] == "reject":
 		err = manager.Reject(args[1])
@@ -175,7 +180,7 @@ func pairingCommand(line string, manager *pairing.Manager, control *session.Host
 			fmt.Fprintln(stdout, "No paired phones.")
 		}
 		for _, d := range devices {
-			fmt.Fprintf(stdout, "%s  %s  playback\n", d.Fingerprint, d.Label)
+			fmt.Fprintf(stdout, "%s  %s  approved\n", d.Fingerprint, d.Label)
 		}
 	case len(args) == 2 && args[0] == "revoke":
 		err = manager.Revoke(args[1])
