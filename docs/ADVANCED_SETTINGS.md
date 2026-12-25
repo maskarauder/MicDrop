@@ -186,30 +186,37 @@ remembered. See the [iPhone app guide](DEVELOPMENT.md#iphone-app).
 
 ## Hold jitter buffer longer after spikes
 
-This Android **Advanced** checkbox is **off by default** and applies on the next
-connection (it is also exposed to desktop **Device settings…** as
-`audio.adaptive_jitter_hold` alongside `audio.fast_recovery`, and preserved by
-paused playback resume tickets). When enabled, MicDrop configures WebRTC's
-per-session `PeerConnectionFactory` NetEq delay manager
-(`WebRTC-Audio-NetEqDelayManagerConfig/quantile:0.99,forget_factor:0.996,resample_interval_ms:500/`):
-on a clean Wi-Fi link, NetEq stays at its normal low target without adding
-normal-case delay, while after a jitter spike it holds the elevated jitter
-buffer longer (roughly a minute after one spike, or around two minutes on
-repeated spikes, instead of dropping back after ~8 seconds) before relaxing once
-the stream is quiet. The copied stream report prints `Adaptive jitter hold: true`
-or `false` on the `Buffer recovery` line. For Windows Wi-Fi adapter and Android
-battery steps to pair with this option when periodic blips occur, see the
+Try this Android option if playback repeatedly cuts out on Wi-Fi. Extra
+buffering can smooth out late packets at the cost of more playback delay.
+The option is **off by default**. Use **Stop** and **Connect** after changing it.
+Pausing and resuming keeps the previous session's setting.
+
+To compare, play the same audio on the same network and output device with
+the option off and then on. Check for dropouts and any extra delay. In each
+copied stream report, the `Buffer recovery` line shows which setting the
+session used (`Adaptive jitter hold: true` or `false`).
+
+Desktop **Device settings…** exposes `audio.adaptive_jitter_hold` alongside
+`audio.fast_recovery`. The option configures WebRTC's NetEq delay manager
+(`WebRTC-Audio-NetEqDelayManagerConfig/quantile:0.99,forget_factor:0.996,resample_interval_ms:500/`).
+NetEq uses the history of packet delays to choose a buffer target. A single
+spike may leave the target unchanged. Repeated spikes can raise it, and the
+time it takes to fall again varies with the stream.
+
+For Windows Wi-Fi adapter and Android battery settings that may help, see the
 [Wi-Fi audio stuttering & jitter guide](https://maskarauder.com/guides/fix-wifi-audio-stuttering-jitter/).
 
 ## Allow computer to change phone settings
 
 This **Advanced** checkbox is **off by default** and stays a phone-local choice.
-While it is off, Windows still sees the phone's current settings and live
+The desktop phone settings editor is available on [Windows](WINDOWS_DESKTOP.md),
+[macOS](MACOS_DESKTOP.md) and [Linux](LINUX_DESKTOP.md). While the option is off,
+the connected desktop still sees the phone's current settings and live
 statistics, but its editor is read-only and tells the user to enable the option
-on the phone. While it is on, Windows may change the settings the app
+on the phone. While it is on, the desktop may change the settings the app
 advertises; the phone validates the opt-in, revision, keys, ranges and current
-session capabilities before applying anything, and Windows cannot grant
-permissions, change pairing or start microphone capture. Windows Unmute,
+session capabilities before applying anything. The desktop cannot grant
+permissions, change pairing or start microphone capture. Desktop Unmute,
 **Play desktop audio** and media-output edits follow the rules in the
 [Android guide](ANDROID.md#settings-and-diagnostics); the protocol is in the
 [phone settings exchange](PHONE_CONTROL_V1.md).

@@ -170,6 +170,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		} else {
 			offer, err = s.peer.Offer()
 		}
+		if err == nil {
+			err = s.enforceRelaySDP(offer)
+		}
 		if err != nil {
 			s.recorder.OfferFailure(err)
 			s.stop("offer_failed")
@@ -663,6 +666,15 @@ func (s *Server) forceRelay() bool {
 		return p.ForceRelay()
 	}
 	return false
+}
+
+// Complete-SDP /offer and /recover-offer skip trickle/continuous Observe, so
+// ForceRelay must still reject embedded host/srflx/prflx candidates here.
+func (s *Server) enforceRelaySDP(sdp string) error {
+	if !s.forceRelay() {
+		return nil
+	}
+	return (&rtc.ICEExchange{RelayOnly: true}).SetRemote(sdp)
 }
 
 // end preserves a receiver/watchdog reason already recorded before host shutdown.
