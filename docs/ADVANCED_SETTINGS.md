@@ -204,12 +204,14 @@ battery steps to pair with this option when periodic blips occur, see the
 ## Allow computer to change phone settings
 
 This **Advanced** checkbox is **off by default** and stays a phone-local choice.
-While it is off, Windows still sees the phone's current settings and live
+The desktop phone settings editor is available on [Windows](WINDOWS_DESKTOP.md),
+[macOS](MACOS_DESKTOP.md) and [Linux](LINUX_DESKTOP.md). While the option is off,
+the connected desktop still sees the phone's current settings and live
 statistics, but its editor is read-only and tells the user to enable the option
-on the phone. While it is on, Windows may change the settings the app
+on the phone. While it is on, the desktop may change the settings the app
 advertises; the phone validates the opt-in, revision, keys, ranges and current
-session capabilities before applying anything, and Windows cannot grant
-permissions, change pairing or start microphone capture. Windows Unmute,
+session capabilities before applying anything. The desktop cannot grant
+permissions, change pairing or start microphone capture. Desktop Unmute,
 **Play desktop audio** and media-output edits follow the rules in the
 [Android guide](ANDROID.md#settings-and-diagnostics); the protocol is in the
 [phone settings exchange](PHONE_CONTROL_V1.md).
