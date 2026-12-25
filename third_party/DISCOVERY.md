@@ -12,7 +12,7 @@ applicable patent grant text.
 | --- | --- | --- |
 | [libp2p/zeroconf/v2](https://github.com/libp2p/zeroconf/tree/v2.2.0) | v2.2.0 | MIT; DNS-SD registration/responder, including Windows multicast-interface handling |
 | [miekg/dns](https://github.com/miekg/dns/tree/v1.1.73) | v1.1.73 | BSD-3-Clause; DNS encoding/decoding |
-| [golang.org/x/net](https://pkg.go.dev/golang.org/x/net@v0.64.0) | v0.64.0 | BSD-3-Clause plus patent grant; multicast packet connections |
+| [golang.org/x/net](https://pkg.go.dev/golang.org/x/net@v0.65.0) | v0.65.0 | BSD-3-Clause plus patent grant; multicast packet connections |
 | [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys@v0.51.0) | v0.51.0 | BSD-3-Clause plus patent grant; OS socket support |
 
 The responder's older transitive versions are explicitly upgraded in `go.mod`.
