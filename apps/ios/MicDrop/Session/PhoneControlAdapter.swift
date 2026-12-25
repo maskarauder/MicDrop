@@ -405,20 +405,20 @@ final class PhoneControlAdapter: @unchecked Sendable {
     /// 2. every token is resolved and every saved value built before anything changes (an unknown token, a
     ///    selection that is not `savable`, such as the in-use entry, or an out-of-range value throws, and nothing is
     ///    applied or written);
-    /// 3. Live keys go through the binding (the controller's own guarded paths);
-    /// 4. `audio.output` of a session with an output goes through `binding.applyOutput` (the controller's
-    ///    verified in-session switch, which saves it like a local choice), after a re-check that the session is
-    ///    still open and live; a CONNECTING or SWITCHING session refuses it;
-    /// 5. the session must still be open and live;
-    /// 6. only the stores the command touches are written: audio preferences and selections (`audio.output` here
-    ///    only for a session without an output: microphone-only), then connection settings, then Advanced audio
-    ///    settings.
+    /// 3. A session output goes through the controller first. A refusal leaves playback and microphone mute
+    ///    untouched. For a live switch the worker keeps audio gated until it verifies the route.
+    /// 4. Recheck the session and opt-in before applying live values through the controller.
+    /// 5. Recheck before writing the affected stores. Only microphone-only sessions save an output here.
     /// Any throw becomes a `rejected` acknowledgment.
     @MainActor
     private func apply(_ changes: [String: PhoneSetting.Value]) throws {
-        guard binding.current() != nil, !closed(), environment.allowWindows() else {
-            throw ApplyFailure("session or opt-in unavailable")
+        func requireSession() throws -> PhoneLiveSettings {
+            guard !closed(), let session = binding.current(), environment.allowWindows() else {
+                throw ApplyFailure("session or opt-in unavailable")
+            }
+            return session
         }
+        _ = try requireSession()
         let input = try changes[Key.input].map { value -> MicrophoneSelection in
             guard let token = value.stringValue, let selection = inputs[token] else {
                 throw ApplyFailure("unknown input")
@@ -464,20 +464,22 @@ final class PhoneControlAdapter: @unchecked Sendable {
                 bluetoothRecoveryMs: changes[Key.bluetoothRecovery]?.intValue ?? previous.bluetoothRecoveryMs)
         }
 
-        let live = PhoneLiveSettings(
-            outputEnabled: changes[Key.outputEnabled]?.boolValue,
-            microphoneMuted: changes[Key.microphoneMuted]?.boolValue)
-        if live != PhoneLiveSettings() { try binding.apply(live) }
         var savedOutput: OutputSelection?
         if let output {
-            guard !closed(), let session = binding.current() else { throw ApplyFailure("session ended") }
-            if session.output != nil {
+            if try requireSession().output != nil {
                 try binding.applyOutput(output)
             } else {
                 savedOutput = output
             }
         }
-        guard !closed(), binding.current() != nil else { throw ApplyFailure("session ended") }
+        let live = PhoneLiveSettings(
+            outputEnabled: changes[Key.outputEnabled]?.boolValue,
+            microphoneMuted: changes[Key.microphoneMuted]?.boolValue)
+        if live != PhoneLiveSettings() {
+            _ = try requireSession()
+            try binding.apply(live)
+        }
+        _ = try requireSession()
 
         let audio = AudioPreferencesStore.Edit(
             fastRecovery: changes[Key.fastRecovery]?.boolValue,

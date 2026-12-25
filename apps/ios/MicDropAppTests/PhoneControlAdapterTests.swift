@@ -959,32 +959,95 @@ final class PhoneControlAdapterTests: XCTestCase {
         XCTAssertTrue(fixture.writes.value.isEmpty, "the controller keeps it for a later non-Bluetooth input")
     }
 
-    /// A controller that refuses the output (CONNECTING, SWITCHING, a route refresh that fails) rejects the command
-    /// and nothing of it is written; a session that ends during the live keys never reaches the output.
+    /// A refused output must also leave any playback or microphone changes in the same command untouched.
     @MainActor
     func testARefusedOutputChoiceIsRejectedAndWritesNothing() throws {
         let fixture = try Fixture(self)
+        fixture.live.value = Fixture.duplex
         fixture.route.value = [Fixture.bluetooth]
         let adapter = fixture.adapter()
-        let token = try XCTUnwrap(try Self.field(adapter.current(), Key.output).choices.last).value
+        let before = adapter.current()
+        let token = try XCTUnwrap(try Self.field(before, Key.output).choices.last).value
         fixture.applyOutputOverride.value = { _ in throw Fixture.Refused() }
-        adapter.receiveOnMain(
-            Fixture.command(
-                1, base: adapter.current().revision, [(Key.fastRecovery, .bool(false)), (Key.output, .string(token))]))
+        let command = Fixture.command(
+            1, base: before.revision,
+            [
+                (Key.outputEnabled, .bool(false)), (Key.microphoneMuted, .bool(true)),
+                (Key.fastRecovery, .bool(false)), (Key.output, .string(token)),
+            ])
+        adapter.receiveOnMain(command)
         XCTAssertEqual(adapter.acknowledgment?.status, .rejected)
         XCTAssertEqual(adapter.acknowledgment?.message, PhoneControlSession.failedText)
-        XCTAssertEqual(fixture.appliedOutputs.value.count, 1)
+        adapter.receiveOnMain(command)
+        XCTAssertEqual(fixture.appliedOutputs.value, [Fixture.bluetoothPin], "a repeated rejection stays rejected")
+        XCTAssertTrue(fixture.applied.value.isEmpty)
+        XCTAssertEqual(fixture.live.value, Fixture.duplex)
+        XCTAssertEqual(adapter.current().revision, before.revision)
         XCTAssertTrue(fixture.writes.value.isEmpty)
         XCTAssertTrue(fixture.audio.load().fastRecovery)
+    }
 
+    @MainActor
+    func testStopDuringOutputChangePreventsLiveChangesAndSaves() throws {
+        let fixture = try Fixture(self)
+        fixture.route.value = [Fixture.bluetooth]
+        let adapter = fixture.adapter()
+        let before = adapter.current()
+        let token = try XCTUnwrap(try Self.field(before, Key.output).choices.last).value
         let live = fixture.live
-        fixture.applyOverride.value = { _ in live.value = nil }
+        fixture.applyOutputOverride.value = { _ in live.value = nil }
         adapter.receiveOnMain(
             Fixture.command(
-                2, base: adapter.current().revision, [(Key.outputEnabled, .bool(false)), (Key.output, .string(token))]))
+                1, base: before.revision,
+                [(Key.output, .string(token)), (Key.outputEnabled, .bool(false)), (Key.fastRecovery, .bool(false))]))
         XCTAssertEqual(adapter.acknowledgment?.message, PhoneControlSession.failedText)
-        XCTAssertEqual(fixture.appliedOutputs.value.count, 1, "Stop wins: the ended session gets no output")
+        XCTAssertEqual(fixture.appliedOutputs.value, [Fixture.bluetoothPin])
+        XCTAssertTrue(fixture.applied.value.isEmpty, "Stop wins before the next live change")
         XCTAssertTrue(fixture.writes.value.isEmpty)
+    }
+
+    @MainActor
+    func testDisablingComputerControlDuringOutputChangeStopsTheRemainingEdit() throws {
+        let fixture = try Fixture(self)
+        fixture.route.value = [Fixture.bluetooth]
+        let adapter = fixture.adapter()
+        let before = adapter.current()
+        let token = try XCTUnwrap(try Self.field(before, Key.output).choices.last).value
+        let optIn = fixture.optIn
+        fixture.applyOutputOverride.value = { _ in try optIn.setAllowWindows(false) }
+        adapter.receiveOnMain(
+            Fixture.command(
+                1, base: before.revision,
+                [(Key.outputEnabled, .bool(false)), (Key.output, .string(token)), (Key.fastRecovery, .bool(false))]))
+        XCTAssertEqual(adapter.acknowledgment?.status, .rejected)
+        XCTAssertFalse(adapter.current().enabled)
+        XCTAssertTrue(fixture.applied.value.isEmpty)
+        XCTAssertTrue(fixture.writes.value.isEmpty)
+    }
+
+    @MainActor
+    func testCombinedEditAppliesOutputBeforeEnablingPlaybackOnce() throws {
+        let fixture = try Fixture(self)
+        fixture.live.withLock { $0?.outputEnabled = false }
+        fixture.route.value = [Fixture.bluetooth]
+        let adapter = fixture.adapter()
+        let before = adapter.current()
+        let token = try XCTUnwrap(try Self.field(before, Key.output).choices.last).value
+        let live = fixture.live
+        fixture.applyOutputOverride.value = { requested in
+            XCTAssertEqual(live.value?.outputEnabled, false, "playback must wait for the requested output")
+            live.withLock { $0?.output = requested }
+        }
+        let command = Fixture.command(
+            1, base: before.revision, [(Key.outputEnabled, .bool(true)), (Key.output, .string(token))])
+        adapter.receiveOnMain(command)
+        adapter.receiveOnMain(command)
+        XCTAssertEqual(adapter.acknowledgment?.status, .applied)
+        XCTAssertEqual(adapter.acknowledgment?.message, PhoneControlSession.liveText)
+        XCTAssertEqual(fixture.appliedOutputs.value, [Fixture.bluetoothPin])
+        XCTAssertEqual(fixture.applied.value, [PhoneLiveSettings(outputEnabled: true)])
+        XCTAssertEqual(live.value?.outputEnabled, true)
+        XCTAssertEqual(live.value?.output, Fixture.bluetoothPin)
     }
 
     /// A session output the next Connect could not restore (wired headphones, the temporary iPhone speaker) is shown
