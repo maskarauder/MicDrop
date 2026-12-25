@@ -86,7 +86,6 @@ func TestWindowsDesktopControls(t *testing.T) {
 					if command.Action == "pair" {
 						emit(Event{Kind: "invitation", Link: "micdrop://pair/v1/test-fixture-not-a-credential", Expires: time.Now().Add(time.Minute)})
 					} else if command.Action == "phone_settings" {
-						emit(Event{Kind: "phone_settings_queued", PhoneKey: command.Value, Session: command.Session, SettingsCommandID: strings.Repeat("c", 32)})
 						phoneEdits <- command
 					} else if command.Action == "device_audio" {
 						deviceAudio <- command
@@ -302,6 +301,7 @@ func TestWindowsDesktopControls(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("device setting did not reach the host")
 	}
+	emit(Event{Kind: "phone_settings_queued", PhoneKey: phoneKey, Session: 1, SettingsCommandID: strings.Repeat("c", 32)})
 	// Deliver a pre-queue report, then a current poll carrying the last edit's
 	// acknowledgment. Neither may end the wait or overwrite the user's choice.
 	emit(Event{Kind: "phone_state", Session: 1, Connection: &phoneState})
@@ -325,6 +325,9 @@ func TestWindowsDesktopControls(t *testing.T) {
 	phoneState.Settings, phoneState.UpdatedAt, phoneState.SettingsMessage = phoneSettings, time.Now(), "Setting applied on the phone."
 	emit(Event{Kind: "phone_state", Session: 1, Connection: &phoneState})
 	wait(func() bool { return !checked(child(idPhoneFieldBool)) && themeEnabled(child(idPhoneSettingsApply)) })
+	if textAt(child(idPhoneSettingsStatus)) != phoneSettings.Ack.Message {
+		t.Fatal("matching acknowledgment was hidden")
+	}
 	phoneSettings = phonecontrol.CloneSnapshot(phoneSettings)
 	phoneSettings.Revision = strings.Repeat("d", 64)
 	phoneSettings.Fields[0].Value = json.RawMessage("true")
@@ -337,13 +340,44 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if !checked(child(idPhoneFieldBool)) || !themeEnabled(child(idPhoneSettingsApply)) {
 		t.Fatal("Reload did not recover from a concurrent phone edit")
 	}
+	// The heartbeat recovered, but the edit timed out without a current
+	// snapshot. A fresh report with the same revision must permit Reload.
+	check(child(idPhoneFieldBool), false)
+	send(hwnd, 0x111, uintptr(idPhoneSettingsApply), 0)
+	select {
+	case <-phoneEdits:
+	case <-time.After(5 * time.Second):
+		t.Fatal("edit before timeout did not reach the host")
+	}
+	phoneState.SettingsCommandID = strings.Repeat("d", 32)
+	emit(Event{Kind: "phone_settings_queued", PhoneKey: phoneKey, Session: 1, SettingsCommandID: phoneState.SettingsCommandID})
+	expired := copyConnection(phoneState)
+	expired.Settings, expired.UpdatedAt = nil, time.Now()
+	expired.SettingsMessage = "The phone did not confirm the update. Reload its settings before trying again."
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &expired})
+	wait(func() bool {
+		return !themeEnabled(child(idPhoneSettingsApply)) && !themeEnabled(child(idPhoneSettingsReload)) &&
+			strings.Contains(textAt(child(idPhoneSettingsStatus)), "Waiting for the phone to share")
+	})
+	// The snapshot still carries the previous edit's acknowledgment.
+	phoneState.UpdatedAt, phoneState.SettingsMessage = time.Now(), expired.SettingsMessage
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &phoneState})
+	wait(func() bool {
+		return !themeEnabled(child(idPhoneSettingsApply)) && themeEnabled(child(idPhoneSettingsReload)) &&
+			strings.Contains(textAt(child(idPhoneSettingsStatus)), "Reload")
+	})
+	send(hwnd, 0x111, uintptr(idPhoneSettingsReload), 0)
+	if !checked(child(idPhoneFieldBool)) || !themeEnabled(child(idPhoneSettingsApply)) ||
+		strings.Contains(textAt(child(idPhoneSettingsStatus)), "Reload") {
+		t.Fatal("Reload did not clear the timeout and restore the current phone value")
+	}
 	// Apply a change and emit phone_settings_error: the specific error must surface instead of being masked by generic stale text.
 	check(child(idPhoneFieldBool), false)
 	send(hwnd, 0x111, uintptr(idPhoneSettingsApply), 0)
 	select {
 	case <-phoneEdits:
 	case <-time.After(5 * time.Second):
-		t.Fatal("second device setting did not reach the host")
+		t.Fatal("device setting before the queue error did not reach the host")
 	}
 	emit(Event{Kind: "phone_settings_error", Session: 1, PhoneKey: phoneKey, Message: "Phone rejected that change."})
 	emit(Event{Kind: "phone_state", Session: 1, Connection: &phoneState})
