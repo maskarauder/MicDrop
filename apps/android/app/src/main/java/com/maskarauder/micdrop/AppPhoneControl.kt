@@ -51,6 +51,29 @@ internal object PhoneOutputControl {
             OutputPermissions.denial(kind, granted) == null
 }
 
+// A refused live output switch rejects the command before volume or any other
+// live key. Volume is restored only after it has already been applied.
+internal object PhoneLiveApply {
+    fun apply(
+        switchOutput: (() -> Unit)?,
+        stillAvailable: () -> Unit,
+        applyVolume: () -> Int?,
+        restoreVolume: (Int) -> Unit,
+        applyOtherLive: () -> Unit,
+    ) {
+        switchOutput?.invoke()
+        stillAvailable()
+        val previousVolume = applyVolume()
+        try {
+            applyOtherLive()
+            stillAvailable()
+        } catch (error: RuntimeException) {
+            previousVolume?.let { runCatching { restoreVolume(it) } }
+            throw error
+        }
+    }
+}
+
 // A receiver may poll this adapter only while its existing control connection is
 // alive. It creates no background service or network connection of its own.
 internal class AppPhoneControl(private val context: Context, private val binding: PhoneControlBinding,
@@ -177,26 +200,28 @@ internal class AppPhoneControl(private val context: Context, private val binding
         val output = (changes["audio.output"] as? String)?.let { requireNotNull(outputs[it]) }
         val route = PhoneOutputControl.route(live, output)
         val requestedVolume = changes["live.volume"] as? Int
-        val previousVolume = if (requestedVolume != null) {
-            check(!audio.isVolumeFixed)
-            val currentVolume = audio.getStreamVolume(live.volumeStream)
-            audio.setStreamVolume(live.volumeStream, requestedVolume, 0)
-            if (audio.getStreamVolume(live.volumeStream) != requestedVolume) {
-                runCatching { audio.setStreamVolume(live.volumeStream, currentVolume, 0) }
-                throw IllegalStateException("Volume change refused")
-            }
-            currentVolume
-        } else null
-        try {
-            // A refused output switch (setup, a switch in progress, missing
-            // permission) rejects the patch and restores any volume change.
-            output?.takeIf { route == OutputRoute.LIVE }?.let { requireNotNull(binding.applyOutput)(it) }
-            binding.apply(changes.filterKeys { it.startsWith("live.") && it != "live.volume" })
-            check(!closed() && binding.current() != null)
-        } catch (error: RuntimeException) {
-            previousVolume?.let { runCatching { audio.setStreamVolume(live.volumeStream, it, 0) } }
-            throw error
-        }
+        // A refused output switch (setup, a switch in progress, missing
+        // permission) rejects the patch before volume or other live keys.
+        PhoneLiveApply.apply(
+            switchOutput = output?.takeIf { route == OutputRoute.LIVE }?.let { selected ->
+                { requireNotNull(binding.applyOutput)(selected) }
+            },
+            stillAvailable = { check(!closed() && AppPhoneControlSettings.enabled(context) && binding.current() != null) },
+            applyVolume = {
+                requestedVolume?.let { volume ->
+                    check(!audio.isVolumeFixed)
+                    val currentVolume = audio.getStreamVolume(live.volumeStream)
+                    audio.setStreamVolume(live.volumeStream, volume, 0)
+                    if (audio.getStreamVolume(live.volumeStream) != volume) {
+                        runCatching { audio.setStreamVolume(live.volumeStream, currentVolume, 0) }
+                        throw IllegalStateException("Volume change refused")
+                    }
+                    currentVolume
+                }
+            },
+            restoreVolume = { previous -> audio.setStreamVolume(live.volumeStream, previous, 0) },
+            applyOtherLive = { binding.apply(changes.filterKeys { it.startsWith("live.") && it != "live.volume" }) },
+        )
         AppAudioSettings.update(context) { previous -> previous.copy(
             fastRecovery = changes["audio.fast_recovery"] as? Boolean ?: previous.fastRecovery,
             adaptiveJitterHold = changes["audio.adaptive_jitter_hold"] as? Boolean ?: previous.adaptiveJitterHold,
