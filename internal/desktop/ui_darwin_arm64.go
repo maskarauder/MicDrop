@@ -775,6 +775,13 @@ func (u *desktopWindow) inventory(r uiResult) {
 	uiSetText(idRemoteStatus, r.remote)
 }
 
+func (u *desktopWindow) finishModal() {
+	u.modal = false
+	if u.closing {
+		C.md_app_dispatch_wake()
+	}
+}
+
 func (u *desktopWindow) showErr(err error) {
 	if err == nil || u.closing || u.destroyed || u.modal {
 		return
@@ -784,7 +791,7 @@ func (u *desktopWindow) showErr(err error) {
 		return
 	}
 	u.modal = true
-	defer func() { u.modal = false }()
+	defer u.finishModal()
 	ShowError(err)
 }
 
@@ -793,10 +800,10 @@ func (u *desktopWindow) askConfirm(text string) bool {
 		return false
 	}
 	u.modal = true
-	defer func() { u.modal = false }()
+	defer u.finishModal()
 	cs := C.CString(text)
 	defer C.free(unsafe.Pointer(cs))
-	return C.md_ui_confirm(cs) != 0
+	return C.md_ui_confirm(cs) != 0 && !u.closing
 }
 
 func (u *desktopWindow) pickConfig() (string, error) {
@@ -804,12 +811,15 @@ func (u *desktopWindow) pickConfig() (string, error) {
 		return "", nil
 	}
 	u.modal = true
-	defer func() { u.modal = false }()
+	defer u.finishModal()
 	ptr := C.md_ui_choose_json_file()
 	if ptr == nil {
 		return "", nil
 	}
 	defer C.free(unsafe.Pointer(ptr))
+	if u.closing {
+		return "", nil
+	}
 	return C.GoString(ptr), nil
 }
 
@@ -890,7 +900,10 @@ func (u *desktopWindow) tick() {
 	state := u.controller.Snapshot()
 	u.renderConnections(state)
 	stopped, ready := state.Phase == "stopped", state.Phase == "ready"
-	if u.closing && stopped && !u.busy && !u.modal {
+	// Under NSTerminateLater, -[NSApplication terminate:] blocks on top of an
+	// active modal until replyToApplicationShouldTerminate: is called, so
+	// u.modal cannot unwind until md_app_stop_loop() approves termination.
+	if u.closing && stopped && !u.busy && (!u.modal || C.md_app_pending_system_terminate() != 0) {
 		u.destroyed = true
 		<-u.controller.Stop()
 		if u.releaseLock != nil {
@@ -1207,7 +1220,7 @@ func (u *desktopWindow) action(id int) {
 			C.md_ui_show_info(cTitle, cMsg)
 			C.free(unsafe.Pointer(cTitle))
 			C.free(unsafe.Pointer(cMsg))
-			u.modal = false
+			u.finishModal()
 		}
 	case idCheckUpdatesNow:
 		if u.updates != nil {
@@ -1279,6 +1292,19 @@ func capturePNGForTest(path string) bool {
 
 func requestTerminateForTest() int {
 	return int(C.md_ui_request_terminate_for_test())
+}
+
+func requestSignalQuitForTest() {
+	if u := activeWindow; u != nil {
+		u.requestQuit.Store(true)
+		C.md_app_dispatch_wake()
+	}
+}
+
+func setModalForTest(active bool) {
+	if u := activeWindow; u != nil {
+		u.modal = active
+	}
 }
 
 func runModalTerminateForTest() (reply int, modalResult int) {

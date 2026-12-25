@@ -50,6 +50,7 @@ void md_app_hide_window(void);
 void md_app_run(void);
 void md_app_stop_loop(void);
 void md_app_dismiss_modal(void);
+int md_app_pending_system_terminate(void);
 void md_app_cleanup(void);
 void md_app_dispatch_wake(void);
 void md_app_wake_test(void);

@@ -925,6 +925,10 @@ void md_app_dismiss_modal(void) {
   }
 }
 
+int md_app_pending_system_terminate(void) {
+  return (gApp != nil && gApp.pendingSystemTerminate) ? 1 : 0;
+}
+
 void md_app_cleanup(void) {
   @autoreleasepool {
     if (gApp == nil) {
@@ -955,19 +959,21 @@ void md_app_cleanup(void) {
 }
 
 void md_app_dispatch_wake(void) {
-  CFRunLoopRef mainLoop = CFRunLoopGetMain();
-  if (mainLoop == NULL) {
-    return;
-  }
-  NSArray<NSRunLoopMode>* modes = @[ NSRunLoopCommonModes, NSModalPanelRunLoopMode ];
-  CFRunLoopPerformBlock(mainLoop, (__bridge CFTypeRef)modes, ^{
-    @autoreleasepool {
-      if (gApp != nil) {
-        goMicDropTick();
-      }
+  @autoreleasepool {
+    CFRunLoopRef mainLoop = CFRunLoopGetMain();
+    if (mainLoop == NULL) {
+      return;
     }
-  });
-  CFRunLoopWakeUp(mainLoop);
+    NSArray<NSRunLoopMode>* modes = @[ NSRunLoopCommonModes, NSModalPanelRunLoopMode ];
+    CFRunLoopPerformBlock(mainLoop, (__bridge CFTypeRef)modes, ^{
+      @autoreleasepool {
+        if (gApp != nil) {
+          goMicDropTick();
+        }
+      }
+    });
+    CFRunLoopWakeUp(mainLoop);
+  }
 }
 
 void md_app_wake_test(void) {
