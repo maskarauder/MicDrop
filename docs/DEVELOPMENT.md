@@ -688,6 +688,13 @@ reports, ADB commands or latency tooling.
 
 ## CI and dependency provenance
 
+After a Go module or Gradle wrapper update, run `go test -count=1 ./tests/dependencies`.
+It checks the six recorded Go versions, including the discovery notices shipped
+with the host and signaling service. It also compares the Gradle distribution
+version and SHA-256 in this guide with the wrapper properties. The checks use
+local files. Verify upstream revisions, license changes and published checksums
+separately, and include the updated records in the dependency pull request.
+
 `.github/workflows/build.yml` runs native WebRTC and C/C++ contracts, Go tests and vet on
 GitHub-hosted `ubuntu-24.04`, `windows-2022`, and `macos-26` runners (`persist-credentials: false`),
 including PCM conversion, recording, ICE gathering, TURN TLS certificate verification, and
