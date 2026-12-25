@@ -245,10 +245,13 @@ def check_ipa(path, bundle_id, minimum_os, revision=None, *,
         items = package.infolist()
         seen_paths = set()
         for item in items:
-            name = item.filename
+            # ZipInfo normalizes backslashes on Windows. Validate the name as
+            # stored before using the normalized filename for bundle lookups.
+            name = item.orig_filename
             parts = PurePosixPath(name).parts
             if (
-                name.startswith("/")
+                name != item.filename
+                or name.startswith("/")
                 or ".." in parts
                 or "\\" in name
                 or not parts

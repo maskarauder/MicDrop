@@ -6,9 +6,9 @@
 #
 # Dependabot changes manifests and lock files only. The records under
 # third_party/ (versions, revisions, notice texts) need a hand edit in the same
-# pull request. CI checks that for Swift packages only
-# (tools/check_swiftpm_pins.py); the Go and Android records can fall behind
-# their manifests without a failing check.
+# pull request. CI compares Swift pins with notices (tools/check_swiftpm_pins.py)
+# and checks recorded Go versions and the Gradle distribution (tests/dependencies).
+# Review upstream revisions, license text and Android libraries by hand.
 version: 2
 updates:
   - package-ecosystem: github-actions

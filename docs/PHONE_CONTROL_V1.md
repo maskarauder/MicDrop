@@ -116,8 +116,12 @@ until Stop/Connect rather than evicting replay protection. An `applied` live-con
 acknowledgment confirms acceptance of the requested state; asynchronous audio
 transitions remain visible in the subsequent stream status.
 Windows expires an unacknowledged update after 15 seconds; it never replays it
-into a new session or another phone. A timeout means confirmation was not received,
-so the UI reloads the phone snapshot before permitting a fresh edit.
+into a new session or another phone. A heartbeat without `phone_control` keeps
+the connection alive but does not refresh the settings. The desktop disables
+editing and Reload when the last settings snapshot reaches 15 seconds of age
+or an edit times out. An already queued edit keeps its own 15-second deadline.
+After a timeout, wait for the next snapshot and select **Reload** to check the
+phone's current value before trying again, even if the revision is unchanged.
 
 ## Availability and status display
 
