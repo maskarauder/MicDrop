@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -58,6 +59,7 @@ type endpoint struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 	ready     chan struct{}
+	readySent atomic.Bool
 	data      chan relayMessage
 	readDone  chan struct{}
 	peer      *endpoint // guarded by Server.mu until ready is closed
@@ -80,6 +82,11 @@ type Server struct {
 	workers                                          sync.WaitGroup
 	now                                              func() time.Time
 	waitTimeout, idleTimeout, writeTimeout, lifetime time.Duration
+	// beforeReadyWrite, if set, runs after a match and before this socket is told Ready.
+	beforeReadyWrite func()
+	// afterReadyGate, if set, runs after a binary frame is accepted or rejected
+	// against the Ready gate (and after cancellation on rejection).
+	afterReadyGate func(accepted bool)
 }
 
 func New(config Config) (*Server, error) {
@@ -215,6 +222,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if s.beforeReadyWrite != nil {
+		s.beforeReadyWrite()
+	}
+	if e.ctx.Err() != nil {
+		return
+	}
+	// Open the binary gate before the Ready write so a peer that pipelines the
+	// first TLS record after reading Ready cannot race a late flag. Binary that
+	// arrives before this point is still rejected.
+	e.readySent.Store(true)
 	if !s.write(e, websocket.MessageText, []byte(Ready)) {
 		return
 	}
@@ -311,11 +328,19 @@ func (s *Server) read(e *endpoint) {
 		if err != nil || typ != websocket.MessageBinary || len(b) == 0 {
 			return
 		}
-		// Reject binary frames arriving before the tunnel is paired and Ready is sent;
-		// otherwise blocking on message.forwarded prevents EOF detection while waiting.
-		select {
-		case <-e.ready:
-		default:
+		// Reject binary frames arriving before this socket is told Ready.
+		// e.ready closes at match, which is earlier than the Ready text frame.
+		// Accepting binary in that window would queue attacker-controlled bytes
+		// as the first inner TLS records, and blocking on message.forwarded
+		// would also prevent EOF detection while waiting.
+		accepted := e.readySent.Load()
+		if !accepted {
+			e.cancel()
+		}
+		if s.afterReadyGate != nil {
+			s.afterReadyGate(accepted)
+		}
+		if !accepted {
 			return
 		}
 		total += int64(len(b))

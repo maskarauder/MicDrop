@@ -90,12 +90,12 @@ hardware results and any skipped combinations.
 The [paired listener](PAIRING.md) uses a persistent current-user DPAPI host
 identity and approved phone database in LocalAppData. Start
 `windows-host stream --host <private IPv4> --paired --pair`, scan the displayed QR
-or paste its invitation into Android, tap Connect, and approve its matching request
-ID in the same console. Scanning works offline; camera permission is optional for
-manual entry. Maximize the console to keep the QR and its border visible.
-Later host starts need only `--paired`; Android Reconnect uses its saved identity.
+or paste its invitation into MicDrop on iPhone or Android, tap **Connect**, and
+approve the matching request ID in the same console. Maximize the console to
+keep the QR and its border visible. Manual entry needs no camera permission.
+On later starts, keep `--paired` and tap **Reconnect** in the same phone app.
 The paired listener advertises on the interface selected by `--host` by default.
-Android **Find computer on Wi-Fi** can locate a saved host after an address change;
+On either phone, **Find computer on Wi-Fi** can locate a saved host after an address change.
 `--no-discovery` disables advertisements. See [discovery setup and firewall notes](LAN_DISCOVERY.md).
 Use `devices` / `revoke <full-phone-key>` to remove approval. Existing
 `identity init` / `identity status` commands expose public identity information;
@@ -159,7 +159,7 @@ exercises the installed DLL through Go, generates/discards an offer, and verifie
 that PCM has not started before authorization. It does not open an audio endpoint.
 `stream` uses a reusable connection link valid for this host run; remove `--probe` to capture desktop audio.
 Use `--device` for an explicit output and `--port` for a different control port.
-An authenticated connection creates a combined Windows/Android log in
+An authenticated connection creates a combined host and phone log in
 `diagnostics-private`; the console prints its path at initialization and completion.
 Stop finalizes that log and releases media while Windows keeps accepting new
 connections with the same link. No peer or log is created while idle. Use
@@ -687,6 +687,13 @@ notices and guides against the installer manifest. Neither package contains inte
 reports, ADB commands or latency tooling.
 
 ## CI and dependency provenance
+
+After a Go module or Gradle wrapper update, run `go test -count=1 ./tests/dependencies`.
+It checks the six recorded Go versions, including the discovery notices shipped
+with the host and signaling service. It also compares the Gradle distribution
+version and SHA-256 in this guide with the wrapper properties. The checks use
+local files. Verify upstream revisions, license changes and published checksums
+separately, and include the updated records in the dependency pull request.
 
 `.github/workflows/build.yml` runs native WebRTC and C/C++ contracts, Go tests and vet on
 GitHub-hosted `ubuntu-24.04`, `windows-2022`, and `macos-26` runners (`persist-credentials: false`),

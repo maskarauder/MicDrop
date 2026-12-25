@@ -12,20 +12,18 @@ const CommandTimeout = 15 * time.Second
 // State belongs to one authenticated media session. Its owner serializes access.
 // It must never be copied into a successor session.
 type State struct {
-	snapshot        *Snapshot
-	received        time.Time
-	pending         *Update
-	deadline        time.Time
-	lastID          string
-	refreshRequired bool
-	message         string
+	snapshot *Snapshot
+	received time.Time
+	pending  *Update
+	deadline time.Time
+	lastID   string
+	message  string
 }
 
 func (s *State) Receive(snapshot *Snapshot, now time.Time) {
 	s.Expire(now)
 	s.snapshot = CloneSnapshot(snapshot)
 	s.received = now
-	s.refreshRequired = false
 	if snapshot.Ack != nil && snapshot.Ack.ID == s.lastID {
 		s.pending = nil
 		s.message = snapshot.Ack.Message
@@ -37,7 +35,7 @@ func (s *State) Receive(snapshot *Snapshot, now time.Time) {
 
 func (s *State) Queue(edit Edit, now time.Time) (string, error) {
 	s.Expire(now)
-	if s.snapshot == nil || s.refreshRequired || now.Sub(s.received) >= CommandTimeout {
+	if s.snapshot == nil {
 		return "", errors.New("waiting for current phone settings; reconnect or try again shortly")
 	}
 	if s.pending != nil {
@@ -58,9 +56,15 @@ func (s *State) Queue(edit Edit, now time.Time) (string, error) {
 }
 
 func (s *State) Expire(now time.Time) {
+	// Heartbeats keep the connection alive without necessarily sending
+	// settings. Hide expired fields from both View and Queue, but keep
+	// delivering a newer edit until its own deadline.
+	if s.snapshot != nil && now.Sub(s.received) >= CommandTimeout {
+		s.snapshot = nil
+	}
 	if s.pending != nil && !now.Before(s.deadline) {
 		s.pending = nil
-		s.refreshRequired = true
+		s.snapshot = nil // Even a recent report predates this timeout.
 		s.message = "The phone did not confirm the update. Reload its settings before trying again."
 	}
 }
