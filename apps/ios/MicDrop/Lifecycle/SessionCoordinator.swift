@@ -75,8 +75,14 @@ final class SessionCoordinator {
     /// - route change, noisy (`RouteChange.isNoisy`): `route_old_device_unavailable`, then the owner's
     /// noisy rule (playback; microphone).
     /// - media services reset: `media_services_reset`, media-reset handling.
-    func handle(_ event: AudioSessionEventMonitor.Event) {
+    /// Checks both controllers' monotonic 5-minute pause/interruption deadlines (timers cannot fire while suspended).
+    private func expireDeadlines() {
         playback.expireInterruptionIfNeeded()
+        microphone.expirePauseIfNeeded()
+    }
+
+    func handle(_ event: AudioSessionEventMonitor.Event) {
+        expireDeadlines()
         switch event {
         case .interruptionBegan(let reason):
             if reason == .appWasSuspended {
@@ -131,7 +137,7 @@ final class SessionCoordinator {
     /// Play: microphone owner → `resume()` when `canResume` (`.success`), else `.commandFailed`;
     /// playback → `.noActionableNowPlayingItem` without a token, else `playFromMediaControls()`.
     func playCommand() -> MPRemoteCommandHandlerStatus {
-        playback.expireInterruptionIfNeeded()
+        expireDeadlines()
         if microphoneOwnsSession {
             guard microphone.view.canResume else { return .commandFailed }
             microphone.resume()
@@ -144,7 +150,7 @@ final class SessionCoordinator {
 
     /// Pause: microphone owner → `.commandFailed` (duplex has no media Pause); playback → `pause()`.
     func pauseCommand() -> MPRemoteCommandHandlerStatus {
-        playback.expireInterruptionIfNeeded()
+        expireDeadlines()
         if microphoneOwnsSession { return .commandFailed }
         guard playback.token != nil else { return .noActionableNowPlayingItem }
         playback.pause()
@@ -153,7 +159,7 @@ final class SessionCoordinator {
 
     /// Headset/AirPods click: `presentation.playWhenReady` → pause, else play.
     func togglePlayPauseCommand() -> MPRemoteCommandHandlerStatus {
-        playback.expireInterruptionIfNeeded()
+        expireDeadlines()
         if microphoneOwnsSession { return .commandFailed }
         guard playback.token != nil else { return .noActionableNowPlayingItem }
         if playback.presentation.playWhenReady {
@@ -166,7 +172,7 @@ final class SessionCoordinator {
 
     /// Stop (accessories/Siri; no lock-screen Stop): microphone owner → `stop()`; playback → `stop()`.
     func stopCommand() -> MPRemoteCommandHandlerStatus {
-        playback.expireInterruptionIfNeeded()
+        expireDeadlines()
         if microphoneOwnsSession {
             microphone.stop()
             return .success
@@ -206,13 +212,14 @@ final class SessionCoordinator {
     /// Scene-phase entry point (deadline check at every entry; visibility rules belong to the UI). No session
     /// transition.
     func sceneChanged(visible: Bool, active: Bool) {
-        playback.expireInterruptionIfNeeded()
+        expireDeadlines()
         refreshPresentation()
     }
 
     /// `UIApplication.willResignActive` / `didBecomeActive` (microphone keep-alive). The microphone controller may also
     /// observe these itself (`observesApplicationState`); its handler ignores repeats.
     func applicationActiveChanged(_ active: Bool) {
+        expireDeadlines()
         playback.applicationActiveChanged(active)
         microphone.applicationActiveChanged(active)
         refreshPresentation()

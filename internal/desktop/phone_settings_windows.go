@@ -407,7 +407,7 @@ func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 		message = e.errorMessage
 	case stale:
 		message = "Settings changed or unconfirmed. Reload before making another change."
-	case device.SettingsMessage != "" && !device.settingsQueueFailed:
+	case device.SettingsMessage != "" && device.settingsAcknowledged():
 		message = device.SettingsMessage
 	}
 	setText(u.controls[idPhoneSettingsStatus].handle, message)

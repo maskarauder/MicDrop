@@ -86,8 +86,9 @@ Step-by-step walkthroughs, routing checklists, and browser sound checks on
 | **Listen on phone** | [Stream PC audio to an Android phone](https://maskarauder.com/guides/stream-pc-audio-to-android/) · [Stream Windows PC audio to an iPhone](https://maskarauder.com/guides/stream-pc-audio-to-iphone/) · [Stream Mac audio to phone](https://maskarauder.com/guides/stream-mac-audio-to-phone/) · [Stream Linux audio to phone](https://maskarauder.com/guides/stream-linux-audio-to-phone/) |
 | **Phone as PC mic** | [Use your phone as a Windows microphone](https://maskarauder.com/guides/use-phone-as-windows-microphone/) · [VB-CABLE Input vs. Output setup](https://maskarauder.com/guides/vb-cable-setup-windows/) |
 | **Voice & streaming apps** | [Phone microphone in Discord](https://maskarauder.com/guides/phone-microphone-discord/) · [Phone microphone in OBS](https://maskarauder.com/guides/phone-microphone-obs/) |
-| **Connection & playback fixes** | [Connected but no sound](https://maskarauder.com/guides/micdrop-no-sound/) · [Cannot find or connect on LAN](https://maskarauder.com/guides/micdrop-connection-troubleshooting/) · [Android audio stops with screen off](https://maskarauder.com/guides/android-audio-stops-screen-off/) |
+| **Connection & playback fixes** | [Connected but no sound](https://maskarauder.com/guides/micdrop-no-sound/) · [Cannot find or connect on LAN](https://maskarauder.com/guides/micdrop-connection-troubleshooting/) · [Fix Wi-Fi audio stuttering & jitter](https://maskarauder.com/guides/fix-wifi-audio-stuttering-jitter/) · [Android audio stops with screen off](https://maskarauder.com/guides/android-audio-stops-screen-off/) |
 | **Latency & Bluetooth** | [Reduce PC-to-phone audio delay](https://maskarauder.com/guides/reduce-pc-to-phone-audio-latency/) · [Measure audio latency honestly](https://maskarauder.com/guides/measure-audio-latency/) · [Why Bluetooth sounds worse when the mic turns on](https://maskarauder.com/guides/bluetooth-headphones-bad-sound-microphone/) |
+| **Compare alternatives** | [MicDrop vs. AudioRelay, SoundWire, WO Mic & SonoBus](https://maskarauder.com/guides/micdrop-vs-pc-audio-apps/) · [MicDrop on AlternativeTo](https://alternativeto.net/software/micdrop/about/) |
 | **Browser audio tools** | [Microphone Test](https://maskarauder.com/tools/microphone-test/) · [Left / Right Stereo Test](https://maskarauder.com/tools/stereo-test/) · [Tone & Noise Generator](https://maskarauder.com/tools/tone-generator/) · [Discord & OBS Routing Helper](https://maskarauder.com/tools/audio-routing/) · [WAV File Inspector](https://maskarauder.com/tools/wav-inspector/) · [Audio Sync Check](https://maskarauder.com/tools/audio-sync-test/) |
 
 ## Desktop UI Preview
@@ -159,6 +160,7 @@ macOS AppKit (`MicDrop.app`):
 - **Latency stats vs. physical delay:** In-app RTT and buffer counters show
   network/pipeline health, not acoustic speaker-to-ear latency (see
   [reducing PC-to-phone audio delay](https://maskarauder.com/guides/reduce-pc-to-phone-audio-latency/),
+  [fixing Wi-Fi audio stuttering & jitter](https://maskarauder.com/guides/fix-wifi-audio-stuttering-jitter/),
   [measuring audio latency honestly](https://maskarauder.com/guides/measure-audio-latency/),
   [docs/LATENCY.md](docs/LATENCY.md), and the [roadmap](docs/ROADMAP.md)).
 
@@ -182,8 +184,9 @@ can also chip in directly on Ko-fi:
 
 ## Report Issues & Contribute
 
-- **Bug reports:** Check [connected but no sound](https://maskarauder.com/guides/micdrop-no-sound/)
-  and the [LAN connection checklist](https://maskarauder.com/guides/micdrop-connection-troubleshooting/)
+- **Bug reports:** Check [connected but no sound](https://maskarauder.com/guides/micdrop-no-sound/),
+  the [LAN connection checklist](https://maskarauder.com/guides/micdrop-connection-troubleshooting/),
+  and the [Wi-Fi stuttering & jitter guide](https://maskarauder.com/guides/fix-wifi-audio-stuttering-jitter/)
   first, then open an [Issue](https://github.com/maskarauder/MicDrop/issues)
   with your app version, desktop and phone OS versions, audio route (speaker,
   wired, or Bluetooth model), and steps to reproduce. Review diagnostic reports

@@ -160,10 +160,11 @@ after that acknowledgment, serialized with cancellation. Stop closes capture
 before `/stop` and native teardown. Capture, permissions and background behavior
 still require focused device verification across target hardware.
 
-Windows phone-setting changes require the phone-local **Allow computer to change
-phone settings** opt-in, which is off by default. Commands are bounded, tied to
-the current session and settings revision, and expire without confirmation.
-Windows cannot grant phone permissions or start a new microphone session.
+Phone-setting changes from the Windows, macOS, and Linux desktop apps require
+the phone-local **Allow computer to change phone settings** opt-in, which is off
+by default. Commands are bounded, tied to the current session and settings
+revision, and expire without confirmation. No desktop host can grant phone
+permissions or start a new microphone session.
 The phone validates each allowed setting; offline changes are not queued or
 replayed into later sessions. See [phone control](PHONE_CONTROL_V1.md).
 

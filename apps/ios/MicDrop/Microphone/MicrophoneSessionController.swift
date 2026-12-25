@@ -922,7 +922,7 @@ final class MicrophoneSessionController {
 
     /// `expirePauseIfNeeded()` (`:379-383`): the 5-minute window lapsed → `stop(.focus, duplexPauseExpired)`.
     @discardableResult
-    private func expirePauseIfNeeded() -> Bool {
+    func expirePauseIfNeeded() -> Bool {
         guard pauseWindow.expired(nowMs: dependencies.clock.nowMs()) else { return false }
         stop(.focus, message: MicrophoneStatusText.Messages.duplexPauseExpired)
         return true
