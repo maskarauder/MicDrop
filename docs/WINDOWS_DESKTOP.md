@@ -168,8 +168,10 @@ make changes." A connected phone whose
 MicDrop predates phone settings exchange v1 (no `X-MicDrop-Phone-Control`
 header on its offer) shows "Update MicDrop on the phone and reconnect to edit
 settings from this computer."; such a phone keeps streaming. A connected,
-supporting phone that has not sent a current snapshot yet, or whose last
-snapshot is older than ten seconds, shows "Waiting for the phone to share its
+supporting phone that has not sent a current snapshot yet, whose last
+snapshot reached 15 seconds of age (even while heartbeats continue without
+`phone_control`), or whose last edit timed out hides the fields, disables
+editing and **Reload**, and shows "Waiting for the phone to share its
 settings…".
 
 Live controls adjust Android's media/voice volume, desktop-audio output, and mute
@@ -193,7 +195,8 @@ jitter hold setting (31 of Android's 34); the editor lists only the settings the
 phone advertises.
 
 The phone validates every change. If a local edit or reconnect makes the Windows
-editor stale, choose **Reload** before trying again. Pending changes are bound to
+editor stale, choose **Reload** before trying again; after an edit timeout, wait
+for a fresh snapshot and choose **Reload** even if the revision is unchanged. Pending changes are bound to
 that device and session, expire without confirmation, and are never queued for
 an offline phone or replayed on a later connection. Settings snapshots are not
 written to the connection logs. See [the protocol notes](PHONE_CONTROL_V1.md).

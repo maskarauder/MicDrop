@@ -1,7 +1,7 @@
 # Phone settings exchange, version 1
 
 The paired phone remains the authority for its preferences, phone permissions,
-and microphone consent. Windows may display reported settings. Changes require
+and microphone consent. Desktop hosts (Windows, macOS, and Linux) may display reported settings. Changes require
 the phone's **Allow computer to change phone settings** option, off by default.
 Pairing, credentials, permission grants, and beginning microphone capture remain
 phone-local operations. Volume control affects Android's current media/voice
@@ -9,12 +9,12 @@ stream; mute changes apply only within an already authorized microphone session.
 
 ## Negotiation and transport
 
-The phone's offer sends `X-MicDrop-Phone-Control: 1`. Supporting Windows hosts
+The phone's offer sends `X-MicDrop-Phone-Control: 1`. Supporting desktop hosts
 reply with `phone_control_version: 1`. Only then does the phone include
 `phone_control` in authenticated POST `/status` requests. The host records
 whether the header was negotiated and the desktop device row carries that flag
 in-process (`session.PhoneStatus.ControlNegotiated` to
-`desktop.DeviceConnection.SettingsSupported`; no wire change), so the Windows
+`desktop.DeviceConnection.SettingsSupported`; no wire change), so the desktop
 editor can tell a connected phone that needs a MicDrop update from one that
 has not yet sent its first snapshot. Older phones see no difference. The
 exchange uses the existing mutual TLS connection, including its opaque
@@ -70,14 +70,14 @@ headset mic)` for the held headset-microphone choice, while saved entries keep
 `(saved)` or `(saved; unavailable)`; the iPhone's `(in use)` label is narrower
 and it has no `(after headset mic)` label (see below). Because the revision
 covers the effect, an input switch to or from a headset microphone marks the
-Windows editor stale, and it asks for Reload before the next change.
+desktop editor stale, and it asks for Reload before the next change.
 `live.output_enabled` edits and `live.microphone_muted = false` (Unmute) edits
-are session-only on both phones; local and Windows Mute
+are session-only on both phones; local and desktop Mute
 (`live.microphone_muted = true`) is saved for the next Connect. Both phones
 offer `live.microphone_muted` for Unmute only after the phone itself has
 enabled microphone capture in that session and while microphone permission
 remains granted (on Android `RECORD_AUDIO`, plus the Bluetooth permission for
-a Bluetooth input); a Mute tapped while connecting withholds Windows Unmute
+a Bluetooth input); a Mute tapped while connecting withholds desktop Unmute
 until one unmute on the phone, and the condition survives input switches and
 duplex resumes and is cleared by Stop and by a new explicit Connect. The live
 acknowledgment reads "Live settings requested." and the saved one "Saved.
@@ -87,7 +87,7 @@ Unchanged descriptors refresh every five seconds instead of adding their full
 size to every media heartbeat. Preference/availability changes and command
 acknowledgments are sent on the next existing status poll.
 
-Windows queues at most one update for the currently authenticated device/session.
+The desktop host queues at most one update for the currently authenticated device/session.
 The next status response includes `phone_control_command`:
 
 ```json
@@ -98,7 +98,7 @@ The next status response includes `phone_control_command`:
 }
 ```
 
-Windows refuses an edit before sending it when the snapshot reports the opt-in
+The desktop app refuses an edit before sending it when the snapshot reports the opt-in
 off ("enable ‘Allow computer to change phone settings’ on the phone first") or
 when the editor's base revision is stale. The phone then validates its local
 opt-in, current revision, all keys, types, ranges,
@@ -110,12 +110,12 @@ use the existing preferences stores. Changes reflect in the phone UI.
 The next snapshot includes `ack: {id, status, message}`, where status is
 `applied` or `rejected`, plus the resulting current settings/revision. Repeated
 delivery of an ID returns the same acknowledgment without applying again. A
-concurrent phone edit rejects a stale Windows revision instead of overwriting it.
+concurrent phone edit rejects a stale desktop revision instead of overwriting it.
 The receiver retains at most 1024 processed IDs; after that it rejects new edits
 until Stop/Connect rather than evicting replay protection. An `applied` live-control
 acknowledgment confirms acceptance of the requested state; asynchronous audio
 transitions remain visible in the subsequent stream status.
-Windows expires an unacknowledged update after 15 seconds; it never replays it
+The desktop host expires an unacknowledged update after 15 seconds; it never replays it
 into a new session or another phone. A heartbeat without `phone_control` keeps
 the connection alive but does not refresh the settings. The desktop disables
 editing and Reload when the last settings snapshot reaches 15 seconds of age
@@ -125,7 +125,7 @@ phone's current value before trying again, even if the revision is unchanged.
 
 ## Availability and status display
 
-Pausing closes the media/control session. Windows keeps a clearly identified
+Pausing closes the media/control session. Desktop apps keep a clearly identified
 last-known Paused row, disables remote settings, and marks old statistics stale.
 Disconnected/offline changes are not queued. The list can hold multiple paired
 devices; paired v3 hosts permit up to four concurrent active audio sessions
@@ -153,7 +153,7 @@ snapshot, command validation order, acknowledgments, revision checks and bounds
 (D049). Its opt-in is **Advanced → Allow computer to change phone settings**, as
 on Android, off by default. It exposes 31 of Android's 34 keys: iOS has no
 public API to set the system volume, so the iPhone omits `live.volume`, and it
-omits Android-only `audio.le_stereo` and `audio.adaptive_jitter_hold`. Windows
+omits Android-only `audio.le_stereo` and `audio.adaptive_jitter_hold`. Desktop apps
 can unmute the iPhone microphone
 only after the iPhone itself has enabled microphone capture in that session,
 while microphone permission remains granted, and while MicDrop is in the
@@ -163,6 +163,6 @@ local Save inside the iPhone app updates a running microphone-only session's
 background muted-capture policy at the next background/foreground transition
 (duplex never keeps muted capture on iPhone). `audio.input`
 lists current-category inputs plus the saved entry without switching category.
-Wired headphones and wired headset microphones are not offered as Windows
+Wired headphones and wired headset microphones are not offered as desktop
 choices because iOS provides only a port-wide identifier; an active wired or
 temporary-speaker session output is shown as `(in use)` and rejected if selected.
