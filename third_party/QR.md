@@ -2,7 +2,13 @@
 
 QR setup transports the existing private pairing invitation. Generation and
 scanning happen locally; no cloud API, model download or Google Play services is
-used. Only Android's explicit scan action requests camera permission.
+used. On both iPhone and Android, tapping **Scan pairing QR** requests camera
+access if needed. Pasting the invitation requires no camera access.
+
+The [iPhone scanner](../apps/ios/MicDrop/UI/QR/QRScannerController.swift)
+uses AVFoundation for capture and Core Image to alternate between normal and
+inverted frames. The [Vision decoder](../apps/ios/MicDrop/UI/QR/QRFrameDecoder.swift)
+looks for QR codes only. All three frameworks ship with iOS.
 
 | Component | Pinned source / package | License and packaging |
 | --- | --- | --- |
@@ -30,5 +36,5 @@ camera/terminal checks remain required; unusual fonts or low contrast can impair
 scan reliability.
 
 Android licenses/notices are in `qr-assets/qr-notices.txt`; Gradle packages that
-asset with the existing WebRTC notices. No camera frames, QR image files or
-additional local HTTP endpoints are created by MicDrop.
+asset with the existing WebRTC notices. MicDrop does not save camera frames or
+QR image files. Pairing by QR adds no local HTTP endpoint.

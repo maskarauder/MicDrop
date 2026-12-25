@@ -105,6 +105,10 @@ func (s *Server) recoverOffer(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Recovery ICE unavailable", 500)
 			return
 		}
+	} else if err := s.enforceRelaySDP(offer); err != nil {
+		s.stop("ice_exchange_failed")
+		http.Error(w, "Recovery ICE unavailable", 500)
+		return
 	}
 	s.recovery = iceRecovery{generation: request.Generation, offer: offer, pending: true, lastStarted: s.now()}
 	respond(w, map[string]any{"version": 3, "generation": request.Generation, "sdp": offer})

@@ -1,7 +1,7 @@
 # Remote signaling dependency
 
-`github.com/coder/websocket` is pinned to **v1.8.15**, upstream commit
-`9c8faadccd1b679e811a79ce506f8a10237251ad`. `go.sum` records the module/archive
+`github.com/coder/websocket` is pinned to **v1.8.16**, upstream commit
+`701ae34a08c02036058cab592f104d5891c7e696`. `go.sum` records the module/archive
 checksums. It has no additional module dependencies and is maintained by Coder.
 The upstream ISC notice is copied unchanged to `WEBSOCKET-NOTICE.txt` and included
 with the service artifact. The service's existing `golang.org/x/net/netutil`

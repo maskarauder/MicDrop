@@ -507,6 +507,72 @@ func TestUnauthenticatedFloodCannotStarveAuthenticatedRoutes(t *testing.T) {
 	}
 }
 
+func TestMatchedEndpointRejectsBinaryBeforeReadyTextSent(t *testing.T) {
+	c := testConfig()
+	var arrived sync.WaitGroup
+	arrived.Add(2)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer unblock()
+	gated := make(chan bool, 1)
+	s, h := testService(t, c, func(s *Server) {
+		s.waitTimeout = 10 * time.Second
+		s.beforeReadyWrite = func() {
+			arrived.Done()
+			<-release
+		}
+		s.afterReadyGate = func(accepted bool) {
+			select {
+			case gated <- accepted:
+			default:
+			}
+		}
+	})
+
+	host := rawDial(t, h, c.Routes[0].HostToken)
+	client := rawDial(t, h, c.Routes[0].ClientToken)
+	arrived.Wait()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	early := []byte("pre-ready-prefix")
+	if err := host.Write(ctx, websocket.MessageBinary, early); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case accepted := <-gated:
+		if accepted {
+			t.Fatal("matched socket accepted a binary frame before micdrop-tls-v1 ready")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("server did not apply the Ready gate to the binary frame")
+	}
+	unblock()
+
+	// The contract closes a socket that sends binary before Ready, and a
+	// protocol violation closes both matched sockets. The peer may still
+	// observe Ready if that text was already in flight, but it must not
+	// receive the pre-ready prefix as inner TLS bytes.
+	closed(t, host)
+	for {
+		typ, got, err := client.Read(ctx)
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				t.Fatal("peer socket did not close after pre-ready binary")
+			}
+			break
+		}
+		if typ == websocket.MessageBinary {
+			t.Fatalf("peer received pre-ready binary as inner TLS: %q", got)
+		}
+		if typ != websocket.MessageText || string(got) != Ready {
+			t.Fatalf("unexpected peer frame: typ=%v data=%q", typ, got)
+		}
+	}
+	awaitEmpty(t, s)
+}
+
 func TestPreReadyBinaryFrameDetachesImmediatelyWithoutPoisoningQueue(t *testing.T) {
 	c := testConfig()
 	s, h := testService(t, c, func(s *Server) { s.waitTimeout = 10 * time.Second })

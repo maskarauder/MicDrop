@@ -157,7 +157,8 @@ func (p *relayTricklePeer) ForceRelay() bool { return p.forceRelay }
 func TestForceRelayEnforcedOnTrickleFallbackAndAnswerCandidates(t *testing.T) {
 	relayCand := "candidate:p 1 udp 123 192.0.2.2 5001 typ relay"
 	hostCand := "candidate:p 1 udp 123 192.0.2.2 5001 typ host"
-	p := &relayTricklePeer{forceRelay: true}
+	p := &relayOfferPeer{restartSDP: trickleDescription + "a=candidate:h 1 udp 123 192.0.2.1 5000 typ relay\r\n"}
+	p.forceRelay = true
 	p.enabled = true
 	p.local = trickleDescription + "a=candidate:h 1 udp 123 192.0.2.1 5000 typ relay\r\n"
 	p.status.State = "connected"
@@ -207,7 +208,8 @@ func TestForceRelayEnforcedOnNonTrickleAnswerAndContinuousRestart(t *testing.T) 
 	hostCand := "candidate:p 1 udp 123 192.0.2.2 5001 typ host"
 	relayCand := "candidate:p 1 udp 123 192.0.2.2 5001 typ relay"
 	// Non-trickle offer/answer under ForceRelay.
-	p := &relayTricklePeer{forceRelay: true}
+	p := &relayOfferPeer{offerSDP: trickleDescription + "a=candidate:h 1 udp 123 192.0.2.1 5000 typ relay\r\n"}
+	p.forceRelay = true
 	p.status.State = "connected"
 	s := New(p, strings.Repeat("a", 43), time.Now())
 	s.version = 3
@@ -244,5 +246,66 @@ func TestForceRelayEnforcedOnNonTrickleAnswerAndContinuousRestart(t *testing.T) 
 	cp.forceRelay = true
 	if w := call(cs, "/recover-offer", cOffer.Session, firstRestart); w.Code != 200 || !cs.continuous.RelayOnly {
 		t.Fatalf("continuous restart did not refresh ForceRelay: code=%d relayOnly=%v", w.Code, cs.continuous.RelayOnly)
+	}
+}
+
+type relayOfferPeer struct {
+	relayTricklePeer
+	offerSDP, restartSDP string
+}
+
+func (p *relayOfferPeer) Offer() (string, error) {
+	p.offers++
+	return p.offerSDP, nil
+}
+func (p *relayOfferPeer) RestartOffer() (string, error) {
+	if p.restartSDP == "" {
+		return p.restartPeer.RestartOffer()
+	}
+	p.restarts++
+	return p.restartSDP, nil
+}
+
+func TestForceRelayRejectsDirectCandidatesInCompleteOfferSDP(t *testing.T) {
+	hostSDP := trickleDescription + "a=candidate:h 1 udp 123 192.0.2.1 5000 typ host\r\n"
+	srflxSDP := trickleDescription + "a=candidate:h 1 udp 123 192.0.2.1 5000 typ srflx\r\n"
+	relaySDP := trickleDescription + "a=candidate:h 1 udp 123 192.0.2.1 5000 typ relay\r\n"
+
+	for _, sdp := range []string{hostSDP, srflxSDP} {
+		p := &relayOfferPeer{offerSDP: sdp}
+		p.forceRelay = true
+		s := New(p, strings.Repeat("a", 43), time.Now())
+		s.version = 3
+		w := call(s, "/offer", s.invitation, `{"version":3}`)
+		if w.Code == 200 || strings.Contains(w.Body.String(), "192.0.2.1") {
+			t.Fatalf("non-trickle ForceRelay offer leaked a direct candidate: code=%d body=%s", w.Code, w.Body.String())
+		}
+	}
+
+	p := &relayOfferPeer{offerSDP: relaySDP, restartSDP: hostSDP}
+	p.forceRelay = true
+	p.status.State = "connected"
+	s := New(p, strings.Repeat("a", 43), time.Now())
+	s.version = 3
+	w := call(s, "/offer", s.invitation, `{"version":3}`)
+	var offer struct{ Session string }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &offer) != nil || !strings.Contains(w.Body.String(), "typ relay") {
+		t.Fatalf("relay-only non-trickle offer failed: code=%d body=%s", w.Code, w.Body.String())
+	}
+	answer, _ := json.Marshal(map[string]any{"version": 3, "sdp": phoneDescription + "a=candidate:p 1 udp 123 192.0.2.2 5001 typ relay\r\n"})
+	if call(s, "/answer", offer.Session, string(answer)).Code != 200 {
+		t.Fatal("relay answer")
+	}
+	recover := call(s, "/recover-offer", offer.Session, firstRestart)
+	if recover.Code == 200 || strings.Contains(recover.Body.String(), "192.0.2.1") {
+		t.Fatalf("non-continuous ForceRelay recover-offer leaked a direct candidate: code=%d body=%s", recover.Code, recover.Body.String())
+	}
+
+	open := &relayOfferPeer{offerSDP: hostSDP}
+	open.status.State = "connected"
+	allowed := New(open, strings.Repeat("a", 43), time.Now())
+	allowed.version = 3
+	if w := call(allowed, "/offer", allowed.invitation, `{"version":3}`); w.Code != 200 || !strings.Contains(w.Body.String(), "typ host") {
+		t.Fatalf("direct candidate offer without ForceRelay failed: code=%d", w.Code)
 	}
 }
