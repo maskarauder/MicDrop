@@ -1,4 +1,5 @@
 import Foundation
+import MediaPlayer
 import MicDropCore
 import XCTest
 
@@ -17,7 +18,9 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         kind: .bluetooth, portType: RouteOutput.PortType.bluetoothA2DP, uid: "test-bluetooth-output")
 
     private final class Clock: MonotonicClock, @unchecked Sendable {
-        func nowMs() -> Int64 { 1_000 }
+        let time = Locked<Int64>(1_000)
+        func nowMs() -> Int64 { time.value }
+        func advance(_ milliseconds: Int64) { time.withLock { $0 += milliseconds } }
     }
 
     /// Record permission as iOS reports it now; a test may revoke it mid-session (Settings).
@@ -81,7 +84,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
     @MainActor
     private func makeController(
         _ made: Made, keep: Bool = true, keepAlive: AdvancedAudioPreferencesStore? = nil,
-        permission: Permission = Permission()
+        permission: Permission = Permission(), clock: Clock = Clock()
     ) throws -> MicrophoneSessionController {
         let advanced = try AdvancedAudioPreferences(keepMicrophoneActiveWhileMuted: keep)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -97,7 +100,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
             }, end: { _ in made.leases -= 1 })
         return MicrophoneSessionController(
             dependencies: MicrophoneSessionController.Dependencies(
-                clock: Clock(), permission: permission,
+                clock: clock, permission: permission,
                 inputAvailable: { _ in true },
                 outputAvailable: { _, _ in true },
                 refreshOutput: { selection, _ in selection },
@@ -976,5 +979,93 @@ final class MicrophoneSessionControllerTests: XCTestCase {
             controller.view.session.outputEnabled, "rejected multi-field command must not mutate outputEnabled")
         XCTAssertTrue(duplex.outputEnabled.isEmpty)
         controller.stop()
+    }
+
+    @MainActor
+    private func makeCoordinator(
+        microphone: MicrophoneSessionController, clock: Clock, store: AudioPreferencesStore
+    ) throws -> SessionCoordinator {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "MicDropCoordinatorTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let controlLog = ControlEventLog(clock: clock)
+        let lease = BackgroundExecutionLease.Backend(begin: { _, _ in 1 }, end: { _ in })
+        let playback = PlaybackSessionController(
+            dependencies: PlaybackSessionController.Dependencies(
+                arbiter: AudioSessionArbiter(owner: AudioSessionOwner()),
+                preferences: store,
+                pausedPlayback: PausedPlaybackStore(directory: directory),
+                controlLog: controlLog, clock: clock,
+                makeReceiver: { _, _ in fatalError("unexpected playback receiver") },
+                outputAvailable: { _ in true },
+                outputRefresh: { $0 },
+                loadSavedLink: { nil }, rememberLink: { _ in },
+                makeLease: { name, onExpire in BackgroundExecutionLease(name: name, backend: lease, onExpire: onExpire)
+                },
+                prepareAudio: { plan, completion in
+                    completion(.success(AudioSessionArbiter.Activation(id: .max, plan: plan)))
+                },
+                advancedAudio: { AdvancedAudioPreferences() }))
+        return SessionCoordinator(
+            playback: playback, microphone: microphone,
+            monitor: AudioSessionEventMonitor(center: NotificationCenter()),
+            nowPlaying: NowPlayingPublisher(), commands: RemoteCommandRouter(),
+            controlLog: controlLog)
+    }
+
+    /// Returning to foreground after the 5-minute duplex interruption deadline elapsed while suspended must expire
+    /// the microphone pause and clear the Now Playing card.
+    @MainActor
+    func testSessionCoordinatorSceneChangedExpiresDuplexPauseAfterDeadline() throws {
+        let made = Made()
+        let clock = Clock()
+        let controller = try makeController(made, clock: clock)
+        let store = try XCTUnwrap(made.store)
+        let coordinator = try makeCoordinator(microphone: controller, clock: clock, store: store)
+        let duplex = try connectPlaying(controller, made, mode: .duplex)
+        coordinator.refreshPresentation()
+
+        controller.handleInterruption(began: true, shouldResume: false)
+        duplex.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+        coordinator.refreshPresentation()
+        XCTAssertEqual(controller.view.session.phase, .interrupted)
+        XCTAssertTrue(coordinator.microphoneOwnsSession)
+        XCTAssertNotNil(coordinator.nowPlaying.current)
+
+        clock.advance(300_000)
+        coordinator.sceneChanged(visible: true, active: true)
+        XCTAssertEqual(controller.view.session.phase, .ended)
+        XCTAssertEqual(controller.view.session.message, MicrophoneStatusText.Messages.duplexPauseExpired)
+        XCTAssertFalse(coordinator.microphoneOwnsSession)
+        XCTAssertNil(coordinator.nowPlaying.current)
+    }
+
+    /// Lock-screen or headset Play after the 5-minute duplex interruption deadline elapsed while suspended must
+    /// expire the session rather than returning `.success` to MediaPlayer.
+    @MainActor
+    func testSessionCoordinatorPlayCommandRejectsExpiredDuplexPause() throws {
+        let made = Made()
+        let clock = Clock()
+        let controller = try makeController(made, clock: clock)
+        let store = try XCTUnwrap(made.store)
+        let coordinator = try makeCoordinator(microphone: controller, clock: clock, store: store)
+        let observation = controller.observe { _ in coordinator.refreshPresentation() }
+        defer { _ = observation }
+        let duplex = try connectPlaying(controller, made, mode: .duplex)
+
+        controller.handleInterruption(began: true, shouldResume: false)
+        duplex.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+        XCTAssertEqual(controller.view.session.phase, .interrupted)
+        XCTAssertTrue(controller.view.canResume)
+        XCTAssertNotNil(coordinator.nowPlaying.current)
+
+        clock.advance(300_000)
+        let status = coordinator.playCommand()
+        XCTAssertEqual(status, .noActionableNowPlayingItem)
+        XCTAssertEqual(controller.view.session.phase, .ended)
+        XCTAssertEqual(controller.view.session.message, MicrophoneStatusText.Messages.duplexPauseExpired)
+        XCTAssertEqual(made.configurations.count, 1, "expired duplex pause must not start a resume connection")
+        XCTAssertNil(coordinator.nowPlaying.current)
     }
 }
