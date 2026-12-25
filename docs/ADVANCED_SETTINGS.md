@@ -151,7 +151,7 @@ This checkbox is **off by default**, preserving Android's existing stop-capture
 behavior. Enable it before the next microphone-only or duplex connection to keep
 an already verified capture running when muted. The value is captured at that
 explicit Connect: an input-switch replacement and a duplex focus or manual
-resume reuse the captured value, so a change made here, or by Windows through
+resume reuse the captured value, so a change made here, or by the desktop app through
 **Device settings…**, applies at the next explicit Connect and never to the
 running session. The copied report's **Muted capture option** shows the
 session's captured value. It can reduce unmute startup

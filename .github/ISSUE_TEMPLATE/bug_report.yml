@@ -12,7 +12,7 @@ body:
     attributes:
       label: MicDrop version
       description: On the desktop and on the phone, if they differ.
-      placeholder: "0.1.6"
+      placeholder: "0.1.7"
     validations:
       required: true
   - type: input

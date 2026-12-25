@@ -26,7 +26,7 @@
   - **Accessibility:** Respects macOS Increase Contrast automatically and exposes **Audio**, **Connection**, **Phones**, and **Options** as tab radio buttons (`NSAccessibilityRadioButtonRole` / `NSAccessibilityTabButtonSubrole`) whose selected state tracks the open page for VoiceOver.
 - **App Bundle Icon & Menu Bar (`NSStatusItem`):**
   - Bundles `AppIcon.icns` (`apps/windows-host/resources/AppIcon.icns`, verified by `tools/generate_apple_icons.py check`) as `Contents/Resources/AppIcon.icns` for Finder and Dock, while the menu bar `NSStatusItem` uses standard macOS SF Symbols (`mic`, `mic.fill`, `waveform`) in template mode with `Open MicDrop`, `Start host` / `Stop host`, and `Quit MicDrop`.
-  - Closing the window hides it to the menu bar while `NSStatusItem` is active; clicking `MicDrop` in Finder/Dock or launching a second instance brings the existing window forward (`desktop.lock` + `SIGUSR1` / `applicationShouldHandleReopen:`).
+  - Closing the window hides it to the menu bar while `NSStatusItem` is active; clicking `MicDrop` in Finder/Dock or launching a second instance brings the existing window forward (`desktop.lock` + `SIGUSR1` / `applicationShouldHandleReopen:`). Quitting via **Quit MicDrop**, `Cmd+Q`, Dock Quit, system logout/restart (`applicationShouldTerminate:`), or `SIGINT`/`SIGTERM`/`SIGHUP` dismisses any open modal dialog cleanly (`stopModalWithCode:`), stops the host gracefully, and releases `desktop.lock` before exiting.
 
 ## Files and State Locations
 

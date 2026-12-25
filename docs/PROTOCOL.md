@@ -433,7 +433,9 @@ an explicitly selected Bluetooth output before ending the session if recovery
 expires. Transient focus loss preserves
 an explicit resume intent, focus listener and foreground service for up to five
 minutes. On Android and iPhone, both focus return and cleanup of the previous
-playback stream must occur before this deadline. Sleep counts toward the five
+playback or duplex stream must occur before this deadline (on iPhone,
+`SessionCoordinator` checks both playback and duplex pause deadlines across
+scene, audio-session, and remote-command entry points). Sleep counts toward the five
 minutes. After expiry, playback stays paused until an explicit Play or Reconnect.
 Play requested during cleanup still waits for that cleanup. Manual Pause, Stop,
 permanent loss, output loss and timeout cancel automatic resume. Permanent focus

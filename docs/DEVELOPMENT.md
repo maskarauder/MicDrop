@@ -481,23 +481,23 @@ next session. A remote link can use direct LAN only after pinned TLS verificatio
 of the saved Windows host. Custom setup/recovery windows require an exact host
 capability reply; older hosts retain their watchdog limits. The stream report
 shows requested and effective timing. **Advanced > Allow computer to change phone
-settings** (off by default, saved at once) lets the Windows desktop app change
+settings** (off by default, saved at once) lets the desktop app change
 the iPhone's Audio and Advanced preferences for the next connection, switch
 **Audio output** live during playback and non-Bluetooth duplex sessions (and save
 it for the next connection in microphone-only and Bluetooth headset-mic duplex
 sessions), and change **Play desktop audio** and microphone mute within an
 authorized session ([phone settings exchange v1](PHONE_CONTROL_V1.md)). Both
-phones allow Windows to unmute only after the phone itself has enabled microphone
+phones allow desktop hosts to unmute only after the phone itself has enabled microphone
 capture in that session and while microphone permission remains granted, and keep
-Windows `live.output_enabled` and Unmute changes session-only (only a Mute is
-also saved for the next Connect). The iPhone offers Windows no volume, LE
+desktop `live.output_enabled` and Unmute changes session-only (only a Mute is
+also saved for the next Connect). The iPhone offers desktop hosts no volume, LE
 stereo, or adaptive jitter hold setting and no wired device; pairing,
 permissions and microphone consent stay on the phone.
 
 Matching Android, the iPhone app has Connection setup, Audio output, Microphone,
 **Advanced** and **Diagnostics** sections and uses the Windows desktop's dark
 slate and gold palette regardless of the system appearance. **Advanced** holds
-the Windows opt-in above, **Connection settings** and **Faster recovery after
+the desktop-control opt-in above, **Connection settings** and **Faster recovery after
 audio interruptions**. **Diagnostics** holds the build, both report copies,
 **Start local output test** (its **Play click** button appears only while the
 test runs), the diagnostics text, **Open-source notices**, and **Privacy

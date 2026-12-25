@@ -80,8 +80,8 @@ reset happens before connections are accepted and before `--pair` opens its new
 window. Omit `--revoke-all` on subsequent starts to preserve newly approved phones.
 This switch requires `--paired`; it preserves the Windows host key and removes
 only phone grants and enrollment receipts. Old invitations and pending requests
-cannot restore approval after the reset. Android does not need an update or a
-new Windows host pin; use the fresh pairing invitation to obtain approval again.
+cannot restore approval after the reset. The phone app does not need an update or a
+new host pin; use the fresh pairing invitation to obtain approval again.
 
 The `devices` console command lists each approved phone's fingerprint and label.
 Approval stays the same across playback, microphone and two-way sessions.
@@ -90,10 +90,10 @@ For microphone return, configure a [virtual cable](VIRTUAL_AUDIO_CABLE.md) with
 connecting. Leave **Play desktop audio** on for two-way audio. The separate
 `windows-host.exe devices` command lists Windows audio endpoints.
 
-Android **Change computer address** updates only the private IPv4/port.
-The saved Windows key stays pinned; this does not authorize a different computer.
-Android **Forget saved connection** clears its saved host, phone signing identity
-and paused-resume ticket. Windows may still list the old public key; remove it
+**Change computer address** (Android and iPhone) updates only the private IPv4/port.
+The saved host key stays pinned; this does not authorize a different computer.
+**Forget saved connection** (Android and iPhone) clears its saved host, phone signing identity
+and paused-resume ticket. Desktop hosts may still list the old public key; remove it
 with `devices` and `revoke`. Forget cannot claim remote revocation. One saved host
 is supported on each phone client; desktop hosts accept up to 16 approved
 phones and up to 4 concurrent active streams at a time (one per phone).
