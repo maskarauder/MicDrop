@@ -154,6 +154,60 @@ func TestStaleDesktopCommandCannotReachSamePhoneSuccessor(t *testing.T) {
 	waitSession(t, current)
 }
 
+func TestPhoneHeartbeatCannotRefreshSettingsAfterInterruption(t *testing.T) {
+	h, now, _ := phoneControlHost(t, nil)
+	token, _ := phoneControlClaim(t, h, "phone", true)
+	snapshot := settingsSnapshot()
+	post := func() {
+		t.Helper()
+		if w := microphoneCall(h, "phone", "/status", token, settingsBody(snapshot)); w.Code != 200 {
+			t.Fatal("settings status", w.Code)
+		}
+	}
+	post()
+	session := h.PhoneStatus().Session
+	first, err := h.QueuePhoneSettings("phone", session, settingsEdit(snapshot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Lose confirmation, then resume ordinary status polls without a new
+	// phone_control snapshot. The connection itself is healthy again.
+	*now = now.Add(phonecontrol.CommandTimeout)
+	r := httptest.NewRequest("GET", "https://paired.test/status", nil)
+	r.Header.Set("X-Test-Verified-Identity", "phone")
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 200 || strings.Contains(w.Body.String(), "phone_control_command") {
+		t.Fatal("expired command replayed on heartbeat", w.Code)
+	}
+	view := h.PhoneStatus()
+	if view == nil || !view.UpdatedAt.Equal(*now) || !view.ControlNegotiated || view.Session != session {
+		t.Fatal("heartbeat did not refresh the original session")
+	}
+	if view.Control != nil || view.Pending || view.SettingsCommandID != first || view.Message == "" {
+		t.Fatal("heartbeat exposed stale settings or lost the timed-out edit")
+	}
+	if _, err := h.QueuePhoneSettings("phone", session, settingsEdit(snapshot)); err == nil {
+		t.Fatal("queued an edit before receiving current settings")
+	}
+	post()
+	second, err := h.QueuePhoneSettings("phone", session, settingsEdit(snapshot))
+	if err != nil || second == first {
+		t.Fatal("fresh settings did not allow a distinct retry", err)
+	}
+	snapshot.Ack = &phonecontrol.Ack{ID: first, Status: "rejected", Message: "Earlier reply."}
+	post()
+	if view := h.PhoneStatus(); view.Control == nil || !view.Pending || view.SettingsCommandID != second {
+		t.Fatal("delayed reply settled the newer edit")
+	}
+	snapshot.Ack = &phonecontrol.Ack{ID: second, Status: "applied", Message: "Saved."}
+	post()
+	if view := h.PhoneStatus(); view.Pending || view.SettingsCommandID != second || view.Message != snapshot.Ack.Message {
+		t.Fatal("current reply did not settle the retry")
+	}
+}
+
 func TestPhoneSettingsRetryAckAndSuccessorIsolation(t *testing.T) {
 	h, now, authority := phoneControlHost(t, nil)
 	token, current := phoneControlClaim(t, h, "phone", true)
