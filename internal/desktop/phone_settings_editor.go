@@ -12,9 +12,14 @@ type phoneSettingsEditor struct {
 	awaiting, stale                 bool
 }
 
+// A fresh snapshot can still carry an older acknowledgment. Only the
+// current command's reply should remain visible after an explicit Reload.
+func (device DeviceConnection) settingsAcknowledged() bool {
+	return device.SettingsCommandID != "" && device.Settings != nil && device.Settings.Ack != nil &&
+		device.Settings.Ack.ID == device.SettingsCommandID
+}
+
 // finishEdit returns true when the editor can load the phone's response.
-// A snapshot may still carry an older acknowledgment while a new edit is
-// pending, after a timeout, or after the phone disables editing.
 func (e *phoneSettingsEditor) finishEdit(device DeviceConnection) bool {
 	if !e.awaiting {
 		return false
@@ -28,8 +33,7 @@ func (e *phoneSettingsEditor) finishEdit(device DeviceConnection) bool {
 		return false
 	}
 	e.awaiting = false
-	if device.SettingsCommandID != "" && device.Settings != nil && device.Settings.Ack != nil &&
-		device.Settings.Ack.ID == device.SettingsCommandID {
+	if device.settingsAcknowledged() {
 		return true
 	}
 	e.stale = true

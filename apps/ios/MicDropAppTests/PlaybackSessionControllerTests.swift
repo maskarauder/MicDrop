@@ -452,6 +452,42 @@ final class PlaybackSessionControllerTests: XCTestCase {
         XCTAssertThrowsError(try binding.applyOutput(OutputSelection()), "ended")
     }
 
+    /// A request to switch and enable playback must leave the previous output silent if the controller refuses
+    /// the switch during CONNECTING. Retrying the old command after PLAYING must preserve the rejection.
+    @MainActor
+    func testCombinedOutputEditWaitsForAnAcceptedSwitch() throws {
+        let made = Made()
+        let controller = try connectedController(made, outputEnabled: false)
+        defer { controller.stop() }
+        let receiver = try XCTUnwrap(made.receivers.last)
+        let fixture = try PhoneControlFixture(self)
+        fixture.route.value = [PhoneControlFixture.bluetooth]
+        let adapter = fixture.adapter(binding: try XCTUnwrap(made.configurations.last?.phoneControl))
+        let snapshot = adapter.current()
+        let output = try XCTUnwrap(snapshot.settings.first { $0.key == PhoneControlKeys.output })
+        let bluetooth = try XCTUnwrap(output.choices.last)
+        let changes: [(String, ControlJSON.Value)] = [
+            (PhoneControlKeys.outputEnabled, .bool(true)), (PhoneControlKeys.output, .string(bluetooth.value)),
+        ]
+        let command = PhoneControlFixture.command(1, base: snapshot.revision, changes)
+        adapter.receiveOnMain(command)
+        XCTAssertEqual(adapter.acknowledgment?.status, .rejected)
+        XCTAssertFalse(controller.view.outputEnabled)
+        XCTAssertTrue(receiver.outputEnabled.isEmpty)
+        XCTAssertTrue(receiver.selections.isEmpty)
+
+        receiver.callbacks.onPhase(.playing)
+        adapter.receiveOnMain(command)
+        XCTAssertEqual(adapter.acknowledgment?.status, .rejected)
+        XCTAssertTrue(receiver.outputEnabled.isEmpty)
+        XCTAssertTrue(receiver.selections.isEmpty)
+        adapter.receiveOnMain(PhoneControlFixture.command(2, base: adapter.current().revision, changes))
+        XCTAssertEqual(adapter.acknowledgment?.status, .applied)
+        XCTAssertEqual(receiver.selections, [PhoneControlFixture.bluetoothPin])
+        XCTAssertEqual(receiver.outputEnabled, [true])
+        XCTAssertFalse(try XCTUnwrap(made.store).load().outputEnabled, "the live edit is session-only")
+    }
+
     /// Windows may pin the iPhone speaker under the in-app chooser's rules only: the provider refresh refuses it while
     /// the plan cannot force the speaker, so the command fails and nothing changes; once it can, the speaker switch is
     /// the same gated request as the phone's own.
