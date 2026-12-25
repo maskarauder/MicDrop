@@ -49,6 +49,8 @@ void md_app_show_window(int activate);
 void md_app_hide_window(void);
 void md_app_run(void);
 void md_app_stop_loop(void);
+void md_app_dismiss_modal(void);
+int md_app_pending_system_terminate(void);
 void md_app_cleanup(void);
 void md_app_dispatch_wake(void);
 void md_app_wake_test(void);
@@ -98,6 +100,8 @@ int md_ui_check_bounds(int id, int* out_x, int* out_y, int* out_w, int* out_h, i
 int md_ui_capture_png(const char* out_path);
 void md_ui_trigger(int id, int event_kind);
 int md_ui_request_terminate_for_test(void);
+int md_ui_run_modal_terminate_for_test(int* out_modal_result);
+int md_ui_run_modal_quit_for_test(int* out_modal_result);
 int md_ui_terminate_approved_count_for_test(void);
 int md_ui_tab_accessibility_for_test(int id, int* out_is_tab_role, int* out_selected, int* out_value);
 

@@ -122,6 +122,7 @@ type desktopWindow struct {
 	busy, closing, destroyed   bool
 	modal                      bool
 	requestShow                atomic.Bool
+	requestQuit                atomic.Bool
 	releaseLock                func()
 	jobs                       chan uiResult
 	closed                     chan struct{}
@@ -232,10 +233,15 @@ func runWindow(backend Backend, directory string, background bool, headlessTest 
 	}
 
 	var reopenCh chan os.Signal
+	var termCh chan os.Signal
 	if !headlessTest {
 		reopenCh = make(chan os.Signal, 1)
 		signal.Notify(reopenCh, syscall.SIGUSR1)
 		defer signal.Stop(reopenCh)
+
+		termCh = make(chan os.Signal, 1)
+		signal.Notify(termCh, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		defer signal.Stop(termCh)
 	}
 
 	lockFile, alreadyRunning, err := acquireInstanceLock(directory)
@@ -293,12 +299,15 @@ func runWindow(backend Backend, directory string, background bool, headlessTest 
 	}()
 	u.updates.SetWake(func() { C.md_app_dispatch_wake() })
 
-	if reopenCh != nil {
+	if reopenCh != nil || termCh != nil {
 		go func() {
 			for {
 				select {
 				case <-reopenCh:
 					u.requestShow.Store(true)
+					C.md_app_dispatch_wake()
+				case <-termCh:
+					u.requestQuit.Store(true)
 					C.md_app_dispatch_wake()
 				case <-u.closed:
 					return
@@ -766,6 +775,13 @@ func (u *desktopWindow) inventory(r uiResult) {
 	uiSetText(idRemoteStatus, r.remote)
 }
 
+func (u *desktopWindow) finishModal() {
+	u.modal = false
+	if u.closing {
+		C.md_app_dispatch_wake()
+	}
+}
+
 func (u *desktopWindow) showErr(err error) {
 	if err == nil || u.closing || u.destroyed || u.modal {
 		return
@@ -775,7 +791,7 @@ func (u *desktopWindow) showErr(err error) {
 		return
 	}
 	u.modal = true
-	defer func() { u.modal = false }()
+	defer u.finishModal()
 	ShowError(err)
 }
 
@@ -784,10 +800,10 @@ func (u *desktopWindow) askConfirm(text string) bool {
 		return false
 	}
 	u.modal = true
-	defer func() { u.modal = false }()
+	defer u.finishModal()
 	cs := C.CString(text)
 	defer C.free(unsafe.Pointer(cs))
-	return C.md_ui_confirm(cs) != 0
+	return C.md_ui_confirm(cs) != 0 && !u.closing
 }
 
 func (u *desktopWindow) pickConfig() (string, error) {
@@ -795,12 +811,15 @@ func (u *desktopWindow) pickConfig() (string, error) {
 		return "", nil
 	}
 	u.modal = true
-	defer func() { u.modal = false }()
+	defer u.finishModal()
 	ptr := C.md_ui_choose_json_file()
 	if ptr == nil {
 		return "", nil
 	}
 	defer C.free(unsafe.Pointer(ptr))
+	if u.closing {
+		return "", nil
+	}
 	return C.GoString(ptr), nil
 }
 
@@ -846,7 +865,15 @@ func (u *desktopWindow) tick() {
 	if u.destroyed {
 		return
 	}
-	if u.requestShow.Swap(false) {
+	if u.requestQuit.Swap(false) && !u.closing {
+		u.closing = true
+		u.updates.Close()
+		u.controller.Stop()
+	}
+	if u.closing && u.modal {
+		C.md_app_dismiss_modal()
+	}
+	if u.requestShow.Swap(false) && !u.closing {
 		u.show()
 	}
 	select {
@@ -861,7 +888,7 @@ func (u *desktopWindow) tick() {
 		if r.err != nil {
 			if u.modal && !u.closing {
 				uiSetText(idMessage, r.err.Error())
-			} else {
+			} else if !u.closing {
 				u.showErr(r.err)
 			}
 		} else if r.message != "" {
@@ -873,7 +900,10 @@ func (u *desktopWindow) tick() {
 	state := u.controller.Snapshot()
 	u.renderConnections(state)
 	stopped, ready := state.Phase == "stopped", state.Phase == "ready"
-	if u.closing && stopped && !u.busy && !u.modal {
+	// Under NSTerminateLater, -[NSApplication terminate:] blocks on top of an
+	// active modal until replyToApplicationShouldTerminate: is called, so
+	// u.modal cannot unwind until md_app_stop_loop() approves termination.
+	if u.closing && stopped && !u.busy && (!u.modal || C.md_app_pending_system_terminate() != 0) {
 		u.destroyed = true
 		<-u.controller.Stop()
 		if u.releaseLock != nil {
@@ -1190,7 +1220,7 @@ func (u *desktopWindow) action(id int) {
 			C.md_ui_show_info(cTitle, cMsg)
 			C.free(unsafe.Pointer(cTitle))
 			C.free(unsafe.Pointer(cMsg))
-			u.modal = false
+			u.finishModal()
 		}
 	case idCheckUpdatesNow:
 		if u.updates != nil {
@@ -1262,6 +1292,47 @@ func capturePNGForTest(path string) bool {
 
 func requestTerminateForTest() int {
 	return int(C.md_ui_request_terminate_for_test())
+}
+
+func requestSignalQuitForTest() {
+	if u := activeWindow; u != nil {
+		u.requestQuit.Store(true)
+		C.md_app_dispatch_wake()
+	}
+}
+
+func setModalForTest(active bool) {
+	if u := activeWindow; u != nil {
+		u.modal = active
+	}
+}
+
+func runModalTerminateForTest() (reply int, modalResult int) {
+	u := activeWindow
+	if u != nil {
+		u.modal = true
+	}
+	var res C.int
+	r := int(C.md_ui_run_modal_terminate_for_test(&res))
+	if u != nil {
+		u.modal = false
+		u.tick()
+	}
+	return r, int(res)
+}
+
+func runModalQuitForTest() (returned bool, modalResult int) {
+	u := activeWindow
+	if u != nil {
+		u.modal = true
+	}
+	var res C.int
+	ok := C.md_ui_run_modal_quit_for_test(&res) != 0
+	if u != nil {
+		u.modal = false
+		u.tick()
+	}
+	return ok, int(res)
 }
 
 func terminateApprovedCountForTest() int {
