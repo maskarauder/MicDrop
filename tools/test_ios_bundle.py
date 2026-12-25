@@ -131,6 +131,12 @@ class IPhoneBundleTest(unittest.TestCase):
                     continue
                 if content is None:
                     package.writestr(zipfile.ZipInfo(name), b"")
+                elif "\\" in name:
+                    # Windows ZipInfo normally turns backslashes into slashes on write.
+                    # Keep the exact test path in the archive on every platform.
+                    info = zipfile.ZipInfo(name)
+                    info.filename = name
+                    package.writestr(info, content)
                 else:
                     package.writestr(name, content)
             for name, target in symlinks:
@@ -221,6 +227,14 @@ class IPhoneBundleTest(unittest.TestCase):
         self.rejects("IPA entry is unsafe: Signatures/", entries(**{
             "Signatures/": None, signature_name: b"SDK-origin signature receipt",
         }))
+
+    def test_unsigned_payload_rejects_backslash_separator(self):
+        name = APP + "Resources\\example"
+        ipa = self.write(entries(**{name: b"example"}))
+        with zipfile.ZipFile(ipa) as package:
+            self.assertIn(name, [entry.orig_filename for entry in package.infolist()])
+        with self.assertRaisesRegex(ValueError, "IPA entry is unsafe"):
+            check_ipa(ipa, "com.maskarauder.micdrop", "17.0")
 
     def test_signed_export_rejects_duplicate_and_aliased_metadata_paths(self):
         signature_name = "Signatures/WebRTC.xcframework-ios.signature"
