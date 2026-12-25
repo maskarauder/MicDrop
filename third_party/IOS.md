@@ -13,11 +13,11 @@ WebRTC is recorded in [WEBRTC.md](WEBRTC.md).
 
 | Component | Pinned source / package | License and packaging |
 | --- | --- | --- |
-| SwiftNIO | [swift-nio 2.105.3](https://github.com/apple/swift-nio/tree/2.105.3), revision `7b21dca05cdb80b9806b3000ccc375d3306544e5` | Apache-2.0, with embedded llhttp (MIT), FreeBSD `sha1.c` (BSD-3-Clause) and uSHET `cpp_magic.h` (MIT); linked into the app (NIOCore, NIOPosix, NIOHTTP1, NIOWebSocket) |
-| SwiftNIO SSL | [swift-nio-ssl 2.37.8](https://github.com/apple/swift-nio-ssl/tree/2.37.8), revision `e6f8ff479955f619238063b7897269997e739fa6` | Apache-2.0, with vendored BoringSSL `8eb25be6fa18d475291122887a7bccd3762ff236` (Apache-2.0; own license text); linked |
+| SwiftNIO | [swift-nio 2.106.0](https://github.com/apple/swift-nio/tree/2.106.0), revision `7934ad32eaff7925ae07ec4eb1b06e7cfaabd0c8` | Apache-2.0, with embedded llhttp (MIT), FreeBSD `sha1.c` (BSD-3-Clause) and uSHET `cpp_magic.h` (MIT); linked into the app (NIOCore, NIOPosix, NIOHTTP1, NIOWebSocket) |
+| SwiftNIO SSL | [swift-nio-ssl 2.38.1](https://github.com/apple/swift-nio-ssl/tree/2.38.1), revision `ed3f2e75492a4a9349119cfab0a9d3d8121b18f2` | Apache-2.0, with vendored BoringSSL `f4fa657fc07c4a3741fc0bfd03905d7c84d147af` (Apache-2.0; own license text); linked |
 | SwiftNIO Transport Services | [swift-nio-transport-services 1.28.0](https://github.com/apple/swift-nio-transport-services/tree/1.28.0), revision `67787bb645a5e67d2edcdfbe48a216cc549222d5` | Apache-2.0; linked on Apple platforms only |
-| Swift Certificates | [swift-certificates 1.21.2](https://github.com/apple/swift-certificates/tree/1.21.2), revision `ac5e08be49ab662815859ef1029b757fa857ae2c` | Apache-2.0, with musl-derived time conversion (MIT); linked (X509) |
-| Swift Crypto | [swift-crypto 5.2.0](https://github.com/apple/swift-crypto/tree/5.2.0), revision `b0b1963823fe828065ef49c09c8c9489f43cf7be` | Apache-2.0, with vendored BoringSSL `0226f30467f540a3f62ef48d453f93927da199b6`; linked (`Crypto` re-exports CryptoKit on Apple platforms; `_CryptoExtras` links BoringSSL) |
+| Swift Certificates | [swift-certificates 1.22.0](https://github.com/apple/swift-certificates/tree/1.22.0), revision `64101f4859486cba9480e325a1faeac9343a1300` | Apache-2.0, with musl-derived time conversion (MIT); linked (X509) |
+| Swift Crypto | [swift-crypto 5.2.0](https://github.com/apple/swift-crypto/tree/5.2.0), revision `b0b1963823fe828065ef49c09c8c9489f43cf7be` | Apache-2.0, with vendored BoringSSL `0226f30467f540a3f62ef48d453f93927da199b6`; linked (`Crypto` re-exports CryptoKit on Apple platforms; `CryptoExtras` links BoringSSL) |
 | Swift ASN.1 | [swift-asn1 1.7.6](https://github.com/apple/swift-asn1/tree/1.7.6), revision `811e7af3a1829600a9bc34e03ff70d2e849c28c7` | Apache-2.0; linked |
 | Swift Atomics | [swift-atomics 1.3.1](https://github.com/apple/swift-atomics/tree/1.3.1), revision `0442cb5a3f98ab802acb777929fdb446bda11a34` | Apache-2.0 with the Swift Runtime Library Exception; linked through SwiftNIO |
 | Swift Collections | [swift-collections 1.7.1](https://github.com/apple/swift-collections/tree/1.7.1), revision `98ef3c98609a1e31b7e157b5b619579001a789d6` | Apache-2.0 with the Swift Runtime Library Exception; linked through SwiftNIO |
@@ -26,9 +26,9 @@ WebRTC is recorded in [WEBRTC.md](WEBRTC.md).
 | Swift toolchain, Linux (build tool) | `swift:6.3.3-noble@sha256:cd45c27b3abc42310c33cfaf3008b18156cbdc9187834c9617e8f43a26d2675c` | build-time only |
 | Xcode (build tool) | Xcode 27+ with iOS 27+ SDK on GitHub-hosted `xcode-27` (required by App Store Connect ITMS-90725) | build-time only |
 
-These are pinned compatible releases, not a claim that all are the newest. Each
-was at least two weeks old when pinned (2026-12-16 update via #96). Portable code
-uses `derRepresentation` rather than `derBytes`, matching `swift-crypto` 5.x.
+The December 24, 2026 update pins SwiftNIO, SwiftNIO SSL and Swift Certificates
+to releases published on December 9, 2026. Swift Certificates now uses the
+`CryptoExtras` product of Swift Crypto 5.2.0. The other six pins are unchanged.
 
 No package is modified. The six direct dependencies are declared with `exact:`
 versions in `apps/ios/MicDropKit/Package.swift`; transitive versions (swift-atomics,
