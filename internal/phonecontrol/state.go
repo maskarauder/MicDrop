@@ -12,12 +12,13 @@ const CommandTimeout = 15 * time.Second
 // State belongs to one authenticated media session. Its owner serializes access.
 // It must never be copied into a successor session.
 type State struct {
-	snapshot *Snapshot
-	received time.Time
-	pending  *Update
-	deadline time.Time
-	lastID   string
-	message  string
+	snapshot  *Snapshot
+	received  time.Time
+	pending   *Update
+	deadline  time.Time
+	lastID    string
+	message   string
+	abandoned bool // The last edit timed out or was cancelled by opt-out.
 }
 
 func (s *State) Receive(snapshot *Snapshot, now time.Time) {
@@ -25,10 +26,17 @@ func (s *State) Receive(snapshot *Snapshot, now time.Time) {
 	s.snapshot = CloneSnapshot(snapshot)
 	s.received = now
 	if snapshot.Ack != nil && snapshot.Ack.ID == s.lastID {
+		if s.abandoned {
+			// Keep the new fields for Reload. A delayed or repeated reply
+			// must not turn an unconfirmed edit into a confirmed one.
+			s.snapshot.Ack = nil
+			return
+		}
 		s.pending = nil
 		s.message = snapshot.Ack.Message
 	} else if s.pending != nil && !snapshot.Enabled {
 		s.pending = nil
+		s.abandoned = true
 		s.message = "‘Allow computer to change phone settings’ was disabled on the phone."
 	}
 }
@@ -51,6 +59,7 @@ func (s *State) Queue(edit Edit, now time.Time) (string, error) {
 	id := hex.EncodeToString(random[:])
 	s.pending = &Update{ID: id, BaseRevision: edit.BaseRevision, Changes: CloneChanges(edit.Changes)}
 	s.lastID, s.deadline = id, now.Add(CommandTimeout)
+	s.abandoned = false
 	s.message = "Waiting for the phone to confirm the settings update…"
 	return id, nil
 }
@@ -64,6 +73,7 @@ func (s *State) Expire(now time.Time) {
 	}
 	if s.pending != nil && !now.Before(s.deadline) {
 		s.pending = nil
+		s.abandoned = true
 		s.snapshot = nil // Even a recent report predates this timeout.
 		s.message = "The phone did not confirm the update. Reload its settings before trying again."
 	}
