@@ -574,6 +574,23 @@ func TestLinuxDesktopControls(t *testing.T) {
 		t.Fatal("port remains read-only after cleanup")
 	}
 
+	// Refreshing devices while the LAN port is being edited must preserve
+	// both unsaved routes without committing them to the settings file.
+	uiDo(func() {
+		uiComboItems(idCapture, []string{"Default", "Speakers", "Cable"}, 1)
+		uiComboItems(idMicrophone, []string{"Disabled", "Speakers", "Cable"}, 2)
+		uiSetText(idPort, "")
+	})
+	uiClick(idRefreshAudio)
+	wait(func() bool { return uiEnabledAt(idRefreshAudio) })
+	uiDo(func() {
+		capSel = uiComboSelected(idCapture)
+		micSel = uiComboSelected(idMicrophone)
+	})
+	if capSel != 1 || micSel != 2 || uiRead(idPort) != "" {
+		t.Fatalf("refresh during port edit: capture=%d microphone=%d port=%q, want 1, 2 and blank", capSel, micSel, uiRead(idPort))
+	}
+
 	// Mute and Deafen save the phone's audio and nothing else: a port typed
 	// on screen stays unsaved, also once the lists have been refreshed.
 	uiDo(func() { uiSetText(idPort, "9876") })
@@ -582,6 +599,8 @@ func TestLinuxDesktopControls(t *testing.T) {
 	uiClick(idDeviceMute)
 	if muted, err := LoadSettings(directory); err != nil || muted.Port != settings.Port || !muted.DeviceAudio[phoneKey].Muted {
 		t.Fatalf("Mute after a refresh saved port %d and muted=%v (err %v), want port %d and muted", muted.Port, muted.DeviceAudio[phoneKey].Muted, err, settings.Port)
+	} else if muted.CaptureDevice != settings.CaptureDevice || muted.MicrophoneDevice != settings.MicrophoneDevice {
+		t.Fatal("Mute after a refresh saved the unsaved audio routes")
 	}
 	if got := uiRead(idPort); got != "9876" {
 		t.Fatalf("Mute replaced the typed port with %q", got)
@@ -635,8 +654,24 @@ func TestLinuxDesktopControls(t *testing.T) {
 	uiClick(idCheckUpdates)
 	uiClick(idSave)
 	saved, err := LoadSettings(directory)
-	if err != nil || saved.SaveLogs || saved.LogRetention != 3 || saved.CheckUpdates || saved.Port != 9876 {
+	if err != nil || saved.SaveLogs || saved.LogRetention != 3 || saved.CheckUpdates || saved.Port != 9876 ||
+		saved.CaptureDevice != "speaker" || saved.MicrophoneDevice != "cable" {
 		t.Fatalf("unexpected saved settings: %+v err=%v", saved, err)
+	}
+
+	// Disabling logs must not lock an invalid draft into a read-only field
+	// and block the next Save or Start. Keep the last saved limit instead.
+	for _, draft := range []string{"", "10001"} {
+		uiClick(idSaveLogs)
+		uiDo(func() { uiSetText(idLogRetention, draft) })
+		uiClick(idSaveLogs)
+		if got := uiRead(idLogRetention); got != "3" {
+			t.Fatalf("turning logs off with limit %q left %q, want saved limit 3", draft, got)
+		}
+		uiClick(idSave)
+		if got, err := LoadSettings(directory); err != nil || got.SaveLogs || got.LogRetention != 3 {
+			t.Fatalf("saving with logs off: logs=%t limit=%d error=%v", got.SaveLogs, got.LogRetention, err)
+		}
 	}
 }
 

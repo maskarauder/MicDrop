@@ -861,7 +861,9 @@ func (u *desktopWindow) selectPage(page int) {
 	u.redraw()
 }
 func (u *desktopWindow) show() { showWindow.Call(u.hwnd, 9); setForeground.Call(u.hwnd) }
-func (u *desktopWindow) preferences() (Settings, error) {
+
+// Read device and adapter choices independently of unfinished numeric edits.
+func (u *desktopWindow) inventorySettings() Settings {
 	s := u.settings.Clone()
 	selection := int(int32(send(u.controls[idNetwork].handle, 0x147, 0, 0)))
 	if selection >= 0 && selection < len(u.networks) {
@@ -876,6 +878,11 @@ func (u *desktopWindow) preferences() (Settings, error) {
 	if selection >= 0 && selection < len(u.microphoneIDs) {
 		s.MicrophoneDevice = u.microphoneIDs[selection]
 	}
+	return s
+}
+
+func (u *desktopWindow) preferences() (Settings, error) {
+	s := u.inventorySettings()
 	port, err := strconv.Atoi(strings.TrimSpace(textAt(u.controls[idPort].handle)))
 	if err != nil {
 		return s, errors.New("enter a LAN port between 1 and 65535")
@@ -885,9 +892,9 @@ func (u *desktopWindow) preferences() (Settings, error) {
 	s.Notifications = checked(u.controls[idNotifications].handle)
 	s.SaveLogs = checked(u.controls[idSaveLogs].handle)
 	s.CheckUpdates = checked(u.controls[idCheckUpdates].handle)
-	retention, err := strconv.Atoi(strings.TrimSpace(textAt(u.controls[idLogRetention].handle)))
+	retention, err := parseLogRetention(textAt(u.controls[idLogRetention].handle))
 	if err != nil {
-		return s, errors.New("enter a connection log limit from 0 to 10000; 0 keeps all")
+		return s, err
 	}
 	s.LogRetention = retention
 	return s, s.Validate()
@@ -933,10 +940,7 @@ func (u *desktopWindow) refresh() {
 	// Keep the user's choices on screen while refreshing device inventories,
 	// but not as settings: u.settings stays what was saved, because Mute and
 	// Deafen save it along with the phone's audio.
-	shown := u.settings
-	if s, err := u.preferences(); err == nil {
-		shown = s
-	}
+	shown := u.inventorySettings()
 	u.work(func() uiResult {
 		devices, err := u.backend.Devices()
 		networks, netErr := Networks()
@@ -1335,6 +1339,13 @@ func (u *desktopWindow) action(id int) {
 			u.work(func() uiResult {
 				return uiResult{err: u.backend.ForgetRemote(), message: "Remote config removed."}
 			})
+		}
+	case idSaveLogs:
+		// A read-only limit must not block Save or Start. Keep a valid edit.
+		if !checked(u.controls[idSaveLogs].handle) {
+			if _, err := parseLogRetention(textAt(u.controls[idLogRetention].handle)); err != nil {
+				setText(u.controls[idLogRetention].handle, strconv.Itoa(u.settings.LogRetention))
+			}
 		}
 	case idStartup:
 		yes := checked(u.controls[idStartup].handle)
