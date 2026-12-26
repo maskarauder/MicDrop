@@ -245,7 +245,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid microphone control", 400)
 			return
 		}
-		if s.sessionExpired(w) {
+		// The heartbeat has five extra seconds of grace. A command received
+		// in that interval must not reopen the cable after media recovery ended.
+		if s.sessionExpired(w) || s.recoveryExpired(w) {
 			return
 		}
 		if !*request.Muted && (s.recovery.pending ||

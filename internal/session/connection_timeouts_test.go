@@ -85,6 +85,48 @@ func TestDeadlinesApplyWhenRequestBodyArrives(t *testing.T) {
 	}
 }
 
+func TestMicrophoneControlHonorsMediaRecoveryDeadline(t *testing.T) {
+	// The heartbeat outlives the media window. A control can arrive after the
+	// window ends but before the next watchdog tick observes the lost session.
+	for _, tc := range []struct {
+		name   string
+		offset time.Duration
+	}{
+		{"before", -time.Millisecond},
+		{"at", 0},
+		{"after", time.Millisecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p, now, token := recoverySession(t, true)
+			if call(s, "/recover-offer", token, firstRestart).Code != 200 ||
+				call(s, "/recover-answer", token, restartAnswer).Code != 200 {
+				t.Fatal("restart negotiation")
+			}
+			deadline := s.disconnectedAt.Add(s.recoveryLimit())
+			last := s.lastSeen
+			*now = deadline.Add(-time.Second)
+			body := delayedBody{strings.NewReader(`{"version":3,"muted":false}`), now, deadline.Add(tc.offset)}
+			r := httptest.NewRequest("POST", "https://paired.test/microphone", body)
+			r.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, r)
+			if !s.lastSeen.Equal(last) {
+				t.Fatal("microphone control renewed the heartbeat")
+			}
+			if tc.offset < 0 {
+				if w.Code != http.StatusOK || p.status.MicrophoneMuted || s.EndReason() != "" {
+					t.Fatalf("timely control got %d, reason %q", w.Code, s.EndReason())
+				}
+				return
+			}
+			if w.Code != http.StatusGone || s.EndReason() != "audio_session_lost" ||
+				len(p.controls) != 1 || !p.status.MicrophoneMuted {
+				t.Fatalf("expired control got %d, reason %q, mute calls %v", w.Code, s.EndReason(), p.controls)
+			}
+		})
+	}
+}
+
 func timedOffer(handler http.Handler, token string, recovery, setup int) *httptest.ResponseRecorder {
 	r := httptest.NewRequest("POST", "https://192.168.1.2/offer", strings.NewReader(`{"version":3}`))
 	r.Header.Set("X-Test-Verified-Identity", "phone")
