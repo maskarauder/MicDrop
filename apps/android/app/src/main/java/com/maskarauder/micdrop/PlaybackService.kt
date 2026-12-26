@@ -408,7 +408,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun stopSession(id: String, reason: StopReason) {
-        if (!sessionState.stopping(id)) return
+        if (!sessionState.stopping(id, reason)) return
         record("stop_${reason.wire}")
         pending = null; cancelLookups(); cancelInterruption(); handler.removeCallbacks(startTimeout)
         PausedPlayback.clear(this)

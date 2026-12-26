@@ -248,6 +248,42 @@ class SessionLifecycleTest {
         }
     }
 
+    @Test fun stopDuringPauseKeepsTheWorkersConfirmationWithoutOfferingPlay() {
+        for (pause in listOf(StopReason.PAUSE, StopReason.FOCUS_TRANSIENT, StopReason.FOCUS_PERMANENT)) {
+            for (confirmation in listOf("", "\nWindows acknowledged Stop.", "\nStopped locally. Windows Stop was not confirmed.")) {
+                val session = SessionLifecycle()
+                session.begin("live", "host")
+                session.update("live", SessionPhase.PLAYING)
+                assertTrue(session.pause("live", automatic = pause == StopReason.FOCUS_TRANSIENT))
+                assertTrue(session.stopping("live", StopReason.USER))
+                assertFalse(session.stopping("live", StopReason.OUTPUT))
+
+                // The receiver closed for Pause before the later Stop arrived.
+                val message = StreamMode.PLAYBACK.endedMessage(pause) + confirmation
+                assertTrue(session.finish("live", message, diagnostics = "worker report"))
+                assertEquals(SessionPhase.ENDED, session.view.phase)
+                assertEquals(StopReason.USER.message + confirmation, session.view.message)
+                assertEquals("worker report", session.view.diagnostics)
+                assertFalse(session.view.retained)
+                assertNull(session.token)
+            }
+        }
+    }
+
+    @Test fun stopDuringPauseCannotMaskAWorkerFailureOrAffectTheNextSession() {
+        val session = SessionLifecycle()
+        session.begin("old", "host")
+        session.pause("old", automatic = true)
+        assertTrue(session.stopping("old", StopReason.USER))
+        assertTrue(session.finish("old", "Connection failed.", failed = true))
+        assertEquals("Connection failed.", session.view.message)
+        assertEquals("old", session.view.failureId)
+
+        session.begin("new", "host")
+        assertTrue(session.finish("new", StopReason.OUTPUT.message))
+        assertEquals(StopReason.OUTPUT.message, session.view.message)
+    }
+
     @Test fun restoredPausedStateStaysSilentAndOldActionsCannotStopNewPlayback() {
         val session = SessionLifecycle()
         session.restorePause("paused")
