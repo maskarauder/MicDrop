@@ -1,15 +1,17 @@
 package com.maskarauder.micdrop
 
-// StreamReceiver serializes request, beginApply and restored with audioLock.
+// StreamReceiver serializes request, beginApply, takeRecoveryReport and restored with audioLock.
 // Route probes and the worker's wait predicate read these fields outside it.
 internal class MicrophoneMuteControl(initiallyMuted: Boolean) {
     @Volatile var desiredMuted = initiallyMuted
         private set
     @Volatile var dirty = false
         private set
+    private var recoveryReported = false
 
     fun request(muted: Boolean) {
         desiredMuted = muted
+        recoveryReported = false
         // A quick Unmute -> Mute still needs to finish the UI change and
         // tear down any probe, even when Windows was muted throughout.
         dirty = true
@@ -23,8 +25,16 @@ internal class MicrophoneMuteControl(initiallyMuted: Boolean) {
         return desiredMuted
     }
 
+    // Headset recovery bypasses beginApply. Acknowledge even a quick Unmute
+    // then Mute once, without clearing work that still needs a verified route.
+    fun takeRecoveryReport(): Boolean? {
+        if (recoveryReported) return null
+        recoveryReported = true
+        return desiredMuted
+    }
+
     fun retry() { dirty = true }
-    fun restored() { dirty = false }
+    fun restored() { dirty = false; recoveryReported = false }
 }
 
 internal data class MicrophoneApplyOutcome(
