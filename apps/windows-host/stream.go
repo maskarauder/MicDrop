@@ -52,9 +52,9 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 	}
 	flags := flag.NewFlagSet("stream", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	host := flags.String("host", "", "this PC's private LAN IPv4 address (see ipconfig)")
+	host := flags.String("host", "", "this computer's private LAN IPv4 address")
 	port := flags.Int("port", 9844, "LAN HTTPS control port")
-	device := flags.String("device", "", "Windows output endpoint; empty selects the default at each session start")
+	device := flags.String("device", "", "output ID from devices (defaults to the current output at each session start)")
 	microphoneDevice := flags.String("microphone-device", "", "explicit cable render endpoint for paired microphone/duplex sessions; use bridge-devices")
 	probe := flags.Bool("probe", false, "send a quiet 440 Hz left / 660 Hz right stereo probe instead of desktop output")
 	logDirectory := flags.String("log-dir", "diagnostics-private", "directory for one unique combined JSONL log per session")
@@ -67,7 +67,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 	noDiscovery := flags.Bool("no-discovery", false, "disable LAN discovery advertisements; requires --paired")
 	pair := flags.Bool("pair", false, "open a five-minute pairing window; requires --paired")
 	revokeAll := flags.Bool("revoke-all", false, "remove all approved phones before accepting connections; requires --paired (omit on later starts)")
-	stateDirectory := flags.String("state-dir", "", "absolute protected identity directory; requires --paired")
+	stateDirectory := stateDirectoryFlag(flags, "absolute protected identity directory (requires --paired)")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -261,7 +261,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 						fmt.Fprintf(stderr, "ICE gathering: %s; relay candidates: %d; elapsed: %d ms.\n", g.Result, g.RelayCandidates, g.ElapsedMS)
 					}
 					if recorder != nil {
-						fmt.Fprintln(stderr, "See offer_failure and Windows ICE gathering details in the combined log.")
+						fmt.Fprintln(stderr, "See offer_failure and host ICE gathering details in the combined log.")
 					}
 				}
 				if ended == "microphone_bridge_failed" {
@@ -270,7 +270,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 					} else {
 						fmt.Fprintln(stderr, "Microphone bridge failed; native failure details are unavailable.")
 					}
-					fmt.Fprintln(stderr, "Check the final Windows status in the combined log. If the cable endpoint changed, refresh the --microphone-device render ID with bridge-devices.")
+					fmt.Fprintln(stderr, "Check the final host status in the combined log. If the cable endpoint changed, refresh the --microphone-device render ID with bridge-devices.")
 				}
 				if recorder != nil {
 					if logError == nil {
