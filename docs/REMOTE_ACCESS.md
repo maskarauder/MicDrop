@@ -192,7 +192,10 @@ renewed Caddy certificates, follow [the systemd installation guide](SERVICE_DEPL
    (or a current-user mode-`0600` AES-256-GCM keystore envelope on Linux/macOS).
    Remove the plaintext transfer copy after import. `remote forget` removes these
    settings without removing paired phones. Use the same `--state-dir` on these
-   commands and `stream` if using a custom identity location.
+   commands and `stream` if using a custom identity location. Omit the flag for
+   the default profile. An explicit `--state-dir` must be an absolute path.
+   An empty value, including an empty shell variable, stops the command before
+   it can change any settings.
 3. Enable remote connections in the desktop app, save and start the host; use
    **Phones → Pair a phone** for its remote invitation. For console development,
    start Windows in explicit remote mode. `--host` is the PC's private IP

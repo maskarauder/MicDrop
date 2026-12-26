@@ -7,8 +7,30 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
+
+func TestHostUsageMatchesThePlatformCLI(t *testing.T) {
+	name := "micdrop-host"
+	if runtime.GOOS == "windows" {
+		name = "windows-host"
+	}
+	for _, args := range [][]string{nil, {"identity"}, {"identity", "status", "--help"}, {"stream", "--help"}, {"remote", "import", "--help"}} {
+		var diag bytes.Buffer
+		if run(args, io.Discard, &diag) != 2 || diag.Len() == 0 {
+			t.Fatalf("no help for %q", args)
+		}
+		help := diag.String()
+		if len(args) <= 1 && !strings.Contains(help, name+" ") {
+			t.Errorf("wrong command for %q", args)
+		}
+		if runtime.GOOS != "windows" && (strings.Contains(help, "Windows") || strings.Contains(help, "ipconfig") || strings.Contains(help, "LocalAppData")) {
+			t.Errorf("Windows-only instructions for %q", args)
+		}
+	}
+}
 
 func TestToneFileAndNoOverwrite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tone.wav")
