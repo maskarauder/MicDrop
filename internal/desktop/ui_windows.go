@@ -696,6 +696,72 @@ func (u *desktopWindow) keepInsideWorkArea() {
 	}
 }
 
+const (
+	swpNoZOrder    = 0x0004
+	swpNoActivate  = 0x0010
+	swpNoCopyBits  = 0x0100
+	swpLayoutFlags = swpNoZOrder | swpNoActivate | swpNoCopyBits
+
+	rdwInvalidate  = 0x0001
+	rdwErase       = 0x0004
+	rdwAllChildren = 0x0080
+	rdwFrame       = 0x0400
+	rdwRedrawAll   = rdwInvalidate | rdwErase | rdwFrame | rdwAllChildren
+)
+
+type controlPlacement struct {
+	handle     uintptr
+	x, y, w, h int
+}
+
+// applyLayout repositions child controls together without copying stale pixels
+// from their old positions, avoiding sibling-overlap artifacts when controls
+// shift across each other's previous bounds (such as when the update banner
+// toggles).
+func (u *desktopWindow) applyLayout(placements []controlPlacement) {
+	if len(placements) == 0 {
+		return
+	}
+	hdwp, _, _ := beginDeferPos.Call(uintptr(len(placements)))
+	if hdwp != 0 {
+		for _, p := range placements {
+			hdwp, _, _ = deferWindowPos.Call(hdwp, p.handle, 0, uintptr(p.x), uintptr(p.y), uintptr(p.w), uintptr(p.h), swpLayoutFlags)
+			if hdwp == 0 {
+				break
+			}
+		}
+		if hdwp != 0 {
+			if ok, _, _ := endDeferPos.Call(hdwp); ok != 0 {
+				return
+			}
+		}
+	}
+	for _, p := range placements {
+		setWindowPos.Call(p.handle, 0, uintptr(p.x), uintptr(p.y), uintptr(p.w), uintptr(p.h), swpLayoutFlags)
+	}
+}
+
+// redraw invalidates both the parent surface and all child controls (including
+// their frames). The main window uses WS_CLIPCHILDREN, so plain InvalidateRect
+// on u.hwnd does not repaint child windows.
+func (u *desktopWindow) redraw() {
+	if u.hwnd != 0 {
+		redrawWindow.Call(u.hwnd, 0, 0, rdwRedrawAll)
+	}
+}
+
+func (u *desktopWindow) setBannerVisibility(visible bool) {
+	mode := uintptr(0)
+	if visible {
+		mode = 5
+	}
+	for _, c := range u.controls {
+		if c.page == -2 {
+			showWindow.Call(c.handle, mode)
+		}
+	}
+}
+
 func (u *desktopWindow) layout() {
 	if u.hwnd == 0 {
 		return
@@ -713,7 +779,11 @@ func (u *desktopWindow) layout() {
 	u.shortLayout = u.updateBannerVisible && height < bannerFitHeight
 	title, phones := u.controls[idInvitationTitle], u.controls[idPhoneList]
 	const row = 24 // List rows; see resizeControl.
+	placements := make([]controlPlacement, 0, len(u.controls))
 	for id, c := range u.controls {
+		if c.handle == 0 {
+			continue
+		}
 		x, y, w, h := c.x, c.y, c.w, c.h
 		if u.shortLayout {
 			switch {
@@ -737,8 +807,15 @@ func (u *desktopWindow) layout() {
 		if w < 0 {
 			w = width - x + w
 		}
-		setWindowPos.Call(c.handle, 0, uintptr(u.scale(x)), uintptr(u.scale(y)), uintptr(u.scale(max(w, 1))), uintptr(u.scale(h)), 0x14)
+		placements = append(placements, controlPlacement{
+			handle: c.handle,
+			x:      u.scale(x),
+			y:      u.scale(y),
+			w:      u.scale(max(w, 1)),
+			h:      u.scale(h),
+		})
 	}
+	u.applyLayout(placements)
 	if title.handle != 0 {
 		mode := uintptr(0)
 		if u.page == title.page && !u.shortLayout {
@@ -746,7 +823,7 @@ func (u *desktopWindow) layout() {
 		}
 		showWindow.Call(title.handle, mode)
 	}
-	invalidateRect.Call(u.hwnd, 0, 1)
+	u.redraw()
 }
 
 const windowsTabSelectedSuffix = " (selected)"
@@ -780,7 +857,7 @@ func (u *desktopWindow) selectPage(page int) {
 		invalidateRect.Call(u.controls[id].handle, 0, 1)
 	}
 	u.phoneEditorVisibility()
-	invalidateRect.Call(u.hwnd, 0, 1)
+	u.redraw()
 }
 func (u *desktopWindow) show() { showWindow.Call(u.hwnd, 9); setForeground.Call(u.hwnd) }
 func (u *desktopWindow) preferences() (Settings, error) {
@@ -1092,16 +1169,14 @@ func (u *desktopWindow) syncUpdate() {
 	}
 	if snap.BannerVisible != u.updateBannerVisible {
 		u.updateBannerVisible = snap.BannerVisible
-		mode := uintptr(0)
-		if u.updateBannerVisible {
-			mode = 5
+		if !u.updateBannerVisible {
+			u.setBannerVisibility(false)
+			u.layout()
+		} else {
+			u.layout()
+			u.setBannerVisibility(true)
+			u.redraw()
 		}
-		for _, c := range u.controls {
-			if c.page == -2 {
-				showWindow.Call(c.handle, mode)
-			}
-		}
-		u.layout()
 	}
 	if note := u.updates.TakeNotice(); note != nil && u.settings.Notifications {
 		u.notify(*note)
@@ -1590,7 +1665,7 @@ func desktopProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uint
 		return 0
 	case 0x1A:
 		u.colors()
-		invalidateRect.Call(hwnd, 0, 1)
+		u.redraw()
 		return 0
 	case 0x14:
 		var r rect

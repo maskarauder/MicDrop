@@ -1005,3 +1005,178 @@ func TestStartupCommandMatchesQuotedAndUnquoted(t *testing.T) {
 		t.Fatal("unrelated executable path falsely matched startupCommandMatches")
 	}
 }
+
+func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	var instance windows.Handle
+	if err := windows.GetModuleHandleEx(2, nil, &instance); err != nil {
+		t.Fatal(err)
+	}
+	className := wide(fmt.Sprintf("MicDrop.LayoutRepaint.Test.%d.%d", os.Getpid(), time.Now().UnixNano()))
+	wc := windowClass{Proc: desktopWndProc, Instance: uintptr(instance), ClassName: className}
+	wc.Size = uint32(unsafe.Sizeof(wc))
+	atom, _, callErr := registerClass.Call(uintptr(unsafe.Pointer(&wc)))
+	runtime.KeepAlive(&wc)
+	if atom == 0 {
+		t.Fatalf("register test class: %v", callErr)
+	}
+	defer func() {
+		unregisterClass.Call(uintptr(unsafe.Pointer(className)), uintptr(instance))
+		runtime.KeepAlive(className)
+	}()
+
+	u := &desktopWindow{
+		instance:        uintptr(instance),
+		controller:      NewController(Backend{}),
+		settings:        Defaults(),
+		directory:       t.TempDir(),
+		controls:        make(map[int]control),
+		controlByHandle: make(map[uintptr]int),
+		dpi:             96,
+		labelID:         1000,
+	}
+	prevActive := activeWindow
+	activeWindow = u
+	defer func() { activeWindow = prevActive }()
+
+	u.colors()
+	defer u.releaseGraphics()
+
+	windowTitle := wide("MicDrop Layout Repaint Test")
+	hwnd, _, callErr := createWindow.Call(0x10000, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(windowTitle)), 0xCF0000|0x02000000, 0x80000000, 0x80000000, 880, 750, 0, 0, uintptr(instance), 0)
+	runtime.KeepAlive(className)
+	runtime.KeepAlive(windowTitle)
+	if hwnd == 0 {
+		t.Fatalf("create test window: %v", callErr)
+	}
+	u.hwnd = hwnd
+	u.updateControlTheme()
+	defer func() {
+		destroyWindow.Call(hwnd)
+		peekMessage := user32.NewProc("PeekMessageW")
+		var msg windowMessage
+		for {
+			ok, _, _ := peekMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0x12, 0x12, 1) // PM_REMOVE WM_QUIT
+			if ok == 0 {
+				break
+			}
+		}
+	}()
+
+	if dpi, _, _ := getDPI.Call(hwnd); dpi != 0 {
+		u.dpi = int(dpi)
+	}
+	u.fonts()
+	if err := u.build(); err != nil {
+		t.Fatal(err)
+	}
+	defer u.removeTray()
+
+	work, ok := windowWorkArea(hwnd)
+	if !ok {
+		systemParameters.Call(0x30, 0, uintptr(unsafe.Pointer(&work)), 0)
+	}
+	width, height := u.scale(880), u.scale(750)
+	if work.Right > work.Left {
+		width = max(u.scale(minWindowWidth), min(width, int(work.Right-work.Left)-24))
+		height = max(u.scale(minWindowHeight), min(height, int(work.Bottom-work.Top)-24))
+	}
+	setWindowPos.Call(hwnd, 0, 0, 0, uintptr(width), uintptr(height), 0x16)
+	u.keepInsideWorkArea()
+	u.layout()
+	u.selectPage(3) // Options page exercises stacked static labels, checkboxes, and edit fields.
+	showWindow.Call(hwnd, 4)
+
+	isWindowVisible := user32.NewProc("IsWindowVisible")
+	getUpdateRect := user32.NewProc("GetUpdateRect")
+	getWindowRect := user32.NewProc("GetWindowRect")
+	mapWindowPoints := user32.NewProc("MapWindowPoints")
+
+	boundsOf := func(id int) rect {
+		var b rect
+		getWindowRect.Call(u.controls[id].handle, uintptr(unsafe.Pointer(&b)))
+		mapWindowPoints.Call(0, hwnd, uintptr(unsafe.Pointer(&b)), 2)
+		return b
+	}
+	drainPaint := func() {
+		redrawWindow.Call(hwnd, 0, 0, 0x0100|rdwAllChildren) // RDW_UPDATENOW | RDW_ALLCHILDREN
+	}
+	assertClean := func(stage string) {
+		t.Helper()
+		for id, c := range u.controls {
+			visible, _, _ := isWindowVisible.Call(c.handle)
+			if visible == 0 {
+				continue
+			}
+			var upd rect
+			if dirty, _, _ := getUpdateRect.Call(c.handle, uintptr(unsafe.Pointer(&upd)), 0); dirty != 0 {
+				t.Fatalf("%s: visible control %d (%s) still had pending update rect %+v after paint drain", stage, id, c.class, upd)
+			}
+		}
+	}
+	assertVisibleChildrenInvalidated := func(stage string) {
+		t.Helper()
+		var parentUpd rect
+		if dirty, _, _ := getUpdateRect.Call(hwnd, uintptr(unsafe.Pointer(&parentUpd)), 0); dirty == 0 {
+			t.Fatalf("%s: parent window was not invalidated", stage)
+		}
+		visibleCount := 0
+		for id, c := range u.controls {
+			visible, _, _ := isWindowVisible.Call(c.handle)
+			if visible == 0 {
+				continue
+			}
+			var client, upd rect
+			getClientRect.Call(c.handle, uintptr(unsafe.Pointer(&client)))
+			if client.Right <= client.Left || client.Bottom <= client.Top {
+				t.Fatalf("%s: visible control %d (%s) had empty client rect %+v", stage, id, c.class, client)
+			}
+			dirty, _, _ := getUpdateRect.Call(c.handle, uintptr(unsafe.Pointer(&upd)), 0)
+			if dirty == 0 || upd != client {
+				t.Fatalf("%s: visible control %d (%s) was not fully invalidated: dirty=%d upd=%+v want=%+v", stage, id, c.class, dirty, upd, client)
+			}
+			visibleCount++
+		}
+		if visibleCount < 20 {
+			t.Fatalf("%s: expected at least 20 visible controls on Options page, checked %d", stage, visibleCount)
+		}
+	}
+
+	drainPaint()
+	assertClean("initial")
+	titleWithoutBanner := boundsOf(idTitle).Top
+
+	// Show the update banner: every shifted child must be fully invalidated for
+	// repaint rather than retaining BitBlted pixels from siblings it crossed.
+	u.updateBannerVisible = true
+	u.layout()
+	u.setBannerVisibility(true)
+	u.redraw()
+	if got := boundsOf(idTitle).Top; got <= titleWithoutBanner {
+		t.Fatalf("header title did not shift down when banner appeared: before=%d after=%d", titleWithoutBanner, got)
+	}
+	assertVisibleChildrenInvalidated("show update banner")
+
+	drainPaint()
+	assertClean("after show update banner")
+
+	// Hide the update banner and verify the upward shift also invalidates every
+	// visible child completely.
+	u.updateBannerVisible = false
+	u.setBannerVisibility(false)
+	u.layout()
+	if got := boundsOf(idTitle).Top; got != titleWithoutBanner {
+		t.Fatalf("header title did not return to original position after hide: got=%d want=%d", got, titleWithoutBanner)
+	}
+	assertVisibleChildrenInvalidated("hide update banner")
+
+	drainPaint()
+	assertClean("after hide update banner")
+
+	// Resize into the compact layout to verify WM_SIZE -> layout() also
+	// invalidates all visible children.
+	setWindowPos.Call(hwnd, 0, 0, 0, uintptr(u.scale(minWindowWidth)), uintptr(u.scale(minWindowHeight)), 0x16)
+	assertVisibleChildrenInvalidated("resize to compact layout")
+}
