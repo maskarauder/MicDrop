@@ -672,9 +672,9 @@ func (u *desktopWindow) preferences() (Settings, error) {
 	s.Notifications = uiChecked(idNotifications)
 	s.SaveLogs = uiChecked(idSaveLogs)
 	s.CheckUpdates = uiChecked(idCheckUpdates)
-	retention, err := strconv.Atoi(strings.TrimSpace(uiTextAt(idLogRetention)))
+	retention, err := parseLogRetention(uiTextAt(idLogRetention))
 	if err != nil {
-		return s, errors.New("enter a connection log limit from 0 to 10000; 0 keeps all")
+		return s, err
 	}
 	s.LogRetention = retention
 	return s, s.Validate()
@@ -1166,6 +1166,13 @@ func (u *desktopWindow) action(id int) {
 			u.work(func() uiResult {
 				return uiResult{err: u.backend.ForgetRemote(), message: "Remote config removed."}
 			})
+		}
+	case idSaveLogs:
+		// A read-only limit must not block Save or Start. Keep a valid edit.
+		if !uiChecked(idSaveLogs) {
+			if _, err := parseLogRetention(uiTextAt(idLogRetention)); err != nil {
+				uiSetText(idLogRetention, strconv.Itoa(u.settings.LogRetention))
+			}
 		}
 	case idStartup:
 		yes := uiChecked(idStartup)

@@ -573,6 +573,21 @@ func TestWindowsDesktopControls(t *testing.T) {
 		saved.CaptureDevice != "speaker" || saved.MicrophoneDevice != "cable" {
 		t.Fatal(saved, err)
 	}
+
+	// Disabling logs must not lock an invalid draft into a read-only field
+	// and block the next Save or Start. Keep the last saved limit instead.
+	for _, draft := range []string{"", "10001"} {
+		send(child(idSaveLogs), 0xF5, 0, 0)
+		setText(child(idLogRetention), draft)
+		send(child(idSaveLogs), 0xF5, 0, 0)
+		if got := textAt(child(idLogRetention)); got != "3" {
+			t.Fatalf("turning logs off with limit %q left %q, want saved limit 3", draft, got)
+		}
+		send(hwnd, 0x111, uintptr(idSave), 0)
+		if got, err := LoadSettings(directory); err != nil || got.SaveLogs || got.LogRetention != 3 {
+			t.Fatalf("saving with logs off: logs=%t limit=%d error=%v", got.SaveLogs, got.LogRetention, err)
+		}
+	}
 }
 
 func TestWindowsUpdateBannerAndCheck(t *testing.T) {

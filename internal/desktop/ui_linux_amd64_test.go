@@ -656,6 +656,21 @@ func TestLinuxDesktopControls(t *testing.T) {
 		saved.CaptureDevice != "speaker" || saved.MicrophoneDevice != "cable" {
 		t.Fatalf("unexpected saved settings: %+v err=%v", saved, err)
 	}
+
+	// Disabling logs must not lock an invalid draft into a read-only field
+	// and block the next Save or Start. Keep the last saved limit instead.
+	for _, draft := range []string{"", "10001"} {
+		uiClick(idSaveLogs)
+		uiDo(func() { uiSetText(idLogRetention, draft) })
+		uiClick(idSaveLogs)
+		if got := uiRead(idLogRetention); got != "3" {
+			t.Fatalf("turning logs off with limit %q left %q, want saved limit 3", draft, got)
+		}
+		uiClick(idSave)
+		if got, err := LoadSettings(directory); err != nil || got.SaveLogs || got.LogRetention != 3 {
+			t.Fatalf("saving with logs off: logs=%t limit=%d error=%v", got.SaveLogs, got.LogRetention, err)
+		}
+	}
 }
 
 func TestLinuxUpdateBannerAndCheck(t *testing.T) {
