@@ -12,6 +12,79 @@ import (
 	"github.com/maskarauder/MicDrop/internal/rtc"
 )
 
+// The headers arrive first, then the body at the specified fake time.
+type delayedBody struct {
+	*strings.Reader
+	now     *time.Time
+	arrival time.Time
+}
+
+func (b delayedBody) Read(p []byte) (int, error) {
+	*b.now = b.arrival
+	return b.Reader.Read(p)
+}
+
+func TestDeadlinesApplyWhenRequestBodyArrives(t *testing.T) {
+	for _, tc := range []struct {
+		path, body, reason string
+	}{
+		{"answer", `{"version":3,"sdp":"answer"}`, "pairing_timeout"},
+		{"status", strings.Replace(androidReport, `"version":1`, `"version":3`, 1), "receiver_timeout"},
+		{"microphone", `{"version":3,"muted":false}`, "receiver_timeout"},
+		{"recover-answer", restartAnswer, "audio_session_lost"},
+		{"recover-offer", firstRestart, "audio_session_lost"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			for _, late := range []bool{false, true} {
+				var s *Server
+				var p *restartPeer
+				var now *time.Time
+				var token string
+				if tc.path == "answer" {
+					s, p, now, token = timedSession(t)
+				} else {
+					s, p, now, token = recoverySession(t, tc.path == "microphone")
+				}
+				deadline := now.Add(s.heartbeatLimit())
+				message := "Session expired\n"
+				switch tc.reason {
+				case "pairing_timeout":
+					deadline = now.Add(s.setupLimit())
+				case "audio_session_lost":
+					if w := call(s, "/recover-offer", token, firstRestart); w.Code != 200 {
+						t.Fatal("restart offer")
+					}
+					deadline = now.Add(s.recoveryLimit())
+					message = "Recovery expired\n"
+				}
+				answers, controls, last := p.answers, len(p.controls), s.lastSeen
+				*now = deadline.Add(-time.Second)
+				arrival := deadline.Add(-time.Millisecond)
+				if late {
+					arrival = deadline.Add(time.Millisecond)
+				}
+				body := delayedBody{strings.NewReader(tc.body), now, arrival}
+				r := httptest.NewRequest("POST", "https://paired.test/"+tc.path, body)
+				r.Header.Set("Authorization", "Bearer "+token)
+				w := httptest.NewRecorder()
+				s.ServeHTTP(w, r)
+				if !late {
+					if w.Code != http.StatusOK {
+						t.Fatalf("timely body got %d", w.Code)
+					}
+					continue
+				}
+				if w.Code != http.StatusGone || w.Body.String() != message || s.EndReason() != tc.reason {
+					t.Fatalf("late body got %d, reason %q", w.Code, s.EndReason())
+				}
+				if p.answers != answers || len(p.controls) != controls || !s.lastSeen.Equal(last) || s.lastReport != 0 {
+					t.Fatal("late request reached native peer or updated heartbeat/report")
+				}
+			}
+		})
+	}
+}
+
 func timedOffer(handler http.Handler, token string, recovery, setup int) *httptest.ResponseRecorder {
 	r := httptest.NewRequest("POST", "https://192.168.1.2/offer", strings.NewReader(`{"version":3}`))
 	r.Header.Set("X-Test-Verified-Identity", "phone")
