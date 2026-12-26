@@ -85,6 +85,9 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: MicDropAppTests
+      # Share the Go/Android console fixture without shipping it in MicDrop.app.
+      - path: ../windows-host/testdata/pairing-qr.txt
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.maskarauder.micdrop.tests
