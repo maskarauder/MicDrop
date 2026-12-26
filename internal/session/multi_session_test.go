@@ -592,7 +592,7 @@ func TestApplyHostAudioMuteReportsTruthfulStateAndReverseFailure(t *testing.T) {
 }
 
 func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testing.T) {
-	// StartChecks delivers the result before its deferred reset of checking.
+	// StartChecks releases checking after Check, before status delivery.
 	// Wait for p2 alone to be eligible for the next check while p1 stays blocked.
 	waitForP2Check := func(t *testing.T, h *Host) {
 		t.Helper()

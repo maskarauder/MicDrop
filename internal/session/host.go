@@ -606,8 +606,10 @@ func (h *Host) checkOne(cur *managedSession, includePhone bool) (*SessionStatus,
 // StartChecks launches at most one concurrent watchdog check per ready session
 // and delivers each session's status (and optional phone status) to onResult as
 // soon as that session responds. A slow session blocked in Offer or Status does
-// not delay checks or status delivery for other phones, and Close waits for all
-// spawned checks to exit.
+// not delay checks or status delivery for other phones. checking is released
+// after Check so a blocked status consumer cannot stall later heartbeat
+// enforcement for that phone. Close waits for all spawned checks to exit,
+// including in-flight onResult callbacks.
 func (h *Host) StartChecks(includePhone bool, onResult func(SessionStatus, *PhoneStatus)) error {
 	if !h.now().Before(h.expires) {
 		h.Close("connection_link_expired")
@@ -634,8 +636,8 @@ func (h *Host) StartChecks(includePhone bool, onResult func(SessionStatus, *Phon
 	for _, current := range toCheck {
 		go func(cur *managedSession) {
 			defer h.checks.Done()
-			defer cur.checking.Store(false)
 			entry, phone := h.checkOne(cur, includePhone)
+			cur.checking.Store(false)
 			if entry != nil && onResult != nil {
 				onResult(*entry, phone)
 			}
