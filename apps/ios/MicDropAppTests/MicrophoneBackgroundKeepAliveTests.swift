@@ -230,6 +230,39 @@ final class MicrophoneBackgroundKeepAliveTests: XCTestCase {
         try assertCancelledUnmuteCanRetry(f)
     }
 
+    func testMuteCancelsQueuedUnmuteWhileTheHeadsetIsUnavailable() throws {
+        let f = try fixture(port: Self.headset)
+        try headsetRoute(f)
+        f.hooks.appliedMuted = true
+        f.session.available = []
+        f.control.inputRouteLost()
+        try f.control.loopStep(token: "test-token")
+        XCTAssertEqual(f.hooks.reportedMuted, [true])
+
+        // Both taps precede the next route check. Mute needs its own completion even though
+        // the last reported value was already muted.
+        f.control.setMicrophoneMuted(false)
+        f.control.setMicrophoneMuted(true)
+        try f.control.loopStep(token: "test-token")
+        try f.control.loopStep(token: "test-token")
+        XCTAssertTrue(f.recovery.pending())
+        XCTAssertEqual(f.hooks.reportedMuted, [true, true])
+        XCTAssertFalse(f.hooks.controlDirty)
+        XCTAssertEqual(f.host.muted, [true])
+        XCTAssertFalse(f.capture.captureActive)
+        XCTAssertFalse(f.engine.gates.contains(true))
+
+        f.control.setMicrophoneMuted(false)
+        try f.control.loopStep(token: "test-token")
+        XCTAssertEqual(f.hooks.reportedMuted, [true, true, false])
+        XCTAssertFalse(f.capture.sampleGateOpen)
+        f.session.available = [Self.headset]
+        try f.control.loopStep(token: "test-token")
+        XCTAssertFalse(f.recovery.pending())
+        XCTAssertTrue(f.capture.sampleGateOpen)
+        XCTAssertEqual(f.host.muted, [true, false])
+    }
+
     func testMuteCancelsUnmuteDuringInputStart() throws {
         let f = try fixture(mode: .duplex)
         try f.control.apply(token: "test-token")
