@@ -134,6 +134,7 @@ type desktopWindow struct {
 	deviceKeys                 []string
 	deviceDisplay              string
 	phoneEditor                *phoneSettingsEditor
+	phoneFieldsVisible         bool
 	currentLink                string
 	qr                         [][]bool
 	lastRevision               uint64
@@ -1276,6 +1277,10 @@ func popupFindExactForTest(id int, title string) int {
 	cs := C.CString(title)
 	defer C.free(unsafe.Pointer(cs))
 	return int(C.md_ui_popup_find_exact(C.int(id), cs))
+}
+
+func controlVisibleForTest(id int) bool {
+	return C.md_ui_control_visible_for_test(C.int(id)) != 0
 }
 
 func controlBoundsForTest(id int) (bool, int, int, int, int, int, int) {

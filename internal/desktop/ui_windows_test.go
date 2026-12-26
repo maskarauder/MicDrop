@@ -340,6 +340,31 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if !checked(child(idPhoneFieldBool)) || !themeEnabled(child(idPhoneSettingsApply)) {
 		t.Fatal("Reload did not recover from a concurrent phone edit")
 	}
+	// A heartbeat can keep the phone connected while its settings expire.
+	// Hide the old values, but preserve a draft if that same revision returns.
+	fieldsVisible := func(want bool) bool {
+		for _, id := range []int{idPhoneSettingsGroup, idPhoneSettingsList, idPhoneFieldLabel, idPhoneFieldEffect, idPhoneFieldBool} {
+			style, _, _ := user32.NewProc("GetWindowLongPtrW").Call(child(id), ^uintptr(15))
+			if (style&0x10000000 != 0) != want { // WS_VISIBLE, independent of a hidden test window.
+				return false
+			}
+		}
+		return true
+	}
+	check(child(idPhoneFieldBool), false)
+	missing := copyConnection(phoneState)
+	missing.Settings, missing.UpdatedAt = nil, time.Now()
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &missing})
+	send(hwnd, 0x113, 1, 0)
+	if !fieldsVisible(false) || themeEnabled(child(idPhoneSettingsApply)) || themeEnabled(child(idPhoneSettingsReload)) {
+		t.Fatal("expired phone settings remained visible or editable")
+	}
+	phoneState.UpdatedAt = time.Now()
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &phoneState})
+	send(hwnd, 0x113, 1, 0)
+	if !fieldsVisible(true) || checked(child(idPhoneFieldBool)) || !themeEnabled(child(idPhoneSettingsApply)) {
+		t.Fatal("the same revision did not restore the unsent draft")
+	}
 	// The heartbeat recovered, but the edit timed out without a current
 	// snapshot. A fresh report with the same revision must permit Reload.
 	check(child(idPhoneFieldBool), false)
@@ -356,7 +381,7 @@ func TestWindowsDesktopControls(t *testing.T) {
 	expired.SettingsMessage = "The phone did not confirm the update. Reload its settings before trying again."
 	emit(Event{Kind: "phone_state", Session: 1, Connection: &expired})
 	wait(func() bool {
-		return !themeEnabled(child(idPhoneSettingsApply)) && !themeEnabled(child(idPhoneSettingsReload)) &&
+		return fieldsVisible(false) && !themeEnabled(child(idPhoneSettingsApply)) && !themeEnabled(child(idPhoneSettingsReload)) &&
 			strings.Contains(textAt(child(idPhoneSettingsStatus)), "Waiting for the phone to share")
 	})
 	// The snapshot still carries the previous edit's acknowledgment.
@@ -419,8 +444,11 @@ func TestWindowsDesktopControls(t *testing.T) {
 	wait(func() bool {
 		return strings.Contains(textAt(child(idPhoneSettingsStatus)), "Reload") && !themeEnabled(child(idPhoneSettingsApply))
 	})
+	if !fieldsVisible(false) {
+		t.Fatal("the previous session's fields were shown after reconnect")
+	}
 	send(hwnd, 0x111, uintptr(idPhoneSettingsReload), 0)
-	if !themeEnabled(child(idPhoneSettingsApply)) {
+	if !fieldsVisible(true) || !themeEnabled(child(idPhoneSettingsApply)) {
 		t.Fatal("explicit reload did not rebind editor after same-phone resume")
 	}
 	deviceRowText := func() string {

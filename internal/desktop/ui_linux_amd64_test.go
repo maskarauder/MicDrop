@@ -419,6 +419,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 		t.Fatal("live phone setting did not load")
 	}
 	uiClick(idPhoneFieldBool)
+	checkPhoneDraftDuringReportGap(t, uiDo, wait, emit, phoneState)
 	uiClick(idPhoneSettingsApply)
 	select {
 	case command := <-phoneEdits:
