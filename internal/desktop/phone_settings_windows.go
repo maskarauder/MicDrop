@@ -256,6 +256,8 @@ func (u *desktopWindow) reloadPhoneSettings() {
 
 func (u *desktopWindow) loadPhoneSettings(device DeviceConnection) {
 	e := u.phoneEditor
+	// Returning from another phone must still wait for this edit's outcome.
+	e.awaiting = device.SettingsPending
 	e.snapshot = phonecontrol.CloneSnapshot(device.Settings)
 	e.session = device.Session
 	e.stale = false
@@ -380,12 +382,12 @@ func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 	device, found := deviceByKey(state, e.key)
 	unavailable := phoneSettingsUnavailableMessage(device, found, time.Now())
 	available := unavailable == ""
-	u.updatePhoneFieldVisibility(available && e.session == device.Session)
+	u.updatePhoneFieldVisibility(available && e.session == device.Session && e.snapshot != nil)
 	if e.finishEdit(device) {
 		u.loadPhoneSettings(device)
 		return
 	}
-	if available && e.snapshot == nil && !e.awaiting {
+	if available && e.canLoadFirstReport(device) {
 		u.loadPhoneSettings(device) // The first snapshot after the waiting message; no fields were shown.
 		return
 	}

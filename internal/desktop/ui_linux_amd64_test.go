@@ -429,6 +429,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("device setting did not reach the host")
 	}
+	reselectPendingPhone(t, uiDo)
 
 	phoneSettings = phonecontrol.CloneSnapshot(phoneSettings)
 	phoneSettings.Revision = strings.Repeat("b", 64)

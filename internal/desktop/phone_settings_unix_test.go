@@ -9,6 +9,26 @@ import (
 	"time"
 )
 
+// Change the selected row twice while the first phone's edit is pending.
+// Its matching reply should still load without asking for Reload.
+func reselectPendingPhone(t *testing.T, uiDo func(func())) {
+	t.Helper()
+	var waiting bool
+	uiDo(func() {
+		labels := []string{"First phone", "Second phone"}
+		uiListItems(idDeviceList, labels, 1)
+		triggerControlForTest(idDeviceList, 1) // MD_EVENT_CHANGE
+		switched := strings.Contains(uiTextAt(idPhoneSettingsTitle), "Second phone")
+		uiListItems(idDeviceList, labels, 0)
+		triggerControlForTest(idDeviceList, 1)
+		waiting = switched && !uiIsEnabled(idPhoneSettingsReload) &&
+			strings.Contains(uiTextAt(idPhoneSettingsStatus), "Waiting for the phone to confirm")
+	})
+	if !waiting {
+		t.Fatal("did not return to the first phone's pending edit")
+	}
+}
+
 // Both native desktops run this after unchecking the live setting, before Apply.
 func checkPhoneDraftDuringReportGap(t *testing.T, uiDo func(func()), wait func(func() bool),
 	emit func(Event), phone DeviceConnection,

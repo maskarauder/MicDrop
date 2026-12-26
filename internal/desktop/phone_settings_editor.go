@@ -19,6 +19,14 @@ func (device DeviceConnection) settingsAcknowledged() bool {
 		device.Settings.Ack.ID == device.SettingsCommandID
 }
 
+// A phone selected while its settings are unavailable can have an edit
+// that timed out before we opened the editor. In that case a fresh report
+// with no matching reply must wait for Reload, even at the same revision.
+func (e *phoneSettingsEditor) canLoadFirstReport(device DeviceConnection) bool {
+	return e.snapshot == nil && !e.awaiting && !e.stale &&
+		(device.SettingsCommandID == "" || device.settingsAcknowledged())
+}
+
 // finishEdit returns true when the editor can load the phone's response.
 func (e *phoneSettingsEditor) finishEdit(device DeviceConnection) bool {
 	if !e.awaiting {
