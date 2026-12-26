@@ -59,7 +59,7 @@ func runCapture(ctx context.Context, args []string, stdout, stderr io.Writer, ca
 		}
 	}()
 	// Only stderr carries progress; stdout can be redirected to a JSON report.
-	fmt.Fprintf(stderr, "Capturing Windows output for %s. Press Ctrl+C to cancel.\n", *duration)
+	fmt.Fprintf(stderr, "Capturing desktop audio for %s. Press Ctrl+C to cancel.\n", *duration)
 	report, pcm, err := capture(ctx, config)
 	if err != nil {
 		fmt.Fprintln(stderr, err)

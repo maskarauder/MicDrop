@@ -67,9 +67,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return runContext(context.Background(), args, stdout, stderr)
 }
 
+func hostCommand() string {
+	if runtime.GOOS == "windows" {
+		return "windows-host"
+	}
+	return "micdrop-host"
+}
+
 func runContext(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "Usage: windows-host version | desktop | doctor | rtc-check | devices | bridge-devices | bridge-check --render-device <id> [--duration 10s] | identity init|status | remote import|status|forget | capture [--device <id>] [--duration 5s] [--output <new.wav>] | tone --output <new.wav> [--duration 1s] | stream --host <LAN IPv4> [--paired [--remote] [--pair] [--revoke-all] [--microphone-device <cable-render-id>]] [--probe] [--log-dir <directory> | --no-log] [--log-retention <count>]")
+		fmt.Fprintln(stderr, "Usage:", hostCommand(), "version | desktop | doctor | rtc-check | devices | bridge-devices | bridge-check --render-device <id> [--duration 10s] | identity init|status | remote import|status|forget | capture [--device <id>] [--duration 5s] [--output <new.wav>] | tone --output <new.wav> [--duration 1s] | stream --host <LAN IPv4> [--paired [--remote] [--pair] [--revoke-all] [--microphone-device <cable-render-id>]] [--probe] [--log-dir <directory> | --no-log] [--log-retention <count>]")
 		return 2
 	}
 	switch args[0] {

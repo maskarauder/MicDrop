@@ -121,8 +121,9 @@ func (h *Host) QueuePhoneSettings(client string, sessionID uint64, edit phonecon
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.phoneControl || !s.answered || s.stopped || s.now().Sub(s.lastSeen) > s.heartbeatLimit() {
+	now := s.now()
+	if !s.phoneControl || !s.answered || s.stopped || s.heartbeatExpired(now) || s.recoveryElapsed(now) {
 		return "", errors.New("phone settings are unavailable; connect an updated phone app")
 	}
-	return s.phoneSettings.Queue(edit, s.now())
+	return s.phoneSettings.Queue(edit, now)
 }

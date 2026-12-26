@@ -313,6 +313,32 @@ func TestQueuedSettingsSurviveDelayedReportsAndReconnect(t *testing.T) {
 	}
 }
 
+func TestPhoneEditorRequiresReloadWhenTheFirstReplyArrivesAtTimeout(t *testing.T) {
+	now := time.Now()
+	snapshot := controlSnapshot()
+	var state phonecontrol.State
+	state.Receive(snapshot, now)
+	edit := phonecontrol.Edit{BaseRevision: snapshot.Revision, Changes: map[string]json.RawMessage{
+		"audio.fast_recovery": json.RawMessage("false"),
+	}}
+	id, err := state.Queue(edit, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	editor := phoneSettingsEditor{session: 9, snapshot: phonecontrol.CloneSnapshot(snapshot), awaiting: true}
+
+	// No UI tick sees the timeout until the same report brings fresh fields and a late reply.
+	at := now.Add(phonecontrol.CommandTimeout)
+	snapshot.Ack = &phonecontrol.Ack{ID: id, Status: "applied", Message: "Saved."}
+	state.Receive(snapshot, at)
+	view, pending, message := state.View(at)
+	row := DeviceConnection{Session: 9, Settings: view, SettingsPending: pending,
+		SettingsCommandID: state.LastCommandID(), SettingsMessage: message}
+	if view == nil || editor.finishEdit(row) || editor.awaiting || !editor.stale || !strings.Contains(editor.errorMessage, "Reload") {
+		t.Fatal("late acknowledgment bypassed Reload or hid fresh settings")
+	}
+}
+
 func TestPhoneEditorRequiresTheMatchingAcknowledgment(t *testing.T) {
 	editor := phoneSettingsEditor{session: 9, awaiting: true}
 	row := DeviceConnection{Session: 9, Settings: controlSnapshot(), SettingsPending: true, SettingsCommandID: strings.Repeat("b", 32)}
@@ -332,6 +358,57 @@ func TestPhoneEditorRequiresTheMatchingAcknowledgment(t *testing.T) {
 		if !editor.finishEdit(row) || editor.awaiting || editor.stale {
 			t.Fatalf("did not load the matching %s response", status)
 		}
+	}
+}
+
+func TestPhoneEditorStatusMessagePreservesValidationUntilStaleOrCleared(t *testing.T) {
+	snap := controlSnapshot()
+	editor := phoneSettingsEditor{
+		session:           9,
+		snapshot:          phonecontrol.CloneSnapshot(snap),
+		validationMessage: "Enter a whole number within the displayed range.",
+	}
+	row := DeviceConnection{
+		Session:           9,
+		Settings:          snap,
+		SettingsCommandID: strings.Repeat("a", 32),
+		SettingsMessage:   "Earlier confirmation.",
+	}
+	row.Settings.Ack = &phonecontrol.Ack{ID: row.SettingsCommandID, Status: "applied", Message: row.SettingsMessage}
+
+	msg, stale := editor.statusMessage(row, true, "")
+	if stale || msg != editor.validationMessage {
+		t.Fatalf("validation message lost on fresh snapshot: msg=%q stale=%v", msg, stale)
+	}
+
+	// Staleness from a concurrent phone edit must supersede local validation text
+	// so the user knows why Apply is disabled and Reload is required.
+	newer := phonecontrol.CloneSnapshot(snap)
+	newer.Revision = strings.Repeat("b", 64)
+	row.Settings = newer
+	msg, stale = editor.statusMessage(row, true, "")
+	if !stale || !strings.Contains(msg, "Reload") {
+		t.Fatalf("stale snapshot did not override validation message: msg=%q stale=%v", msg, stale)
+	}
+
+	// Disabling computer control or losing availability also supersedes local validation.
+	row.Settings = snap
+	row.Settings.Enabled = false
+	msg, _ = editor.statusMessage(row, true, "")
+	if !strings.Contains(msg, "Allow computer to change phone settings") {
+		t.Fatalf("opt-out did not override validation message: %q", msg)
+	}
+	msg, _ = editor.statusMessage(row, false, "Phone disconnected.")
+	if msg != "Phone disconnected." {
+		t.Fatalf("unavailability did not override validation message: %q", msg)
+	}
+
+	// Clearing validationMessage restores the acknowledged reply.
+	row.Settings.Enabled = true
+	editor.validationMessage = ""
+	msg, stale = editor.statusMessage(row, true, "")
+	if stale || msg != row.SettingsMessage {
+		t.Fatalf("clearing validation message did not restore status: msg=%q stale=%v", msg, stale)
 	}
 }
 

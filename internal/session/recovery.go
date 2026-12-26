@@ -30,6 +30,12 @@ func (s *Server) recoveryVersion() int {
 func (s *Server) heartbeatLimit() time.Duration {
 	return s.recoveryLimit() + 5*time.Second
 }
+func (s *Server) heartbeatExpired(now time.Time) bool {
+	return s.answered && now.Sub(s.lastSeen) > s.heartbeatLimit()
+}
+func (s *Server) recoveryElapsed(now time.Time) bool {
+	return !s.disconnectedAt.IsZero() && now.Sub(s.disconnectedAt) >= s.recoveryLimit()
+}
 func (s *Server) recoveryStatus(status rtc.Status) rtc.Status {
 	status.ICERestarts = s.recovery.generation
 	status.RecoveryPending = s.recovery.pending
@@ -57,6 +63,9 @@ func (s *Server) recoverOffer(w http.ResponseWriter, r *http.Request) {
 	}
 	if !readJSONLimit(w, r, &request, 1024) || request.Version != 3 || request.Generation == 0 || request.Generation > 1_000_000 {
 		http.Error(w, "Invalid recovery request", 400)
+		return
+	}
+	if s.sessionExpired(w) || s.recoveryExpired(w) {
 		return
 	}
 	if request.Generation == s.recovery.generation {
@@ -131,6 +140,9 @@ func (s *Server) recoverAnswer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid recovery answer", 400)
 		return
 	}
+	if s.sessionExpired(w) || s.recoveryExpired(w) {
+		return
+	}
 	digest := sha256.Sum256([]byte(request.SDP))
 	if !s.recovery.pending {
 		if digest != s.recovery.answer {
@@ -164,7 +176,7 @@ func (s *Server) recoverAnswer(w http.ResponseWriter, r *http.Request) {
 	respond(w, map[string]any{"ok": true, "generation": request.Generation})
 }
 func (s *Server) recoveryExpired(w http.ResponseWriter) bool {
-	if !s.disconnectedAt.IsZero() && s.now().Sub(s.disconnectedAt) >= s.recoveryLimit() {
+	if s.recoveryElapsed(s.now()) {
 		s.stop("audio_session_lost")
 		http.Error(w, "Recovery expired", 410)
 		return true
