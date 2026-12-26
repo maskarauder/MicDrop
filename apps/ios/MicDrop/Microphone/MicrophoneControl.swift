@@ -515,6 +515,9 @@ final class MicrophoneControl: @unchecked Sendable {
             keptOpenForBackground = capture.captureActive
         } else {
             capture.pause()
+            // The same headset episode may resume after its last reselection. It must restart the
+            // gated probe before verifying the input, even if the route UID never changed.
+            restorationRecording = false
             keptOpenForBackground = false
         }
         let desired: Bool = hooks.withAudioLock {
