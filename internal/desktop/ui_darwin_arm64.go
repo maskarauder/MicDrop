@@ -134,6 +134,7 @@ type desktopWindow struct {
 	deviceKeys                 []string
 	deviceDisplay              string
 	phoneEditor                *phoneSettingsEditor
+	phoneFieldsVisible         bool
 	currentLink                string
 	qr                         [][]bool
 	lastRevision               uint64
