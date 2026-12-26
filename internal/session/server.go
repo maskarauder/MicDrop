@@ -98,7 +98,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // watchdog from expiring the session while a slow request is arriving.
 func (s *Server) sessionExpired(w http.ResponseWriter) bool {
 	switch {
-	case s.answered && s.now().Sub(s.lastSeen) > s.heartbeatLimit():
+	case s.heartbeatExpired(s.now()):
 		s.stop("receiver_timeout")
 	case s.claimed && !s.answered && s.now().Sub(s.claimedAt) > s.setupLimit():
 		s.stop("pairing_timeout")
@@ -556,6 +556,16 @@ func (s *Server) applyHostAudioMute(gen uint64, muted, deafened bool) (applied H
 		return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, s.stopped, true, nil
 	}
 	s.hostAudioGen = gen
+	// The UI can race the watchdog. Keep offline preferences, but never
+	// reopen either native audio path on a session past its deadline.
+	if !s.stopped && s.answered {
+		now := s.now()
+		if s.heartbeatExpired(now) {
+			s.stop("receiver_timeout")
+		} else if s.recoveryElapsed(now) {
+			s.stop("audio_session_lost")
+		}
+	}
 	if s.stopped {
 		return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, true, false, nil
 	}
@@ -636,7 +646,7 @@ func (s *Server) Check() (*rtc.Status, error) {
 	if !s.answered {
 		return nil, nil
 	}
-	if s.now().Sub(s.lastSeen) > s.heartbeatLimit() {
+	if s.heartbeatExpired(s.now()) {
 		s.stop("receiver_timeout")
 		return nil, errors.New("receiver stopped responding")
 	}
@@ -659,10 +669,9 @@ func (s *Server) checkMedia(status rtc.Status) error {
 		s.stop("microphone_bridge_failed")
 		return errors.New("microphone bridge failed")
 	}
-	limit := s.recoveryLimit()
 	if status.CaptureFailed || status.State == "closed" ||
 		(status.State == "failed" && s.recoveryVersion() == 0) ||
-		(!s.disconnectedAt.IsZero() && s.now().Sub(s.disconnectedAt) >= limit) {
+		s.recoveryElapsed(s.now()) {
 		s.stop("audio_session_lost")
 		return errors.New("audio session lost")
 	}

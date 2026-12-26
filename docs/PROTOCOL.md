@@ -277,6 +277,11 @@ request starts in time but finishes arriving too late, the host returns HTTP
 media recovery deadline even if the control heartbeat has time left. Stop still
 ends the session without renewing the heartbeat.
 
+After heartbeat or media recovery expiry, desktop mute and deafen changes
+update the saved preference for a future session. They cannot reopen either
+audio path on the expired session. The host also rejects new phone settings
+edits for that session.
+
 The iPhone sends its typed diagnostic snapshot under the same legacy `android`
 member of POST `/status`; that key is a wire contract, not a platform claim.
 

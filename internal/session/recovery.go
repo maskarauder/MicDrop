@@ -30,6 +30,12 @@ func (s *Server) recoveryVersion() int {
 func (s *Server) heartbeatLimit() time.Duration {
 	return s.recoveryLimit() + 5*time.Second
 }
+func (s *Server) heartbeatExpired(now time.Time) bool {
+	return s.answered && now.Sub(s.lastSeen) > s.heartbeatLimit()
+}
+func (s *Server) recoveryElapsed(now time.Time) bool {
+	return !s.disconnectedAt.IsZero() && now.Sub(s.disconnectedAt) >= s.recoveryLimit()
+}
 func (s *Server) recoveryStatus(status rtc.Status) rtc.Status {
 	status.ICERestarts = s.recovery.generation
 	status.RecoveryPending = s.recovery.pending
@@ -170,7 +176,7 @@ func (s *Server) recoverAnswer(w http.ResponseWriter, r *http.Request) {
 	respond(w, map[string]any{"ok": true, "generation": request.Generation})
 }
 func (s *Server) recoveryExpired(w http.ResponseWriter) bool {
-	if !s.disconnectedAt.IsZero() && s.now().Sub(s.disconnectedAt) >= s.recoveryLimit() {
+	if s.recoveryElapsed(s.now()) {
 		s.stop("audio_session_lost")
 		http.Error(w, "Recovery expired", 410)
 		return true
