@@ -242,6 +242,23 @@ final class SessionLifecycleTests: XCTestCase {
         }
     }
 
+    func testResetWhilePausingFailsTheSessionUnlessTheUserAlreadyStoppedIt() {
+        for first in [StopReason.failure, .user] {
+            var session = SessionLifecycle()
+            session.begin("live", destination: "host")
+            session.update("live", phase: .playing)
+            session.pause("live", automatic: true)
+            session.queuePlay("live")
+            XCTAssertTrue(session.stopping("live", reason: first))
+            XCTAssertFalse(session.stopping("live", reason: .failure))
+            session.finish("live", message: StopReason.focusTransient.message)
+            XCTAssertEqual(session.view.message, first.message)
+            XCTAssertEqual(session.view.failureId, first == .failure ? "live" : nil)
+            XCTAssertFalse(session.playAfterPause)
+            XCTAssertFalse(session.view.retained)
+        }
+    }
+
     func testRestoredPausedStateStaysSilentAndOldActionsCannotStopNewPlayback() {
         var session = SessionLifecycle()
         session.restorePause("paused")

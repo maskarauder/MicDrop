@@ -809,11 +809,10 @@ final class MicrophoneSessionController {
         }
     }
 
-    /// `mediaServicesWereResetNotification`: a live receiver fails itself (`microphone_runtime` when capture was
-    /// active, else `.failure`); without a receiver (PAUSED, INTERRUPTED, activation pending) → `stop(.failure)`.
-    /// Nothing is re-applied until the next Connect.
+    /// The engine reports a live capture failure synchronously. During setup the engine may not
+    /// exist yet, and a receiver closing for Pause or input replacement ignores the reset.
+    /// Cancel any restart here as well. `finish` preserves the engine's own failure when present.
     func mediaServicesWereReset() {
-        guard lifecycle.view.retained, receiver == nil else { return }
         stop(.failure)
     }
 

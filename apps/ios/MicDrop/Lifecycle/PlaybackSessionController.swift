@@ -459,10 +459,10 @@ final class PlaybackSessionController {
         }
     }
 
-    /// `mediaServicesWereResetNotification`: busy → `stopSession(.failure)`; the arbiter re-applies nothing until the
-    /// next explicit Connect.
+    /// A pending Play must not activate audio after a reset. A paused ticket without a Play
+    /// in progress has no audio objects to invalidate.
     func mediaServicesWereReset() {
-        guard !terminating, lifecycle.view.busy, let id = lifecycle.token else { return }
+        guard !terminating, lifecycle.view.busy || playLookup != nil, let id = lifecycle.token else { return }
         stopSession(id, reason: .failure)
     }
 
@@ -877,7 +877,8 @@ final class PlaybackSessionController {
         receiver = nil
         pending = nil
         cancelStartTimeout()
-        record(failed ? ControlEventLog.Event.streamFailed : ControlEventLog.Event.streamClosed)
+        let endedWithFailure = lifecycle.view.failureId != nil
+        record(endedWithFailure ? ControlEventLog.Event.streamFailed : ControlEventLog.Event.streamClosed)
         if pausing {
             completePause(id)
             return

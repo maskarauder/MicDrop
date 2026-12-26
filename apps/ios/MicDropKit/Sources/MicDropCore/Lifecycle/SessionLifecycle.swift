@@ -109,7 +109,8 @@ public struct SessionLifecycle: Equatable, Sendable {
             } else {
                 view.message = message
             }
-            view.failureId = failed ? id : nil
+            // A reset can supersede a worker already closing successfully for Pause.
+            view.failureId = failed || stopDuringPause == .failure ? id : nil
             token = nil
             clearIntent()
         }

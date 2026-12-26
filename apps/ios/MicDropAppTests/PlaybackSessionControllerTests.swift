@@ -198,6 +198,46 @@ final class PlaybackSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testMediaResetDuringPlayLookupRequiresAnExplicitReconnect() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        pauseAndEnd(controller, try playing(made))
+        let token = try XCTUnwrap(controller.token)
+        var handled = false
+        made.duringLookup = {
+            controller.mediaServicesWereReset()
+            XCTAssertTrue(Task.isCancelled)
+            handled = true
+        }
+        controller.playFromMediaControls()
+        waitUntil { handled }
+        made.duringLookup = nil
+        XCTAssertEqual(controller.view.phase, .ended)
+        XCTAssertEqual(controller.view.failureId, token)
+        XCTAssertFalse(controller.presentation.visible)
+        XCTAssertNil(made.expireLease)
+        controller.playFromMediaControls()
+        XCTAssertEqual(made.configurations.count, 1)
+    }
+
+    @MainActor
+    func testMediaResetDuringPauseCleanupEndsAsFailureAndKeepsTheStopConfirmation() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        let receiver = try playing(made)
+        let token = try XCTUnwrap(controller.token)
+        controller.pause()
+        controller.playFromMediaControls()
+        controller.mediaServicesWereReset()
+        let suffix = ReportText.StopConfirmation.acknowledged.suffix
+        receiver.callbacks.onEnded(StreamEnd(reason: .pause, message: StopReason.pause.message + suffix))
+        XCTAssertEqual(controller.view.phase, .ended)
+        XCTAssertEqual(controller.view.message, StopReason.failure.message + suffix)
+        XCTAssertEqual(controller.view.failureId, token)
+        XCTAssertEqual(made.configurations.count, 1)
+    }
+
+    @MainActor
     func testStopDuringPauseCleanupKeepsWorkerConfirmationAndCancelsPlay() throws {
         for reason in [StopReason.pause, .focusTransient, .focusPermanent, .failure] {
             let made = Made()
