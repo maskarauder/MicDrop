@@ -32,7 +32,9 @@ class PlaybackService : MediaLibraryService() {
     private val sessionState = SessionLifecycle(lastView)
     private val observers = mutableSetOf<(SessionView) -> Unit>()
     private val lookups = mutableSetOf<SettableFuture<String>>()
-    private val playLookup = PlaybackLookup()
+    private val playLookup = PlaybackLookup {
+        if (!destroyed && sessionState.view.phase == SessionPhase.PAUSED) publish()
+    }
     private var receiver: StreamReceiver? = null
     private lateinit var player: LiveMediaPlayer
     private lateinit var mediaSession: MediaLibrarySession
@@ -309,7 +311,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     internal fun currentMediaItem(): MediaItem? = sessionState.token?.takeIf {
-        MediaPresentation.of(sessionState.view.phase, sessionState.resumeOnFocus, sessionState.playAfterPause).visible
+        MediaPresentation.of(sessionState.view.phase, sessionState.resumeOnFocus, playLookup.playQueued(sessionState)).visible
     }?.let { LiveMediaPlayer.liveItem(it) }
 
     // Used by System UI's recent-media browser and playback resumption. Looking
@@ -536,7 +538,7 @@ class PlaybackService : MediaLibraryService() {
         val view = shownView()
         lastView = view
         observers.toList().forEach { it(view) }
-        player.update(view, sessionState.token, sessionState.resumeOnFocus, sessionState.playAfterPause)
+        player.update(view, sessionState.token, sessionState.resumeOnFocus, playLookup.playQueued(sessionState))
     }
     override fun onTaskRemoved(rootIntent: Intent?) {
         expireInterruptionIfNeeded()
