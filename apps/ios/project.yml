@@ -87,6 +87,8 @@ targets:
       - path: MicDropAppTests
       # Share the Go/Android console fixture without shipping it in MicDrop.app.
       - path: ../windows-host/testdata/pairing-qr.txt
+        # Do not create a second parent for the repository's existing apps group.
+        createIntermediateGroups: false
         buildPhase: resources
     settings:
       base:
