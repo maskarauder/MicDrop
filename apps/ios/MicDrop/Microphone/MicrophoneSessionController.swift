@@ -675,7 +675,8 @@ final class MicrophoneSessionController {
         if receiver == nil { finish(id, end) }
     }
 
-    /// `finish(id, end)` (`:418-462`): ignores other tokens; `result = requestedStop ?? end`; `switchExpired =
+    /// `finish(id, end)` (`:418-462`): ignores other tokens. A local Stop keeps the worker's confirmation
+    /// and never replaces a worker failure. `switchExpired =
     /// inputChangeTimedOut || (inputChange.matches(id) && expired)`; `nextInput = inputChange.take(id, now)` when
     /// SWITCHING and not FAILURE; cancel the switch timer; `failed`; `pausing = phase == .pausing && !failed`; message
     /// = switch timeout / `SessionLifecycle.Messages. duplexPaused(automatic: resumeOnFocus)` / result;
@@ -689,19 +690,26 @@ final class MicrophoneSessionController {
     /// publish.
     private func finish(_ id: String, _ end: StreamEnd) {
         guard lifecycle.token == id else { return }
-        let result = requestedStop ?? end
+        let requested = end.reason == .failure ? nil : requestedStop
+        let reason = requested?.reason ?? end.reason
         let now = dependencies.clock.nowMs()
         let switchExpired = inputChangeTimedOut || (inputChange.matches(id) && inputChange.expired(nowMs: now))
         let nextInput =
-            lifecycle.view.phase == .switching && result.reason != .failure
+            lifecycle.view.phase == .switching && reason != .failure
             ? inputChange.take(id, nowMs: now) : nil
         cancelInputChange()
-        let failed = result.reason == .failure || switchExpired
+        let failed = reason == .failure || switchExpired
         let pausing = lifecycle.view.phase == .pausing && !failed
-        let message =
-            switchExpired
-            ? MicrophoneStatusText.Messages.switchTimedOut
-            : (pausing ? SessionLifecycle.Messages.duplexPaused(automatic: lifecycle.resumeOnFocus) : result.message)
+        let message: String
+        if switchExpired {
+            message = MicrophoneStatusText.Messages.switchTimedOut
+        } else if pausing {
+            message = SessionLifecycle.Messages.duplexPaused(automatic: lifecycle.resumeOnFocus)
+        } else if let requested, receiver != nil {
+            message = requested.message + SessionLifecycle.confirmationSuffix(end.message)
+        } else {
+            message = end.message
+        }
         guard lifecycle.finish(id, message: message, failed: failed, diagnostics: end.diagnostics) else { return }
         receiver = nil
         captureRetainedWhileMuted = false

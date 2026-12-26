@@ -197,6 +197,38 @@ final class PlaybackSessionControllerTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testStopDuringPauseCleanupKeepsWorkerConfirmationAndCancelsPlay() throws {
+        for reason in [StopReason.pause, .focusTransient, .focusPermanent, .failure] {
+            let made = Made()
+            let controller = try connectedController(made)
+            let receiver = try playing(made)
+            let token = try XCTUnwrap(controller.token)
+            if reason == .pause {
+                controller.pause()
+                controller.playFromMediaControls()
+            } else {
+                controller.interruptionBegan()
+                if reason == .focusPermanent { controller.interruptionEnded(shouldResume: false) }
+            }
+            XCTAssertEqual(controller.view.phase, .pausing)
+            controller.stop()
+            XCTAssertEqual(controller.view.phase, .stopping)
+            let suffix = reason == .focusTransient ? "" : ReportText.StopConfirmation.acknowledged.suffix
+            receiver.callbacks.onEnded(
+                StreamEnd(reason: reason, message: reason.message + suffix, diagnostics: "worker report"))
+            XCTAssertEqual(controller.view.phase, .ended)
+            let expected = reason == .failure ? reason.message : StopReason.user.message
+            XCTAssertEqual(controller.view.message, expected + suffix)
+            XCTAssertEqual(controller.view.failureId, reason == .failure ? token : nil)
+            XCTAssertTrue(controller.view.diagnostics?.contains("worker report") == true)
+            XCTAssertNil(controller.token)
+            XCTAssertFalse(controller.presentation.visible)
+            controller.playFromMediaControls()
+            XCTAssertEqual(made.configurations.count, 1)
+        }
+    }
+
     /// Lock-screen/Control Center Play from PAUSED (the saved-ticket lookup) and a Play queued during PAUSING are
     /// manual resumes; the first Connect is not.
     @MainActor

@@ -670,6 +670,28 @@ final class MicrophoneSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testStopDuringDuplexPauseCleanupPreservesConfirmationAndWorkerFailure() throws {
+        for reason in [StopReason.focusTransient, .failure] {
+            let made = Made()
+            let controller = try makeController(made)
+            let receiver = try connectPlaying(controller, made, mode: .duplex)
+            controller.handleInterruption(began: true, shouldResume: false)
+            controller.resume()
+            controller.stop()
+            let suffix = ReportText.StopConfirmation.retryOnConnect.suffix
+            receiver.callbacks.onEnded(
+                StreamEnd(reason: reason, message: reason.message + suffix, diagnostics: "worker report"))
+            XCTAssertEqual(controller.view.session.phase, .ended)
+            let expected = reason == .failure ? reason.message : StopReason.user.message
+            XCTAssertEqual(controller.view.session.message, expected + suffix)
+            XCTAssertEqual(controller.view.session.failureId != nil, reason == .failure)
+            XCTAssertEqual(controller.view.session.diagnostics, "worker report")
+            XCTAssertFalse(controller.view.canResume)
+            XCTAssertEqual(made.configurations.count, 1)
+        }
+    }
+
+    @MainActor
     func testPermanentLossShowsDuplexResumeBeforeOrAfterWorkerCleanup() throws {
         for lossFirst in [false, true] {
             let made = Made()

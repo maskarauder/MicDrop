@@ -847,7 +847,7 @@ final class PlaybackSessionController {
     /// `stopSession`: `stopping`; `stop_<wire>`; cancel pending/lookups/timers; clear the ticket;
     /// `receiver.close(reason)`; publish; no receiver → finish now with `reason.message`.
     private func stopSession(_ id: String, reason: StopReason) {
-        guard lifecycle.stopping(id) else { return }
+        guard lifecycle.stopping(id, reason: reason) else { return }
         record(ControlEventLog.Event.stop(reason))
         pending = nil
         cancelLookups()
