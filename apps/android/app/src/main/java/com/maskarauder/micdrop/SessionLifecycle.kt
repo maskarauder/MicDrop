@@ -30,7 +30,17 @@ internal enum class StopReason(val wire: String, val message: String) {
     }
 }
 
-internal data class StreamEnd(val reason: StopReason, val message: String, val diagnostics: String? = null)
+// StreamReceiver appends any Windows confirmation after the first line.
+private fun String.withStopHeadline(headline: String) = replaceBefore('\n', headline, missingDelimiterValue = headline)
+
+internal data class StreamEnd(val reason: StopReason, val message: String, val diagnostics: String? = null) {
+    // A worker failure can win the close race before the service sees its
+    // callback. Otherwise use the requested stop and keep the worker's receipt.
+    fun withRequestedStop(stop: StreamEnd?): StreamEnd {
+        if (stop == null || reason == StopReason.FAILURE) return this
+        return copy(reason = stop.reason, message = message.withStopHeadline(stop.message))
+    }
+}
 
 internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val message: String = "Ready. Choose your output in Android’s media controls.",
@@ -110,7 +120,7 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
             // revokes Play, but keep the worker's confirmation or failure.
             val headline = stopDuringPause?.message
             stopDuringPause = null
-            val result = if (failed || headline == null) message else message.replaceBefore('\n', headline, headline)
+            val result = if (failed || headline == null) message else message.withStopHeadline(headline)
             view = view.copy(phase = SessionPhase.ENDED, message = result, failureId = if (failed) id else null)
             token = null; resumeOnFocus = false; focusReturned = false; playAfterPause = false
         }

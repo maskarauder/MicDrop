@@ -473,9 +473,8 @@ class MicrophoneService : Service() {
     }
     private fun finish(id: String, end: StreamEnd) {
         if (state.token != id) return
-        // The old worker may already be closing for a route change. A later
-        // explicit Stop cancels replacement and owns the final app message.
-        val result = requestedStop ?: end
+        // Stop cancels the replacement even when the old worker failed first.
+        val result = end.withRequestedStop(requestedStop)
         val switchExpired = inputChangeTimedOut || (inputChange.matches(id) && inputChange.expired(android.os.SystemClock.elapsedRealtime()))
         val nextInput = if (state.view.phase == SessionPhase.SWITCHING && result.reason != StopReason.FAILURE)
             inputChange.take(id, android.os.SystemClock.elapsedRealtime()) else null

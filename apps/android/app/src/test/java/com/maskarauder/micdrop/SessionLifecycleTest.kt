@@ -61,6 +61,32 @@ class SessionLifecycleTest {
         assertFalse(session.view.retained)
     }
 
+    @Test fun duplexStopPreservesTheWorkerReceiptAndAFailureThatWonTheCloseRace() {
+        val requested = StreamEnd(StopReason.USER, StopReason.USER.message)
+        val receipt = "\nWindows acknowledged Stop."
+        for (reason in listOf(StopReason.FOCUS_TRANSIENT, StopReason.PAUSE, StopReason.FAILURE)) {
+            val session = SessionLifecycle()
+            session.begin("call", "host")
+            session.update("call", SessionPhase.PLAYING)
+            if (reason == StopReason.PAUSE) assertTrue(session.switchRoute("call"))
+            else assertTrue(session.pause("call", automatic = true, duplex = true))
+            assertTrue(session.stopping("call"))
+
+            val failed = reason == StopReason.FAILURE
+            val headline = if (failed) "Audio route failed." else StreamMode.DUPLEX.endedMessage(reason)
+            val worker = StreamEnd(reason, headline + receipt, "worker report")
+            val result = worker.withRequestedStop(requested)
+            assertEquals(if (failed) reason else StopReason.USER, result.reason)
+            assertTrue(session.finish("call", result.message, result.reason == StopReason.FAILURE, result.diagnostics))
+            assertEquals((if (failed) headline else requested.message) + receipt, session.view.message)
+            assertEquals(if (failed) "call" else null, session.view.failureId)
+            assertEquals("worker report", session.view.diagnostics)
+            assertEquals(SessionPhase.ENDED, session.view.phase)
+            assertFalse(session.view.retained)
+            assertFalse(session.focusGained())
+        }
+    }
+
     @Test fun permanentLossOrFailureCannotAutomaticallyRestartDuplexAfterTemporaryLoss() {
         val session = SessionLifecycle()
         session.begin("duplex", "host")
