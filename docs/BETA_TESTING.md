@@ -180,6 +180,9 @@ can add substantial delay outside MicDrop's network path.
   service (see [remote access](REMOTE_ACCESS.md)). Local-network playback does
   not need it.
 
+On experimental macOS, the [manual shutdown regression check](MACOS_DESKTOP.md#optional-manual-shutdown-regression-check)
+covers quitting while a native alert or picker is open.
+
 Hardware you do not have can be marked skipped. Classic Bluetooth microphone
 use may reduce playback to voice quality; hearing-aid and LE Audio support
 varies by device and operating system.

@@ -14,6 +14,32 @@
 > - Menu bar (`NSStatusItem`), Notification Center alerts, and optional login `LaunchAgent` startup behavior.
 > - Never attach pairing invitations, QR screenshots containing live tokens, or relay credentials.
 
+### Optional manual shutdown regression check
+
+The v0.1.7 shutdown fix has automated AppKit coverage. This check exercises the
+actual macOS quit paths on an Apple Silicon Mac, not just the test fixture.
+
+1. Start MicDrop and connect an already paired phone in playback mode. With
+   non-private test audio playing, open **Audio → Audio setup…** and leave the
+   alert open.
+2. Choose **Quit** from MicDrop's Dock menu without closing the alert first.
+   Check that the alert dismisses, playback stops, and the app exits without
+   needing Force Quit. Relaunch MicDrop, start the host, and reconnect the same
+   phone without pairing again.
+3. Repeat from a fresh launch with **Quit MicDrop** in the menu bar. With the
+   host stopped, also try quitting while **Connection → Import remote config…**
+   is open, without selecting a file. No configuration should be changed.
+4. If convenient, separately repeat the open-alert test during a normal macOS
+   logout, after saving work in other apps. Do not log out just to complete this
+   check if it would interrupt other work. After signing in again, verify that
+   MicDrop can start and reconnect normally.
+
+Report the app version, Mac model/chip and macOS version, the quit path, whether
+the stream was active, whether the alert dismissed and the app exited, and
+whether reconnect succeeded. Mark logout or any unavailable path as skipped.
+If the app hangs, record which step failed before recovering. Do not delete
+the lock file or your saved pairing as part of a passing test.
+
 ## Capabilities and Design
 
 - **Native AppKit UI (`internal/desktop/appkit_darwin_arm64.m`, `ui_darwin_arm64.go`, `phone_settings_unix.go`):**
