@@ -33,10 +33,13 @@ within 80 columns. Two module rows use one Unicode half-block text row. A shared
 synthetic terminal fixture is checked against the Go encoder. Android JVM tests
 decode it with ZXing and iPhone simulator tests decode it with Vision. Both
 compare the invitation in light and dark themes. The iPhone test bundle alone
-includes the fixture on iOS. Simulator builds use software rendering and
-request a CPU when Vision supports it. Physical devices keep the system
-defaults. Camera tests with a real terminal still matter because fonts
-and low contrast can affect scanning.
+includes the fixture on iOS. On Simulator the model introduced in
+[Vision revision 3](https://developer.apple.com/videos/play/wwdc2022/10024/)
+can time out loading. Simulator builds prefer the earliest
+[supported revision](https://developer.apple.com/documentation/vision/vnrequest/supportedrevisions)
+before that change, when available. Physical iPhones keep the default
+revision. Test both themes with a real camera too, because the device
+detector, terminal font and contrast can all affect scanning.
 
 Android licenses/notices are in `qr-assets/qr-notices.txt`; Gradle packages that
 asset with the existing WebRTC notices. MicDrop does not save camera frames or

@@ -9,10 +9,6 @@ import CoreImage
 import Foundation
 import Vision
 
-#if targetEnvironment(simulator)
-    import CoreML
-#endif
-
 /// What the scanner screen returns. Any decoded QR text is returned; validation happens after dismissal
 /// (`PairingInvitation.parse`).
 enum QRScanResult: Equatable, Sendable {
@@ -25,28 +21,18 @@ enum QRScanResult: Equatable, Sendable {
 
 /// Stateless Vision QR decoder.
 struct QRFrameDecoder {
-    #if targetEnvironment(simulator)
-        // Simulator runners may have no usable GPU for Vision or Core Image.
-        private static let softwareContext = CIContext(options: [.useSoftwareRenderer: true])
-    #endif
-
     /// The first QR observation with a non-nil `payloadStringValue`, or nil.
     func decode(_ image: CIImage) -> String? {
         let request = VNDetectBarcodesRequest()
-        request.symbologies = [.qr]
         #if targetEnvironment(simulator)
-            if let devices = try? request.supportedComputeStageDevices[.main] {
-                for device in devices {
-                    if case .cpu = device {
-                        request.setComputeDevice(device, for: .main)
-                        break
-                    }
-                }
+            // The simulator can time out loading the model used since revision 3. Prefer
+            // the first supported pre-model revision. Changing revisions resets symbologies.
+            if let revision = VNDetectBarcodesRequest.supportedRevisions.first, revision < 3 {
+                request.revision = revision
             }
-            let handler = VNImageRequestHandler(ciImage: image, options: [.ciContext: Self.softwareContext])
-        #else
-            let handler = VNImageRequestHandler(ciImage: image, options: [:])
         #endif
+        request.symbologies = [.qr]
+        let handler = VNImageRequestHandler(ciImage: image, options: [:])
         do {
             try handler.perform([request])
         } catch {

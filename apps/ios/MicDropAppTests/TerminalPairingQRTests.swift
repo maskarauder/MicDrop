@@ -4,6 +4,7 @@ import CoreGraphics
 import CoreImage
 import Foundation
 import MicDropCore
+import Vision
 import XCTest
 
 @testable import MicDrop
@@ -28,7 +29,9 @@ final class TerminalPairingQRTests: XCTestCase {
         let expected = try XCTUnwrap(lines.first)
         let image = try terminalImage(rows: lines.dropFirst(), dark: dark)
         let actual = try XCTUnwrap(
-            QRFrameDecoder().decodeEitherPolarity(image), "Vision found no QR payload in either polarity")
+            QRFrameDecoder().decodeEitherPolarity(image),
+            "No QR payload in either polarity. Supported Vision revisions \(Array(VNDetectBarcodesRequest.supportedRevisions))"
+        )
         XCTAssertTrue(actual.utf8.elementsEqual(expected.utf8), "The decoded invitation changed")
         _ = try PairingInvitation.parse(actual)
     }
