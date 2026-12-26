@@ -506,6 +506,10 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 				select {
 				case watchdogCh <- watchdogUpdate{status: entry, phone: phone}:
 				case <-stopWatchdog:
+				default:
+					// The stream loop is behind. Drop this sample so the
+					// watchdog goroutine can finish; the next tick sends a
+					// newer status if the session is still active.
 				}
 			})
 			if checkErr != nil {
