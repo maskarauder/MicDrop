@@ -22,7 +22,7 @@ final class OutputBluetoothRecoveryTests: XCTestCase {
 
     func testRepeatedEventsRebindAndTrackRestartCannotExtendTheDeadline() {
         let route = OutputRouteChange(selected)
-        route.verified(route.ticket)
+        XCTAssertTrue(route.verified(route.ticket))
         XCTAssertTrue(route.recoverBluetooth(route.ticket, nowMs: 1_000))
         XCTAssertFalse(route.recoverBluetooth(route.ticket, nowMs: 9_000))
         XCTAssertTrue(route.rebind(route.ticket, selected))
@@ -36,8 +36,8 @@ final class OutputBluetoothRecoveryTests: XCTestCase {
 
     func testRebindCannotChangeHeadsetProfileOrPhysicalIdentity() {
         let route = OutputRouteChange(selected)
-        route.verified(route.ticket)
-        route.recoverBluetooth(route.ticket, nowMs: 0)
+        XCTAssertTrue(route.verified(route.ticket))
+        XCTAssertTrue(route.recoverBluetooth(route.ticket, nowMs: 0))
         XCTAssertFalse(route.rebind(route.ticket, OutputSelection(kind: .bluetooth, portType: a2dp, uid: "other-20")))
         XCTAssertFalse(
             route.rebind(
@@ -49,14 +49,15 @@ final class OutputBluetoothRecoveryTests: XCTestCase {
         XCTAssertEqual(route.ticket, ticket)
     }
 
-    func testRecoveryNeedsAVerifiedCurrentBluetoothPin() {
+    func testRecoveryNeedsACurrentBluetoothTicketButCanStartDuringVerification() {
         // Non-Bluetooth pins and DEFAULT never start the 20 s episode.
         for selection in [
             OutputSelection(), OutputSelection.restored(.phone), OutputSelection.fallbackSpeaker(),
             OutputSelection(kind: .wired, portType: RouteOutput.PortType.headphones, uid: "wired"),
         ] {
             let route = OutputRouteChange(selection)
-            route.verified(route.ticket)
+            // DEFAULT starts without a pending verification. Explicit outputs must accept theirs.
+            XCTAssertEqual(route.verified(route.ticket), selection.kind != .default, "\(selection)")
             XCTAssertFalse(route.recoverBluetooth(route.ticket, nowMs: 0), "\(selection)")
         }
         // An LE pin recovers like A2DP.
@@ -72,8 +73,8 @@ final class OutputBluetoothRecoveryTests: XCTestCase {
         for enabled in [false, true] {
             let route = OutputRouteChange(selected)
             var gate = AudioOutputGate(enabled: enabled)
-            route.verified(route.ticket)
-            route.recoverBluetooth(route.ticket, nowMs: 0)
+            XCTAssertTrue(route.verified(route.ticket))
+            XCTAssertTrue(route.recoverBluetooth(route.ticket, nowMs: 0))
             gate.hold()
             XCTAssertTrue(gate.muted)
             if route.verified(route.ticket) { gate.verified() }
@@ -87,8 +88,8 @@ final class OutputBluetoothRecoveryTests: XCTestCase {
 
     func testStopOrANewOutputChoiceCancelsTheOriginalRecovery() {
         let route = OutputRouteChange(selected)
-        route.verified(route.ticket)
-        route.recoverBluetooth(route.ticket, nowMs: 0)
+        XCTAssertTrue(route.verified(route.ticket))
+        XCTAssertTrue(route.recoverBluetooth(route.ticket, nowMs: 0))
         let old = route.ticket
         XCTAssertTrue(route.request(OutputSelection()))
         XCTAssertFalse(route.recovering)
@@ -97,7 +98,7 @@ final class OutputBluetoothRecoveryTests: XCTestCase {
         XCTAssertFalse(route.recoverBluetooth(route.ticket, nowMs: 10_000))
         XCTAssertTrue(route.verified(route.ticket))
         XCTAssertTrue(route.request(selected))
-        route.recoverBluetooth(route.ticket, nowMs: 10_000)
+        XCTAssertTrue(route.recoverBluetooth(route.ticket, nowMs: 10_000))
         let stopped = route.ticket
         route.stop()
         XCTAssertFalse(route.verified(stopped))
@@ -111,11 +112,11 @@ final class OutputBluetoothRecoveryTests: XCTestCase {
     func testRecoveryPublishesTheSelectedBluetoothPause() {
         let route = OutputRouteChange(selected)
         let policy = DefaultOutputPolicy(selected)
-        route.verified(route.ticket)
+        XCTAssertTrue(route.verified(route.ticket))
         XCTAssertNil(
             OutputPause.current(
                 usesMediaOutput: true, focus: nil, route: route, policy: policy, bluetoothAvailable: false))
-        route.recoverBluetooth(route.ticket, nowMs: 0)
+        XCTAssertTrue(route.recoverBluetooth(route.ticket, nowMs: 0))
         XCTAssertEqual(
             OutputPause.current(
                 usesMediaOutput: true, focus: nil, route: route, policy: policy, bluetoothAvailable: true),
