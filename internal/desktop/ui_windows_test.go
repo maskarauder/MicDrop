@@ -521,6 +521,19 @@ func TestWindowsDesktopControls(t *testing.T) {
 		t.Fatal("port remains read-only after cleanup")
 	}
 
+	// Refreshing devices while the LAN port is being edited must preserve
+	// both unsaved routes without committing them to the settings file.
+	send(child(idCapture), 0x14E, 1, 0)
+	send(child(idMicrophone), 0x14E, 2, 0)
+	setText(child(idPort), "")
+	send(hwnd, 0x111, uintptr(idRefreshAudio), 0)
+	wait(func() bool { return themeEnabled(child(idRefreshAudio)) })
+	capture := int32(send(child(idCapture), 0x147, 0, 0))
+	microphone := int32(send(child(idMicrophone), 0x147, 0, 0))
+	if capture != 1 || microphone != 2 || textAt(child(idPort)) != "" {
+		t.Fatalf("refresh during port edit: capture=%d microphone=%d port=%q, want 1, 2 and blank", capture, microphone, textAt(child(idPort)))
+	}
+
 	// Mute and Deafen save the phone's audio and nothing else: a port typed
 	// on screen stays unsaved, also once the lists have been refreshed.
 	setText(child(idPort), "9876")
@@ -529,6 +542,8 @@ func TestWindowsDesktopControls(t *testing.T) {
 	send(hwnd, 0x111, uintptr(idDeviceMute), 0)
 	if muted, err := LoadSettings(directory); err != nil || muted.Port != settings.Port || !muted.DeviceAudio[phoneKey].Muted {
 		t.Fatalf("Mute after a refresh saved port %d and muted=%v (err %v), want port %d and muted", muted.Port, muted.DeviceAudio[phoneKey].Muted, err, settings.Port)
+	} else if muted.CaptureDevice != settings.CaptureDevice || muted.MicrophoneDevice != settings.MicrophoneDevice {
+		t.Fatal("Mute after a refresh saved the unsaved audio routes")
 	}
 	if got := textAt(child(idPort)); got != "9876" {
 		t.Fatalf("Mute replaced the typed port with %q", got)
@@ -554,7 +569,8 @@ func TestWindowsDesktopControls(t *testing.T) {
 	send(child(idCheckUpdates), 0xF5, 0, 0)
 	send(hwnd, 0x111, uintptr(idSave), 0)
 	saved, err := LoadSettings(directory)
-	if err != nil || saved.SaveLogs || saved.LogRetention != 3 || saved.CheckUpdates || saved.Port != 9876 {
+	if err != nil || saved.SaveLogs || saved.LogRetention != 3 || saved.CheckUpdates || saved.Port != 9876 ||
+		saved.CaptureDevice != "speaker" || saved.MicrophoneDevice != "cable" {
 		t.Fatal(saved, err)
 	}
 }

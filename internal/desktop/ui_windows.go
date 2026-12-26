@@ -783,7 +783,9 @@ func (u *desktopWindow) selectPage(page int) {
 	invalidateRect.Call(u.hwnd, 0, 1)
 }
 func (u *desktopWindow) show() { showWindow.Call(u.hwnd, 9); setForeground.Call(u.hwnd) }
-func (u *desktopWindow) preferences() (Settings, error) {
+
+// Read device and adapter choices independently of unfinished numeric edits.
+func (u *desktopWindow) inventorySettings() Settings {
 	s := u.settings.Clone()
 	selection := int(int32(send(u.controls[idNetwork].handle, 0x147, 0, 0)))
 	if selection >= 0 && selection < len(u.networks) {
@@ -798,6 +800,11 @@ func (u *desktopWindow) preferences() (Settings, error) {
 	if selection >= 0 && selection < len(u.microphoneIDs) {
 		s.MicrophoneDevice = u.microphoneIDs[selection]
 	}
+	return s
+}
+
+func (u *desktopWindow) preferences() (Settings, error) {
+	s := u.inventorySettings()
 	port, err := strconv.Atoi(strings.TrimSpace(textAt(u.controls[idPort].handle)))
 	if err != nil {
 		return s, errors.New("enter a LAN port between 1 and 65535")
@@ -855,10 +862,7 @@ func (u *desktopWindow) refresh() {
 	// Keep the user's choices on screen while refreshing device inventories,
 	// but not as settings: u.settings stays what was saved, because Mute and
 	// Deafen save it along with the phone's audio.
-	shown := u.settings
-	if s, err := u.preferences(); err == nil {
-		shown = s
-	}
+	shown := u.inventorySettings()
 	u.work(func() uiResult {
 		devices, err := u.backend.Devices()
 		networks, netErr := Networks()
