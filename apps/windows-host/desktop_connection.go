@@ -1,6 +1,8 @@
 package main
 
 import (
+	"sync/atomic"
+
 	"github.com/maskarauder/MicDrop/internal/desktop"
 	"github.com/maskarauder/MicDrop/internal/rtc"
 	"github.com/maskarauder/MicDrop/internal/session"
@@ -37,10 +39,14 @@ func desktopPhoneState(phone *session.PhoneStatus, native *rtc.Status) desktop.D
 	return row
 }
 
+// The desktop editor survives listener restarts. Never reuse its session ID
+// for another connection, even if the phone and settings revision match.
+var desktopSession atomic.Uint64
+
 // Only authenticated offer metadata reaches the desktop; the resume reason is
 // one of the host's fixed labels, never raw header text.
-func desktopSessionBegin(id uint64, offer session.OfferOptions) desktop.Event {
-	return desktop.Event{Kind: "session_begin", Session: id, PhoneKey: offer.ClientKey, Resuming: offer.Resuming, ResumeReason: offer.ResumeReason}
+func desktopSessionBegin(offer session.OfferOptions) desktop.Event {
+	return desktop.Event{Kind: "session_begin", Session: desktopSession.Add(1), PhoneKey: offer.ClientKey, Resuming: offer.Resuming, ResumeReason: offer.ResumeReason}
 }
 
 // A session that could not start also tells the desktop why. The reason alone
