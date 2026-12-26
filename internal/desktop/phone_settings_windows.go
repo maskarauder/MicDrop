@@ -256,6 +256,8 @@ func (u *desktopWindow) reloadPhoneSettings() {
 
 func (u *desktopWindow) loadPhoneSettings(device DeviceConnection) {
 	e := u.phoneEditor
+	// Returning from another phone must still wait for this edit's outcome.
+	e.awaiting = device.SettingsPending
 	e.snapshot = phonecontrol.CloneSnapshot(device.Settings)
 	e.session = device.Session
 	e.stale = false
@@ -366,19 +368,13 @@ func (u *desktopWindow) phoneSettingSelected() {
 	u.updatePhoneEditor(u.controller.Snapshot())
 }
 
-func (u *desktopWindow) phoneEditorVisibility() {
-	field := u.selectedPhoneField()
-	for _, item := range []struct {
-		id   int
-		kind string
-	}{{idPhoneFieldBool, "bool"}, {idPhoneFieldInt, "int"}, {idPhoneFieldChoice, "choice"}} {
-		show := uintptr(0)
-		if u.page == 4 && field != nil && field.Kind == item.kind {
-			show = 5
-		}
-		if u.controls[item.id].handle != 0 {
-			showWindow.Call(u.controls[item.id].handle, show)
-		}
+func (u *desktopWindow) showPhoneControl(id int, visible bool) {
+	mode := uintptr(0)
+	if visible {
+		mode = 5
+	}
+	if hwnd := u.controls[id].handle; hwnd != 0 {
+		showWindow.Call(hwnd, mode)
 	}
 }
 
@@ -390,11 +386,12 @@ func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 	device, found := deviceByKey(state, e.key)
 	unavailable := phoneSettingsUnavailableMessage(device, found, time.Now())
 	available := unavailable == ""
+	u.updatePhoneFieldVisibility(available && e.session == device.Session && e.snapshot != nil)
 	if e.finishEdit(device) {
 		u.loadPhoneSettings(device)
 		return
 	}
-	if available && e.snapshot == nil && !e.awaiting {
+	if available && e.canLoadFirstReport(device) {
 		u.loadPhoneSettings(device) // The first snapshot after the waiting message; no fields were shown.
 		return
 	}

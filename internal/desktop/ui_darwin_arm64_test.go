@@ -347,6 +347,7 @@ func TestDarwinDesktopControls(t *testing.T) {
 		t.Fatal("live phone setting did not load")
 	}
 	uiClick(idPhoneFieldBool)
+	checkPhoneDraftDuringReportGap(t, uiDo, wait, emit, phoneState)
 	uiClick(idPhoneSettingsApply)
 	select {
 	case command := <-phoneEdits:
@@ -356,6 +357,7 @@ func TestDarwinDesktopControls(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("device setting did not reach the host")
 	}
+	reselectPendingPhone(t, uiDo)
 
 	phoneSettings = phonecontrol.CloneSnapshot(phoneSettings)
 	phoneSettings.Revision = strings.Repeat("b", 64)
