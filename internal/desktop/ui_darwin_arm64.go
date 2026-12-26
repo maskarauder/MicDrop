@@ -1279,6 +1279,10 @@ func popupFindExactForTest(id int, title string) int {
 	return int(C.md_ui_popup_find_exact(C.int(id), cs))
 }
 
+func controlVisibleForTest(id int) bool {
+	return C.md_ui_control_visible_for_test(C.int(id)) != 0
+}
+
 func controlBoundsForTest(id int) (bool, int, int, int, int, int, int) {
 	var x, y, w, h, winW, winH C.int
 	ok := C.md_ui_check_bounds(C.int(id), &x, &y, &w, &h, &winW, &winH)

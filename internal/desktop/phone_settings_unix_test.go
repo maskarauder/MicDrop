@@ -6,7 +6,55 @@ package desktop
 import (
 	"strings"
 	"testing"
+	"time"
 )
+
+// Both native desktops run this after unchecking the live setting, before Apply.
+func checkPhoneDraftDuringReportGap(t *testing.T, uiDo func(func()), wait func(func() bool),
+	emit func(Event), phone DeviceConnection,
+) {
+	t.Helper()
+	checkFields := func(visible bool) {
+		t.Helper()
+		var wrong []int
+		uiDo(func() {
+			for _, id := range []int{
+				idPhoneSettingsGroup, idPhoneSettingsList, idPhoneFieldLabel, idPhoneFieldEffect,
+				idPhoneFieldBool, idPhoneFieldInt, idPhoneFieldChoice,
+			} {
+				want := visible && id != idPhoneFieldInt && id != idPhoneFieldChoice
+				if controlVisibleForTest(id) != want {
+					wrong = append(wrong, id)
+				}
+			}
+		})
+		if len(wrong) != 0 {
+			t.Fatalf("incorrect phone field visibility (settings available=%t): %v", visible, wrong)
+		}
+	}
+	checkFields(true)
+	missing := copyConnection(phone)
+	missing.Settings, missing.UpdatedAt = nil, time.Now()
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &missing})
+	wait(func() bool {
+		var waiting bool
+		uiDo(func() {
+			waiting = strings.Contains(uiTextAt(idPhoneSettingsStatus), "Waiting for the phone to share") &&
+				!uiIsEnabled(idPhoneSettingsApply) && !uiIsEnabled(idPhoneSettingsReload)
+		})
+		return waiting
+	})
+	checkFields(false)
+	phone.UpdatedAt = time.Now()
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &phone})
+	wait(func() bool {
+		var editable bool
+		uiDo(func() { editable = uiIsEnabled(idPhoneSettingsApply) })
+		return editable
+	})
+	checkFields(true)
+	// The following Apply must still send the unsaved "false" value.
+}
 
 func TestSyncConfirmedDeviceAudioPersistsOnStopExitAndCrash(t *testing.T) {
 	phoneKey := strings.Repeat("d4", 32)

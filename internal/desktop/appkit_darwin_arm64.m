@@ -1792,6 +1792,13 @@ int md_ui_open_firewall_settings(void) {
   }
 }
 
+int md_ui_control_visible_for_test(int id) {
+  @autoreleasepool {
+    MicDropControlEntry* entry = mdEntry(id);
+    return entry.view != nil && !entry.view.hidden;
+  }
+}
+
 int md_ui_check_bounds(int controlID, int* out_x, int* out_y, int* out_w, int* out_h, int* win_w, int* win_h) {
   @autoreleasepool {
     MicDropControlEntry* entry = mdEntry(controlID);
