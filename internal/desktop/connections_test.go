@@ -313,6 +313,32 @@ func TestQueuedSettingsSurviveDelayedReportsAndReconnect(t *testing.T) {
 	}
 }
 
+func TestPhoneEditorRequiresReloadWhenTheFirstReplyArrivesAtTimeout(t *testing.T) {
+	now := time.Now()
+	snapshot := controlSnapshot()
+	var state phonecontrol.State
+	state.Receive(snapshot, now)
+	edit := phonecontrol.Edit{BaseRevision: snapshot.Revision, Changes: map[string]json.RawMessage{
+		"audio.fast_recovery": json.RawMessage("false"),
+	}}
+	id, err := state.Queue(edit, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	editor := phoneSettingsEditor{session: 9, snapshot: phonecontrol.CloneSnapshot(snapshot), awaiting: true}
+
+	// No UI tick sees the timeout until the same report brings fresh fields and a late reply.
+	at := now.Add(phonecontrol.CommandTimeout)
+	snapshot.Ack = &phonecontrol.Ack{ID: id, Status: "applied", Message: "Saved."}
+	state.Receive(snapshot, at)
+	view, pending, message := state.View(at)
+	row := DeviceConnection{Session: 9, Settings: view, SettingsPending: pending,
+		SettingsCommandID: state.LastCommandID(), SettingsMessage: message}
+	if view == nil || editor.finishEdit(row) || editor.awaiting || !editor.stale || !strings.Contains(editor.errorMessage, "Reload") {
+		t.Fatal("late acknowledgment bypassed Reload or hid fresh settings")
+	}
+}
+
 func TestPhoneEditorRequiresTheMatchingAcknowledgment(t *testing.T) {
 	editor := phoneSettingsEditor{session: 9, awaiting: true}
 	row := DeviceConnection{Session: 9, Settings: controlSnapshot(), SettingsPending: true, SettingsCommandID: strings.Repeat("b", 32)}
