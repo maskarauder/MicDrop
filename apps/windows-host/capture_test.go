@@ -16,15 +16,18 @@ import (
 )
 
 func TestCaptureNoRecordingByDefault(t *testing.T) {
-	var output bytes.Buffer
+	var output, progress bytes.Buffer
 	fn := func(_ context.Context, c windowsaudio.Config) (windowsaudio.Report, []byte, error) {
 		if c.Record || c.EndpointID != "chosen-output" || c.Duration != 2*time.Second {
 			t.Fatalf("unexpected capture config: %+v", c)
 		}
 		return windowsaudio.Report{Frames: 10, Levels: []windowsaudio.Level{{Peak: 0.5}}}, nil, nil
 	}
-	if code := runCapture(context.Background(), []string{"--device", "chosen-output", "--duration", "2s"}, &output, io.Discard, fn); code != 0 {
+	if code := runCapture(context.Background(), []string{"--device", "chosen-output", "--duration", "2s"}, &output, &progress, fn); code != 0 {
 		t.Fatalf("exit %d", code)
+	}
+	if !bytes.Contains(progress.Bytes(), []byte("desktop audio for 2s")) {
+		t.Errorf("capture progress: %s", progress.String())
 	}
 	var report map[string]any
 	if err := json.Unmarshal(output.Bytes(), &report); err != nil || report["frames"] != float64(10) || report["wav_file"] != nil {
