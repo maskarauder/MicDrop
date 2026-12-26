@@ -335,6 +335,57 @@ func TestPhoneEditorRequiresTheMatchingAcknowledgment(t *testing.T) {
 	}
 }
 
+func TestPhoneEditorStatusMessagePreservesValidationUntilStaleOrCleared(t *testing.T) {
+	snap := controlSnapshot()
+	editor := phoneSettingsEditor{
+		session:           9,
+		snapshot:          phonecontrol.CloneSnapshot(snap),
+		validationMessage: "Enter a whole number within the displayed range.",
+	}
+	row := DeviceConnection{
+		Session:           9,
+		Settings:          snap,
+		SettingsCommandID: strings.Repeat("a", 32),
+		SettingsMessage:   "Earlier confirmation.",
+	}
+	row.Settings.Ack = &phonecontrol.Ack{ID: row.SettingsCommandID, Status: "applied", Message: row.SettingsMessage}
+
+	msg, stale := editor.statusMessage(row, true, "")
+	if stale || msg != editor.validationMessage {
+		t.Fatalf("validation message lost on fresh snapshot: msg=%q stale=%v", msg, stale)
+	}
+
+	// Staleness from a concurrent phone edit must supersede local validation text
+	// so the user knows why Apply is disabled and Reload is required.
+	newer := phonecontrol.CloneSnapshot(snap)
+	newer.Revision = strings.Repeat("b", 64)
+	row.Settings = newer
+	msg, stale = editor.statusMessage(row, true, "")
+	if !stale || !strings.Contains(msg, "Reload") {
+		t.Fatalf("stale snapshot did not override validation message: msg=%q stale=%v", msg, stale)
+	}
+
+	// Disabling computer control or losing availability also supersedes local validation.
+	row.Settings = snap
+	row.Settings.Enabled = false
+	msg, _ = editor.statusMessage(row, true, "")
+	if !strings.Contains(msg, "Allow computer to change phone settings") {
+		t.Fatalf("opt-out did not override validation message: %q", msg)
+	}
+	msg, _ = editor.statusMessage(row, false, "Phone disconnected.")
+	if msg != "Phone disconnected." {
+		t.Fatalf("unavailability did not override validation message: %q", msg)
+	}
+
+	// Clearing validationMessage restores the acknowledged reply.
+	row.Settings.Enabled = true
+	editor.validationMessage = ""
+	msg, stale = editor.statusMessage(row, true, "")
+	if stale || msg != row.SettingsMessage {
+		t.Fatalf("clearing validation message did not restore status: msg=%q stale=%v", msg, stale)
+	}
+}
+
 func TestNewSessionWaitsForItsOwnPhoneReport(t *testing.T) {
 	c, emit, _ := testController(t, nil)
 	row := func(key string) DeviceConnection {
