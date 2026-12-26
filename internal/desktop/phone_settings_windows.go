@@ -260,6 +260,7 @@ func (u *desktopWindow) loadPhoneSettings(device DeviceConnection) {
 	e.session = device.Session
 	e.stale = false
 	e.errorMessage = ""
+	e.validationMessage = ""
 	setText(u.controls[idPhoneSettingsTitle].handle, "Phone settings — "+device.Name+" · "+device.Key[:min(12, len(device.Key))])
 	groups := []string{"Live", "Audio", "Advanced"}
 	selection := 0
@@ -318,6 +319,9 @@ func (u *desktopWindow) selectedPhoneField() *phonecontrol.Field {
 }
 
 func (u *desktopWindow) phoneSettingSelected() {
+	if u.phoneEditor != nil {
+		u.phoneEditor.validationMessage = ""
+	}
 	field := u.selectedPhoneField()
 	if field == nil {
 		setText(u.controls[idPhoneFieldLabel].handle, "No settings in this group.")
@@ -394,22 +398,7 @@ func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 		u.loadPhoneSettings(device) // The first snapshot after the waiting message; no fields were shown.
 		return
 	}
-	stale := e.stale || device.Session == 0 || e.session != device.Session || e.snapshot == nil || device.Settings == nil || device.Settings.Revision != e.snapshot.Revision
-	message := "Only this setting is sent; mic consent and phone permissions stay on the phone."
-	switch {
-	case !available:
-		message = unavailable
-	case !device.Settings.Enabled:
-		message = "Enable ‘Allow computer to change phone settings’ on the phone to edit here."
-	case e.awaiting || device.SettingsPending:
-		message = "Waiting for the phone to confirm…"
-	case e.errorMessage != "":
-		message = e.errorMessage
-	case stale:
-		message = "Settings changed or unconfirmed. Reload before making another change."
-	case device.SettingsMessage != "" && device.settingsAcknowledged():
-		message = device.SettingsMessage
-	}
+	message, stale := e.statusMessage(device, available, unavailable)
 	setText(u.controls[idPhoneSettingsStatus].handle, message)
 	editable := available && device.Settings.Enabled && !stale && !e.awaiting && !device.SettingsPending && !u.closing
 	enabled(u.controls[idPhoneFieldBool].handle, editable)
@@ -439,7 +428,8 @@ func (u *desktopWindow) applyPhoneSetting() {
 	case "int":
 		number, err := strconv.Atoi(strings.TrimSpace(textAt(u.controls[idPhoneFieldInt].handle)))
 		if err != nil || field.Minimum == nil || field.Maximum == nil || number < *field.Minimum || number > *field.Maximum {
-			setText(u.controls[idPhoneSettingsStatus].handle, "Enter a whole number within the displayed range.")
+			e.validationMessage = "Enter a whole number within the displayed range."
+			u.updatePhoneEditor(state)
 			return
 		}
 		value, _ = json.Marshal(number)
@@ -453,15 +443,18 @@ func (u *desktopWindow) applyPhoneSetting() {
 		return
 	}
 	if bytes.Equal(bytes.TrimSpace(field.Value), value) {
-		setText(u.controls[idPhoneSettingsStatus].handle, "This setting already has that value.")
+		e.validationMessage = "This setting already has that value."
+		u.updatePhoneEditor(state)
 		return
 	}
 	command := Command{Action: "phone_settings", Value: e.key, Session: e.session, Settings: &phonecontrol.Edit{BaseRevision: e.snapshot.Revision, Changes: map[string]json.RawMessage{field.Key: value}}}
 	if err := u.controller.Command(command); err != nil {
-		setText(u.controls[idPhoneSettingsStatus].handle, err.Error())
+		e.validationMessage = err.Error()
+		u.updatePhoneEditor(state)
 		return
 	}
 	e.awaiting = true
 	e.errorMessage = ""
+	e.validationMessage = ""
 	u.updatePhoneEditor(u.controller.Snapshot())
 }
