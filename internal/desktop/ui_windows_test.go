@@ -291,6 +291,30 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if status := textAt(child(idPhoneSettingsStatus)); !strings.Contains(status, "phone permissions stay on the phone") || strings.Contains(status, "Android") {
 		t.Fatal("platform-specific editor guidance", status)
 	}
+	// Applying an unchanged value or out-of-range integer must keep the validation
+	// message visible after action's synchronous tick and subsequent timer polls,
+	// and switching fields/groups must clear it.
+	send(hwnd, 0x111, uintptr(idPhoneSettingsApply), 0)
+	send(hwnd, 0x113, 1, 0)
+	if got := textAt(child(idPhoneSettingsStatus)); got != "This setting already has that value." {
+		t.Fatalf("unchanged-value validation message was overwritten: %q", got)
+	}
+	send(child(idPhoneSettingsGroup), 0x14E, 2, 0)            // CB_SETCURSEL -> Advanced
+	send(hwnd, 0x111, uintptr(idPhoneSettingsGroup)|1<<16, 0) // CBN_SELCHANGE
+	if got := textAt(child(idPhoneSettingsStatus)); strings.Contains(got, "already has that value") {
+		t.Fatalf("changing group did not clear validation message: %q", got)
+	}
+	setText(child(idPhoneFieldInt), "999999")
+	send(hwnd, 0x111, uintptr(idPhoneSettingsApply), 0)
+	send(hwnd, 0x113, 1, 0)
+	if got := textAt(child(idPhoneSettingsStatus)); got != "Enter a whole number within the displayed range." {
+		t.Fatalf("out-of-range validation message was overwritten: %q", got)
+	}
+	send(child(idPhoneSettingsGroup), 0x14E, 0, 0)            // CB_SETCURSEL -> Live
+	send(hwnd, 0x111, uintptr(idPhoneSettingsGroup)|1<<16, 0) // CBN_SELCHANGE
+	if got := textAt(child(idPhoneSettingsStatus)); !strings.Contains(got, "phone permissions stay on the phone") {
+		t.Fatalf("returning to Live group did not clear range error: %q", got)
+	}
 	send(child(idPhoneFieldBool), 0xF5, 0, 0)
 	send(hwnd, 0x111, uintptr(idPhoneSettingsApply), 0)
 	select {

@@ -632,3 +632,107 @@ func TestHostCloseWaitsForInFlightCheckAll(t *testing.T) {
 	}
 	<-checkDone
 }
+
+func TestBlockedWatchdogCallbackSkipsOverlappingDelivery(t *testing.T) {
+	h := NewHost(reusableToken, time.Now().Add(time.Hour), func(time.Time, OfferOptions) (Resources, error) {
+		return Resources{Peer: &cyclePeer{fakePeer: fakePeer{status: rtc.Status{State: "connected"}}}}, nil
+	})
+	defer h.Close("test")
+	token, current := hostClaim(t, h)
+	hostAnswer(t, h, token)
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	if err := h.StartChecks(false, func(SessionStatus, *PhoneStatus) {
+		close(entered)
+		<-release
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first status was not delivered")
+	}
+
+	var deliveries atomic.Int32
+	next := func() {
+		t.Helper()
+		if err := h.StartChecks(false, func(SessionStatus, *PhoneStatus) { deliveries.Add(1) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next()
+	// Wait for the second check to decide whether to deliver while the first callback is blocked.
+	deadline := time.Now().Add(2 * time.Second)
+	for current.checking.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("a blocked callback held up the next check")
+		}
+		runtime.Gosched()
+	}
+	unblock()
+	h.checks.Wait()
+	if got := deliveries.Load(); got != 0 {
+		t.Fatalf("queued or overlapping status callbacks: %d", got)
+	}
+	next()
+	h.checks.Wait()
+	if got := deliveries.Load(); got != 1 {
+		t.Fatalf("expected delivery to resume on the next tick, got %d callbacks", got)
+	}
+}
+
+func TestBlockedWatchdogCallbackDoesNotStallReceiverTimeout(t *testing.T) {
+	var nowMu sync.Mutex
+	now := time.Now()
+	readNow := func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return now
+	}
+	h := NewHost(reusableToken, now.Add(time.Hour), func(time.Time, OfferOptions) (Resources, error) {
+		return Resources{Peer: &cyclePeer{fakePeer: fakePeer{status: rtc.Status{State: "connected"}}}}, nil
+	})
+	h.now = readNow
+	defer h.Close("test")
+
+	token, current := hostClaim(t, h)
+	hostAnswer(t, h, token)
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	// Unblock before h.Close("test") waits for in-flight checks.
+	defer unblock()
+
+	if err := h.StartChecks(false, func(SessionStatus, *PhoneStatus) {
+		close(entered)
+		<-release
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first watchdog check did not deliver a live status")
+	}
+
+	nowMu.Lock()
+	now = now.Add(16 * time.Second)
+	nowMu.Unlock()
+	if err := h.StartChecks(false, nil); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for current.server.EndReason() != "receiver_timeout" && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if current.server.EndReason() != "receiver_timeout" {
+		t.Fatalf("blocked status delivery stalled heartbeat enforcement: reason=%q", current.server.EndReason())
+	}
+	unblock()
+	waitSession(t, current)
+}
