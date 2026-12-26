@@ -592,8 +592,7 @@ func TestApplyHostAudioMuteReportsTruthfulStateAndReverseFailure(t *testing.T) {
 }
 
 func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testing.T) {
-	// StartChecks releases checking after Check, before status delivery.
-	// Wait for p2 alone to be eligible for the next check while p1 stays blocked.
+	// Wait for p2 alone to be eligible for the next check and delivery while p1 stays blocked.
 	waitForP2Check := func(t *testing.T, h *Host) {
 		t.Helper()
 		h.mu.Lock()
@@ -603,7 +602,7 @@ func TestSlowPhoneInOfferOrStatusDoesNotBlockOtherPhoneChecksAndControl(t *testi
 			t.Fatal("p2 disappeared after its check")
 		}
 		deadline := time.Now().Add(2 * time.Second)
-		for p2.checking.Load() {
+		for p2.checking.Load() || p2.delivering.Load() {
 			if time.Now().After(deadline) {
 				t.Fatal("p2 check did not finish while p1 was blocked")
 			}

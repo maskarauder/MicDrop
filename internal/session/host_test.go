@@ -633,6 +633,57 @@ func TestHostCloseWaitsForInFlightCheckAll(t *testing.T) {
 	<-checkDone
 }
 
+func TestBlockedWatchdogCallbackSkipsOverlappingDelivery(t *testing.T) {
+	h := NewHost(reusableToken, time.Now().Add(time.Hour), func(time.Time, OfferOptions) (Resources, error) {
+		return Resources{Peer: &cyclePeer{fakePeer: fakePeer{status: rtc.Status{State: "connected"}}}}, nil
+	})
+	defer h.Close("test")
+	token, current := hostClaim(t, h)
+	hostAnswer(t, h, token)
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	if err := h.StartChecks(false, func(SessionStatus, *PhoneStatus) {
+		close(entered)
+		<-release
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first status was not delivered")
+	}
+
+	var deliveries atomic.Int32
+	next := func() {
+		t.Helper()
+		if err := h.StartChecks(false, func(SessionStatus, *PhoneStatus) { deliveries.Add(1) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next()
+	// Wait for the second check to decide whether to deliver while the first callback is blocked.
+	deadline := time.Now().Add(2 * time.Second)
+	for current.checking.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("a blocked callback held up the next check")
+		}
+		runtime.Gosched()
+	}
+	unblock()
+	h.checks.Wait()
+	if got := deliveries.Load(); got != 0 {
+		t.Fatalf("queued or overlapping status callbacks: %d", got)
+	}
+	next()
+	h.checks.Wait()
+	if got := deliveries.Load(); got != 1 {
+		t.Fatalf("expected delivery to resume on the next tick, got %d callbacks", got)
+	}
+}
+
 func TestBlockedWatchdogCallbackDoesNotStallReceiverTimeout(t *testing.T) {
 	var nowMu sync.Mutex
 	now := time.Now()

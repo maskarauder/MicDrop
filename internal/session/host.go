@@ -66,16 +66,17 @@ type OfferOptions struct {
 type Factory func(time.Time, OfferOptions) (Resources, error)
 
 type managedSession struct {
-	client    string  // v3: SPKI identity that owns every request for this stream.
-	attempt   string  // optional client nonce, scoped to this connection attempt
-	cancelled bool    // protected by Host.mu, including while the factory runs
-	revoked   bool    // protected by Host.mu, including while the factory runs
-	server    *Server // published under Host.mu after factory completion
-	resources Resources
-	warn      sync.Once
-	finish    sync.Once
-	checking  atomic.Bool
-	done      chan struct{}
+	client     string  // v3: SPKI identity that owns every request for this stream.
+	attempt    string  // optional client nonce, scoped to this connection attempt
+	cancelled  bool    // protected by Host.mu, including while the factory runs
+	revoked    bool    // protected by Host.mu, including while the factory runs
+	server     *Server // published under Host.mu after factory completion
+	resources  Resources
+	warn       sync.Once
+	finish     sync.Once
+	checking   atomic.Bool
+	delivering atomic.Bool
+	done       chan struct{}
 }
 
 // Host accepts concurrent paired v3 streams (one per phone, up to
@@ -603,13 +604,9 @@ func (h *Host) checkOne(cur *managedSession, includePhone bool) (*SessionStatus,
 	return entry, phone
 }
 
-// StartChecks launches at most one concurrent watchdog check per ready session
-// and delivers each session's status (and optional phone status) to onResult as
-// soon as that session responds. A slow session blocked in Offer or Status does
-// not delay checks or status delivery for other phones. checking is released
-// after Check so a blocked status consumer cannot stall later heartbeat
-// enforcement for that phone. Close waits for all spawned checks to exit,
-// including in-flight onResult callbacks.
+// StartChecks runs at most one watchdog check and one status callback per
+// session at a time. While a callback is busy, later checks still enforce
+// deadlines but skip delivery for that phone. Close waits for both to exit.
 func (h *Host) StartChecks(includePhone bool, onResult func(SessionStatus, *PhoneStatus)) error {
 	if !h.now().Before(h.expires) {
 		h.Close("connection_link_expired")
@@ -637,8 +634,12 @@ func (h *Host) StartChecks(includePhone bool, onResult func(SessionStatus, *Phon
 		go func(cur *managedSession) {
 			defer h.checks.Done()
 			entry, phone := h.checkOne(cur, includePhone)
+			// Reserve delivery before allowing another check. A slow consumer
+			// must not accumulate goroutines or receive samples out of order.
+			deliver := entry != nil && onResult != nil && cur.delivering.CompareAndSwap(false, true)
 			cur.checking.Store(false)
-			if entry != nil && onResult != nil {
+			if deliver {
+				defer cur.delivering.Store(false)
 				onResult(*entry, phone)
 			}
 		}(current)
