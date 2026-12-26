@@ -497,6 +497,8 @@ func (h *Host) ApplyHostAudioMute(client string, muted, deafened bool) (HostAudi
 		return HostAudioResult{Applied: applied, Active: !stopped, Stale: true}, nil
 	}
 	if stopped {
+		// A desktop control can be the first observer of expiry.
+		h.finish(current, s.EndReason())
 		h.mu.Lock()
 		superseded := h.closed != "" || current.revoked || h.hostAudioGen[client] != gen || (h.authority != nil && !h.authority.Allowed(client))
 		currentAudio := h.hostAudio[client]
