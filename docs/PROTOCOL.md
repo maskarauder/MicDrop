@@ -269,6 +269,12 @@ Current Windows hosts reply to v3 offers with
 not negotiated; the heartbeat timeout is effective recovery plus 5000 ms.
 Clients use custom windows only after an exact echo of the expected effective
 values. Older hosts that do not advertise version 1 retain legacy limits.
+
+For an answer, status update, microphone command or recovery request, the host
+checks the applicable deadlines again after reading the JSON body. If a valid
+request starts in time but finishes arriving too late, the host returns HTTP
+410 without renewing the heartbeat. Stop still ends the session without renewing it.
+
 The iPhone sends its typed diagnostic snapshot under the same legacy `android`
 member of POST `/status`; that key is a wire contract, not a platform claim.
 

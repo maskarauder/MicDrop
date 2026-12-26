@@ -94,6 +94,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.serve(w, r)
 }
 
+// Check again after reading a control body. The session lock prevents the
+// watchdog from expiring the session while a slow request is arriving.
+func (s *Server) sessionExpired(w http.ResponseWriter) bool {
+	switch {
+	case s.answered && s.now().Sub(s.lastSeen) > s.heartbeatLimit():
+		s.stop("receiver_timeout")
+	case s.claimed && !s.answered && s.now().Sub(s.claimedAt) > s.setupLimit():
+		s.stop("pairing_timeout")
+	default:
+		return false
+	}
+	http.Error(w, "Session expired", http.StatusGone)
+	return true
+}
+
 // serve runs after the listener's transport and rate checks.
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
@@ -102,15 +117,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Session ended", 410)
 		return
 	}
-	// Enforce deadlines on requests too: a late heartbeat must not revive a
-	// session during the interval before the host watchdog next runs.
-	if s.claimed && ((!s.answered && s.now().Sub(s.claimedAt) > s.setupLimit()) ||
-		(s.answered && s.now().Sub(s.lastSeen) > s.heartbeatLimit())) {
-		s.stop("receiver_timeout")
-		if !s.answered {
-			s.endReason = "pairing_timeout"
-		}
-		http.Error(w, "Session expired", 410)
+	if s.sessionExpired(w) {
 		return
 	}
 	if r.URL.Path == "/offer" && r.Method == http.MethodPost {
@@ -238,6 +245,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid microphone control", 400)
 			return
 		}
+		if s.sessionExpired(w) {
+			return
+		}
 		if !*request.Muted && (s.recovery.pending ||
 			(s.continuous != nil && s.recovery.generation > 0 && !s.recovery.mediaReady)) {
 			http.Error(w, "Connectivity recovery keeps the cable muted", 409)
@@ -256,7 +266,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		// Control does not replace the heartbeat or revive a stalled session.
 		respond(w, map[string]bool{"ok": true, "muted": *request.Muted})
 	case r.URL.Path == "/answer" && r.Method == http.MethodPost:
-		if s.answered || s.now().Sub(s.claimedAt) > s.setupLimit() {
+		if s.answered {
 			http.Error(w, "Answer unavailable", 409)
 			return
 		}
@@ -266,6 +276,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		if !readJSON(w, r, &request) || request.Version != s.version || len(request.SDP) == 0 || len(request.SDP) > 65536 || strings.ContainsRune(request.SDP, 0) {
 			http.Error(w, "Invalid answer", 400)
+			return
+		}
+		if s.sessionExpired(w) {
 			return
 		}
 		if s.trickle != nil {
@@ -324,6 +337,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 				(request.ICE != nil && s.trickleVersion() != 1) ||
 				(request.Continuous != nil && (s.continuous == nil || s.recovery.pending || request.ICE != nil)) {
 				http.Error(w, "Invalid status update", 400)
+				return
+			}
+			if s.sessionExpired(w) {
 				return
 			}
 			incomingICE = request.ICE

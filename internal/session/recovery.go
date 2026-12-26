@@ -59,6 +59,9 @@ func (s *Server) recoverOffer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid recovery request", 400)
 		return
 	}
+	if s.sessionExpired(w) || s.recoveryExpired(w) {
+		return
+	}
 	if request.Generation == s.recovery.generation {
 		respond(w, map[string]any{"version": 3, "generation": request.Generation, "sdp": s.recovery.offer})
 		return
@@ -129,6 +132,9 @@ func (s *Server) recoverAnswer(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &request) || request.Version != 3 || request.Generation == 0 ||
 		request.Generation != s.recovery.generation || len(request.SDP) == 0 || len(request.SDP) > 65536 || strings.ContainsRune(request.SDP, 0) {
 		http.Error(w, "Invalid recovery answer", 400)
+		return
+	}
+	if s.sessionExpired(w) || s.recoveryExpired(w) {
 		return
 	}
 	digest := sha256.Sum256([]byte(request.SDP))
