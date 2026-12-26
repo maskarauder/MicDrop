@@ -260,6 +260,65 @@ func TestViewWithholdsExpiredSettingsWithoutLosingPendingCommand(t *testing.T) {
 	}
 }
 
+func TestLateAcknowledgmentCannotSettleAnExpiredOrCancelledEdit(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		offset      time.Duration
+		optOut      bool
+		wantMessage string
+	}{
+		{"before", CommandTimeout - time.Millisecond, false, "Saved."},
+		{"deadline", CommandTimeout, false, "Reload"},
+		{"after", CommandTimeout + time.Millisecond, false, "Reload"},
+		{"opt-out", 2 * time.Second, true, "disabled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var state State
+			snapshot := testSnapshot()
+			now := time.Now()
+			state.Receive(snapshot, now)
+			id, err := state.Queue(testEdit(snapshot), now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.optOut {
+				snapshot.Enabled = false
+				state.Receive(snapshot, now.Add(time.Second))
+				snapshot.Enabled = true
+			}
+			// The first report after a delay can itself trigger expiry. The UI
+			// may never have seen a tick with a nil snapshot in between.
+			snapshot.Fields[0].Value = json.RawMessage("false")
+			snapshot.Revision = strings.Repeat("b", 64)
+			snapshot.Ack = &Ack{ID: id, Status: "applied", Message: "Saved."}
+			for i := 0; i < 2; i++ {
+				at := now.Add(tc.offset + time.Duration(i)*time.Second)
+				state.Receive(snapshot, at)
+				view, pending, message := state.View(at)
+				if view == nil || view.Revision != snapshot.Revision || string(view.Fields[0].Value) != "false" ||
+					pending || state.Command(at) != nil || state.LastCommandID() != id || snapshot.Ack == nil {
+					t.Fatal("lost the fresh fields, command identity or source acknowledgment")
+				}
+				wantAck := !tc.optOut && tc.offset < CommandTimeout
+				if (view.Ack != nil) != wantAck || !strings.Contains(message, tc.wantMessage) {
+					t.Fatalf("report %d: ack=%v message=%q", i+1, view.Ack, message)
+				}
+			}
+			// A fresh edit after reloading must still be able to finish.
+			at := now.Add(tc.offset + 2*time.Second)
+			retry, err := state.Queue(testEdit(snapshot), at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			snapshot.Ack = &Ack{ID: retry, Status: "rejected", Message: "Try again."}
+			state.Receive(snapshot, at)
+			if view, pending, message := state.View(at); view.Ack == nil || view.Ack.ID != retry || pending || message != "Try again." {
+				t.Fatal("new edit lost its timely response")
+			}
+		})
+	}
+}
+
 func TestTimeoutRequiresNewSnapshotAndOptOutCancels(t *testing.T) {
 	now := time.Now()
 	var state State
