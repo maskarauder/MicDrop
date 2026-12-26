@@ -162,11 +162,7 @@ final class SessionCoordinator {
         expireDeadlines()
         if microphoneOwnsSession { return .commandFailed }
         guard playback.token != nil else { return .noActionableNowPlayingItem }
-        if playback.presentation.playWhenReady {
-            playback.pause()
-        } else {
-            playback.playFromMediaControls()
-        }
+        playback.toggleFromMediaControls()
         return .success
     }
 
