@@ -27,7 +27,8 @@ final class TerminalPairingQRTests: XCTestCase {
         let lines = fixture.split(separator: "\n")
         let expected = try XCTUnwrap(lines.first)
         let image = try terminalImage(rows: lines.dropFirst(), dark: dark)
-        let actual = try XCTUnwrap(QRFrameDecoder().decodeEitherPolarity(image))
+        let actual = try XCTUnwrap(
+            QRFrameDecoder().decodeEitherPolarity(image), "Vision found no QR payload in either polarity")
         XCTAssertTrue(actual.utf8.elementsEqual(expected.utf8), "The decoded invitation changed")
         _ = try PairingInvitation.parse(actual)
     }
@@ -39,28 +40,25 @@ final class TerminalPairingQRTests: XCTestCase {
         let columns = try XCTUnwrap(rows.first?.count)
         let width = columns * scale
         let height = rows.count * 2 * scale
-        var pixels = Data(capacity: width * height)
+        // Supply opaque RGBA pixels. Simulator Core Image cannot render every camera or gray format.
+        let stride = width * 4
+        var pixels = Data(capacity: stride * height)
         let halfBlocks: [Character] = ["▀", "▄"]
         for row in rows {
             XCTAssertEqual(row.count, columns)
             XCTAssertTrue(row.allSatisfy { " ▀▄█".contains($0) }, "Unexpected terminal glyph")
             for half in halfBlocks {
-                var scanline = Data(capacity: width)
+                var scanline = Data(capacity: stride)
                 for cell in row {
                     let ink = cell == "█" || cell == half
                     let gray: UInt8 = ink == dark ? 255 : 0
-                    scanline.append(contentsOf: repeatElement(gray, count: scale))
+                    for _ in 0..<scale { scanline.append(contentsOf: [gray, gray, gray, 255]) }
                 }
                 for _ in 0..<scale { pixels.append(scanline) }
             }
         }
-        let provider = try XCTUnwrap(CGDataProvider(data: pixels as CFData))
-        let image = try XCTUnwrap(
-            CGImage(
-                width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
-                space: CGColorSpaceCreateDeviceGray(),
-                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
-                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
-        return CIImage(cgImage: image)
+        return CIImage(
+            bitmapData: pixels, bytesPerRow: stride, size: CGSize(width: width, height: height), format: .RGBA8,
+            colorSpace: CGColorSpaceCreateDeviceRGB())
     }
 }
