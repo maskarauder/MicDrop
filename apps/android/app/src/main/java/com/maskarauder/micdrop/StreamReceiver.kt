@@ -117,7 +117,8 @@ internal class StreamReceiver(
     private var restoringEpisode: Long? = null
     private var restorationHostMuted = false
     private var restorationInputId: Int? = null
-    private var restorationRecording = false
+    private val recoveryAudio = RecoveryAudio()
+    private var restorationRecording by recoveryAudio::probingHeadset
     @Volatile private var restorationPlayoutStopped = false
     private var restorationReportedMute: Boolean? = null
     private val controlSignal = Object()
@@ -143,7 +144,6 @@ internal class StreamReceiver(
     private val recoveryCandidates = RecoveryCandidates()
     @Volatile private var collectingRecovery = false
     private val networkHeld = AtomicBoolean(false)
-    private var networkAudioSuspended = false
     private val processing = microphoneProcessing.effective(mode, microphoneSelection.kind)
     private val speakerMuted get() = outputGate.muted || networkHeld.get() ||
         (usesMediaOutput && (defaultOutput.held || outputFocus != null))
@@ -1713,8 +1713,7 @@ internal class StreamReceiver(
     }
 
     private fun suspendNetworkAudio(connection: PeerConnection, module: JavaAudioDeviceModule) {
-        if (networkAudioSuspended || closed.get()) return
-        networkAudioSuspended = true
+        if (closed.get() || !recoveryAudio.suspendForNetwork()) return
         if (microphoneReturn) {
             module.setMicrophoneMute(true); microphoneTrack?.setEnabled(false)
             microphoneCaptureRetained = false
@@ -1732,7 +1731,7 @@ internal class StreamReceiver(
             networkHeld.set(false)
             if (microphoneReturn) microphoneControl.retry()
             module.setSpeakerMute(speakerMuted)
-            networkAudioSuspended = false
+            recoveryAudio.networkRestored()
         }
     }
 
