@@ -670,6 +670,80 @@ final class MicrophoneSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testMediaResetCancelsDuplexResumeAndInputReplacementDuringTeardown() throws {
+        enum Pending: CaseIterable { case resume, focusGain, inputSwitch }
+        for pending in Pending.allCases {
+            let made = Made()
+            let controller = try makeController(made)
+            let receiver = try connectPlaying(controller, made, mode: .duplex)
+            let token = try XCTUnwrap(controller.inputActionToken())
+            let coordinator = try makeCoordinator(
+                microphone: controller, clock: Clock(), store: try XCTUnwrap(made.store))
+            if pending == .inputSwitch {
+                XCTAssertTrue(controller.switchInput(.builtIn, expectedToken: token))
+            } else {
+                controller.handleInterruption(began: true, shouldResume: false)
+                if pending == .resume {
+                    controller.resume()
+                } else {
+                    controller.handleInterruption(began: false, shouldResume: true)
+                }
+            }
+            // A worker already closing for Pause retains its first reason and ignores the reset.
+            let original = try XCTUnwrap(receiver.closes.first)
+            coordinator.handle(.mediaServicesWereReset)
+            XCTAssertEqual(controller.view.session.phase, .stopping, "\(pending)")
+            receiver.callbacks.onEnded(StreamEnd(reason: original, message: original.message))
+            XCTAssertEqual(controller.view.session.phase, .ended)
+            XCTAssertEqual(controller.view.session.failureId, token)
+            XCTAssertFalse(controller.view.ownsSession)
+            XCTAssertEqual(made.configurations.count, 1, "\(pending) must wait for an explicit Connect")
+        }
+    }
+
+    @MainActor
+    func testMediaResetDuringMicrophoneSetupStopsTheWorkerBeforeItStartsAudio() throws {
+        let made = Made()
+        let controller = try makeController(made)
+        try controller.connect(
+            text: try Self.pairedLink(), mode: .microphone, input: .builtIn,
+            outputEnabled: false, fastRecovery: true, outputSelection: OutputSelection())
+        let receiver = try XCTUnwrap(made.receivers.first)
+        XCTAssertEqual(controller.view.session.phase, .connecting)
+        controller.mediaServicesWereReset()
+        XCTAssertEqual(receiver.closes, [.failure])
+        receiver.callbacks.onPhase(.playing)
+        XCTAssertEqual(controller.view.session.phase, .stopping)
+        let failure = "The selected microphone stopped unexpectedly."
+        receiver.callbacks.onEnded(StreamEnd(reason: .failure, message: failure))
+        XCTAssertEqual(controller.view.session.phase, .ended)
+        XCTAssertEqual(controller.view.session.message, failure)
+        XCTAssertNotNil(controller.view.session.failureId)
+    }
+
+    @MainActor
+    func testStopDuringDuplexPauseCleanupPreservesConfirmationAndWorkerFailure() throws {
+        for reason in [StopReason.focusTransient, .failure] {
+            let made = Made()
+            let controller = try makeController(made)
+            let receiver = try connectPlaying(controller, made, mode: .duplex)
+            controller.handleInterruption(began: true, shouldResume: false)
+            controller.resume()
+            controller.stop()
+            let suffix = ReportText.StopConfirmation.retryOnConnect.suffix
+            receiver.callbacks.onEnded(
+                StreamEnd(reason: reason, message: reason.message + suffix, diagnostics: "worker report"))
+            XCTAssertEqual(controller.view.session.phase, .ended)
+            let expected = reason == .failure ? reason.message : StopReason.user.message
+            XCTAssertEqual(controller.view.session.message, expected + suffix)
+            XCTAssertEqual(controller.view.session.failureId != nil, reason == .failure)
+            XCTAssertEqual(controller.view.session.diagnostics, "worker report")
+            XCTAssertFalse(controller.view.canResume)
+            XCTAssertEqual(made.configurations.count, 1)
+        }
+    }
+
+    @MainActor
     func testPermanentLossShowsDuplexResumeBeforeOrAfterWorkerCleanup() throws {
         for lossFirst in [false, true] {
             let made = Made()

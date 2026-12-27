@@ -49,6 +49,8 @@ final class PlaybackSessionControllerTests: XCTestCase {
         var configurations: [SessionConfiguration] = []
         var store: AudioPreferencesStore?
         var denyBackgroundStart = false
+        var duringLookup: (@MainActor () -> Void)?
+        var expireLease: (@MainActor () -> Void)?
         let clock = Clock()
         /// The provider refresh accepts the iPhone speaker pin only while this is true (the playback plan's
         /// `speakerPinnable`); every other output always refreshes.
@@ -84,7 +86,11 @@ final class PlaybackSessionControllerTests: XCTestCase {
             return next
         }
         made.store = store
-        let lease = BackgroundExecutionLease.Backend(begin: { _, _ in 1 }, end: { _ in })
+        let lease = BackgroundExecutionLease.Backend(
+            begin: { _, expire in
+                made.expireLease = expire
+                return 1
+            }, end: { _ in made.expireLease = nil })
         let dependencies = PlaybackSessionController.Dependencies(
             arbiter: AudioSessionArbiter(owner: AudioSessionOwner()),
             preferences: store,
@@ -98,7 +104,10 @@ final class PlaybackSessionControllerTests: XCTestCase {
             },
             outputAvailable: { _ in true },
             outputRefresh: { selection in made.speakerPinnable || selection.kind != .phone ? selection : nil },
-            loadSavedLink: { link }, rememberLink: { _ in },
+            loadSavedLink: {
+                made.duringLookup?()
+                return link
+            }, rememberLink: { _ in },
             makeLease: { name, onExpire in BackgroundExecutionLease(name: name, backend: lease, onExpire: onExpire) },
             prepareAudio: { plan, completion in
                 if made.denyBackgroundStart {
@@ -144,6 +153,121 @@ final class PlaybackSessionControllerTests: XCTestCase {
     }
 
     // MARK: - Resume hint
+
+    @MainActor
+    func testPendingMediaPlayCanBeCancelledBeforeTheSavedLinkReturns() throws {
+        enum Event: CaseIterable { case toggle, interruption, leaseExpiry }
+        for event in Event.allCases {
+            let made = Made()
+            let controller = try connectedController(made)
+            defer {
+                made.duringLookup = nil
+                controller.stop()
+            }
+            pauseAndEnd(controller, try playing(made))
+            let pausedToken = controller.token
+            var handled = false
+            made.duringLookup = {
+                // The next event arrives before the saved link returns.
+                made.duringLookup = nil
+                switch event {
+                case .toggle: controller.toggleFromMediaControls()
+                case .interruption: controller.interruptionBegan()
+                case .leaseExpiry: made.expireLease?()
+                }
+                XCTAssertTrue(Task.isCancelled, "\(event) must cancel the lookup")
+                handled = true
+            }
+            controller.playFromMediaControls()
+            XCTAssertTrue(controller.presentation.playWhenReady)
+            XCTAssertTrue(controller.presentation.buffering)
+            let card = try XCTUnwrap(NowPlayingPublisher.playbackCard(controller.nowPlayingState))
+            XCTAssertEqual(card.rate, 1)
+            XCTAssertEqual(card.album, SessionPhase.connecting.label)
+            waitUntil { handled }
+
+            XCTAssertEqual(controller.token, pausedToken)
+            XCTAssertEqual(controller.view.phase, .paused)
+            XCTAssertFalse(controller.presentation.playWhenReady)
+            XCTAssertEqual(made.configurations.count, 1, "\(event) must prevent a stale resume")
+            XCTAssertNil(made.expireLease)
+            controller.playFromMediaControls()
+            waitUntil { made.configurations.count == 2 }
+            XCTAssertEqual(made.configurations.last?.resume, .manual)
+        }
+    }
+
+    @MainActor
+    func testMediaResetDuringPlayLookupRequiresAnExplicitReconnect() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        pauseAndEnd(controller, try playing(made))
+        let token = try XCTUnwrap(controller.token)
+        var handled = false
+        made.duringLookup = {
+            controller.mediaServicesWereReset()
+            XCTAssertTrue(Task.isCancelled)
+            handled = true
+        }
+        controller.playFromMediaControls()
+        waitUntil { handled }
+        made.duringLookup = nil
+        XCTAssertEqual(controller.view.phase, .ended)
+        XCTAssertEqual(controller.view.failureId, token)
+        XCTAssertFalse(controller.presentation.visible)
+        XCTAssertNil(made.expireLease)
+        controller.playFromMediaControls()
+        XCTAssertEqual(made.configurations.count, 1)
+    }
+
+    @MainActor
+    func testMediaResetDuringPauseCleanupEndsAsFailureAndKeepsTheStopConfirmation() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        let receiver = try playing(made)
+        let token = try XCTUnwrap(controller.token)
+        controller.pause()
+        controller.playFromMediaControls()
+        controller.mediaServicesWereReset()
+        let suffix = ReportText.StopConfirmation.acknowledged.suffix
+        receiver.callbacks.onEnded(StreamEnd(reason: .pause, message: StopReason.pause.message + suffix))
+        XCTAssertEqual(controller.view.phase, .ended)
+        XCTAssertEqual(controller.view.message, StopReason.failure.message + suffix)
+        XCTAssertEqual(controller.view.failureId, token)
+        XCTAssertEqual(made.configurations.count, 1)
+    }
+
+    @MainActor
+    func testStopDuringPauseCleanupKeepsWorkerConfirmationAndCancelsPlay() throws {
+        for reason in [StopReason.pause, .focusTransient, .focusPermanent, .failure] {
+            let made = Made()
+            let controller = try connectedController(made)
+            let receiver = try playing(made)
+            let token = try XCTUnwrap(controller.token)
+            if reason == .pause {
+                controller.pause()
+                controller.playFromMediaControls()
+            } else {
+                controller.interruptionBegan()
+                if reason == .focusPermanent { controller.interruptionEnded(shouldResume: false) }
+            }
+            XCTAssertEqual(controller.view.phase, .pausing)
+            controller.stop()
+            XCTAssertEqual(controller.view.phase, .stopping)
+            let suffix = reason == .focusTransient ? "" : ReportText.StopConfirmation.acknowledged.suffix
+            receiver.callbacks.onEnded(
+                StreamEnd(reason: reason, message: reason.message + suffix, diagnostics: "worker report"))
+            XCTAssertEqual(controller.view.phase, .ended)
+            let expected = reason == .failure ? reason.message : StopReason.user.message
+            XCTAssertEqual(controller.view.message, expected + suffix)
+            XCTAssertEqual(controller.view.failureId, reason == .failure ? token : nil)
+            XCTAssertTrue(controller.view.diagnostics?.contains("worker report") == true)
+            XCTAssertNil(controller.token)
+            XCTAssertFalse(controller.presentation.visible)
+            controller.playFromMediaControls()
+            XCTAssertEqual(made.configurations.count, 1)
+        }
+    }
 
     /// Lock-screen/Control Center Play from PAUSED (the saved-ticket lookup) and a Play queued during PAUSING are
     /// manual resumes; the first Connect is not.
