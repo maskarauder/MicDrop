@@ -8,6 +8,54 @@ import (
 	"time"
 )
 
+func (u *desktopWindow) toggleDeviceAudio(toggleMute, toggleDeafen bool) {
+	state := u.controller.Snapshot()
+	if u.closing || (state.Phase != "ready" && state.Phase != "stopped") {
+		return
+	}
+	key := u.selectedDeviceKey()
+	if key == "" {
+		return
+	}
+	device, found := deviceByKey(state, key)
+	if !found {
+		return
+	}
+	if err := u.changeDeviceAudio(state.Phase, device, toggleMute, toggleDeafen); err != nil {
+		u.showErr(err)
+		return
+	}
+	u.renderConnections(u.controller.Snapshot())
+}
+
+func (u *desktopWindow) changeDeviceAudio(phase string, device DeviceConnection, toggleMute, toggleDeafen bool) error {
+	updated := DeviceAudioState{Muted: device.HostMuted, Deafened: device.HostDeafened}
+	if device.HostAudioPending {
+		updated = device.HostAudioDesired
+	}
+	if toggleMute {
+		updated.Muted = !updated.Muted
+	}
+	if toggleDeafen {
+		updated.Deafened = !updated.Deafened
+	}
+	if phase == "ready" {
+		// A phone can reconnect after the UI reads its row. Command checks
+		// the session while queueing. The ensuing render saves offline
+		// preferences immediately and keeps active changes pending.
+		return u.controller.Command(Command{Action: "device_audio", Value: device.Key, Audio: &updated})
+	}
+	// With the host stopped there is no command or confirmation to wait for.
+	next := u.settings.Clone()
+	next.SetDeviceAudio(device.Key, updated)
+	if err := SaveSettings(u.directory, next); err != nil {
+		return err
+	}
+	u.settings = next
+	u.controller.SyncDeviceAudio(device.Key, updated)
+	return nil
+}
+
 // Actions such as Stop and Exit get a final save attempt even if a recent
 // render failed. A regular tick retries more slowly than the UI refreshes.
 func (u *desktopWindow) syncConfirmedDeviceAudio(state Snapshot) {
@@ -57,4 +105,14 @@ func (u *desktopWindow) deviceMetrics(device DeviceConnection, found bool) strin
 		return "Select a phone to view its connection."
 	}
 	return connectionMetricsLabel(device, time.Now())
+}
+
+// The user has confirmed removal, but the host can still fail to save it.
+// Leave Mute and Deafen intact until confirmedDeviceAudio sees the updated
+// approval list. That path also retries failed settings writes.
+func (u *desktopWindow) queuePhoneRemoval(key string) error {
+	if u.closing || u.destroyed {
+		return nil
+	}
+	return u.controller.Command(Command{Action: "revoke", Value: key})
 }
