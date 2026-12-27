@@ -106,3 +106,13 @@ func (u *desktopWindow) deviceMetrics(device DeviceConnection, found bool) strin
 	}
 	return connectionMetricsLabel(device, time.Now())
 }
+
+// The user has confirmed removal, but the host can still fail to save it.
+// Leave Mute and Deafen intact until confirmedDeviceAudio sees the updated
+// approval list. That path also retries failed settings writes.
+func (u *desktopWindow) queuePhoneRemoval(key string) error {
+	if u.closing || u.destroyed {
+		return nil
+	}
+	return u.controller.Command(Command{Action: "revoke", Value: key})
+}

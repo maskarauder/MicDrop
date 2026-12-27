@@ -1173,11 +1173,7 @@ func (u *desktopWindow) action(id int) {
 		}
 		key := u.phoneKeys[idx]
 		if u.askConfirm("Remove this phone and stop its active stream?\n\nPhone key: " + key) {
-			if err := u.controller.Command(Command{Action: "revoke", Value: key}); err != nil {
-				u.showErr(err)
-			} else {
-				u.clearSavedDeviceAudio(key)
-			}
+			u.showErr(u.queuePhoneRemoval(key))
 		}
 	case idCopy:
 		if state.Link != "" {

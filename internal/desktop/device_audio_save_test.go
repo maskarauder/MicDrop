@@ -160,3 +160,60 @@ func TestAudioSaveRetryKeepsOnlyConfirmedPhones(t *testing.T) {
 		t.Fatalf("final save: %+v, %v, retry %v", disk, err, u.audioRetry)
 	}
 }
+
+func TestPhoneRemovalWaitsForSavedApprovals(t *testing.T) {
+	for _, outcome := range []string{"failed", "stopped", "removed", "retry"} {
+		t.Run(outcome, func(t *testing.T) {
+			a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+			c, emit, commands := testController(t, nil)
+			emit(Event{Kind: "phones", Phones: []Phone{{Key: a}, {Key: b}}})
+			c.SyncDeviceAudio(a, DeviceAudioState{Muted: true, Deafened: true})
+			c.SyncDeviceAudio(b, DeviceAudioState{Muted: true})
+			dir := t.TempDir()
+			u := desktopWindow{controller: c, directory: dir, settings: Defaults()}
+			u.syncConfirmedDeviceAudio(c.Snapshot())
+			want := Defaults()
+			want.SetDeviceAudio(a, DeviceAudioState{Muted: true, Deafened: true})
+			want.SetDeviceAudio(b, DeviceAudioState{Muted: true})
+			check := func() {
+				t.Helper()
+				saved, err := LoadSettings(dir)
+				if err != nil || !saved.Equal(want) || !u.settings.Equal(want) {
+					t.Fatalf("disk=%+v memory=%+v want=%+v err=%v", saved.DeviceAudio, u.settings.DeviceAudio, want.DeviceAudio, err)
+				}
+			}
+			check()
+			if err := u.queuePhoneRemoval(a); err != nil {
+				t.Fatal(err)
+			}
+			// A crash here must not undo a mute for a still-approved phone.
+			check()
+			if cmd := <-commands; cmd.Action != "revoke" || cmd.Value != a {
+				t.Fatalf("wrong removal request: %+v", cmd)
+			}
+			switch outcome {
+			case "failed":
+				emit(Event{Kind: "pairing_failed"})
+				<-c.Stop()
+			case "stopped":
+				<-c.Stop()
+			case "removed", "retry":
+				emit(Event{Kind: "pairing_closed"})
+				u.saveDeviceAudio(c.Snapshot(), false)
+				check()
+				emit(Event{Kind: "phones", Phones: []Phone{{Key: b}}})
+				want.SetDeviceAudio(a, DeviceAudioState{})
+				if outcome == "retry" {
+					u.directory = filepath.Join(dir, "desktop-v1.json")
+					u.saveDeviceAudio(c.Snapshot(), false)
+					if u.audioRetry.IsZero() || !u.settings.Equal(want) {
+						t.Fatal("failed cleanup did not retain the new list for retry")
+					}
+					u.directory = dir
+				}
+			}
+			u.syncConfirmedDeviceAudio(c.Snapshot())
+			check()
+		})
+	}
+}

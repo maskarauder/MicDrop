@@ -102,19 +102,6 @@ func (u *desktopWindow) renderConnections(state Snapshot) {
 	u.updatePhoneEditor(state)
 }
 
-func (u *desktopWindow) clearSavedDeviceAudio(key string) {
-	if _, ok := u.settings.DeviceAudio[key]; !ok {
-		return
-	}
-	next := u.settings.Clone()
-	next.SetDeviceAudio(key, DeviceAudioState{})
-	if err := SaveSettings(u.directory, next); err != nil {
-		u.showErr(err)
-		return
-	}
-	u.settings = next
-}
-
 func (u *desktopWindow) loadPhoneSettings(device DeviceConnection) {
 	e := u.phoneEditor
 	e.load(device)
