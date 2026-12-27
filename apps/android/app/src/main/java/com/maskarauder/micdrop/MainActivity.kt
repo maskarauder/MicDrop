@@ -137,7 +137,9 @@ open class MainActivity : ComponentActivity() {
     private var autoCollapsedConnection = false
     private val pairingConnect = PairingConnectIntent()
     private val savedObserver: (SavedConnectionView) -> Unit = { state ->
-        val newFailure = receivedSavedView && state.pairingFailureId != 0L && state.pairingFailureId != savedState.pairingFailureId
+        val newFailure = receivedSavedView && state.pairingFailure != null &&
+            state.pairingFailure.id != savedState.pairingFailure?.id
+        idleMessage = state.idleMessageAfter(savedState, idleMessage)
         receivedSavedView = true
         savedState = state
         savedView.text = state.message
@@ -1495,6 +1497,7 @@ open class MainActivity : ComponentActivity() {
         pairingConnect.cancel()
         if (playback == null || sessionView.busy || microphoneView.ownsSession || pendingMicrophoneText != null ||
             pendingOutputPermission != null || pendingConnect || savedState.working) return
+        savedConnections.dismissPairingFailure()
         invitationInput.error = null
         clearDiscovery()
         setStatusNote(scanStatusView, "")

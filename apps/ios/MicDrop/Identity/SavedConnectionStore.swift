@@ -186,6 +186,14 @@ public final class SavedConnectionStore {
 
     // MARK: Mutations
 
+    /// A new connection attempt owns its status even if it fails before playback starts.
+    public func dismissPairingFailure() {
+        guard view.pairingFailure != nil else { return }
+        var cleared = view
+        cleared.pairingFailure = nil
+        publish(cleared)
+    }
+
     /// `remember(text)` (`SavedConnections.kt:121-138`): save after authenticated playback (and Change address). v1 and
     /// unparsable links, a running pairing, or an unchanged confirmed link are ignored. Failure keeps the previous
     /// link.
@@ -195,11 +203,15 @@ public final class SavedConnectionStore {
         else { return }
         // Kotlin `trim()` (the same normalization every parse and the resume digest use).
         let normalized = ConnectionLink.trimmed(text)
-        if normalized == link && !view.working { return }
+        if normalized == link && !view.working {
+            dismissPairingFailure()
+            return
+        }
         revision += 1
         let operation = revision
         var working = view
         working.working = true
+        working.pairingFailure = nil
         publish(working)
         Task {
             let saved: Bool
@@ -257,8 +269,7 @@ public final class SavedConnectionStore {
         if view.needsForget {
             revision += 1
             var refused = view
-            refused.message = SavedConnectionView.Messages.pairingRefusedUnreadable
-            refused.pairingFailureID = revision
+            refused.failedPairing(id: revision, reason: SavedConnectionView.Messages.pairingRefusedUnreadable)
             publish(refused)
             return nil
         }
@@ -273,7 +284,7 @@ public final class SavedConnectionStore {
         started.message = SavedConnectionView.Messages.pairingStarted
         started.working = true
         started.pairing = true
-        started.pairingFailureID = 0
+        started.pairingFailure = nil
         started.pairingSuccessID = 0
         publish(started)
         let vault = self.vault
@@ -289,8 +300,7 @@ public final class SavedConnectionStore {
                 if let previous { _ = try await vault.validateSaved(previous) }
                 let identity = try await vault.ensureIdentity()
                 let connection = try await enroll(invitation, identity, label, attempt) { [weak self] progress in
-                    // Android `main.post` (FIFO): progress is applied before the completion below,
-                    // whose continuation is also enqueued on the main queue.
+                    // A last queued update can arrive after the async continuation has finished pairing.
                     DispatchQueue.main.async {
                         MainActor.assumeIsolated {
                             self?.applyProgress(progress, operation: operation, attempt: attempt)
@@ -322,6 +332,7 @@ public final class SavedConnectionStore {
 
     /// `cancelPairing()` (`SavedConnections.kt:231-234`).
     public func cancelPairing() {
+        guard pairingAttempt != nil else { return }
         cancelPairingWork()
         var cancelling = view
         cancelling.message = SavedConnectionView.Messages.pairingCancelling
@@ -388,7 +399,7 @@ public final class SavedConnectionStore {
     /// Progress text from the enrollment, applied only while current and not cancelled
     /// (`SavedConnections.kt:198-200`).
     private func applyProgress(_ progress: String, operation: Int64, attempt: PairingAttempt) {
-        guard operation == revision, !attempt.isCancelled else { return }
+        guard operation == revision, pairingAttempt === attempt, !attempt.isCancelled else { return }
         var update = view
         update.message = progress
         publish(update)
@@ -410,9 +421,13 @@ public final class SavedConnectionStore {
         } else {
             var result =
                 previous.flatMap { try? ConnectionLink.parse($0) }.map { savedView($0) }
-                ?? SavedConnectionView(present: true, working: false)
-            result.message = message
-            result.pairingFailureID = (failed && !attempt.isCancelled) ? operation : 0
+                ?? SavedConnectionView(
+                    message: SavedConnectionView.Messages.noSavedConnection, present: true, working: false)
+            if failed && !attempt.isCancelled {
+                result.failedPairing(id: operation, reason: message)
+            } else {
+                result.message = SavedConnectionView.Messages.pairingCancelled
+            }
             publish(result)
         }
     }

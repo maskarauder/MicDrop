@@ -23,15 +23,19 @@ public struct SavedConnectionView: Equatable, Sendable {
     public var paired: Bool
     /// Unreadable state; pairing refuses until Forget.
     public var needsForget: Bool
-    /// Operation id of a failed, non-cancelled pairing (0 = none). A new non-zero value triggers the failure toast.
-    public var pairingFailureID: Int64
+    /// A completed failure is independent of the connection Reconnect will use.
+    struct PairingFailure: Equatable, Sendable {
+        let id: Int64
+        let detail: String
+    }
+    var pairingFailure: PairingFailure?
     /// Operation id of a saved, non-cancelled pairing (0 = none); consumed by `PairingConnectIntent.take(successID:…)`.
     public var pairingSuccessID: Int64
 
     public init(
         message: String = Messages.loading, available: Bool = false, present: Bool = false,
         working: Bool = true, pairing: Bool = false, paired: Bool = false,
-        needsForget: Bool = false, pairingFailureID: Int64 = 0, pairingSuccessID: Int64 = 0
+        needsForget: Bool = false, pairingSuccessID: Int64 = 0
     ) {
         self.message = message
         self.available = available
@@ -40,8 +44,21 @@ public struct SavedConnectionView: Equatable, Sendable {
         self.pairing = pairing
         self.paired = paired
         self.needsForget = needsForget
-        self.pairingFailureID = pairingFailureID
         self.pairingSuccessID = pairingSuccessID
+    }
+
+    mutating func failedPairing(id: Int64, reason: String) {
+        let detail = available ? "\(reason)\nReconnect still uses the previously saved computer." : reason
+        pairingFailure = PairingFailure(id: id, detail: detail)
+        pairingSuccessID = 0
+    }
+
+    /// Initial observation restores the detail without replaying a toast. Dismiss only the old pairing notice.
+    func idleMessage(after previous: SavedConnectionView, current: String?) -> String? {
+        if pairing { return nil }
+        if pairingFailure?.id == previous.pairingFailure?.id { return current }
+        if let pairingFailure { return pairingFailure.detail }
+        return current == previous.pairingFailure?.detail ? nil : current
     }
 
     /// Verbatim store messages (`SavedConnections.kt`).

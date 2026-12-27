@@ -137,6 +137,7 @@ protocol SavedConnectionStoring: AnyObject {
     /// store refused (busy, or needs Forget — then it publishes a failure with a new id).
     func pair(_ text: String, label: String) throws -> Int64?
     func cancelPairing()
+    func dismissPairingFailure()
     func forget()
     /// Re-saves the paired record at a new endpoint (keeps a remote route).
     func updateAddress(host: String, port: Int) throws
