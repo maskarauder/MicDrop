@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -327,6 +328,32 @@ func TestConfirmedDeviceAudioPersistsBeforeTickOnStopExitCrashAndUpdate(t *testi
 		case s := <-f.runs:
 			if s.DeviceAudio[phoneKey] != want {
 				t.Fatalf("restarted host after failed update got %+v, want %+v", s.DeviceAudio[phoneKey], want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("host did not restart after failed update")
+		}
+	})
+
+	t.Run("settings_unwritable_during_failed_install", func(t *testing.T) {
+		f, emit, cmds := makeFixture(t)
+		// A non-regular destination reliably blocks replacement, even as root.
+		path := filepath.Join(f.u.directory, "desktop-v1.json")
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		want := DeviceAudioState{Muted: true, Deafened: true}
+		confirmLiveAudio(t, f, emit, cmds, want)
+		emit(Event{Kind: "session_end", Session: 1, Message: "receiver_stop"})
+		f.confirmInstall()
+		f.stopped()
+		f.failInstall(f.failure)
+		if err := f.u.failedUpdate(); !errors.Is(err, f.failure) {
+			t.Fatalf("failedUpdate = %v, want %v", err, f.failure)
+		}
+		select {
+		case s := <-f.runs:
+			if got := s.DeviceAudio[phoneKey]; got != want {
+				t.Fatalf("failed update restarted with stale audio %+v, want %+v", got, want)
 			}
 		case <-time.After(2 * time.Second):
 			t.Fatal("host did not restart after failed update")
