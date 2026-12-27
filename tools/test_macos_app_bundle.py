@@ -7,6 +7,7 @@ import stat
 import sys
 import tempfile
 import unittest
+import warnings
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -167,6 +168,50 @@ class MacOSAppBundleTests(unittest.TestCase):
             dst.writestr(sym, b"/etc/passwd")
         with self.assertRaisesRegex(ValueError, "symbolic link"):
             bundle.check_app_zip(bad_zip)
+
+    def test_rejects_duplicate_alias_and_backslash_zip_entries(self):
+        app = self.build_valid()
+        bundle.zip_app_bundle(app, self.zip_out, revision="abcdef012345")
+
+        # 1. Normalized './' and '//' path aliases must not bypass binary verification.
+        for label, alias_name in (
+            ("dot-segment", "MicDrop.app/./Contents/MacOS/MicDrop"),
+            ("double-slash", "MicDrop.app/Contents//MacOS/MicDrop"),
+        ):
+            alias_zip = self.base / f"alias-{label}.zip"
+            with zipfile.ZipFile(self.zip_out) as src, zipfile.ZipFile(alias_zip, "w") as dst:
+                for item in src.infolist():
+                    dst.writestr(item, src.read(item.filename))
+                tampered = zipfile.ZipInfo(alias_name)
+                tampered.external_attr = (stat.S_IFREG | 0o755) << 16
+                dst.writestr(tampered, b"UNVERIFIED_TAMPERED_BINARY")
+            with self.subTest(case=label), self.assertRaisesRegex(ValueError, "duplicate path"):
+                bundle.check_app_zip(alias_zip, revision="abcdef012345")
+
+        # 2. Exact duplicate entries must be rejected even when the valid binary appears last.
+        dup_zip = self.base / "dup.zip"
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            with zipfile.ZipFile(self.zip_out) as src, zipfile.ZipFile(dup_zip, "w") as dst:
+                first = zipfile.ZipInfo("MicDrop.app/Contents/MacOS/MicDrop")
+                first.external_attr = (stat.S_IFREG | 0o755) << 16
+                dst.writestr(first, b"UNVERIFIED_FIRST_ENTRY")
+                for item in src.infolist():
+                    dst.writestr(item, src.read(item.filename))
+        with self.assertRaisesRegex(ValueError, "duplicate path"):
+            bundle.check_app_zip(dup_zip, revision="abcdef012345")
+
+        # 3. Raw backslash entry names must be rejected on every platform including Windows.
+        backslash_zip = self.base / "backslash.zip"
+        with zipfile.ZipFile(self.zip_out) as src, zipfile.ZipFile(backslash_zip, "w") as dst:
+            for item in src.infolist():
+                dst.writestr(item, src.read(item.filename))
+            bad = zipfile.ZipInfo("MicDrop.app\\Contents\\Resources\\extra.txt")
+            bad.filename = "MicDrop.app\\Contents\\Resources\\extra.txt"
+            bad.external_attr = (stat.S_IFREG | 0o644) << 16
+            dst.writestr(bad, b"bad")
+        with self.assertRaisesRegex(ValueError, "unsafe"):
+            bundle.check_app_zip(backslash_zip, revision="abcdef012345")
 
 
 if __name__ == "__main__":
