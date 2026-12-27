@@ -633,6 +633,36 @@ func TestHostCloseWaitsForInFlightCheckAll(t *testing.T) {
 	<-checkDone
 }
 
+func TestWatchdogDeliversOnlyLivePhonesDuringCaptureFailure(t *testing.T) {
+	h, _, _ := phoneControlHost(t, nil)
+	_, failed := phoneControlClaim(t, h, "phone", false)
+	_, live := phoneControlClaim(t, h, "other", false)
+
+	// Native capture can fail while ICE still reports connected. Hold teardown
+	// so the desktop hasn't received the session end when the watchdog runs.
+	p := failed.resources.Peer.(*cyclePeer)
+	p.status.CaptureFailed = true
+	p.closing, p.release = make(chan struct{}), make(chan struct{})
+	defer close(p.release)
+	var delivered atomic.Int32
+	if err := h.StartChecks(true, func(entry SessionStatus, phone *PhoneStatus) {
+		delivered.Add(1)
+		if entry.Client != live.client || entry.Session != live.resources.ID || entry.Status.State != "connected" ||
+			phone == nil || phone.Client != live.client || phone.Session != live.resources.ID {
+			t.Errorf("unexpected watchdog update for %q: state=%q capture_failed=%t", entry.Client, entry.Status.State, entry.Status.CaptureFailed)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.checks.Wait()
+	if got := delivered.Load(); got != 1 {
+		t.Fatalf("got %d live updates, want only the healthy phone", got)
+	}
+	if reason := failed.server.EndReason(); reason != "audio_session_lost" {
+		t.Fatalf("capture failure ended with %q", reason)
+	}
+}
+
 func TestBlockedWatchdogCallbackSkipsOverlappingDelivery(t *testing.T) {
 	h := NewHost(reusableToken, time.Now().Add(time.Hour), func(time.Time, OfferOptions) (Resources, error) {
 		return Resources{Peer: &cyclePeer{fakePeer: fakePeer{status: rtc.Status{State: "connected"}}}}, nil
