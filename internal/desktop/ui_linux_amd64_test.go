@@ -576,6 +576,11 @@ func TestLinuxDesktopControls(t *testing.T) {
 	uiClick(idDeviceDeafen)
 	expectAudio(false, false)
 
+	if uiRead(idLogWarning) != "" {
+		t.Fatal("unexpected log warning")
+	}
+	emit(Event{Kind: "log_incomplete"})
+	wait(func() bool { return uiRead(idLogWarning) == "Log incomplete. Copy phone report." })
 	uiClick(idStop)
 	select {
 	case <-hostDone:
@@ -583,6 +588,9 @@ func TestLinuxDesktopControls(t *testing.T) {
 		t.Fatal("Stop did not cancel host")
 	}
 	wait(func() bool { return uiRead(idStatus) == "Stopped" })
+	if uiRead(idLogWarning) == "" {
+		t.Fatal("Stop hid the log warning")
+	}
 	if uiEnabledAt(idCopy) {
 		t.Fatal("stopped invitation remains copyable")
 	}

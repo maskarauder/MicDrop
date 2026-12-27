@@ -85,6 +85,7 @@ const (
 	idUpdateBannerAction
 	idUpdateBannerDismiss
 	idInvitationTitle
+	idLogWarning
 )
 
 // The Phones and phone settings pages need this client height, in 96 DPI
@@ -144,7 +145,7 @@ func (c chrome) shift(id int, ctl control) int {
 		return c.banner
 	case id == idMessage:
 		return c.message
-	case id == idSave || id == idLogs || id == idExit:
+	case id == idSave || id == idLogs || id == idLogWarning || id == idExit:
 		return c.buttons
 	case id == idAudio || id == idConnection || id == idPhones || id == idOptions:
 		return c.push + c.tabs
@@ -574,6 +575,8 @@ func (u *desktopWindow) build() error {
 	u.setLabelRole(idMessage, labelRoleHint)
 	button(idSave, "&Save settings", buttonRolePrimary, -1, 16, -42, 136)
 	button(idLogs, "Open &logs", buttonRoleDefault, -1, 164, -42, 120)
+	add(idLogWarning, "STATIC", "", 0, -1, 296, -38, -124, 22)
+	u.setLabelRole(idLogWarning, labelRoleHint)
 	button(idExit, "E&xit", buttonRoleDefault, -1, -112, -42, 96)
 
 	// Page 0: Audio.
@@ -1088,6 +1091,9 @@ func (u *desktopWindow) tick() {
 	}
 	if state.Revision != u.lastRevision {
 		u.lastRevision = state.Revision
+		if warning := state.logWarning(); textAt(u.controls[idLogWarning].handle) != warning {
+			setText(u.controls[idLogWarning].handle, warning)
+		}
 		if state.Message != "" {
 			setText(u.controls[idMessage].handle, state.Message)
 		}
