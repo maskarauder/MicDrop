@@ -252,14 +252,22 @@ final class PhoneControlAdapterTests: XCTestCase {
         }
     }
 
+    /// These tests deliberately block the main thread on the worker. Match its priority so the
+    /// semaphore waits don't introduce a priority inversion in the simulator.
+    private func startWorker(_ body: @escaping @Sendable () -> Void) {
+        let worker = Thread(block: body)
+        worker.qualityOfService = .userInteractive
+        worker.start()
+    }
+
     /// Runs `body` on a background thread (the session worker's role) while the main run loop keeps serving.
     private func onWorker<T>(_ body: @escaping @Sendable () throws -> T) throws -> T {
         let result = Locked<Result<T, Error>?>(nil)
         let done = expectation(description: "worker")
-        Thread {
+        startWorker {
             result.value = Result { try body() }
             done.fulfill()
-        }.start()
+        }
         wait(for: [done], timeout: 10)
         return try XCTUnwrap(result.value).get()
     }
@@ -1195,10 +1203,10 @@ final class PhoneControlAdapterTests: XCTestCase {
         let adapter = fixture.adapter(hopTimeoutMs: 50)
         let result = Locked<Result<DiagnosticJSON?, Error>?>(nil)
         let finished = DispatchSemaphore(value: 0)
-        Thread {
+        startWorker {
             result.value = Result { try adapter.snapshot() }
             finished.signal()
-        }.start()
+        }
         XCTAssertEqual(finished.wait(timeout: .now() + 5), .success, "the main actor stays busy past the hop")
         XCTAssertNil(try XCTUnwrap(result.value).get())
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
@@ -1237,21 +1245,32 @@ final class PhoneControlAdapterTests: XCTestCase {
     func testStopDuringTheHopThrowsSessionStoppedPromptly() throws {
         let fixture = try Fixture(self)
         let adapter = fixture.adapter(hopTimeoutMs: 30_000)
-        let result = Locked<Result<DiagnosticJSON?, Error>?>(nil)
+        let reply = Locked<(result: Result<DiagnosticJSON?, Error>, returned: ContinuousClock.Instant)?>(nil)
         let finished = DispatchSemaphore(value: 0)
-        let started = Date()
-        Thread {
-            result.value = Result { try adapter.snapshot() }
+        let started = ContinuousClock.now
+        startWorker {
+            let result = Result { try adapter.snapshot() }
+            reply.value = (result, .now)
             finished.signal()
-        }.start()
-        let wait = fixture.wait
-        DispatchQueue.global().async {
-            while !wait.isWaiting { usleep(1_000) }
-            fixture.close()
         }
-        XCTAssertEqual(finished.wait(timeout: .now() + 10), .success)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 10)
-        XCTAssertThrowsError(try XCTUnwrap(result.value).get()) { XCTAssertTrue($0 is SessionStopped, "\($0)") }
+        // Keep the main queue blocked until the worker registers. Stop from this thread, as at termination.
+        while !fixture.wait.isWaiting {
+            guard ContinuousClock.now < started + .seconds(5) else {
+                fixture.close()
+                return XCTFail("the worker never registered its main-actor wait")
+            }
+            Thread.sleep(forTimeInterval: 0.001)
+        }
+        let stop = ContinuousClock.now
+        fixture.close()
+        guard finished.wait(timeout: .now() + 10) == .success else {
+            return XCTFail("Worker still blocked 10 s after Stop (registration took \(started.duration(to: stop)))")
+        }
+        let response = try XCTUnwrap(reply.value)
+        let wakeTime = stop.duration(to: response.returned)
+        XCTAssertGreaterThanOrEqual(wakeTime, .zero, "the worker returned before Stop")
+        XCTAssertLessThan(wakeTime, .seconds(10), "registration took \(started.duration(to: stop))")
+        XCTAssertThrowsError(try response.result.get()) { XCTAssertTrue($0 is SessionStopped, "\($0)") }
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         XCTAssertEqual(fixture.liveReads.value, 0)
         XCTAssertNil(try onWorker { try adapter.snapshot() }, "a closed session never hops")
