@@ -120,8 +120,8 @@ final class NowPlayingPublisher {
 
     /// visible while `view.ownsSession`, phase ∉ {idle, stopping, ended} and the plan is not mixable (mic-only with a
     /// non-Bluetooth input is mixable). Title per mode (`MicDrop desktop audio + microphone` / `MicDrop microphone`,
-    /// supplied by the caller), artist = `detail`, album = phase label, rate 1 while live (connecting, playing,
-    /// recovering, route recovering, switching), else 0.
+    /// supplied by the caller), artist = `detail`, album = phase label or temporary hold. Rate is 1 while live
+    /// (connecting, playing, recovering, route recovering, switching), else 0.
     static func microphoneCard(_ view: MicrophoneView, title: String, detail: String) -> Card? {
         guard view.ownsSession, view.mode != .playback else { return nil }
         let phase = view.session.phase
@@ -129,10 +129,14 @@ final class NowPlayingPublisher {
         let mixable = view.mode == .microphone && !view.input.isBluetooth
         guard !mixable else { return nil }
         let live: Set<SessionPhase> = [.connecting, .playing, .recovering, .routeRecovering, .switching]
+        // The link can reach Playing before capture and shared headset playback resume.
+        // Keep Pause available during recovery. Independent playback may already be audible.
+        let listening = view.mode == .duplex && view.session.outputEnabled && !view.playbackHeld
+        let held = phase == .playing && view.microphoneHeld && !listening
         return Card(
             title: title,
             artist: detail,
-            album: phase.label,
+            album: held ? Strings.audioPaused : phase.label,
             rate: live.contains(phase) ? 1 : 0,
             contentIdentifier: "live/microphone")
     }

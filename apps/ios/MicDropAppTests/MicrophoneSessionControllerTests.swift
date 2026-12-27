@@ -263,6 +263,33 @@ final class MicrophoneSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testNowPlayingStatusWaitsForAudioWithoutChangingThePauseCommand() throws {
+        for mode in [StreamMode.microphone, .duplex] {
+            for muted in [false, true] {
+                var view = MicrophoneView(
+                    session: SessionView(phase: .playing), muted: muted, mode: mode,
+                    input: MicrophoneSelection(kind: .sco))
+                view.microphoneRecoveryPending = true
+                let held = try XCTUnwrap(
+                    NowPlayingPublisher.microphoneCard(
+                        view, title: "MicDrop", detail: MicrophoneStatusText.detail(view)))
+                XCTAssertEqual(held.album, "Audio paused")
+                XCTAssertEqual(held.rate, 1)
+                view.microphoneRecoveryPending = false
+                let restored = NowPlayingPublisher.microphoneCard(view, title: "MicDrop", detail: "")
+                XCTAssertEqual(restored?.album, SessionPhase.playing.label)
+            }
+        }
+        var media = MicrophoneView(session: SessionView(phase: .playing), muted: false, mode: .duplex)
+        media.microphoneRecoveryPending = true
+        let listening = NowPlayingPublisher.microphoneCard(media, title: "MicDrop", detail: "")
+        XCTAssertEqual(listening?.album, SessionPhase.playing.label)
+        media.session.networkHeld = true
+        let held = NowPlayingPublisher.microphoneCard(media, title: "MicDrop", detail: "")
+        XCTAssertEqual(held?.album, "Audio paused")
+    }
+
+    @MainActor
     func testNetworkHoldCanOutlastThePhaseAndMicrophoneVerificationCanOutlastTheHold() throws {
         for port in [Self.usb, Self.headset] {
             let made = Made()
