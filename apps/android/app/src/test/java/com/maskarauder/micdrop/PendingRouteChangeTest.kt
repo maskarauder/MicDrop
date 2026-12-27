@@ -58,4 +58,72 @@ class PendingRouteChangeTest {
         assertFalse(RouteActionScope.accepts(null, "old", "old", SessionPhase.CONNECTING, true))
         assertTrue(RouteActionScope.accepts("new", "new", null, SessionPhase.PLAYING, false))
     }
+
+    @Test fun pausedDuplexActionsFollowOnlyTheirOwnResumeUntilItsFirstPlayingUpdate() {
+        for (resume in listOf("focus", "earlyFocus", "queued", "manual")) {
+            val session = SessionLifecycle()
+            session.begin("call", "host")
+            session.update("call", SessionPhase.PLAYING)
+            assertTrue(session.pause("call", automatic = resume != "manual", duplex = true))
+            if (resume == "earlyFocus") assertFalse(session.focusGained())
+            if (resume == "queued") assertTrue(session.queuePlay("call"))
+            assertTrue(session.finish("call", "paused"))
+            if (resume == "focus") assertTrue(session.focusGained())
+            assertTrue(session.begin("replacement", "host", resumingDuplex = true))
+            fun accepts(requested: String, safetyOnly: Boolean) = RouteActionScope.accepts(
+                session, requested, inputSwitchOrigin = null, safetyOnly = safetyOnly)
+            assertFalse(session.update("call", SessionPhase.PLAYING))
+            for (phase in listOf(SessionPhase.CONNECTING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING)) {
+                assertTrue(session.update("replacement", phase))
+                assertTrue(accepts("call", true))
+                assertFalse(accepts("call", false))
+                assertFalse(accepts("unrelated", true))
+            }
+            assertTrue(session.update("replacement", SessionPhase.PLAYING))
+            assertTrue(session.update("replacement", SessionPhase.RECOVERING))
+            assertFalse(accepts("call", true))
+            assertTrue(accepts("replacement", false))
+        }
+    }
+
+    @Test fun aNewInputSwitchKeepsOnlyItsImmediatePredecessor() {
+        val session = SessionLifecycle()
+        session.begin("call", "host")
+        session.update("call", SessionPhase.PLAYING)
+        session.pause("call", automatic = false, duplex = true)
+        session.finish("call", "paused")
+        session.begin("retry", "host", resumingDuplex = true)
+        session.update("retry", SessionPhase.RECOVERING)
+        assertTrue(session.switchRoute("retry"))
+        assertFalse(RouteActionScope.accepts(session, "call", "retry", safetyOnly = true))
+        session.finish("retry", "switch")
+        session.begin("new input", "host", resumingDuplex = true)
+        assertFalse(RouteActionScope.accepts(session, "call", "retry", safetyOnly = true))
+        assertTrue(RouteActionScope.accepts(session, "retry", "retry", safetyOnly = true))
+        assertFalse(RouteActionScope.accepts(session, "retry", "retry", safetyOnly = false))
+    }
+
+    @Test fun stoppedFailedAndFreshConnectionsNeverInheritDuplexActions() {
+        for (stop in listOf(true, false)) {
+            val session = SessionLifecycle()
+            session.begin("call", "host")
+            session.update("call", SessionPhase.PLAYING)
+            session.pause("call", automatic = false, duplex = true)
+            session.finish("call", "paused")
+            session.begin("retry", "host", resumingDuplex = true)
+            assertEquals("call", session.duplexResumeOrigin)
+            if (stop) {
+                assertTrue(session.stopping("retry"))
+                assertNull(session.duplexResumeOrigin)
+            }
+            assertTrue(session.finish("retry", "ended", failed = !stop))
+            assertNull(session.duplexResumeOrigin)
+            session.begin("new", "host")
+            assertNull(session.duplexResumeOrigin)
+        }
+        val playback = SessionLifecycle()
+        playback.restorePause("saved")
+        playback.begin("new", "host")
+        assertNull(playback.duplexResumeOrigin)
+    }
 }

@@ -23,6 +23,9 @@ internal class PendingRouteChange<T>(private val limitMs: Long = 20000) {
 }
 
 internal object RouteActionScope {
+    fun accepts(session: SessionLifecycle, requested: String?, inputSwitchOrigin: String?, safetyOnly: Boolean): Boolean =
+        accepts(session.token, requested, inputSwitchOrigin ?: session.duplexResumeOrigin, session.view.phase, safetyOnly)
+
     fun accepts(current: String?, requested: String?, replacing: String?, phase: SessionPhase, safetyOnly: Boolean): Boolean =
         current != null && requested != null && (current == requested ||
             (safetyOnly && requested == replacing && phase in listOf(SessionPhase.SWITCHING, SessionPhase.CONNECTING,

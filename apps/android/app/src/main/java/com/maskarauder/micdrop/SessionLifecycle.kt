@@ -88,6 +88,10 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
         private set
     var token: String? = null
         private set
+    // A notification from an interrupted duplex session can still have a
+    // Mute or Stop in flight when the replacement starts with a new token.
+    var duplexResumeOrigin: String? = null
+        private set
     var resumeOnFocus = false
         private set
     var focusReturned = false
@@ -95,8 +99,10 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     var playAfterPause = false
         private set
     private var stopDuringPause: StopReason? = null
-    fun begin(id: String, destination: String): Boolean {
+    fun begin(id: String, destination: String, resumingDuplex: Boolean = false): Boolean {
         if (view.active) return false
+        duplexResumeOrigin = token.takeIf { resumingDuplex &&
+            (view.phase == SessionPhase.PAUSED || view.phase == SessionPhase.INTERRUPTED) }
         resumeOnFocus = false; focusReturned = false; playAfterPause = false
         token = id; view = SessionView(SessionPhase.CONNECTING, "Connecting securely to your computer…", destination = destination)
         return true
@@ -104,6 +110,7 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     fun update(id: String, phase: SessionPhase? = null, message: String? = null, diagnostics: String? = null,
         networkStatus: String? = null, hostMuted: Boolean? = null, hostDeafened: Boolean? = null): Boolean {
         if (token != id || !view.active || view.phase in listOf(SessionPhase.STOPPING, SessionPhase.PAUSING)) return false
+        if (phase == SessionPhase.PLAYING) duplexResumeOrigin = null
         view = view.copy(phase = phase ?: view.phase, message = message ?: view.message,
             diagnostics = diagnostics ?: view.diagnostics, networkStatus = networkStatus ?: view.networkStatus,
             hostMuted = hostMuted ?: view.hostMuted, hostDeafened = hostDeafened ?: view.hostDeafened)
@@ -120,6 +127,7 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     }
     fun stopping(id: String, reason: StopReason? = null): Boolean {
         if (token != id || !view.retained || view.phase == SessionPhase.STOPPING) return false
+        duplexResumeOrigin = null
         stopDuringPause = reason.takeIf { view.phase == SessionPhase.PAUSING }
         resumeOnFocus = false; focusReturned = false; playAfterPause = false
         view = view.copy(phase = SessionPhase.STOPPING, message = "Stopping locally and notifying your computer…")
@@ -127,6 +135,7 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     }
     fun finish(id: String, message: String, failed: Boolean = false, diagnostics: String? = null): Boolean {
         if (token != id || !view.active) return false
+        duplexResumeOrigin = null
         view = view.copy(diagnostics = diagnostics ?: view.diagnostics, hostMuted = false, hostDeafened = false)
         if (view.phase == SessionPhase.PAUSING && !failed) {
             view = view.copy(phase = if (resumeOnFocus) SessionPhase.INTERRUPTED else SessionPhase.PAUSED, message = message)
