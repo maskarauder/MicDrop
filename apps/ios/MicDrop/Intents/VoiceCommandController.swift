@@ -32,6 +32,7 @@ final class VoiceCommandController {
         var refreshUI: () -> Void
         var foregroundWaitDeadlineNs: UInt64 = 1_500_000_000
         var pollIntervalNs: UInt64 = 50_000_000
+        var now: () -> ContinuousClock.Instant = { .now }
     }
 
     private let dependencies: Dependencies
@@ -122,18 +123,20 @@ final class VoiceCommandController {
         let plan = VoiceCommandPlanner.plan(action, state: snapshot())
         guard let effect = plan.effect else { return plan.outcome }
         // The same foreground action can affect a live session or preferences for the next one.
+        let foregroundDeadline: ContinuousClock.Instant?
+        let inactive = VoiceCommandOutcome(performed: false, message: "Open MicDrop and try again.")
         switch action {
         case .connect, .resume, .unmute, .undeafen:
-            let active = await waitUntilScreenResumed(generation: generation)
+            let deadline = dependencies.now() + .nanoseconds(dependencies.foregroundWaitDeadlineNs)
+            foregroundDeadline = deadline
+            let active = await waitUntilScreenResumed(generation: generation, deadline: deadline)
             dependencies.expireDeadlines()
             guard !Task.isCancelled, generation == commandGeneration, token == dependencies.sessionToken() else {
                 return cancelled
             }
-            guard active, dependencies.isScreenResumed() else {
-                return VoiceCommandOutcome(performed: false, message: "Open MicDrop and try again.")
-            }
+            guard active, dependencies.isScreenResumed() else { return inactive }
         case .stop, .pause, .mute, .deafen:
-            break
+            foregroundDeadline = nil
         }
         let refreshedState = snapshot()
         let refreshedPlan = VoiceCommandPlanner.plan(action, state: refreshedState)
@@ -142,9 +145,15 @@ final class VoiceCommandController {
         }
         // Never redirect an old request to a different session, saved computer or idle preferences.
         guard finalEffect == effect else { return cancelled }
+        if finalEffect == .connectSaved {
+            guard let savedLink, savedLink == dependencies.savedConnection() else { return cancelled }
+        }
+        if let foregroundDeadline {
+            guard !Task.isCancelled else { return cancelled }
+            guard dependencies.now() < foregroundDeadline else { return inactive }
+        }
         switch finalEffect {
         case .connectSaved:
-            guard let savedLink, savedLink == dependencies.savedConnection() else { return cancelled }
             if let failure = dependencies.connectSaved() {
                 return VoiceCommandOutcome(performed: false, message: failure)
             }
@@ -204,15 +213,15 @@ final class VoiceCommandController {
             busyConnecting: dependencies.isConnectPending())
     }
 
-    private func waitUntilScreenResumed(generation: UInt64) async -> Bool {
-        let poll = max(dependencies.pollIntervalNs, 1_000_000)
-        var remaining = dependencies.foregroundWaitDeadlineNs
+    private func waitUntilScreenResumed(generation: UInt64, deadline: ContinuousClock.Instant) async -> Bool {
+        let poll = Duration.nanoseconds(max(dependencies.pollIntervalNs, 1_000_000))
         while !Task.isCancelled && generation == commandGeneration {
-            if dependencies.isScreenResumed() { return true }
-            guard remaining > 0 else { break }
-            let delay = min(poll, remaining)
-            try? await Task.sleep(nanoseconds: delay)
-            remaining -= delay
+            // A suspended app or a busy main actor can wake much later than the requested sleep.
+            let active = dependencies.isScreenResumed()
+            let remaining = deadline - dependencies.now()
+            guard remaining > .zero else { return false }
+            if active { return true }
+            try? await Task.sleep(for: min(poll, remaining))
         }
         return false
     }

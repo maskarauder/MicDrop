@@ -21,6 +21,7 @@ final class VoiceCommandControllerTests: XCTestCase {
         var duringLoad: (() async -> Void)?
         var sessionToken: String?
         var onScreenCheck: (() -> Void)?
+        var now: () -> ContinuousClock.Instant = { .now }
 
         func makeController() -> VoiceCommandController {
             VoiceCommandController(
@@ -68,7 +69,8 @@ final class VoiceCommandControllerTests: XCTestCase {
                     },
                     refreshUI: { self.actions.append("refresh") },
                     foregroundWaitDeadlineNs: foregroundWaitDeadlineNs,
-                    pollIntervalNs: 10_000_000))
+                    pollIntervalNs: 10_000_000,
+                    now: now))
         }
     }
 
@@ -199,6 +201,44 @@ final class VoiceCommandControllerTests: XCTestCase {
         let outcome = await harness.makeController().perform(.connect)
         XCTAssertFalse(outcome.performed)
         XCTAssertFalse(harness.actions.contains("connectSaved"))
+    }
+
+    func testUnmuteRejectsLateActivationAndLateFinalCheck() async {
+        // Advance during the first active poll or the final scene check, without a real stall.
+        for lateCheck in [2, 3] {
+            let harness = Harness()
+            harness.screenResumed = false
+            harness.microphone = MicrophoneView(
+                session: SessionView(phase: .playing), muted: true, changing: false, mode: .duplex)
+            let start = ContinuousClock.now
+            var checks = 0
+            harness.now = { checks >= lateCheck ? start + .seconds(4) : start }
+            harness.onScreenCheck = { [weak harness] in
+                checks += 1
+                if checks == 2 { harness?.screenResumed = true }
+            }
+            let outcome = await harness.makeController().perform(.unmute)
+            XCTAssertFalse(outcome.performed)
+            XCTAssertEqual(outcome.message, "Open MicDrop and try again.")
+            XCTAssertTrue(harness.microphone.muted)
+            XCTAssertFalse(harness.actions.contains("micMuted(false)"))
+        }
+    }
+
+    func testForegroundDeadlineExcludesLookupAndRejectsExactExpiry() async {
+        for elapsed in [99, 100] {
+            let harness = Harness()
+            var now = ContinuousClock.now
+            harness.now = { now }
+            harness.duringLoad = { now += .seconds(2) }
+            harness.onScreenCheck = { [weak harness] in
+                now += .milliseconds(elapsed)
+                harness?.onScreenCheck = nil
+            }
+            let outcome = await harness.makeController().perform(.connect)
+            XCTAssertEqual(outcome.performed, elapsed < 100)
+            XCTAssertEqual(harness.actions.contains("connectSaved"), elapsed < 100)
+        }
     }
 
     func testUnmuteWaitsForActivationAndAppliesOnce() async {
