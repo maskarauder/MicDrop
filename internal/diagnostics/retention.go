@@ -88,7 +88,7 @@ func (r *Retention) Wait() {
 // Read the identity and header from the same handle. On Windows an Lstat
 // result may defer its identity lookup until the path has been replaced.
 func sessionLogStart(path string) (time.Time, os.FileInfo) {
-	file, err := os.Open(path)
+	file, err := openLogForRetention(path)
 	if err != nil {
 		return time.Time{}, nil
 	}
@@ -113,6 +113,11 @@ func sessionLogStart(path string) (time.Time, os.FileInfo) {
 	}
 	started, _ := time.Parse(time.RFC3339Nano, header.HostTime)
 	return started, info
+}
+
+func unchangedLog(scanned, current os.FileInfo) bool {
+	return current.Mode().IsRegular() && os.SameFile(scanned, current) &&
+		current.Size() == scanned.Size() && current.ModTime().Equal(scanned.ModTime())
 }
 
 func pruneLogs(ctx context.Context, directory string, keep int) error {
@@ -187,8 +192,7 @@ func pruneLogs(ctx context.Context, directory string, keep int) error {
 			continue // Active sessions may temporarily exceed the limit.
 		}
 		info, err := os.Lstat(file.path)
-		if err != nil || !info.Mode().IsRegular() || !os.SameFile(file.info, info) ||
-			info.Size() != file.info.Size() || !info.ModTime().Equal(file.info.ModTime()) {
+		if err != nil || !unchangedLog(file.info, info) {
 			continue
 		}
 		if err := removeInactiveLog(file.path, file.info); err != nil && !errors.Is(err, os.ErrNotExist) {

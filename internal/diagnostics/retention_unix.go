@@ -29,27 +29,47 @@ func protectActiveLog(file *os.File) error {
 	return err
 }
 
+// An entry can change after Lstat. Never follow a replacement symlink
+// or wait for a writer if a FIFO appears in place of a log.
+func openLogForRetention(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+}
+
 func removeInactiveLog(path string, scanned os.FileInfo) error {
-	file, err := os.Open(path)
+	file, err := openLogForRetention(path)
+	if errors.Is(err, syscall.ELOOP) {
+		return nil // The final component is now a symlink.
+	}
 	if err != nil {
 		return err
 	}
 	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(opened, scanned) {
+		return nil
+	}
 	if err := tryLogLock(file, syscall.LOCK_SH); err != nil {
 		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
 			return nil // Another host is still writing.
 		}
 		return err
 	}
-	opened, err := file.Stat()
+	// A writer may have finished between the scan and our shared lock.
+	opened, err = file.Stat()
 	if err != nil {
 		return err
+	}
+	if !unchangedLog(scanned, opened) {
+		return nil
 	}
 	current, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
-	if !current.Mode().IsRegular() || !os.SameFile(opened, scanned) || !os.SameFile(opened, current) {
+	if !unchangedLog(opened, current) {
 		return nil
 	}
 	return os.Remove(path)

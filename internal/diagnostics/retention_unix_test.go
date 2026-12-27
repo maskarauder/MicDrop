@@ -5,6 +5,7 @@ package diagnostics
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -86,5 +87,131 @@ func TestRetentionProtectsLiveLogThroughAnotherDirectoryName(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("old log not pruned after close", err)
+	}
+}
+
+func TestRetentionSkipsSymlinksAtOpen(t *testing.T) {
+	dir := t.TempDir()
+	log, target, err := CreateInDirectory(dir, DesktopCapture, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := log.Close("test"); err != nil {
+		t.Fatal(err)
+	}
+	_, scanned := sessionLogStart(target)
+	if scanned == nil {
+		t.Fatal("missing log header")
+	}
+	// Simulate replacement after Lstat. A valid log behind the link
+	// must not displace a readable log in the retention count.
+	link := filepath.Join(dir, "swapped.jsonl")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, info := sessionLogStart(link); info != nil {
+		t.Error("counted a symlink as a log")
+	}
+	// A loop would return ELOOP if the target were followed.
+	loop := filepath.Join(dir, "loop.jsonl")
+	if err := os.Symlink(loop, loop); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{link, loop} {
+		if err := removeInactiveLog(path, scanned); err != nil {
+			t.Errorf("expected a clean skip for %s: %v", path, err)
+		}
+		if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatal("symlink was changed", err)
+		}
+	}
+}
+
+func TestRetentionSkipsFIFOWithoutWaitingForAWriter(t *testing.T) {
+	for _, step := range []string{"scan", "cleanup"} {
+		t.Run(step, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "log.jsonl")
+			if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			scanned, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(path, path+".original"); err != nil {
+				t.Fatal(err)
+			}
+			if err := syscall.Mkfifo(path, 0600); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() {
+				if step == "cleanup" {
+					done <- removeInactiveLog(path, scanned)
+					return
+				}
+				_, info := sessionLogStart(path)
+				if info != nil {
+					done <- errors.New("counted a FIFO as a log")
+					return
+				}
+				done <- nil
+			}()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(2 * time.Second):
+				// Release a blocked open if the nonblocking flag regresses.
+				if f, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+					f.Close()
+				}
+				t.Fatal("retention waited for a FIFO writer")
+			}
+		})
+	}
+}
+
+func TestRetentionRechecksLogMetadataUnderLock(t *testing.T) {
+	for _, change := range []string{"size", "mtime"} {
+		t.Run(change, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "log.jsonl")
+			if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			stamp := time.Unix(1700000000, 0)
+			if err := os.Chtimes(path, stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+			scanned, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Change one property after the caller's final path check,
+			// without replacing the inode.
+			size, mtime := scanned.Size(), scanned.ModTime()
+			if change == "size" {
+				size++
+				if err := os.Truncate(path, size); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				mtime = mtime.Add(-time.Hour)
+			}
+			if err := os.Chtimes(path, mtime, mtime); err != nil {
+				t.Fatal(err)
+			}
+			changed, err := os.Lstat(path)
+			if err != nil || !os.SameFile(scanned, changed) || changed.Size() != size || !changed.ModTime().Equal(mtime) {
+				t.Fatal("expected only the selected property to change", err)
+			}
+			if err := removeInactiveLog(path, scanned); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Lstat(path); err != nil {
+				t.Fatal("removed a modified log", err)
+			}
+		})
 	}
 }
