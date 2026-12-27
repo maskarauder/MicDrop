@@ -40,6 +40,13 @@ and while changing between a USB and built-in microphone in Listen & Talk.
 Check that audio stays off the phone speaker until you explicitly choose it.
 Reconnecting headphones should restore playback while preserving microphone mute.
 
+For playback alone, also try a temporary interruption from another app.
+While MicDrop waits for audio focus, let Android recreate the playback service
+and disconnect the headphones. The restored media card should stay paused.
+Try **Play** and **Reconnect** separately. After MicDrop has observed the
+headphone route and saved the interruption, neither action should send
+audio to the phone speaker without an explicit speaker choice.
+
 Bluetooth media and communication routes have different limits. Classic headset
 microphone use commonly switches playback to voice quality. LE Audio, hearing
 aids, wired and USB routes require device-specific testing; an available picker

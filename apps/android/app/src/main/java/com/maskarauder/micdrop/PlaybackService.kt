@@ -102,10 +102,7 @@ class PlaybackService : MediaLibraryService() {
         outputSelection = refreshed
         if (selected.kind == OutputKind.PHONE) {
             protectedDefaultSpeaker = false
-            if (sessionState.view.phase == SessionPhase.PAUSED) {
-                PausedPlayback.ticket(this)?.takeIf { it.id == sessionState.token && it.protectDefaultSpeaker }
-                    ?.let { PausedPlayback.save(this, it.copy(protectDefaultSpeaker = false)) }
-            }
+            updateTicketProtection()
         }
         if (selected.explicit) outputPause = null
         AppAudioSettings.selectOutput(this, refreshed)
@@ -403,6 +400,9 @@ class PlaybackService : MediaLibraryService() {
         // Read after close freezes the worker's route. A queued output callback can no longer
         // update the service, and unplug broadcasts may be missed while paused.
         if (!outputSelection.explicit && receiver?.protectSpeakerOnResume() == true) protectedDefaultSpeaker = true
+        // Teardown can take time and a focus interruption can wait for minutes
+        // without reaching PAUSED. The media card already exists in both cases.
+        updateTicketProtection()
         if (sessionState.resumeOnFocus && !wasWaiting) {
             interruptionWindow.retain(SystemClock.elapsedRealtime())
             handler.postDelayed(interruptionTimeout, interruptionWindow.limitMs)
@@ -412,7 +412,7 @@ class PlaybackService : MediaLibraryService() {
             abandonFocus()
         }
         publish()
-        if (receiver == null) completePause(id)
+        if (receiver == null) completePause()
     }
 
     private fun resumeInterrupted(userRequested: Boolean) {
@@ -445,13 +445,13 @@ class PlaybackService : MediaLibraryService() {
         handler.removeCallbacks(renewWakeLock)
         wakeLock?.let { if (it.isHeld) it.release() }; wakeLock = null
         record(if (failed) "stream_failed" else "stream_closed")
-        if (pausing) { completePause(id); return }
+        if (pausing) { completePause(); return }
         releaseTransport(); link = null; resumable = false
         PausedPlayback.clear(this)
         publish(); triggerNotificationUpdate(); stopSelf()
     }
 
-    private fun completePause(id: String) {
+    private fun completePause() {
         if (sessionState.view.phase == SessionPhase.INTERRUPTED) {
             publish()
             if (sessionState.focusReturned) resumeInterrupted(false)
@@ -461,12 +461,16 @@ class PlaybackService : MediaLibraryService() {
         val text = link ?: return
         val recovery = fast
         val jitterHold = adaptiveJitterHold
-        saveTicket(id)
         val queued = sessionState.playAfterPause
         releaseTransport(); link = null; resumable = false
         if (queued) beginConnection(text, recovery, null, false, true, resume = SessionResume.Reason.MANUAL,
             adaptiveJitterHold = jitterHold)
         else publish() // Retain the same MediaSession, playlist and MediaStyle card.
+    }
+
+    private fun updateTicketProtection() {
+        PausedPlayback.ticket(this)?.protectionUpdate(sessionState, protectedDefaultSpeaker && !outputSelection.explicit)
+            ?.let { PausedPlayback.save(this, it) }
     }
 
     private fun saveTicket(id: String) {
@@ -496,7 +500,7 @@ class PlaybackService : MediaLibraryService() {
     private fun expireInterruptionIfNeeded(): Boolean {
         val id = sessionState.token ?: return false
         if (!takeExpiredInterruption(id)) return false
-        if (receiver == null) completePause(id) else publish()
+        if (receiver == null) completePause() else publish()
         return true
     }
     private val startTimeout = Runnable {
@@ -513,6 +517,7 @@ class PlaybackService : MediaLibraryService() {
             }
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && !outputSelection.explicit && sessionState.view.retained) {
                 protectedDefaultSpeaker = true
+                updateTicketProtection()
                 receiver?.mediaOutputBecomingNoisy()
                 record("default_output_waiting")
                 return
