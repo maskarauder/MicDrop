@@ -21,8 +21,8 @@ every translation until the corresponding release has a translated UI.
    Compare the current regional listing before replacing anything. The
    [Mexican](https://apps.apple.com/mx/app/micdrop-audio/id6834570593) and
    [Brazilian](https://apps.apple.com/br/app/micdrop-audio/id6834570593)
-   iPhone pages already have local copy. Ask a native speaker to review idiom,
-   control names and local search terms on a release candidate.
+   iPhone pages already have local copy. Check control names against the
+   release candidate and preserve region-specific vocabulary.
 2. Save the original fields and screenshot order privately for rollback.
    Use the [publishing guide](../STORE_PUBLISHING.md) for account, review,
    privacy and build steps. Test one field at a time. Each code block
@@ -38,6 +38,25 @@ every translation until the corresponding release has a translated UI.
    counts **bytes** for keywords. [Google](https://support.google.com/googleplay/android-developer/answer/9859152?hl=en)
    sets the title, short and full description limits. Also review [Apple’s metadata rules](https://developer.apple.com/app-store/review/guidelines/#accurate-metadata)
    and [Google’s metadata policy](https://support.google.com/googleplay/android-developer/answer/9898842?hl=en).
+
+## Export only the translations you want to submit
+
+Run this from the repository root to create 40 plain UTF-8 files for the
+five translated listings. The output path must be new. Remove locale codes
+to export fewer translations. English stays out unless you include `en-US`.
+
+```sh
+python tools/store_listings.py build/listing-translations es-ES es-MX pt-BR de-DE ja-JP
+```
+
+Use the files directly for console entry or as inputs to the release team's
+metadata workflow. The `apple` folder uses [deliver field names and locale codes](https://docs.fastlane.tools/actions/deliver/),
+including `ja`. The `play` folder uses [supply field names](https://docs.fastlane.tools/actions/supply/)
+and [Play listing locales](https://support.google.com/googleplay/android-developer/answer/9844778?hl=en),
+including `ja-JP` and `es-419`. Check that the selected app ID is
+`com.maskarauder.micdrop`. Preserve the existing support and privacy links,
+release notes, screenshots, prices and binaries. The exporter does not
+include those assets, sign in or submit anything.
 
 ## Which change should we try first?
 
