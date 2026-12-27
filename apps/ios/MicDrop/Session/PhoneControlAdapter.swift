@@ -197,6 +197,9 @@ final class PhoneControlAdapter: @unchecked Sendable {
     private var outputs: [String: OutputSelection] = [:]
     private var lastSnapshotKey = ""
     private var lastSnapshotAt: Int64 = 0
+    /// A running main-actor read may outlive the worker's wait. Only a result returned to the worker counts
+    /// toward de-duplication. A direct main-actor read has no receipt and counts immediately.
+    private var lastSnapshotReceived: Locked<Bool>?
     /// The host rule the last built snapshot broke (a fixed label, never data); nil after a valid one.
     private(set) var withheld: PhoneControl.HostRuleViolation?
     /// The acknowledgment the next snapshot carries (main actor).
@@ -221,7 +224,12 @@ final class PhoneControlAdapter: @unchecked Sendable {
     /// closed, the main actor did not answer within `hopTimeoutMs`, nothing changed and the last one is younger
     /// than `refreshMs`, or the snapshot fails the host rules. Stop during the hop throws `SessionStopped`.
     func snapshot() throws -> DiagnosticJSON? {
-        try onMain(DiagnosticJSON?.none) { self.snapshotOnMain() }
+        let received = Locked(false)
+        let reply = try onMain((completed: false, value: DiagnosticJSON?.none)) {
+            (completed: true, value: self.snapshotOnMain(received: received))
+        }
+        received.value = reply.completed
+        return reply.value
     }
 
     /// A `phone_control_command` from a 200 `/status` (`A/AppPhoneControl.kt:61-72`). The host repeats a pending
@@ -267,12 +275,18 @@ final class PhoneControlAdapter: @unchecked Sendable {
     /// against the host rules (Go `Snapshot.Validate`, measured with Go's escaping) so a snapshot the host would
     /// answer with 400 on every heartbeat is withheld instead.
     @MainActor
-    func snapshotOnMain() -> DiagnosticJSON? {
+    func snapshotOnMain() -> DiagnosticJSON? { snapshotOnMain(received: nil) }
+
+    @MainActor
+    private func snapshotOnMain(received: Locked<Bool>?) -> DiagnosticJSON? {
         let value = current()
         let ack = session.acknowledgment
         let key = value.revision + (ack?.id ?? "")
         let now = clock.nowMs()
-        if key == lastSnapshotKey && now - lastSnapshotAt < Self.refreshMs { return nil }
+        if key == lastSnapshotKey, now - lastSnapshotAt < Self.refreshMs, lastSnapshotReceived?.value != false {
+            return nil
+        }
+        lastSnapshotReceived = received
         lastSnapshotKey = key
         lastSnapshotAt = now
         if let violation = value.hostValidationError(ack: ack) {
@@ -291,6 +305,7 @@ final class PhoneControlAdapter: @unchecked Sendable {
             session.receive(command, current: { self.current() }, apply: { try self.apply($0) })
         }
         lastSnapshotKey = ""
+        lastSnapshotReceived = nil
         binding.changed()
     }
 

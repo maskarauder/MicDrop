@@ -14,6 +14,38 @@ class PhoneControlTest {
         commandId: String = id): Map<String, Any?> = mapOf("id" to commandId,
         "base_revision" to current.revision, "changes" to changes)
 
+    @Test fun lateReadAfterTimeoutDoesNotSuppressTheNextHeartbeat() {
+        val delivery = PhoneSnapshotDelivery()
+        val value = snapshot()
+        // FutureTask.get timed out. The running main-thread task finishes,
+        // but the receiver never gets the result of this first prepare.
+        assertNull(delivery.accept(null))
+        assertNotNull(delivery.prepare(value, null, 1500))
+        assertEquals(value.fields(), delivery.accept(delivery.prepare(value, null, 2000)))
+        assertNotNull(delivery.prepare(snapshot(value = false), null, 2100))
+        assertNull(delivery.prepare(value, null, 6999))
+        assertNotNull(delivery.prepare(value, null, 7000))
+    }
+
+    @Test fun repeatedCommandForcesAcknowledgmentEvenAcrossALateRead() {
+        val delivery = PhoneSnapshotDelivery()
+        val session = PhoneControlSession()
+        val value = snapshot()
+        val update = command(value, mapOf("live.volume" to 4))
+        val ack = requireNotNull(session.receive(update, { value }) {})
+        delivery.commandReceived()
+        val abandoned = delivery.prepare(value, ack, 1000)
+        assertNotNull(abandoned)
+        assertNull(delivery.accept(null))
+        val retry = delivery.prepare(value, ack, 1100)
+        assertEquals(ack, session.receive(update, { value }) { fail("reapplied command") })
+        delivery.commandReceived()
+        // A receipt from before the repeat must not consume the new request.
+        assertEquals(value.fields(ack), delivery.accept(retry))
+        assertEquals(value.fields(ack), delivery.accept(delivery.prepare(value, ack, 1200)))
+        assertNull(delivery.prepare(value, ack, 1300))
+    }
+
     @Test fun disabledOrStaleCommandsCannotChangeAnyPreference() {
         val current = snapshot()
         val update = command(current, mapOf("audio.fast_recovery" to false))
