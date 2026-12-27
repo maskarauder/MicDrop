@@ -339,9 +339,11 @@ public enum ReportText {
         return lines.joined(separator: "\n")
     }
 
-    /// Line prefixes the terminal report replaces by the current signaling text (`StreamReceiver.kt:860-863`).
+    /// The terminal report writes the entire current signaling block again, including connection timing
+    /// and the live audio policy. Keep the preceding snapshot's actual muted capture observation.
     public static let staleSignalingPrefixes = [
-        "Signaling:", "Signaling history:", "Cellular media candidates:", "LAN signaling route:",
+        "Signaling:", "Signaling history:", "Cellular media candidates:", "LAN signaling route:", "Remote signaling:",
+        "Connection order —", "Connection deadlines —", "Connection timing (ms):", "Bluetooth route recovery:",
     ]
 
     /// `finalSnapshot` (`K:StreamReceiver.kt:839-863`): replaces stale lines with fresh ones. `headsetLines` (Bluetooth
