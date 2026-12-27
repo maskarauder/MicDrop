@@ -679,3 +679,58 @@ func TestWaitingQueueReleasesEndpointReferences(t *testing.T) {
 	}
 	s.mu.Unlock()
 }
+
+func TestPreMatchWaitDoesNotConsumeActiveIdleTimeout(t *testing.T) {
+	c := testConfig()
+	s, h := testService(t, c, func(s *Server) {
+		s.waitTimeout = 250 * time.Millisecond
+		s.idleTimeout = 300 * time.Millisecond
+	})
+	host := rawDial(t, h, c.Routes[0].HostToken)
+	// Wait most of waitTimeout before a peer arrives (same 5:6 ratio as 25s:30s).
+	time.Sleep(200 * time.Millisecond)
+	client := rawDial(t, h, c.Routes[0].ClientToken)
+	ready(t, host)
+	ready(t, client)
+
+	// Half of idleTimeout after Ready (total wall time ~350ms > 300ms): tunnel must still be alive.
+	time.Sleep(150 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := host.Write(ctx, websocket.MessageBinary, []byte("hello")); err != nil {
+		t.Fatalf("matched tunnel closed early after pre-match wait: %v", err)
+	}
+	typ, b, err := client.Read(ctx)
+	if err != nil || typ != websocket.MessageBinary || string(b) != "hello" {
+		t.Fatalf("matched peer did not receive frame: typ=%v body=%q err=%v", typ, string(b), err)
+	}
+
+	// Post-match idle exceeding idleTimeout still closes both sockets.
+	closed(t, host)
+	closed(t, client)
+	awaitEmpty(t, s)
+}
+
+func TestConfigRejectsUppercaseICESchemes(t *testing.T) {
+	for _, raw := range []string{
+		"STUN:relay.example.test:3478",
+		"Stun:relay.example.test:3478",
+	} {
+		c := testConfig()
+		c.STUNURLs = []string{raw}
+		if err := c.Validate(); err == nil {
+			t.Fatalf("config accepted non-lowercase STUN scheme %q", raw)
+		}
+	}
+	for _, raw := range []string{
+		"TURN:relay.example.test:3478?transport=udp",
+		"TURNS:relay.example.test:5349?transport=tcp",
+		"Turn:relay.example.test:3478?transport=udp",
+	} {
+		c := testConfig()
+		c.TURN = &TURNConfig{URLs: []string{raw}, SharedSecret: NewToken()}
+		if err := c.Validate(); err == nil {
+			t.Fatalf("config accepted non-lowercase TURN scheme %q", raw)
+		}
+	}
+}

@@ -131,12 +131,14 @@ func (c *ICECache) Get(ctx context.Context) (ICEConfiguration, error) {
 	}
 	r.Header.Set("Authorization", "Bearer "+c.config.HostToken)
 	response, err := copyClient.Do(r)
+	finished := clock()
 	if err != nil {
 		// Local network handoffs can fail transiently before the new route stabilizes;
 		// allow a retry within the ICE recovery window while still bounding loops.
-		c.nextAttempt = now.Add(3 * time.Second)
+		c.nextAttempt = finished.Add(3 * time.Second)
 		return ICEConfiguration{}, errors.New("cannot reach remote ICE service")
 	}
+	c.nextAttempt = finished.Add(30 * time.Second)
 	defer response.Body.Close()
 	if response.StatusCode != 200 {
 		return ICEConfiguration{}, errors.New("remote ICE service rejected request")
@@ -152,7 +154,7 @@ func (c *ICECache) Get(ctx context.Context) (ICEConfiguration, error) {
 	if d.Decode(&value) != nil || d.Decode(new(any)) != io.EOF {
 		return ICEConfiguration{}, errors.New("invalid remote ICE configuration (forced relay requires TURN)")
 	}
-	if err := value.Validate(now, c.config.ForceRelay); err != nil {
+	if err := value.Validate(finished, c.config.ForceRelay); err != nil {
 		if errors.Is(err, ErrICEClock) {
 			c.clock = true
 			return ICEConfiguration{}, ErrICEClock
