@@ -102,10 +102,7 @@ class PlaybackService : MediaLibraryService() {
         outputSelection = refreshed
         if (selected.kind == OutputKind.PHONE) {
             protectedDefaultSpeaker = false
-            if (sessionState.view.phase == SessionPhase.PAUSED) {
-                PausedPlayback.ticket(this)?.takeIf { it.id == sessionState.token && it.protectDefaultSpeaker }
-                    ?.let { PausedPlayback.save(this, it.copy(protectDefaultSpeaker = false)) }
-            }
+            updateTicketProtection()
         }
         if (selected.explicit) outputPause = null
         AppAudioSettings.selectOutput(this, refreshed)
@@ -306,7 +303,10 @@ class PlaybackService : MediaLibraryService() {
                     if (!destroyed && sessionState.token == id && sessionState.view.active &&
                         receiver?.matchesOutputState(pause, protectedSpeaker) == true &&
                         sessionState.view.phase !in listOf(SessionPhase.STOPPING, SessionPhase.PAUSING)) {
-                        outputPause = pause; protectedDefaultSpeaker = protectedSpeaker; publish()
+                        outputPause = pause
+                        protectedDefaultSpeaker = protectedSpeaker
+                        if (resumable) updateTicketProtection()
+                        publish()
                     }
                 } },
                 wakeLockHeld = { wakeLock?.isHeld ?: false }, foregroundTypes = { foregroundServiceType },
@@ -397,12 +397,10 @@ class PlaybackService : MediaLibraryService() {
         if (sessionState.view.phase == SessionPhase.PAUSED) { cancelLookups(); return }
         if (!resumable || link == null) { stopSession(id, reason); return }
         val wasWaiting = sessionState.resumeOnFocus
+        val previousPhase = sessionState.view.phase
         if (!sessionState.pause(id, automatic)) return
         record(if (automatic) "automatic_resume_armed" else "manual_pause")
-        receiver?.close(reason) // mute locally before publishing Play
-        // Read after close freezes the worker's route. A queued output callback can no longer
-        // update the service, and unplug broadcasts may be missed while paused.
-        if (!outputSelection.explicit && receiver?.protectSpeakerOnResume() == true) protectedDefaultSpeaker = true
+        closeForResumption(reason, previousPhase)
         if (sessionState.resumeOnFocus && !wasWaiting) {
             interruptionWindow.retain(SystemClock.elapsedRealtime())
             handler.postDelayed(interruptionTimeout, interruptionWindow.limitMs)
@@ -412,7 +410,7 @@ class PlaybackService : MediaLibraryService() {
             abandonFocus()
         }
         publish()
-        if (receiver == null) completePause(id)
+        if (receiver == null) completePause()
     }
 
     private fun resumeInterrupted(userRequested: Boolean) {
@@ -445,13 +443,13 @@ class PlaybackService : MediaLibraryService() {
         handler.removeCallbacks(renewWakeLock)
         wakeLock?.let { if (it.isHeld) it.release() }; wakeLock = null
         record(if (failed) "stream_failed" else "stream_closed")
-        if (pausing) { completePause(id); return }
+        if (pausing) { completePause(); return }
         releaseTransport(); link = null; resumable = false
         PausedPlayback.clear(this)
         publish(); triggerNotificationUpdate(); stopSelf()
     }
 
-    private fun completePause(id: String) {
+    private fun completePause() {
         if (sessionState.view.phase == SessionPhase.INTERRUPTED) {
             publish()
             if (sessionState.focusReturned) resumeInterrupted(false)
@@ -461,7 +459,6 @@ class PlaybackService : MediaLibraryService() {
         val text = link ?: return
         val recovery = fast
         val jitterHold = adaptiveJitterHold
-        saveTicket(id)
         val queued = sessionState.playAfterPause
         releaseTransport(); link = null; resumable = false
         if (queued) beginConnection(text, recovery, null, false, true, resume = SessionResume.Reason.MANUAL,
@@ -469,7 +466,24 @@ class PlaybackService : MediaLibraryService() {
         else publish() // Retain the same MediaSession, playlist and MediaStyle card.
     }
 
+    private fun closeForResumption(reason: StopReason, previousPhase: SessionPhase) {
+        val worker = receiver ?: return
+        worker.close(reason) // mute locally before publishing Play
+        // Read the frozen route before discarding queued callbacks. A second
+        // close must preserve any newer unplug broadcast during teardown.
+        if (!resumable || previousPhase == SessionPhase.PAUSING) return
+        if (!outputSelection.explicit) protectedDefaultSpeaker = worker.protectSpeakerOnResume()
+        updateTicketProtection()
+    }
+
+    private fun updateTicketProtection() {
+        PausedPlayback.ticket(this)?.protectionUpdate(sessionState, protectedDefaultSpeaker && !outputSelection.explicit)
+            ?.let { PausedPlayback.save(this, it) }
+    }
+
     private fun saveTicket(id: String) {
+        // PLAYING and the first verified route can reach the main thread in either order.
+        receiver?.protectSpeakerOnResume()?.let { protectedDefaultSpeaker = it }
         link?.let {
             PausedPlayback.save(this, ResumeTicket(id, ResumeTicket.fingerprint(it), fast, adaptiveJitterHold,
                 protectDefaultSpeaker = protectedDefaultSpeaker && !outputSelection.explicit))
@@ -496,7 +510,7 @@ class PlaybackService : MediaLibraryService() {
     private fun expireInterruptionIfNeeded(): Boolean {
         val id = sessionState.token ?: return false
         if (!takeExpiredInterruption(id)) return false
-        if (receiver == null) completePause(id) else publish()
+        if (receiver == null) completePause() else publish()
         return true
     }
     private val startTimeout = Runnable {
@@ -513,6 +527,7 @@ class PlaybackService : MediaLibraryService() {
             }
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && !outputSelection.explicit && sessionState.view.retained) {
                 protectedDefaultSpeaker = true
+                updateTicketProtection()
                 receiver?.mediaOutputBecomingNoisy()
                 record("default_output_waiting")
                 return
@@ -567,7 +582,8 @@ class PlaybackService : MediaLibraryService() {
         destroyed = true
         localBinder.service = null
         if (sessionState.view.busy) sessionState.token?.let { id ->
-            receiver?.close(StopReason.SERVICE); sessionState.stopping(id)
+            closeForResumption(StopReason.SERVICE, sessionState.view.phase)
+            sessionState.stopping(id)
             sessionState.finish(id, "Playback service ended. Use Reconnect after your computer finishes the stream.")
         }
         receiver = null; pending = null; link = null
