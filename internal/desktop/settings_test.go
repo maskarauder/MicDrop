@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -51,6 +52,51 @@ func TestSettingsSurviveUpgradeWithoutCredentials(t *testing.T) {
 		}
 	}
 }
+func TestSettingsReloadEscapedEndpointNamesAndAudioPreferences(t *testing.T) {
+	dir := t.TempDir()
+	s := Defaults()
+	// Each of these characters expands to six bytes in the saved JSON.
+	s.Interface = strings.Repeat("&", 1023)
+	s.AddressHint = "192.168.1.234"
+	s.CaptureDevice = strings.Repeat("<", 1023)
+	s.MicrophoneDevice = strings.Repeat(">", 1023)
+	s.SaveLogs = false
+	for i := range maxSavedDeviceAudio {
+		s.SetDeviceAudio(fmt.Sprintf("%064x", i), DeviceAudioState{Muted: true, Deafened: true})
+	}
+	if err := SaveSettings(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadSettings(dir)
+	if err != nil || !got.Equal(s) {
+		data, _ := os.ReadFile(filepath.Join(dir, "desktop-v1.json"))
+		t.Fatalf("could not reload %d bytes of saved settings: %v", len(data), err)
+	}
+}
+
+func TestSettingsFileSizeBoundary(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "desktop-v1.json")
+	const limit = 32 * 1024
+	const settings = `{"version":1,"port":9844}`
+	padded := settings + strings.Repeat(" ", limit-len(settings))
+	if err := os.WriteFile(path, []byte(padded), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadSettings(dir); err != nil {
+		t.Fatalf("rejected settings at limit: %v", err)
+	}
+	if err := os.WriteFile(path, []byte(padded+" "), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadSettings(dir); err == nil {
+		t.Fatal("accepted oversized settings")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != padded+" " {
+		t.Fatal("modified oversized settings", err)
+	}
+}
+
 func TestNetworkResolutionFollowsOnlyChosenAdapter(t *testing.T) {
 	s := Defaults()
 	s.Interface = "Ethernet"
