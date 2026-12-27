@@ -39,6 +39,7 @@ func TestStopOwnsCleanupAndRejectsLateEvents(t *testing.T) {
 	cleanup := make(chan struct{})
 	c, emit, _ := testController(t, cleanup)
 	emit(Event{Kind: "invitation", Link: "private-link", Expires: time.Now().Add(time.Minute)})
+	prompt := c.Snapshot().Message
 	stopped := c.Stop()
 	emit(Event{Kind: "ready"})
 	emit(Event{Kind: "pending", Pending: Pending{ID: "late"}})
@@ -47,6 +48,9 @@ func TestStopOwnsCleanupAndRejectsLateEvents(t *testing.T) {
 	}
 	if got := c.Snapshot(); got.Phase != "stopping" || got.Link != "" || got.Pending.ID != "" {
 		t.Fatal(got)
+	}
+	if got := c.Snapshot().Message; got == "" || got == prompt {
+		t.Errorf("stopping left the invitation prompt on screen: %q", got)
 	}
 	if err := c.Command(Command{Action: "pair"}); err == nil {
 		t.Fatal("command authorized after Stop")
@@ -67,6 +71,37 @@ func TestStopOwnsCleanupAndRejectsLateEvents(t *testing.T) {
 		t.Fatal("old host modified successor")
 	}
 }
+
+func TestStopReplacesHostGuidanceButKeepsErrors(t *testing.T) {
+	const idle = "Start the host to pair or reconnect a phone."
+	for _, tc := range []struct {
+		name string
+		last Event
+		want string
+	}{
+		{"LAN address", Event{Kind: "ready", Message: "LAN control: 192.168.1.99:9123"}, idle},
+		{"LAN warning", Event{Kind: "ready", Message: "LAN listener unavailable; check the adapter."}, "LAN listener unavailable; check the adapter."},
+		{"invitation", Event{Kind: "invitation", Link: "link", Expires: time.Now().Add(time.Minute)}, idle},
+		{"connected", Event{Kind: "session_status", Session: 1, State: "connected"}, idle},
+		{"paused", Event{Kind: "session_end", Session: 1, Message: "receiver_pause"}, idle},
+		{"save error", Event{Kind: "message", Message: "Could not save."}, "Could not save."},
+		{"mute error", Event{Kind: "device_audio", PhoneKey: "phone", Message: "Mute failed."}, "Mute failed."},
+		{"connection failure", Event{Kind: "session_end", Session: 1, Message: "receiver_timeout"}, sessionEndings["receiver_timeout"]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, emit, _ := testController(t, nil)
+			if tc.last.Kind != "ready" {
+				emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "phone"})
+			}
+			emit(tc.last)
+			<-c.Stop()
+			if got := c.Snapshot().Message; got != tc.want {
+				t.Errorf("after Stop got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestConnectionNotificationsDescribeTransitionsNotPolling(t *testing.T) {
 	c, emit, _ := testController(t, nil)
 	emit(Event{Kind: "session_begin", Session: 1})
@@ -136,6 +171,7 @@ func TestPairingApprovalIsBoundToCurrentUnexpiredRequest(t *testing.T) {
 	if got := <-commands; got.Value != "second" {
 		t.Fatal(got)
 	}
+	c.Notices()
 	emit(Event{Kind: "invitation", Link: "expired", Expires: time.Now().Add(-time.Second)})
 	emit(Event{Kind: "pending", Pending: Pending{ID: "expired"}})
 	if err := c.Command(Command{Action: "approve", Value: "expired"}); err == nil {
@@ -144,7 +180,57 @@ func TestPairingApprovalIsBoundToCurrentUnexpiredRequest(t *testing.T) {
 	if c.Snapshot().Link != "" || c.Snapshot().Pending.ID != "" {
 		t.Fatal("expired invitation is displayed")
 	}
+	if notices := c.Notices(); len(notices) != 0 {
+		t.Fatal("expired request raised an approval alert", notices)
+	}
 }
+
+func TestInvitationExpiresOnceAndKeepsNewerMessages(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		last Event
+		want string
+	}{
+		{"scan prompt", Event{}, "Pairing expired. Choose Pair a phone to get a new code."},
+		{"action error", Event{Kind: "message", Message: "Could not save."}, "Could not save."},
+		{"connection", Event{Kind: "session_status", Session: 1, State: "connected"}, "Phone connected."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, emit, _ := testController(t, nil)
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "phone"})
+			emit(Event{Kind: "invitation", Link: "link", Expires: time.Now().Add(time.Minute)})
+			emit(Event{Kind: "pending", Pending: Pending{ID: "old"}})
+			if tc.last.Kind != "" {
+				emit(tc.last)
+			}
+			before := c.Snapshot()
+			if before.Pending.ID != "old" || before.Link == "" {
+				t.Fatal("expected an open invitation")
+			}
+			// Cross the deadline without sleeping or publishing another event.
+			c.mu.Lock()
+			c.state.Expires = time.Now().Add(-time.Second)
+			c.mu.Unlock()
+			after := c.Snapshot()
+			if after.Link != "" || after.Pending.ID != "" || after.Message != tc.want || after.Revision != before.Revision+1 {
+				t.Errorf("after expiry got revision %d, link %q, request %q, message %q", after.Revision, after.Link, after.Pending.ID, after.Message)
+			}
+			emit(Event{Kind: "pending", Pending: Pending{ID: "late"}})
+			if got := c.Snapshot(); got.Revision != after.Revision || got.Pending.ID != "" {
+				t.Errorf("late callback or repeated poll changed revision to %d, request to %q", got.Revision, got.Pending.ID)
+			}
+			notices := c.Notices()
+			if tc.last.Kind == "session_status" {
+				if len(notices) != 1 || notices[0].Title != "Phone connected" {
+					t.Error("expected only the connection notice", notices)
+				}
+			} else if len(notices) != 0 {
+				t.Error("stale approval notice", notices)
+			}
+		})
+	}
+}
+
 func TestBackendFailureIsVisibleAndDoesNotAutoRestart(t *testing.T) {
 	finished := make(chan struct{})
 	c := NewController(Backend{Run: func(context.Context, Settings, <-chan Command, func(Event)) error {

@@ -156,7 +156,7 @@ func TestEnrollmentExpiryRejectionAndPersistenceFailure(t *testing.T) {
 	enrollment(t, m, a, i.Secret)
 	id := m.pending.ID
 	now = time.Unix(i.ExpiresAt, 0)
-	if m.Approve(id) == nil || enrollment(t, m, a, i.Secret).Code != 410 {
+	if _, ok := m.Pending(); ok || m.Approve(id) == nil || enrollment(t, m, a, i.Secret).Code != 410 {
 		t.Fatal("expiry boundary accepted")
 	}
 	i, _ = m.Open("192.168.1.2", 9844)
@@ -164,7 +164,7 @@ func TestEnrollmentExpiryRejectionAndPersistenceFailure(t *testing.T) {
 	if err := m.Reject(m.pending.ID); err != nil {
 		t.Fatal(err)
 	}
-	if enrollment(t, m, a, i.Secret).Code != 410 {
+	if _, ok := m.Pending(); ok || enrollment(t, m, a, i.Secret).Code != 410 {
 		t.Fatal("rejection did not burn window")
 	}
 	i, _ = m.Open("192.168.1.2", 9844)
@@ -173,7 +173,7 @@ func TestEnrollmentExpiryRejectionAndPersistenceFailure(t *testing.T) {
 	if m.Approve(m.pending.ID) == nil || m.Allowed(keyOf(a)) || storage.data != nil {
 		t.Fatal("failed persistence granted playback")
 	}
-	if enrollment(t, m, a, i.Secret).Code != 503 {
+	if _, ok := m.Pending(); ok || enrollment(t, m, a, i.Secret).Code != 503 {
 		t.Fatal("failed store did not close authorization")
 	}
 }
@@ -392,6 +392,21 @@ func TestEnrollmentUnlocksBeforeOnPendingCallback(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("Allowed() stalled while onPending was blocked")
 	}
+
+	// Reissue before the first callback returns. The desktop drains the
+	// notification on its command loop and needs the current phone only.
+	armed.Store(false)
+	replacement, err := m.Open("192.168.1.2", 9844)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Pending(); ok {
+		t.Error("replacement QR inherited an approval request")
+	}
+	second := testCertificate(t, true)
+	if response := enrollment(t, m, second, replacement.Secret); response.Code != http.StatusOK {
+		t.Fatal("replacement enrollment failed", response.Code)
+	}
 	close(release)
 	select {
 	case <-enrollDone:
@@ -400,5 +415,15 @@ func TestEnrollmentUnlocksBeforeOnPendingCallback(t *testing.T) {
 	}
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), pending.ID) {
 		t.Fatalf("unexpected enrollment response: %d %s", w.Code, w.Body.String())
+	}
+	current, ok := m.Pending()
+	if !ok || current.Fingerprint != keyOf(second) || current.ID == pending.ID {
+		t.Fatal("late notification did not resolve to the current phone")
+	}
+	if err := m.Approve(current.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Pending(); ok {
+		t.Fatal("approved request still pending")
 	}
 }
