@@ -128,6 +128,11 @@ the same timeout.
 A late acknowledgment after a timeout or opt-out cannot confirm the old edit.
 The host keeps the fresh settings in that report available for **Reload**.
 
+If the host cannot queue a change, the phone receives no update. The editor
+keeps the error with that phone when you switch rows. Select **Reload** to
+check its current value before trying again. An earlier confirmation cannot
+stand in for the unsent change.
+
 ## Availability and status display
 
 Pausing closes the media/control session. Desktop apps keep a clearly identified

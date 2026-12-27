@@ -389,6 +389,12 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if !fieldsVisible(true) || checked(child(idPhoneFieldBool)) || !themeEnabled(child(idPhoneSettingsApply)) {
 		t.Fatal("the same revision did not restore the unsent draft")
 	}
+	reopen := func() {
+		for _, row := range []uintptr{1, 0} {
+			send(child(idDeviceList), 0x186, row, 0)
+			send(hwnd, 0x111, uintptr(idDeviceList)|1<<16, 0)
+		}
+	}
 	// A pending edit belongs to the phone even when its row is reselected
 	// before the timeout, with or without a current settings snapshot.
 	for i, reselect := range []string{"stay", "with snapshot", "without snapshot", "after timeout"} {
@@ -439,12 +445,6 @@ func TestWindowsDesktopControls(t *testing.T) {
 			!strings.Contains(textAt(child(idPhoneSettingsStatus)), "Reload") {
 			t.Errorf("%s: fresh report bypassed Reload after timeout: %q", reselect, textAt(child(idPhoneSettingsStatus)))
 		}
-		reopen := func() {
-			for _, row := range []uintptr{1, 0} {
-				send(child(idDeviceList), 0x186, row, 0)
-				send(hwnd, 0x111, uintptr(idDeviceList)|1<<16, 0)
-			}
-		}
 		reopen()
 		if themeEnabled(child(idPhoneSettingsApply)) || !themeEnabled(child(idPhoneSettingsReload)) ||
 			!strings.Contains(textAt(child(idPhoneSettingsStatus)), "Reload") {
@@ -470,8 +470,15 @@ func TestWindowsDesktopControls(t *testing.T) {
 	wait(func() bool {
 		return strings.Contains(textAt(child(idPhoneSettingsStatus)), "Phone rejected that change.") && !themeEnabled(child(idPhoneSettingsApply))
 	})
+	reopen()
+	if themeEnabled(child(idPhoneSettingsApply)) || !themeEnabled(child(idPhoneSettingsReload)) ||
+		!strings.Contains(textAt(child(idPhoneSettingsStatus)), "Phone rejected that change.") {
+		t.Error("returning to this phone lost the queue error")
+	}
 	send(hwnd, 0x111, uintptr(idPhoneSettingsReload), 0)
-	if !themeEnabled(child(idPhoneSettingsApply)) {
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &phoneState})
+	reopen()
+	if !themeEnabled(child(idPhoneSettingsApply)) || strings.Contains(textAt(child(idPhoneSettingsStatus)), "Phone rejected that change.") {
 		t.Fatal("Reload did not recover after phone_settings_error")
 	}
 	phoneSettings = phonecontrol.CloneSnapshot(phoneSettings)

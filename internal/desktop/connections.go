@@ -127,7 +127,9 @@ func (c *Controller) reloadPhoneSettings(key string) (DeviceConnection, bool) {
 	if !ok || row.Session == 0 || row.SettingsPending || !phoneSettingsAvailable(row, time.Now()) {
 		return DeviceConnection{}, false
 	}
-	if row.needsSettingsReload() {
+	// Keep settingsQueueFailed set so later reports cannot restore an
+	// older command's reply as the outcome of this unsent change.
+	if row.needsSettingsReload() || row.queueErrorNeedsReload() {
 		row.settingsReloaded = true
 		c.connections[key] = row
 		c.state.Revision++

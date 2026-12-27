@@ -140,7 +140,6 @@ func TestLinuxDesktopControls(t *testing.T) {
 					if command.Action == "pair" {
 						emit(Event{Kind: "invitation", Link: "micdrop://pair/v1/test-fixture-not-a-credential", Expires: time.Now().Add(time.Minute)})
 					} else if command.Action == "phone_settings" {
-						emit(Event{Kind: "phone_settings_queued", PhoneKey: command.Value, Session: command.Session, SettingsCommandID: strings.Repeat("c", 32)})
 						phoneEdits <- command
 					} else if command.Action == "device_audio" {
 						deviceAudio <- command
@@ -418,12 +417,13 @@ func TestLinuxDesktopControls(t *testing.T) {
 	if !uiCheckedAt(idPhoneFieldBool) || !uiEnabledAt(idPhoneSettingsApply) {
 		t.Fatal("live phone setting did not load")
 	}
-	checkReselectAfterTimeout(t, uiDo, emit, &phoneState)
+	checkReselectAfterFailedEdits(t, uiDo, emit, &phoneState, phoneEdits)
 	uiClick(idPhoneFieldBool)
 	checkPhoneDraftDuringReportGap(t, uiDo, wait, emit, phoneState)
 	uiClick(idPhoneSettingsApply)
 	select {
 	case command := <-phoneEdits:
+		emit(Event{Kind: "phone_settings_queued", PhoneKey: command.Value, Session: command.Session, SettingsCommandID: strings.Repeat("c", 32)})
 		if command.Value != phoneKey || command.Session != 1 || command.Settings == nil || command.Settings.BaseRevision != phoneSettings.Revision || string(command.Settings.Changes["live.audio_enabled"]) != "false" {
 			t.Fatalf("wrong selected-device update: %+v", command)
 		}
