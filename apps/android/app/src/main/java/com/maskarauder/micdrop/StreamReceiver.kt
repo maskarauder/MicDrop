@@ -117,7 +117,8 @@ internal class StreamReceiver(
     private var restoringEpisode: Long? = null
     private var restorationHostMuted = false
     private var restorationInputId: Int? = null
-    private var restorationRecording = false
+    private val recoveryAudio = RecoveryAudio()
+    private var restorationRecording by recoveryAudio::probingHeadset
     @Volatile private var restorationPlayoutStopped = false
     private val controlSignal = Object()
     private val lanNetwork = LanNetwork(context, invitation.host) { synchronized(controlSignal) { controlSignal.notifyAll() } }
@@ -142,7 +143,6 @@ internal class StreamReceiver(
     private val recoveryCandidates = RecoveryCandidates()
     @Volatile private var collectingRecovery = false
     private val networkHeld = AtomicBoolean(false)
-    private var networkAudioSuspended = false
     private val processing = microphoneProcessing.effective(mode, microphoneSelection.kind)
     private val speakerMuted get() = outputGate.muted || networkHeld.get() ||
         (usesMediaOutput && (defaultOutput.held || outputFocus != null))
@@ -189,6 +189,17 @@ internal class StreamReceiver(
 
     fun start() = worker.start()
     fun microphoneMuteRequested(): Boolean = microphoneControl.desiredMuted
+    // Network release can resume media playback before the next microphone
+    // control pass. Bluetooth duplex still needs its shared route verified,
+    // even if the user intends to keep the microphone muted. A new media
+    // output is also held until its own route verification completes.
+    fun audioHolds(): AudioHolds = synchronized(audioLock) {
+        AudioHolds.from(
+            sharedHold = networkHeld.get() || headsetRecovery.pending(),
+            desiredMuted = microphoneMuteRequested(), appliedMuted = microphoneAppliedMuted,
+            playbackHeld = mode.playback && outputGate.muted,
+        )
+    }
 
     fun outputEnabled(): Boolean = synchronized(audioLock) { outputGate.enabled }
     fun outputSwitchPending(): Boolean = usesMediaOutput && synchronized(audioLock) { outputRoute.pending && outputRoute.selection.explicit }
@@ -1467,9 +1478,6 @@ internal class StreamReceiver(
                 }
             }
         }
-        // Publish outside audioLock; only a successful gate opening is first-capture
-        // evidence. Desired unmute during initial trickle/network hold is not.
-        if (captureEnabled) onMicrophoneCaptureEnabled()
         if (muted && mode.playback && microphoneSelection.kind.bluetooth) {
             if (!outputDiagnostics.matches(module, microphoneRouting) || !microphoneRouting.healthy()) {
                 inputRouteLost()
@@ -1488,6 +1496,9 @@ internal class StreamReceiver(
             previousApplied = microphoneAppliedMuted,
         )
         microphoneAppliedMuted = outcome.appliedMuted
+        // Publish outside audioLock after the view can see the verified open
+        // gate. Desired unmute during a network hold is not first-capture evidence.
+        if (captureEnabled) onMicrophoneCaptureEnabled()
         if (outcome.controlDirty) microphoneControl.retry()
         onMicrophoneSelection(microphoneRouting.currentSelection())
         onMicrophoneState(outcome.desiredMuted, outcome.pending || microphoneControl.dirty)
@@ -1708,8 +1719,7 @@ internal class StreamReceiver(
     }
 
     private fun suspendNetworkAudio(connection: PeerConnection, module: JavaAudioDeviceModule) {
-        if (networkAudioSuspended || closed.get()) return
-        networkAudioSuspended = true
+        if (closed.get() || !recoveryAudio.suspendForNetwork()) return
         if (microphoneReturn) {
             module.setMicrophoneMute(true); microphoneTrack?.setEnabled(false)
             microphoneCaptureRetained = false
@@ -1727,7 +1737,7 @@ internal class StreamReceiver(
             networkHeld.set(false)
             if (microphoneReturn) microphoneControl.retry()
             module.setSpeakerMute(speakerMuted)
-            networkAudioSuspended = false
+            recoveryAudio.networkRestored()
         }
     }
 

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Published state of the microphone/duplex controller (`A/MicrophoneService.kt:25-38`), ported verbatim.
+/// Published state of the microphone/duplex controller (`A/MicrophoneService.kt:25-38`).
 ///
 /// `MicrophoneSessionController` (app) publishes it; the UI (`ControlsDeriver`, 10), Now Playing (07) and out-of-app
 /// actions read the derived rules. Test vectors: `T/MicrophoneViewTest.kt`.
@@ -12,6 +12,13 @@ public struct MicrophoneView: Equatable, Sendable {
     public var changing: Bool
     public var mode: StreamMode
     public var input: MicrophoneSelection
+    /// Both gates are held for the selected headset. The route phase can outlast this
+    /// hold until the next heartbeat, and also covers media-only output recovery.
+    public var headsetRecoveryPending = false
+    /// Post-network microphone verification may finish after playback resumes on a media output.
+    public var microphoneRecoveryPending = false
+    public var microphoneHeld: Bool { session.networkHeld || headsetRecoveryPending || microphoneRecoveryPending }
+    public var playbackHeld: Bool { session.outputPaused || (input.isBluetooth && microphoneHeld) }
 
     public init(
         session: SessionView, muted: Bool = true, changing: Bool = false,
@@ -46,16 +53,14 @@ public struct MicrophoneView: Equatable, Sendable {
         mode == .duplex && [SessionPhase.pausing, .paused, .interrupted].contains(session.phase)
     }
 
-    /// `canSetMuted(value)` = microphone mode && value != muted && (
-    /// (!changing && phase ∈ {playing, recovering, routeRecovering}) ||
-    /// (value && phase ∈ {connecting, routeRecovering, switching}) ||
-    /// (canResume && (!changing || value))).
+    /// Local Mute can cancel an Unmute even while the worker is verifying input or awaiting Windows.
+    /// Unmute still requires a settled state. Remote changes also require `!changing` below.
     public func canSetMuted(_ value: Bool) -> Bool {
         guard isMicrophoneMode, value != muted else { return false }
         let phase = session.phase
-        if !changing && [SessionPhase.playing, .recovering, .routeRecovering].contains(phase) { return true }
-        if value && [SessionPhase.connecting, .routeRecovering, .switching].contains(phase) { return true }
-        return canResume && (!changing || value)
+        if phase == .connecting || phase == .switching { return value }
+        return (value || !changing)
+            && (phase == .playing || phase == .recovering || phase == .routeRecovering || canResume)
     }
 
     /// Whether phone settings exchange v1 offers Windows the `live.microphone_muted` field of this live session

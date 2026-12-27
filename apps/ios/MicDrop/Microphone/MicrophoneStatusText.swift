@@ -43,15 +43,20 @@ enum MicrophoneStatusText {
             return playback ? "Stopping playback and microphone" : "Stopping microphone return"
         case .switching:
             return "Changing audio device · audio gated"
-        case .routeRecovering:
-            // iOS: route-neutral like `SessionPhase.label` (duplex also restores a selected media output here).
-            return "Restoring selected audio device · \(playback ? "audio" : "microphone") paused"
         case .pausing:
             return "Pausing listen & talk for phone audio"
         case .paused, .interrupted:
             return "Listen & talk paused · microphone stopped"
         default:
             break
+        }
+        if view.microphoneHeld {
+            let microphone = view.muted ? "microphone muted" : "microphone paused"
+            if playback && session.outputEnabled {
+                return view.playbackHeld ? "Playback paused · \(microphone)" : "Listening · \(microphone)"
+            }
+            return view.headsetRecoveryPending
+                ? "Restoring selected headset · \(microphone)" : "Recovering connection · \(microphone)"
         }
         if view.changing {
             return playback ? "Configuring playback and microphone" : "Configuring microphone return"

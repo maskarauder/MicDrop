@@ -1013,8 +1013,12 @@ final class MicrophoneSessionController {
         session.outputEnabled = outputEnabled
         session.outputSelection = outputSelection
         session.outputPause = outputPause
+        session.networkHeld = receiver?.networkHeld == true
         session.bluetoothRecoveryMs = bluetoothRecoveryMs
-        return MicrophoneView(session: session, muted: muted, changing: changing, mode: mode, input: input)
+        var result = MicrophoneView(session: session, muted: muted, changing: changing, mode: mode, input: input)
+        result.headsetRecoveryPending = input.isBluetooth && receiver?.headsetRecoveryPending == true
+        result.microphoneRecoveryPending = receiver?.microphoneRecoveryPending == true
+        return result
     }
 
     /// `mode.endedMessage(reason)` for microphone modes.

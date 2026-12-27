@@ -4,7 +4,7 @@
 #include "capture.h"
 #include "bridge.h"
 #include "bridge_signal.h"
-#include "pcm.h"
+#include "capture_timing.h"
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/AudioHardware.h>
@@ -351,8 +351,6 @@ struct CaptureCallbackState {
   mdw_report* report = nullptr;
   std::array<double, MDW_MAX_CHANNELS> sum_squares{};
   micdrop::pcm::Positions positions{};
-  uint64_t next_expected_sample = 0;
-  bool have_sample_time = false;
 
   std::atomic<uint64_t> delivered_packets{0};
   std::atomic<bool> callback_failed{false};
@@ -401,22 +399,11 @@ OSStatus capture_io_proc(
     samples = st->scratch.data();
   }
 
-  uint32_t flags = 0;
   const bool ts_valid =
       inInputTime && ((inInputTime->mFlags & kAudioTimeStampSampleTimeValid) != 0);
-  if (!ts_valid) {
-    ++st->report->timestamp_errors;
-    flags |= 4u;
-  } else {
-    const uint64_t sample_pos = static_cast<uint64_t>(std::max(0.0, inInputTime->mSampleTime));
-    if (st->have_sample_time && sample_pos != st->next_expected_sample) {
-      ++st->report->discontinuities;
-      flags |= 1u;
-    }
-    st->have_sample_time = true;
-    st->next_expected_sample = sample_pos + frames;
-    st->positions.add(sample_pos, monotonic_100ns(), frames, false);
-  }
+  const uint32_t flags = micdrop::pcm::sample_time_flags(
+      *st->report, st->positions, ts_valid, ts_valid ? inInputTime->mSampleTime : 0.0,
+      monotonic_100ns(), frames);
 
   if (st->report->packets == 0 || frames < st->report->min_packet_frames) {
     st->report->min_packet_frames = frames;

@@ -61,8 +61,11 @@ extension SessionController {
             guard !isClosed, !lanRecovery.pending, peerStateStorage.value == "Connected", iceConnectedFlag.value else {
                 return
             }
+            if microphoneReturn {
+                microphoneRecoveryFlag.value = true
+                microphoneControlDirty.value = true
+            }
             networkHeldFlag.value = false
-            if microphoneReturn { microphoneControlDirty.value = true }
             outputController.applySpeakerMute()
             networkAudioSuspended = false
         }

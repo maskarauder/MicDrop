@@ -57,6 +57,20 @@ final class MicrophoneViewPhoneControlTests: XCTestCase {
         }
     }
 
+    func testThePhoneCanCancelAPendingUnmuteWithoutEnablingRemoteChanges() {
+        for mode in [StreamMode.microphone, .duplex] {
+            for phase in [SessionPhase.playing, .recovering, .routeRecovering] {
+                for muted in [false, true] {
+                    let mic = view(phase, muted: muted, changing: true, mode: mode)
+                    let screen = PresentationFixtures.derive { $0.mic = mic }
+                    XCTAssertEqual(screen.micToggleEnabled, !muted, "\(mode) \(phase) muted: \(muted)")
+                    XCTAssertFalse(mic.canSetMuted(false), "Unmute still waits for a settled state")
+                    XCTAssertFalse(offers(mic, Terms(active: true, retained: true, permission: true, enabled: true)))
+                }
+            }
+        }
+    }
+
     func testMuteIsOfferedWheneverASettledSessionIsUnmuted() {
         for mode in [StreamMode.microphone, .duplex] {
             for phase in [SessionPhase.playing, .recovering, .routeRecovering] {
