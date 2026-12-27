@@ -10,6 +10,7 @@ extension SessionController {
     // MARK: - StreamReceiving
 
     var microphoneMuteRequested: Bool { microphoneDesiredMuted.value }
+    var headsetRecoveryPending: Bool { headsetRecovery.pending() }
 
     /// (`StreamReceiver.kt:301-313`): the local sample gate closes immediately for Mute **and** Unmute; only the worker
     /// reopens it after route verification and the host acknowledgment.

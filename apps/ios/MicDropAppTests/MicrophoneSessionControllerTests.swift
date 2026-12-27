@@ -43,6 +43,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         /// Every output switch forwarded to this worker (`setOutputSelection`, the gated route change).
         private(set) var selections: [OutputSelection] = []
         var desiredMuted = false
+        var headsetRecoveryPending = false
         /// Whether a reported output selection belongs to this worker (`matchesOutputSelection`).
         var outputSelectionMatches = false
         init(_ callbacks: SessionCallbacks) { self.callbacks = callbacks }
@@ -255,6 +256,40 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         XCTAssertEqual(controller.nowPlayingDetail, Self.silenced)
         controller.stop()
         receiver.callbacks.onEnded(StreamEnd(reason: .user, message: "Stopped."))
+    }
+
+    @MainActor
+    func testHeadsetLossPausesTheControlsUntilTheGatesReopenEvenBeforeTheNextHeartbeat() throws {
+        for mode in [StreamMode.microphone, .duplex] {
+            let made = Made()
+            let controller = try makeController(made)
+            let receiver = try connectPlaying(controller, made, mode: mode, port: Self.headset)
+            receiver.headsetRecoveryPending = true
+            receiver.callbacks.onPhase(.routeRecovering)
+            receiver.callbacks.onMicrophoneState(false, false)
+            let held = ControlsDeriver.derive(ControlsInput(mic: controller.view))
+            XCTAssertNil(controller.view.session.outputPause, "the headset owns both gates")
+            XCTAssertTrue(held.micToggleEnabled)
+            XCTAssertTrue(held.micChecked)
+            XCTAssertFalse(held.quickMicActive)
+            XCTAssertEqual(held.quickMicLabel, "Mic · Paused")
+            XCTAssertTrue(held.microphoneSummary.hasPrefix("Microphone paused · "))
+            XCTAssertEqual(held.quickListenLabel, mode == .duplex ? "Listen · Paused" : "Listen · Off")
+            XCTAssertFalse(held.quickListenActive)
+            XCTAssertEqual(held.outputStateText, mode == .duplex ? "Audio paused" : "Audio silenced")
+            XCTAssertFalse(held.resumeDuplex, "the headset returns automatically")
+            XCTAssertTrue(controller.nowPlayingDetail.contains("paused"))
+
+            receiver.headsetRecoveryPending = false
+            receiver.callbacks.onMicrophoneCaptureEnabled()
+            XCTAssertEqual(controller.view.session.phase, .routeRecovering)
+            let live = ControlsDeriver.derive(ControlsInput(mic: controller.view))
+            XCTAssertTrue(live.quickMicActive)
+            XCTAssertEqual(live.quickListenActive, mode == .duplex)
+            XCTAssertFalse(controller.nowPlayingDetail.contains("paused"))
+            controller.stop()
+            receiver.callbacks.onEnded(StreamEnd(reason: .user, message: "Stopped."))
+        }
     }
 
     /// Microphone-only headset recovery pauses capture and has no playout, so ROUTE_RECOVERING holds the lease

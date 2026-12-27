@@ -12,6 +12,9 @@ public struct MicrophoneView: Equatable, Sendable {
     public var changing: Bool
     public var mode: StreamMode
     public var input: MicrophoneSelection
+    /// Both gates are held for the selected headset. The route phase can outlast this
+    /// hold until the next heartbeat, and also covers media-only output recovery.
+    public var headsetRecoveryPending = false
 
     public init(
         session: SessionView, muted: Bool = true, changing: Bool = false,

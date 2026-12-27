@@ -35,7 +35,8 @@ public enum ControlsDeriver {
 
         // MARK: Audio output
         r.outputChecked = mode.map { $0.hasPlayback && current.outputEnabled } ?? prefs.outputEnabled
-        let showsPause = modePlayback && current.outputPaused
+        let headsetHeld = modeMicrophone && mic.headsetRecoveryPending
+        let showsPause = modePlayback && r.outputChecked && (current.outputPaused || headsetHeld)
         r.outputToggleLabel = showsPause ? Strings.enableAudioPaused : Strings.enableAudio
         r.outputStateText =
             !r.outputChecked ? Strings.audioSilenced : (showsPause ? Strings.audioPaused : Strings.audioOn)
@@ -132,9 +133,9 @@ public enum ControlsDeriver {
         }
 
         // MARK: Microphone
-        // A paused duplex session retains its mute choice. An output-only hold still allows capture.
-        let duplexPaused = mic.canResume
-        r.micToggleLabel = duplexPaused ? Strings.enableMicrophoneOnResume : Strings.enableMicrophone
+        // A headset hold resumes automatically. An output-only hold still allows capture.
+        let microphonePaused = mic.canResume || headsetHeld
+        r.micToggleLabel = microphonePaused ? Strings.enableMicrophoneOnResume : Strings.enableMicrophone
         if modeMicrophone {
             r.micChecked = !mic.muted
             r.micToggleEnabled = !setupPending && input.microphoneAvailable && mic.canSetMuted(!mic.muted)
@@ -147,7 +148,9 @@ public enum ControlsDeriver {
         }
         if let mode, !mode.hasMicrophone {
             r.micToggleHelp = Strings.microphoneUnavailable
-        } else if duplexPaused {
+        } else if headsetHeld {
+            r.micToggleHelp = Strings.microphoneHeadsetRecoveryHelp
+        } else if mic.canResume {
             r.micToggleHelp = Strings.microphonePausedHelp
         } else if mic.ownsSession && mic.changing {
             r.micToggleHelp = Strings.microphoneUpdating
@@ -259,7 +262,7 @@ public enum ControlsDeriver {
         // Advanced shows the saved recovery window (`ConnectionTimeout.seconds`), Diagnostics the app version.
         let microphoneState: String
         if r.micChecked {
-            microphoneState = duplexPaused ? Strings.microphonePaused : Strings.microphoneOn
+            microphoneState = microphonePaused ? Strings.microphonePaused : Strings.microphoneOn
         } else {
             microphoneState = modeMicrophone ? Strings.microphoneMuted : Strings.microphoneOff
         }
@@ -283,9 +286,9 @@ public enum ControlsDeriver {
         r.quickListenActive = r.outputChecked && !showsPause
         r.quickListenLabel =
             !r.outputChecked ? Strings.quickListenOff : (showsPause ? Strings.quickListenPaused : Strings.quickListenOn)
-        r.quickMicActive = r.micChecked && !duplexPaused
+        r.quickMicActive = r.micChecked && !microphonePaused
         if r.micChecked {
-            r.quickMicLabel = duplexPaused ? Strings.quickMicPaused : Strings.quickMicOn
+            r.quickMicLabel = microphonePaused ? Strings.quickMicPaused : Strings.quickMicOn
         } else {
             r.quickMicLabel = modeMicrophone ? Strings.quickMicMuted : Strings.quickMicOff
         }
