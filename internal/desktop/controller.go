@@ -417,6 +417,9 @@ func (c *Controller) Command(command Command) error {
 		if row.SettingsPending {
 			return errors.New("wait for the phone to confirm the previous change")
 		}
+		if row.needsSettingsReload() {
+			return errors.New("reload the phone's settings before making another change")
+		}
 		if command.Settings == nil {
 			return errors.New("no phone settings changes were supplied")
 		}
@@ -550,6 +553,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 			return
 		}
 		row.Name, row.State, row.Session = previous.Name, previous.State, e.Session
+		row.settingsReloaded = previous.settingsReloaded
 		// Keep controller's applied and pending deviceAudio authoritative so
 		// an in-flight watchdog snapshot cannot flicker or clear pending state.
 		row = c.applyDeviceAudioFields(row.Key, row)

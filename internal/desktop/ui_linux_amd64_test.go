@@ -418,6 +418,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 	if !uiCheckedAt(idPhoneFieldBool) || !uiEnabledAt(idPhoneSettingsApply) {
 		t.Fatal("live phone setting did not load")
 	}
+	checkReselectAfterTimeout(t, uiDo, emit, &phoneState)
 	uiClick(idPhoneFieldBool)
 	checkPhoneDraftDuringReportGap(t, uiDo, wait, emit, phoneState)
 	uiClick(idPhoneSettingsApply)

@@ -3,6 +3,31 @@
 
 package desktop
 
+func (u *desktopWindow) openPhoneSettings() {
+	key := u.selectedDeviceKey()
+	if key == "" {
+		return
+	}
+	if u.phoneEditor == nil || u.phoneEditor.key != key {
+		u.phoneEditor = &phoneSettingsEditor{key: key, group: "Live"}
+	}
+	if !u.phoneEditor.awaiting {
+		if device, found := deviceByKey(u.controller.Snapshot(), key); found {
+			u.loadPhoneSettings(device)
+		}
+	}
+	u.selectPage(4)
+}
+
+func (u *desktopWindow) reloadPhoneSettings() {
+	if u.phoneEditor == nil || u.phoneEditor.awaiting {
+		return
+	}
+	if device, ok := u.controller.reloadPhoneSettings(u.phoneEditor.key); ok {
+		u.loadPhoneSettings(device)
+	}
+}
+
 // Keep a draft during a gap in reports. Hiding the native controls avoids
 // displaying expired values or reloading over the user's input every tick.
 func (u *desktopWindow) updatePhoneFieldVisibility(visible bool) {

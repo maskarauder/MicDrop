@@ -313,6 +313,56 @@ func TestQueuedSettingsSurviveDelayedReportsAndReconnect(t *testing.T) {
 	}
 }
 
+func TestExplicitReloadBelongsToOnePhoneAndOneEdit(t *testing.T) {
+	c, emit, input := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: "one"}, {Key: "two"}}})
+	row := DeviceConnection{Key: "one", UpdatedAt: time.Now(), Settings: controlSnapshot(),
+		SettingsCommandID: strings.Repeat("b", 32)}
+	row.Settings.Ack = &phonecontrol.Ack{ID: strings.Repeat("a", 32), Status: "applied", Message: "Old reply."}
+	for i, key := range []string{"one", "two"} {
+		session := uint64(i + 1)
+		emit(Event{Kind: "session_begin", Session: session, PhoneKey: key})
+		emit(Event{Kind: "session_status", Session: session, State: "connected"})
+		report := row
+		report.Key = key
+		emit(Event{Kind: "phone_state", Session: session, Connection: &report})
+	}
+	edit := Command{Action: "phone_settings", Value: "one", Settings: &phonecontrol.Edit{
+		BaseRevision: row.Settings.Revision, Changes: map[string]json.RawMessage{"audio.fast_recovery": json.RawMessage("false")},
+	}}
+	if _, ok := c.reloadPhoneSettings("two"); !ok {
+		t.Fatal("second phone could not reload")
+	}
+	if err := c.Command(edit); err == nil || !strings.Contains(err.Error(), "reload") {
+		t.Fatal("reloading another phone allowed an unconfirmed edit", err)
+	}
+	expired := row
+	expired.Settings = nil
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &expired})
+	if _, ok := c.reloadPhoneSettings("one"); ok {
+		t.Fatal("a missing report counted as a reload")
+	}
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &row})
+	reloaded, ok := c.reloadPhoneSettings("one")
+	if !ok || reloaded.needsSettingsReload() || reloaded.settingsAcknowledged() {
+		t.Fatal("Reload must permit editing without acknowledging the old reply")
+	}
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &row})
+	if err := c.Command(edit); err != nil {
+		t.Fatal("a subsequent report forgot Reload", err)
+	}
+	<-input
+	if _, ok := c.reloadPhoneSettings("one"); ok {
+		t.Fatal("reloaded while the next edit was pending")
+	}
+	row.SettingsCommandID = strings.Repeat("c", 32)
+	emit(Event{Kind: "phone_settings_queued", Session: 1, PhoneKey: "one", SettingsCommandID: row.SettingsCommandID})
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &row})
+	if err := c.Command(edit); err == nil || !strings.Contains(err.Error(), "reload") {
+		t.Fatal("the next timeout inherited the previous Reload", err)
+	}
+}
+
 func TestPhoneEditorRequiresReloadWhenTheFirstReplyArrivesAtTimeout(t *testing.T) {
 	now := time.Now()
 	snapshot := controlSnapshot()

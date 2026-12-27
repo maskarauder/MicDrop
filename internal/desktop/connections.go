@@ -30,6 +30,7 @@ type DeviceConnection struct {
 	SettingsPending        bool
 	SettingsMessage        string
 	settingsQueueFailed    bool
+	settingsReloaded       bool
 }
 
 func copyNumber(value *float64) *float64 {
@@ -114,6 +115,24 @@ func (row *DeviceConnection) clearSettingsCommand() {
 	row.SettingsPending = false
 	row.SettingsMessage = ""
 	row.settingsQueueFailed = false
+	row.settingsReloaded = false
+}
+
+// Only an explicit Reload of a current report can clear an unconfirmed
+// edit. Keep that decision with the phone until the next edit or session.
+func (c *Controller) reloadPhoneSettings(key string) (DeviceConnection, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	row, ok := c.connections[key]
+	if !ok || row.Session == 0 || row.SettingsPending || !phoneSettingsAvailable(row, time.Now()) {
+		return DeviceConnection{}, false
+	}
+	if row.needsSettingsReload() {
+		row.settingsReloaded = true
+		c.connections[key] = row
+		c.state.Revision++
+	}
+	return copyConnection(row), true
 }
 
 func (c *Controller) disconnectAll() {

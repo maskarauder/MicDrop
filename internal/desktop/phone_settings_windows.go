@@ -169,38 +169,9 @@ func (u *desktopWindow) clearSavedDeviceAudio(key string) {
 	u.settings = next
 }
 
-func (u *desktopWindow) openPhoneSettings() {
-	key := u.selectedDeviceKey()
-	if key == "" {
-		return
-	}
-	if u.phoneEditor == nil || u.phoneEditor.key != key {
-		u.phoneEditor = &phoneSettingsEditor{key: key, group: "Live"}
-	}
-	u.reloadPhoneSettings()
-	u.selectPage(4)
-}
-
-func (u *desktopWindow) reloadPhoneSettings() {
-	if u.phoneEditor == nil || u.phoneEditor.awaiting {
-		return
-	}
-	device, found := deviceByKey(u.controller.Snapshot(), u.phoneEditor.key)
-	if !found {
-		return
-	}
-	u.loadPhoneSettings(device)
-}
-
 func (u *desktopWindow) loadPhoneSettings(device DeviceConnection) {
 	e := u.phoneEditor
-	// Returning from another phone must still wait for this edit's outcome.
-	e.awaiting = device.SettingsPending
-	e.snapshot = phonecontrol.CloneSnapshot(device.Settings)
-	e.session = device.Session
-	e.stale = false
-	e.errorMessage = ""
-	e.validationMessage = ""
+	e.load(device)
 	setText(u.controls[idPhoneSettingsTitle].handle, "Phone settings — "+device.Name+" · "+device.Key[:min(12, len(device.Key))])
 	groups := []string{"Live", "Audio", "Advanced"}
 	selection := 0

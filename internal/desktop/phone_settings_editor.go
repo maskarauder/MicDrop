@@ -19,12 +19,27 @@ func (device DeviceConnection) settingsAcknowledged() bool {
 		device.Settings.Ack.ID == device.SettingsCommandID
 }
 
+func (device DeviceConnection) needsSettingsReload() bool {
+	return !device.SettingsPending && !device.settingsReloaded &&
+		device.SettingsCommandID != "" && !device.settingsAcknowledged()
+}
+
+func (e *phoneSettingsEditor) load(device DeviceConnection) {
+	// Selecting a row can happen before, during or after the timeout.
+	e.awaiting = device.SettingsPending
+	e.snapshot = phonecontrol.CloneSnapshot(device.Settings)
+	e.session = device.Session
+	e.stale = e.snapshot != nil && device.needsSettingsReload()
+	e.errorMessage = ""
+	e.validationMessage = ""
+}
+
 // A phone selected while its settings are unavailable can have an edit
 // that timed out before we opened the editor. In that case a fresh report
 // with no matching reply must wait for Reload, even at the same revision.
 func (e *phoneSettingsEditor) canLoadFirstReport(device DeviceConnection) bool {
 	return e.snapshot == nil && !e.awaiting && !e.stale &&
-		(device.SettingsCommandID == "" || device.settingsAcknowledged())
+		!device.SettingsPending && !device.needsSettingsReload()
 }
 
 // finishEdit returns true when the editor can load the phone's response.
@@ -54,7 +69,8 @@ func (e *phoneSettingsEditor) finishEdit(device DeviceConnection) bool {
 // snapshot stays fresh, but availability, opt-in, pending, command errors, and
 // staleness always take priority.
 func (e *phoneSettingsEditor) statusMessage(device DeviceConnection, available bool, unavailable string) (message string, stale bool) {
-	stale = e.stale || device.Session == 0 || e.session != device.Session || e.snapshot == nil || device.Settings == nil || device.Settings.Revision != e.snapshot.Revision
+	stale = e.stale || device.needsSettingsReload() || device.Session == 0 || e.session != device.Session ||
+		e.snapshot == nil || device.Settings == nil || device.Settings.Revision != e.snapshot.Revision
 	message = "Only this setting is sent; mic consent and phone permissions stay on the phone."
 	switch {
 	case !available:
