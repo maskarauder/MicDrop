@@ -123,6 +123,8 @@ public enum Strings {
     public static let microphoneHelp =
         "Mute your microphone during a session, or choose whether to include it next time you tap Connect."
     public static let microphonePausedHelp = "This setting takes effect when listening and talking resume."
+    public static let microphoneHeadsetRecoveryHelp = "This setting takes effect when your headset reconnects."
+    public static let microphoneNetworkRecoveryHelp = "This setting takes effect when the microphone reconnects."
     public static let microphoneUnavailable =
         "This session started without a microphone. Stop, enable Send microphone, and reconnect to talk."  // (44)
     /// `microphone_reselect` (45); also the `requestMicrophone` failure.

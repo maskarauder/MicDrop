@@ -336,6 +336,27 @@ final class SessionSignalingRetryTests: XCTestCase {
         }
     }
 
+    func testNetworkReleaseKeepsTheMicrophoneHeldUntilCaptureOrMuteIsConfirmed() throws {
+        let fake = Transport { _ in Self.response() }
+        let session = try session(local: fake, remote: fake, mode: .duplex)
+        session.peerStateStorage.value = "Connected"
+        session.iceConnectedFlag.value = true
+        session.networkHeldFlag.value = true
+        session.releaseNetworkAudio()
+        XCTAssertFalse(session.networkHeld)
+        XCTAssertTrue(session.microphoneRecoveryPending)
+        session.microphoneHooks.onMicrophoneState(false, pending: false)
+        XCTAssertTrue(session.microphoneRecoveryPending, "the desired Unmute alone cannot confirm capture")
+        session.microphoneHooks.onCaptureEnabled()
+        XCTAssertFalse(session.microphoneRecoveryPending)
+        session.networkHeldFlag.value = true
+        session.releaseNetworkAudio()
+        session.microphoneHooks.onMicrophoneState(true, pending: true)
+        XCTAssertTrue(session.microphoneRecoveryPending)
+        session.microphoneHooks.onMicrophoneState(true, pending: false)
+        XCTAssertFalse(session.microphoneRecoveryPending)
+    }
+
     func testHealthyLANCheckWaitsForMicrophoneControlAndSkipsHeldRecovery() throws {
         let fake = Transport { _ in Self.response() }
         let probe = Probe { true }
