@@ -45,6 +45,32 @@ class MicrophoneViewTest {
         assertTrue(restored.copy(session = recovering).microphonePaused)
     }
 
+    @Test fun switchingPlaybackDuringNetworkRecoveryPreservesIndependentGateReadouts() {
+        val switching = SessionView(SessionPhase.SWITCHING)
+        fun view(holds: AudioHolds, muted: Boolean = false) =
+            MicrophoneView(switching.copy(audioHolds = holds), muted, mode = StreamMode.DUPLEX)
+
+        val held = view(AudioHolds(true, true))
+        assertTrue(held.microphonePaused)
+        assertTrue(held.session.outputPaused)
+        assertEquals("Playback paused · microphone paused", held.notificationText())
+        assertFalse(held.canResume)
+        assertTrue(held.canSetMuted(true))
+        assertEquals("Playback paused · microphone muted", view(AudioHolds(true, true), muted = true).notificationText())
+
+        val outputOnly = view(AudioHolds(false, true))
+        assertFalse(outputOnly.microphonePaused)
+        assertTrue(outputOnly.session.outputPaused)
+        assertEquals("Playback paused · sending built-in microphone", outputOnly.notificationText())
+        val released = view(AudioHolds(false, false))
+        assertFalse(released.session.outputPaused)
+        assertEquals("Listening · sending built-in microphone", released.notificationText())
+
+        // A microphone replacement has closed its old receiver and has no live hold snapshot.
+        val replacing = MicrophoneView(switching, muted = false, changing = true, mode = StreamMode.DUPLEX)
+        assertEquals("Changing audio device · audio gated", replacing.notificationText())
+    }
+
     @Test fun outputOnlyHoldLeavesMicrophoneStatusIndependent() {
         for (hold in listOf(OutputPause.FOCUS, OutputPause.SELECTED_BLUETOOTH)) {
             val view = MicrophoneView(SessionView(SessionPhase.PLAYING, outputPause = hold),
@@ -62,7 +88,7 @@ class MicrophoneViewTest {
                 // suspendNetworkAudio stopped capture. The healthy status poll
                 // can finish before the next worker pass applies the request.
                 val holds = AudioHolds.from(sharedHold = false, desiredMuted = muted,
-                    appliedMuted = true, headsetHeld = headset)
+                    appliedMuted = true, playbackHeld = headset)
                 val view = MicrophoneView(SessionView(phase, audioHolds = holds), muted,
                     mode = StreamMode.DUPLEX)
                 assertEquals(!muted, view.microphonePaused)
@@ -75,7 +101,7 @@ class MicrophoneViewTest {
                 assertFalse(text.contains("sending"))
 
                 val verified = AudioHolds.from(sharedHold = false, desiredMuted = muted,
-                    appliedMuted = muted, headsetHeld = false)
+                    appliedMuted = muted, playbackHeld = false)
                 val resumed = view.copy(session = view.session.copy(audioHolds = verified))
                 assertFalse(resumed.microphonePaused)
                 assertFalse(resumed.session.outputPaused)

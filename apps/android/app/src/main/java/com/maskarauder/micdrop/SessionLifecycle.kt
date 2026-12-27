@@ -46,9 +46,9 @@ internal data class StreamEnd(val reason: StopReason, val message: String, val d
 // A shared headset stays silent through that check. Independent playback can resume.
 internal data class AudioHolds(val microphone: Boolean, val output: Boolean) {
     companion object {
-        fun from(sharedHold: Boolean, desiredMuted: Boolean, appliedMuted: Boolean?, headsetHeld: Boolean) =
+        fun from(sharedHold: Boolean, desiredMuted: Boolean, appliedMuted: Boolean?, playbackHeld: Boolean) =
             AudioHolds(microphone = sharedHold || (!desiredMuted && appliedMuted == true),
-                output = sharedHold || headsetHeld)
+                output = sharedHold || playbackHeld)
     }
 }
 

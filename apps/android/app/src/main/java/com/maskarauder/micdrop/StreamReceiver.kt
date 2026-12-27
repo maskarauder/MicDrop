@@ -191,12 +191,13 @@ internal class StreamReceiver(
     fun microphoneMuteRequested(): Boolean = microphoneControl.desiredMuted
     // Network release can resume media playback before the next microphone
     // control pass. Bluetooth duplex still needs its shared route verified,
-    // even if the user intends to keep the microphone muted.
+    // even if the user intends to keep the microphone muted. A new media
+    // output is also held until its own route verification completes.
     fun audioHolds(): AudioHolds = synchronized(audioLock) {
         AudioHolds.from(
             sharedHold = networkHeld.get() || headsetRecovery.pending(),
             desiredMuted = microphoneMuteRequested(), appliedMuted = microphoneAppliedMuted,
-            headsetHeld = mode.playback && microphoneSelection.kind.bluetooth && outputGate.muted,
+            playbackHeld = mode.playback && outputGate.muted,
         )
     }
 

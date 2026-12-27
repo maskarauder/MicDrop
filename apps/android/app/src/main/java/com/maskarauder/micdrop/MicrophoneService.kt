@@ -47,7 +47,7 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
         val listening = mode.playback && session.outputEnabled
         return when {
             session.phase == SessionPhase.STOPPING -> if (mode.playback) "Stopping playback and microphone" else "Stopping microphone return"
-            session.phase == SessionPhase.SWITCHING -> "Changing audio device · audio gated"
+            session.phase == SessionPhase.SWITCHING && session.audioHolds == null -> "Changing audio device · audio gated"
             session.recoveringAudio -> {
                 val output = if (!mode.playback) "" else if (listening) " · playback paused" else " · playback off"
                 val microphone = if (muted) "microphone muted" else "microphone paused"
@@ -548,6 +548,8 @@ class MicrophoneService : Service() {
         outputSelection = outputSelection, outputPause = outputPause,
         audioHolds = when (state.view.phase) {
             SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.PLAYING -> receiver?.audioHolds()
+            // An explicit output change can mask RECOVERING. Only an input replacement closes the old worker.
+            SessionPhase.SWITCHING -> if (supersededReceiver == null) receiver?.audioHolds() else null
             else -> null
         }),
         muted, changing, mode, input)
