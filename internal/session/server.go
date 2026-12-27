@@ -94,13 +94,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.serve(w, r)
 }
 
-// Check again after reading a control body. The session lock prevents the
-// watchdog from expiring the session while a slow request is arriving.
-func (s *Server) sessionExpired(w http.ResponseWriter) bool {
+// Body reads and native operations both hold the session lock, keeping the
+// watchdog out. Check the completion time before committing a new heartbeat.
+func (s *Server) sessionExpired(w http.ResponseWriter, now time.Time) bool {
 	switch {
-	case s.heartbeatExpired(s.now()):
+	case s.heartbeatExpired(now):
 		s.stop("receiver_timeout")
-	case s.claimed && !s.answered && s.now().Sub(s.claimedAt) > s.setupLimit():
+	case s.claimed && !s.answered && now.Sub(s.claimedAt) > s.setupLimit():
 		s.stop("pairing_timeout")
 	default:
 		return false
@@ -117,7 +117,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Session ended", 410)
 		return
 	}
-	if s.sessionExpired(w) {
+	if s.sessionExpired(w, s.now()) {
 		return
 	}
 	if r.URL.Path == "/offer" && r.Method == http.MethodPost {
@@ -186,6 +186,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Offer failed", 500)
 			return
 		}
+		if s.sessionExpired(w, s.now()) {
+			return
+		}
 		diagnosticsVersion := 0
 		if s.phoneControl || (s.recorder != nil && s.recorder.State() == "active") {
 			diagnosticsVersion = 1
@@ -247,7 +250,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		// The heartbeat has five extra seconds of grace. A command received
 		// in that interval must not reopen the cable after media recovery ended.
-		if s.sessionExpired(w) || s.recoveryExpired(w) {
+		if s.sessionExpired(w, s.now()) || s.recoveryExpired(w) {
 			return
 		}
 		if !*request.Muted && (s.recovery.pending ||
@@ -280,7 +283,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid answer", 400)
 			return
 		}
-		if s.sessionExpired(w) {
+		if s.sessionExpired(w, s.now()) {
 			return
 		}
 		if s.trickle != nil {
@@ -304,8 +307,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Answer rejected", 400)
 			return
 		}
+		now := s.now()
+		if s.sessionExpired(w, now) {
+			return
+		}
 		s.answered = true
-		s.lastSeen = s.now()
+		s.lastSeen = now
 		respond(w, map[string]bool{"ok": true})
 	case r.URL.Path == "/status" && (r.Method == http.MethodGet || r.Method == http.MethodPost):
 		if !s.answered {
@@ -341,7 +348,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Invalid status update", 400)
 				return
 			}
-			if s.sessionExpired(w) {
+			if s.sessionExpired(w, s.now()) {
 				return
 			}
 			incomingICE = request.ICE
@@ -420,18 +427,19 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Statistics unavailable", 500)
 			return
 		}
-		if err := s.checkMedia(status); err != nil {
+		now := s.now()
+		if err := s.checkMedia(status, now); err != nil {
 			http.Error(w, "Audio session ended", 410)
 			return
 		}
 		status = s.recoveryStatus(status)
 		if incomingPhone != nil {
-			s.phoneSettings.Receive(incomingPhone, s.now())
+			s.phoneSettings.Receive(incomingPhone, now)
 		}
 		// An exact retry can recover a lost acknowledgment, but cannot keep an
 		// abandoned session alive or write the same snapshot twice.
 		if !duplicate {
-			s.lastSeen = s.now()
+			s.lastSeen = now
 		}
 		logState := s.recorder.State()
 		var sequence uint64
@@ -443,7 +451,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 				s.lastReport = report.Sequence
 				s.lastReportDigest = digest
 				s.phoneReport = clonePhoneReport(report)
-				s.phoneReportAt = s.now()
+				s.phoneReportAt = now
 				logState = s.recorder.Playback(status, report)
 				if s.phoneControl && logState != "accepted" && logState != "busy" {
 					// Acknowledge live telemetry without claiming it was saved. New
@@ -655,7 +663,7 @@ func (s *Server) Check() (*rtc.Status, error) {
 		s.stop("statistics_unavailable")
 		return nil, err
 	}
-	err = s.checkMedia(status)
+	err = s.checkMedia(status, s.now())
 	status = s.recoveryStatus(status)
 	return &status, err
 }
@@ -664,14 +672,18 @@ func (s *Server) Check() (*rtc.Status, error) {
 // ICE disconnect may recover using existing candidates. Restart-capable paired
 // peers may renegotiate within their original bounded window; neither path
 // bypasses the independent heartbeat deadline.
-func (s *Server) checkMedia(status rtc.Status) error {
+func (s *Server) checkMedia(status rtc.Status, now time.Time) error {
+	if s.heartbeatExpired(now) {
+		s.stop("receiver_timeout")
+		return errors.New("receiver stopped responding")
+	}
 	if status.BridgeFailed {
 		s.stop("microphone_bridge_failed")
 		return errors.New("microphone bridge failed")
 	}
 	if status.CaptureFailed || status.State == "closed" ||
 		(status.State == "failed" && s.recoveryVersion() == 0) ||
-		s.recoveryElapsed(s.now()) {
+		s.recoveryElapsed(now) {
 		s.stop("audio_session_lost")
 		return errors.New("audio session lost")
 	}
@@ -682,8 +694,10 @@ func (s *Server) checkMedia(status rtc.Status) error {
 	s.recovery.mediaReady = status.State == "connected" && !s.recovery.pending && current
 	if s.recovery.mediaReady {
 		s.disconnectedAt = time.Time{}
-	} else if (status.State == "disconnected" || status.State == "failed" || !current) && s.disconnectedAt.IsZero() {
-		s.disconnectedAt = s.now()
+	} else if s.disconnectedAt.IsZero() {
+		// A peer can stay new or connecting while control polls succeed.
+		// Start one media window even if no poll caught a disconnect.
+		s.disconnectedAt = now
 	}
 	return nil
 }

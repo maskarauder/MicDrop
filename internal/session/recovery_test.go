@@ -162,6 +162,70 @@ func TestPairedFailedMediaHasBoundedRecoveryAndVanishedReceiverStillExpires(t *t
 		t.Fatal("abandoned capture survived watchdog")
 	}
 }
+func TestConnectingMediaCannotOutliveRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name, first string
+		established bool
+		watchdog    bool
+	}{
+		{"startup/status", "new", false, false},
+		{"startup/watchdog", "connecting", false, true},
+		{"interruption/status", "connecting", true, false},
+		{"interruption/watchdog", "new", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p, now, token := recoverySession(t, false)
+			if tc.established && call(s, "/status", token, "").Code != http.StatusOK {
+				t.Fatal("initial connection")
+			}
+			// No poll ever reports disconnected. A working control channel
+			// can keep sending status updates throughout the interruption.
+			p.status.State = tc.first
+			if _, err := s.Check(); err != nil {
+				t.Fatal(err)
+			}
+			deadline := now.Add(s.recoveryLimit())
+			p.status.State = "connecting"
+			*now = deadline.Add(-time.Millisecond)
+			if w := call(s, "/status", token, ""); w.Code != http.StatusOK {
+				t.Fatalf("early expiry: %d", w.Code)
+			}
+			*now = deadline
+			if tc.watchdog {
+				if _, err := s.Check(); err == nil {
+					t.Fatal("watchdog allowed connecting media past the deadline")
+				}
+			} else {
+				p.status.State = "connected"
+				if got := call(s, "/status", token, "").Code; got != http.StatusGone {
+					t.Fatalf("late connected status revived media: HTTP %d", got)
+				}
+			}
+			if s.EndReason() != "audio_session_lost" || !s.lastSeen.Equal(deadline.Add(-time.Millisecond)) {
+				t.Fatalf("wrong end reason or renewed heartbeat: %q", s.EndReason())
+			}
+		})
+	}
+}
+
+func TestConnectingMediaGetsANewWindowOnlyAfterRecovery(t *testing.T) {
+	s, p, now, token := timedSession(t)
+	if call(s, "/answer", token, `{"version":3,"sdp":"answer"}`).Code != http.StatusOK {
+		t.Fatal("answer")
+	}
+	for range 2 {
+		p.status.State = "connecting"
+		if call(s, "/status", token, "").Code != http.StatusOK {
+			t.Fatal("connecting")
+		}
+		*now = now.Add(s.recoveryLimit() - time.Millisecond)
+		p.status.State = "connected"
+		if call(s, "/status", token, "").Code != http.StatusOK || !s.disconnectedAt.IsZero() {
+			t.Fatal("media recovered within its negotiated window")
+		}
+	}
+}
+
 func TestStopWinsOverPendingRestart(t *testing.T) {
 	s, p, _, token := recoverySession(t, true)
 	if call(s, "/recover-offer", token, firstRestart).Code != 200 {
