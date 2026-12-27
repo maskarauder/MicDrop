@@ -42,6 +42,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.isGone
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanIntentResult
@@ -761,11 +762,11 @@ open class MainActivity : ComponentActivity() {
     }
     // Keep the main action bar (especially Stop) reachable while reading the guide.
     private fun LinearLayout.addSetupGuide(selection: SetupGuideSelection, microphone: Boolean) {
-        val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         if (selection.current() == null) return
+        val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; isGone = true }
         val toggle = linkButton { label ->
-            val open = body.visibility == View.GONE
-            body.visibility = if (open) View.VISIBLE else View.GONE
+            val open = body.isGone
+            body.isGone = !open
             label.stateDescription = getString(if (open) R.string.section_expanded else R.string.section_collapsed)
         }.apply {
             minHeight = dp(48)
@@ -778,8 +779,9 @@ open class MainActivity : ComponentActivity() {
         addView(toggle)
         addView(body)
         selection.bind { guide ->
-            toggle.text = "${if (microphone) guide.micTitle else guide.listenTitle} · ${guide.languages}"
-            picker.text = "${guide.languages} · ${guide.name}"
+            val title = if (microphone) guide.micTitle else guide.listenTitle
+            toggle.text = getString(R.string.setup_guide_label, title, guide.languages)
+            picker.text = getString(R.string.setup_guide_label, guide.languages, guide.name)
             instructions.text = if (microphone) guide.mic else guide.listen
             val locale = java.util.Locale.forLanguageTag(guide.id)
             for (view in listOf(toggle, picker, instructions)) view.textLocale = locale

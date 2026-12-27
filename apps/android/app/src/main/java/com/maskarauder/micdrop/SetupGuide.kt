@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.res.AssetManager
 import android.os.LocaleList
+import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONException
 import java.io.IOException
@@ -83,7 +84,7 @@ internal class SetupGuideSelection(private val context: Context) {
         return AlertDialog.Builder(context)
             .setTitle(guide.languages)
             .setSingleChoiceItems(names.toTypedArray(), guides.indexOfFirst { it.id == choice } + 1) { dialog, index ->
-                prefs.edit().putString("language", guides.getOrNull(index - 1)?.id.orEmpty()).apply()
+                prefs.edit { putString("language", guides.getOrNull(index - 1)?.id.orEmpty()) }
                 current()?.let { next -> listeners.forEach { it(next) } }
                 dialog.dismiss()
             }
