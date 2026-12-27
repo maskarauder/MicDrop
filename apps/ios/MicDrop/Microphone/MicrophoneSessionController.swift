@@ -679,7 +679,7 @@ final class MicrophoneSessionController {
     /// and never replaces a worker failure. `switchExpired =
     /// inputChangeTimedOut || (inputChange.matches(id) && expired)`; `nextInput = inputChange.take(id, now)` when
     /// SWITCHING and not FAILURE; cancel the switch timer; `failed`; `pausing = phase == .pausing && !failed`; message
-    /// = switch timeout / `SessionLifecycle.Messages. duplexPaused(automatic: resumeOnFocus)` / result;
+    /// = switch timeout / duplex pause hint with the worker's Stop confirmation / result;
     /// `lifecycle.finish(id, message, failed, end.diagnostics)`; `receiver = nil`, `changing = false`. Replacement
     /// (`nextInput`, not failed): keep the audio session active and `beginConnection(retainedLink, mode, nextInput,
     /// muted, keepFocus: false)` (failure → `restorePause`, `stopping`, `finish(…, switchReconnectFailed, failed:
@@ -704,7 +704,9 @@ final class MicrophoneSessionController {
         if switchExpired {
             message = MicrophoneStatusText.Messages.switchTimedOut
         } else if pausing {
-            message = SessionLifecycle.Messages.duplexPaused(automatic: lifecycle.resumeOnFocus)
+            message =
+                SessionLifecycle.Messages.duplexPaused(automatic: lifecycle.resumeOnFocus)
+                + SessionLifecycle.confirmationSuffix(end.message)
         } else if let requested, receiver != nil {
             message = requested.message + SessionLifecycle.confirmationSuffix(end.message)
         } else {

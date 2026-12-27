@@ -135,16 +135,19 @@ public struct SessionLifecycle: Equatable, Sendable {
         } else {
             focusReturned = false
         }
+        // Only INTERRUPTED has a completed worker's Stop feedback. Keep it when the pause
+        // hint changes after cleanup, without copying live status lines into a new pause.
+        let confirmation = view.phase == .interrupted ? Self.confirmationSuffix(view.message) : ""
         if view.phase == .interrupted {
             view.phase = automatic ? .interrupted : .paused
         } else {
             view.phase = .pausing
         }
-        // Permanent loss after teardown has no further finish callback to correct the hint.
-        view.message =
+        let hint =
             duplex
             ? Messages.duplexPaused(automatic: resumeOnFocus)
             : (resumeOnFocus ? Messages.automaticPause : Messages.paused)
+        view.message = hint + confirmation
         return true
     }
 
