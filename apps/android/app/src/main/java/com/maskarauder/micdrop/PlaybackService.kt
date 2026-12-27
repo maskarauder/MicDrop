@@ -303,7 +303,10 @@ class PlaybackService : MediaLibraryService() {
                     if (!destroyed && sessionState.token == id && sessionState.view.active &&
                         receiver?.matchesOutputState(pause, protectedSpeaker) == true &&
                         sessionState.view.phase !in listOf(SessionPhase.STOPPING, SessionPhase.PAUSING)) {
-                        outputPause = pause; protectedDefaultSpeaker = protectedSpeaker; publish()
+                        outputPause = pause
+                        protectedDefaultSpeaker = protectedSpeaker
+                        if (resumable) updateTicketProtection()
+                        publish()
                     }
                 } },
                 wakeLockHeld = { wakeLock?.isHeld ?: false }, foregroundTypes = { foregroundServiceType },
@@ -394,15 +397,10 @@ class PlaybackService : MediaLibraryService() {
         if (sessionState.view.phase == SessionPhase.PAUSED) { cancelLookups(); return }
         if (!resumable || link == null) { stopSession(id, reason); return }
         val wasWaiting = sessionState.resumeOnFocus
+        val previousPhase = sessionState.view.phase
         if (!sessionState.pause(id, automatic)) return
         record(if (automatic) "automatic_resume_armed" else "manual_pause")
-        receiver?.close(reason) // mute locally before publishing Play
-        // Read after close freezes the worker's route. A queued output callback can no longer
-        // update the service, and unplug broadcasts may be missed while paused.
-        if (!outputSelection.explicit && receiver?.protectSpeakerOnResume() == true) protectedDefaultSpeaker = true
-        // Teardown can take time and a focus interruption can wait for minutes
-        // without reaching PAUSED. The media card already exists in both cases.
-        updateTicketProtection()
+        closeForResumption(reason, previousPhase)
         if (sessionState.resumeOnFocus && !wasWaiting) {
             interruptionWindow.retain(SystemClock.elapsedRealtime())
             handler.postDelayed(interruptionTimeout, interruptionWindow.limitMs)
@@ -468,12 +466,24 @@ class PlaybackService : MediaLibraryService() {
         else publish() // Retain the same MediaSession, playlist and MediaStyle card.
     }
 
+    private fun closeForResumption(reason: StopReason, previousPhase: SessionPhase) {
+        val worker = receiver ?: return
+        worker.close(reason) // mute locally before publishing Play
+        // Read the frozen route before discarding queued callbacks. A second
+        // close must preserve any newer unplug broadcast during teardown.
+        if (!resumable || previousPhase == SessionPhase.PAUSING) return
+        if (!outputSelection.explicit) protectedDefaultSpeaker = worker.protectSpeakerOnResume()
+        updateTicketProtection()
+    }
+
     private fun updateTicketProtection() {
         PausedPlayback.ticket(this)?.protectionUpdate(sessionState, protectedDefaultSpeaker && !outputSelection.explicit)
             ?.let { PausedPlayback.save(this, it) }
     }
 
     private fun saveTicket(id: String) {
+        // PLAYING and the first verified route can reach the main thread in either order.
+        receiver?.protectSpeakerOnResume()?.let { protectedDefaultSpeaker = it }
         link?.let {
             PausedPlayback.save(this, ResumeTicket(id, ResumeTicket.fingerprint(it), fast, adaptiveJitterHold,
                 protectDefaultSpeaker = protectedDefaultSpeaker && !outputSelection.explicit))
@@ -572,7 +582,8 @@ class PlaybackService : MediaLibraryService() {
         destroyed = true
         localBinder.service = null
         if (sessionState.view.busy) sessionState.token?.let { id ->
-            receiver?.close(StopReason.SERVICE); sessionState.stopping(id)
+            closeForResumption(StopReason.SERVICE, sessionState.view.phase)
+            sessionState.stopping(id)
             sessionState.finish(id, "Playback service ended. Use Reconnect after your computer finishes the stream.")
         }
         receiver = null; pending = null; link = null

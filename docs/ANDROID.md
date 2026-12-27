@@ -46,6 +46,9 @@ and disconnect the headphones. The restored media card should stay paused.
 Try **Play** and **Reconnect** separately. After MicDrop has observed the
 headphone route and saved the interruption, neither action should send
 audio to the phone speaker without an explicit speaker choice.
+Repeat after connecting headphones to an already playing session. Give
+MicDrop time to verify and save the route, then recreate the service
+without first pausing. Check that the restored card behaves the same way.
 
 Bluetooth media and communication routes have different limits. Classic headset
 microphone use commonly switches playback to voice quality. LE Audio, hearing

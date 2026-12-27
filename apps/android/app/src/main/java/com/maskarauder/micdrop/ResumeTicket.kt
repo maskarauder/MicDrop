@@ -18,6 +18,7 @@ internal data class ResumeTicket(
     fun protectionUpdate(session: SessionLifecycle, protect: Boolean): ResumeTicket? {
         if (id != session.token || protect == protectDefaultSpeaker) return null
         return when (session.view.phase) {
+            SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.SWITCHING,
             SessionPhase.PAUSING, SessionPhase.INTERRUPTED, SessionPhase.PAUSED ->
                 copy(protectDefaultSpeaker = protect)
             else -> null

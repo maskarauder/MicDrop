@@ -220,7 +220,7 @@ internal class StreamReceiver(
     private fun playbackPaused(): OutputPause? = synchronized(audioLock) { outputPauseLocked() }
     fun matchesOutputState(pause: OutputPause?, protectedSpeaker: Boolean): Boolean = synchronized(audioLock) {
         !closed.get() && outputPauseLocked() == pause &&
-            (usesMediaOutput && defaultOutput.speakerProtected) == protectedSpeaker
+            (usesMediaOutput && defaultOutput.protectionForService(mode)) == protectedSpeaker
     }
 
     fun setOutputFocus(pause: OutputPause?) {
@@ -313,7 +313,7 @@ internal class StreamReceiver(
     private fun publishOutputState() {
         val value = synchronized(audioLock) {
             val next = outputPauseLocked() to
-                (usesMediaOutput && defaultOutput.speakerProtected)
+                (usesMediaOutput && defaultOutput.protectionForService(mode))
             if (closed.get() || next == publishedOutput) null else next.also { publishedOutput = it }
         } ?: return
         onOutputState(value.first, value.second)
