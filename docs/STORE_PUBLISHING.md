@@ -59,7 +59,7 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are configured in `release-signing`:
 
 - **App Icon (`512 × 512` 32-bit PNG):** `apps/android/play-store/icon-512.png`
 - **Feature Graphic (`1024 × 500` 24-bit PNG):** `apps/android/play-store/feature-graphic-1024x500.png`
-- **Phone Screenshots (`1080 × 1920` PNG):** `apps/android/play-store/screenshots/01-connection-setup.png`..`04-diagnostics-local-test.png` (captured/verified by `.github/workflows/android-screenshots.yml` on Android UI/screenshot/Gradle PRs or `workflow_dispatch`, and `tools/play_store_screenshots.py`, artifact `android-play-screenshots`)
+- **Phone Screenshots (`1080 × 1920` PNG):** `apps/android/play-store/screenshots/01-connection-setup.png`..`04-diagnostics-local-test.png` (captured/verified by `.github/workflows/android-screenshots.yml` on PRs touching the Android UI, device labels, manifest, screenshots, Gradle build or shared version, or via `workflow_dispatch`, and `tools/play_store_screenshots.py`, artifact `android-play-screenshots`)
 - **Category:** `Music & Audio` (or `Tools`)
 - **App Name (29 / 30 chars):**
   ```text
