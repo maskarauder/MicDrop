@@ -41,13 +41,13 @@ auriculares,sonido,inalámbrico,escuchar,compartir,portátil,voz,chat,wifi
 ```text
 Escucha el sonido del ordenador con los auriculares de tu móvil, incluso con la pantalla bloqueada. Si veis un vídeo juntos, cada persona puede usar sus propios auriculares. Un solo PC puede enviar el sonido a cuatro móviles a la vez por wifi.
 
-La interfaz está en inglés.
+Las guías de audio y micrófono están en español y funcionan sin conexión a internet. Los controles están en inglés. En Connection setup, abre la guía que aparece debajo de Scan pairing QR y elige Español (España).
 
 Qué necesitas
 Instala la aplicación de escritorio gratuita de MicDrop en un PC con Windows 11 x64 desde maskarauder.com/micdrop/. Conecta el móvil a la misma red local. El ordenador puede usar Ethernet. Para escuchar no hace falta instalar un controlador de audio adicional. El micrófono está desactivado al empezar.
 
 Cómo vincular cada móvil
-En el ordenador, abre Phones y elige Pair a phone. Escanea el código QR con MicDrop y pulsa Connect. Comprueba que los identificadores coincidan antes de aprobar la solicitud en el ordenador. La próxima vez, pulsa Reconnect.
+En el ordenador, selecciona la salida de sonido en Audio y la red de casa en Connection. Guarda los cambios, haz clic en Start host y abre Phones → Pair a phone. Escanea el código con MicDrop y pulsa Connect. Haz clic en Approve en el ordenador solo si coinciden los identificadores de la solicitud. La próxima vez, pulsa Reconnect.
 
 ¿También quieres hablar?
 Puedes usar el micrófono del móvil o de los auriculares para conversar o grabar mientras escuchas. Para ello necesitas un cable de audio virtual que se instala por separado en el PC. Desde el ordenador puedes silenciar el micrófono o la reproducción de cada móvil por separado. Los micrófonos activos se mezclan en una sola entrada.

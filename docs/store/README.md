@@ -1,9 +1,9 @@
 # MicDrop store listings for shared listening
 
-These drafts lead with a listening use case and explain the computer and
-microphone requirements before purchase. The copy is for the store pages.
-The current phone UI uses English control names. Keep that disclosure in
-every translation until the corresponding release has a translated UI.
+These descriptions apply to builds with the [offline setup guides](../../apps/shared/setup/micdrop-setup.json)
+introduced in [0.1.8](../releases/0.1.8.md). The guides cover seven locales.
+The phone controls are in English. Each translation explains where to find
+the guide and uses the control names a customer will see.
 
 | Copy | App Store Connect | Play Console |
 | --- | --- | --- |
@@ -44,6 +44,34 @@ Do not replace the general `es-419` or `es-MX` text with this variant.
    counts **bytes** for keywords. [Google](https://support.google.com/googleplay/android-developer/answer/9859152?hl=en)
    sets the title, short and full description limits. Also review [Apple’s metadata rules](https://developer.apple.com/app-store/review/guidelines/#accurate-metadata)
    and [Google’s metadata policy](https://support.google.com/googleplay/android-developer/answer/9898842?hl=en).
+
+## Update one store without replacing other fields
+
+Check what a new customer can actually install in that country. A GitHub
+release, internal Play upload or TestFlight build alone cannot confirm this.
+In **Connection setup**, open the guide below **Scan pairing QR**. Select
+the language named in the copy and confirm that the microphone guide changes
+too. If a store is still distributing the earlier version, keep its current
+description until the guide is available there.
+
+For example, to prepare only the German and Japanese long descriptions for
+Google Play, run this from the repository root with a new output path.
+
+```sh
+python tools/store_listings.py build/play-help de-DE ja-JP --store play --descriptions-only
+```
+
+This writes `play/de-DE/full_description.txt` and
+`play/ja-JP/full_description.txt`. For App Store Connect, use a different
+output path and `--store apple`. The Japanese file there is
+`apple/ja/description.txt`. Neither command exports titles, short descriptions,
+subtitles, keywords, promotional text or release notes. Omit
+`--descriptions-only` to prepare all listing fields for the selected store.
+
+Keep the [Argentina campaign](argentina/README.md) separate. Its description
+is for a custom Play listing targeting Argentina. Apple's custom page can
+use the separate promotional text. Do not upload the Rioplatense description
+as the default for all Spanish-speaking customers.
 
 ## Export only the translations you want to submit
 

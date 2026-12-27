@@ -66,8 +66,11 @@ def parse_listing(text):
     return dict(fields)
 
 
-def export(output, locales):
-    # Validate every selected language before opening the output directory.
+def export(output, locales, *, store="both", descriptions_only=False):
+    # A Play rollout and App Review can finish on different days. Build a
+    # separate set of files for the store and fields ready to change.
+    if store not in ("both", "apple", "play"):
+        raise ValueError("Choose apple, play or both")
     files = {}
     for locale in locales:
         apple, play = LOCALES[locale]
@@ -76,7 +79,11 @@ def export(output, locales):
         except ValueError as error:
             raise ValueError(f"{locale} — {error}") from error
         for folder, code, names in [("apple", apple, APPLE), ("play", play, PLAY)]:
+            if store not in ("both", folder):
+                continue
             for name, key in names.items():
+                if descriptions_only and key != "Description for both stores":
+                    continue
                 files[output / folder / code / f"{name}.txt"] = fields[key]
     output.mkdir(parents=True, exist_ok=False)
     for path, value in files.items():
@@ -89,9 +96,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="New directory to create. Existing files are never replaced.")
     parser.add_argument("locales", nargs="+", choices=LOCALES, help="Select only the languages to export.")
+    parser.add_argument("--store", choices=("both", "apple", "play"), default="both",
+                        help="Export only for the selected storefront. Defaults to both.")
+    parser.add_argument("--descriptions-only", action="store_true",
+                        help="Write only full descriptions. Leave titles, short text and keywords out.")
     args = parser.parse_args()
     try:
-        count = export(args.output, args.locales)
+        count = export(args.output, args.locales, store=args.store, descriptions_only=args.descriptions_only)
     except (ValueError, OSError) as error:
         parser.error(str(error))
     print(f"Exported {count} text files to {args.output}. Nothing uploaded.")
