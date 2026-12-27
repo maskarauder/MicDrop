@@ -122,6 +122,9 @@ editing and Reload when the last settings snapshot reaches 15 seconds of age
 or an edit times out. An already queued edit keeps its own 15-second deadline.
 After a timeout, wait for the next snapshot and select **Reload** to check the
 phone's current value before trying again, even if the revision is unchanged.
+Switching rows or reopening the editor does not count as **Reload**. Once you
+reload that phone, returning to its row does not require a second reload for
+the same timeout.
 A late acknowledgment after a timeout or opt-out cannot confirm the old edit.
 The host keeps the fresh settings in that report available for **Reload**.
 

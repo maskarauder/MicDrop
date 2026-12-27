@@ -439,7 +439,19 @@ func TestWindowsDesktopControls(t *testing.T) {
 			!strings.Contains(textAt(child(idPhoneSettingsStatus)), "Reload") {
 			t.Errorf("%s: fresh report bypassed Reload after timeout: %q", reselect, textAt(child(idPhoneSettingsStatus)))
 		}
+		reopen := func() {
+			for _, row := range []uintptr{1, 0} {
+				send(child(idDeviceList), 0x186, row, 0)
+				send(hwnd, 0x111, uintptr(idDeviceList)|1<<16, 0)
+			}
+		}
+		reopen()
+		if themeEnabled(child(idPhoneSettingsApply)) || !themeEnabled(child(idPhoneSettingsReload)) ||
+			!strings.Contains(textAt(child(idPhoneSettingsStatus)), "Reload") {
+			t.Errorf("%s: returning after a fresh report bypassed Reload", reselect)
+		}
 		send(hwnd, 0x111, uintptr(idPhoneSettingsReload), 0)
+		reopen()
 		if !checked(child(idPhoneFieldBool)) || !themeEnabled(child(idPhoneSettingsApply)) ||
 			strings.Contains(textAt(child(idPhoneSettingsStatus)), "Reload") {
 			t.Fatal("Reload did not clear the timeout and restore the current phone value")

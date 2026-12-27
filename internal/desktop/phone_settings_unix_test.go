@@ -29,6 +29,44 @@ func reselectPendingPhone(t *testing.T, uiDo func(func())) {
 	}
 }
 
+// The first phone times out and reports fresh fields while the other row
+// is selected. Returning to the first row must not count as a Reload.
+func checkReselectAfterTimeout(t *testing.T, uiDo func(func()), emit func(Event), phone *DeviceConnection) {
+	t.Helper()
+	selectPhone := func(index int) {
+		uiDo(func() {
+			uiListItems(idDeviceList, []string{"First phone", "Second phone"}, index)
+			triggerControlForTest(idDeviceList, 1)
+		})
+	}
+	selectPhone(1)
+	phone.SettingsCommandID = strings.Repeat("a", 32)
+	phone.SettingsMessage = "The phone did not confirm the update. Reload its settings before trying again."
+	expired := copyConnection(*phone)
+	expired.Settings = nil
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &expired})
+	phone.UpdatedAt = time.Now()
+	emit(Event{Kind: "phone_state", Session: 1, Connection: phone})
+	selectPhone(0)
+	var blocked, editable bool
+	uiDo(func() {
+		blocked = !uiIsEnabled(idPhoneSettingsApply) && uiIsEnabled(idPhoneSettingsReload) &&
+			strings.Contains(uiTextAt(idPhoneSettingsStatus), "Reload")
+		triggerControlForTest(idPhoneSettingsReload, 0)
+	})
+	if !blocked {
+		t.Error("returning after a fresh report bypassed Reload")
+	}
+	selectPhone(1)
+	selectPhone(0)
+	uiDo(func() {
+		editable = uiIsEnabled(idPhoneSettingsApply) && uiChecked(idPhoneFieldBool)
+	})
+	if !editable {
+		t.Fatal("the same timeout required a second Reload")
+	}
+}
+
 // Both native desktops run this after unchecking the live setting, before Apply.
 func checkPhoneDraftDuringReportGap(t *testing.T, uiDo func(func()), wait func(func() bool),
 	emit func(Event), phone DeviceConnection,
