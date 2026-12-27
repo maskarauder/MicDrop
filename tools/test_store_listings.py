@@ -67,6 +67,30 @@ class StoreListingsTests(unittest.TestCase):
                 listings.export(output, ["en-US"])
             self.assertFalse((output / "apple/en-US").exists())
 
+    def test_argentina_custom_copy_is_separate_from_default_store_uploads(self):
+        argentina = listings.LISTINGS / "argentina"
+        self.assertNotIn("es-AR", listings.LOCALES)
+        fields = {
+            "play/title.txt": "Play title",
+            "play/short_description.txt": "Play short description",
+            "play/full_description.txt": "Description for both stores",
+            "apple/promotional_text.txt": "App Store promotional text",
+        }
+        self.assertCountEqual([p.relative_to(argentina).as_posix() for p in argentina.rglob("*.txt")], fields)
+        for path, field in fields.items():
+            text = (argentina / path).read_text(encoding="utf-8").strip()
+            self.assertTrue(text)
+            self.assertLessEqual(len(text), listings.LIMITS[field])
+            if field != "Description for both stores":
+                self.assertNotIn("\n", text)
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "default"
+            self.assertEqual(listings.export(output, ["es-MX"]), 8)
+            for path in fields:
+                store, filename = path.split("/")
+                regular = output / store / ("es-MX" if store == "apple" else "es-419") / filename
+                self.assertNotEqual(regular.read_text(encoding="utf-8"), (argentina / path).read_text(encoding="utf-8").strip())
+
     def test_publishing_guide_keywords_match_english(self):
         guide = (listings.LISTINGS.parent / "STORE_PUBLISHING.md").read_text(encoding="utf-8")
         match = re.search(r"Keywords \((\d+) / 100 bytes\).*?\n  ```text\n  ([^\n]+)\n  ```", guide)

@@ -14,6 +14,12 @@ every translation until the corresponding release has a translated UI.
 | [Deutsch](de-DE.md) | German | de-DE |
 | [日本語](ja-JP.md) | Japanese | ja-JP |
 
+**Argentina** has a [separate Rioplatense Spanish listing and quick start](argentina/README.md).
+Use its three Play fields only in a country-specific custom listing and its
+Apple promotional text only on a custom product page linked from the campaign.
+These four fields deliberately stay out of the default metadata exports.
+Do not replace the general `es-419` or `es-MX` text with this variant.
+
 ## Use the copy
 
 1. Check the selected language in [Apple’s localization table](https://developer.apple.com/help/app-store-connect/reference/app-information/app-store-localizations/)
