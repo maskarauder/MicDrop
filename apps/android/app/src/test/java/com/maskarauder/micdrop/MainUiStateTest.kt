@@ -71,6 +71,53 @@ class MainUiStateTest {
         assertEquals(PAUSED_MESSAGE, restored.view.message)
     }
 
+    @Test fun failedSessionShowsTheActionWithoutTheReceiptOrDiagnostics() {
+        val receipt = "\nWindows acknowledged Stop."
+        val errors = listOf(HttpFailure(403), HttpFailure(423), java.net.ConnectException("private-url"))
+        for (error in errors) {
+            val described = ConnectionFailure.describe(ConnectionStage.PLAYBACK, error)
+            val full = described + receipt
+            val session = SessionLifecycle()
+            assertTrue(session.begin("attempt", "host"))
+            assertTrue(session.finish("attempt", full, failed = true, diagnostics = "Report only"))
+            val view = session.view
+            assertEquals(described, endedStatus(view, reconnectOffered = true))
+            assertFalse(endedStatus(view, reconnectOffered = true).contains("private-url"))
+            assertEquals(full, view.message)
+            assertEquals("Report only", view.diagnostics)
+            assertEquals(StatusTone.ATTENTION, statusTone(local = false, pendingConnect = false,
+                pendingPermission = false, pairing = false, hasSession = false,
+                phase = view.phase, idleMessage = null, failed = view.failureId != null))
+        }
+    }
+
+    @Test fun failedDuplexNamesTheAvailableReconnectActionAndPreservesTheReport() {
+        val described = ConnectionFailure.describe(ConnectionStage.OFFER, HttpFailure(423), StreamMode.DUPLEX.reconnectAction)
+        val view = SessionView(SessionPhase.ENDED, described, failureId = "call")
+        val shown = endedStatus(view, reconnectOffered = true)
+        assertTrue(shown.contains("4-phone limit"))
+        assertTrue(shown.contains("tap $RECONNECT_LABEL."))
+        assertEquals(described, endedStatus(view, reconnectOffered = false))
+        assertEquals(described, view.message)
+    }
+
+    @Test fun identityUpgradeKeepsTheFreshInvitationAction() {
+        val upgrade = ConnectionFailure.describe(ConnectionStage.PAIRING, PairingKeyUpgradeRequired())
+        val view = SessionView(SessionPhase.ENDED, upgrade, failureId = "call")
+        assertEquals(upgrade, endedStatus(view, reconnectOffered = true))
+        assertTrue(upgrade.endsWith("tap Connect."))
+    }
+
+    @Test fun ordinaryStopsAndOtherMessagesStayCompact() {
+        val stopped = SessionView(SessionPhase.ENDED, "Stopped.\nWindows acknowledged Stop.")
+        assertEquals("Stopped.", endedStatus(stopped, reconnectOffered = true))
+        val other = stopped.copy(message = "Connection ended.\nReport only", failureId = "attempt")
+        assertEquals("Connection ended.", endedStatus(other, reconnectOffered = true))
+        assertEquals("Stopped.", endedStatus(other.copy(message = "Audio snapshot:\nReport only"), reconnectOffered = true))
+        val message = ConnectionFailure.describe(ConnectionStage.OFFER, HttpFailure(403))
+        assertEquals(message.substringBefore('\n'), endedStatus(stopped.copy(message = message), reconnectOffered = true))
+    }
+
     @Test fun hostAudioNoticeReflectsActiveDirectionsOnly() {
         assertNull(hostAudioNotice(hostMuted = false, hostDeafened = false, playbackActive = true, microphoneActive = true))
         assertNull(hostAudioNotice(hostMuted = true, hostDeafened = false, playbackActive = true, microphoneActive = false))

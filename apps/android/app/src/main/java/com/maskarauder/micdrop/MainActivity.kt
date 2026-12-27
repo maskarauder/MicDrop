@@ -2311,7 +2311,7 @@ open class MainActivity : ComponentActivity() {
             mode != null && idleMessage != null -> "Device selection needs attention"
             mode != null && current.phase == SessionPhase.PLAYING -> "Connected"
             mode != null -> current.phase.label
-            idleMessage != null -> "Connection needs attention"
+            idleMessage != null || current.failureId != null -> "Connection needs attention"
             current.phase == SessionPhase.ENDED -> current.phase.label
             else -> "Ready"
         }
@@ -2323,6 +2323,7 @@ open class MainActivity : ComponentActivity() {
             hasSession = mode != null,
             phase = current.phase,
             idleMessage = idleMessage,
+            failed = current.failureId != null,
         ))
         val message = current.message.takeUnless { it.contains(" snapshot:") }
         statusView.text = when {
@@ -2339,7 +2340,7 @@ open class MainActivity : ComponentActivity() {
                 idleMessage ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let { pausedStatus(it, reconnectOffered) })
                 .filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
             idleMessage != null -> idleMessage
-            current.phase == SessionPhase.ENDED -> message?.lineSequence()?.firstOrNull() ?: "Stopped."
+            current.phase == SessionPhase.ENDED -> endedStatus(current, reconnectOffered)
             savedState.available -> savedState.message.lineSequence().firstOrNull().orEmpty()
             else -> getString(R.string.status_not_paired)
         }
