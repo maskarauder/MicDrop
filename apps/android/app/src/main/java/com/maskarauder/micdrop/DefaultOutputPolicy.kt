@@ -2,7 +2,7 @@ package com.maskarauder.micdrop
 
 internal enum class OutputPause(val detail: String) {
     ROUTE("Playback paused while Android changes the media output."),
-    BLUETOOTH("Playback paused to avoid the phone speaker. Connect a Bluetooth output, or choose phone speaker explicitly."),
+    BLUETOOTH("Playback paused to avoid the phone speaker. Reconnect headphones or another audio output, or choose phone speaker explicitly."),
     UNAVAILABLE("Playback paused because Android audio output is unavailable. Reconnect an output or choose it again."),
     SELECTED_BLUETOOTH("Playback paused while restoring the selected Bluetooth output (up to 20 seconds)."),
     FOCUS("Playback paused for another app. The microphone keeps its current setting."),
@@ -14,10 +14,14 @@ internal enum class OutputPause(val detail: String) {
 internal class DefaultOutputPolicy(initial: OutputSelection, protectedSpeaker: Boolean = false) {
     private var followsDefault = !initial.explicit
     private var protectSpeaker = protectedSpeaker
+    private var lastRouteWasWired = false
     private var stopped = false
     var pause: OutputPause? = if (followsDefault) OutputPause.ROUTE else null
         private set
     val speakerProtected get() = followsDefault && protectSpeaker
+    // The paused service has no device observer. Carry the last actual headphone route across
+    // that gap without changing live Android routing or treating connected ports as active.
+    val protectSpeakerOnResume get() = followsDefault && (protectSpeaker || lastRouteWasWired)
     val held get() = stopped || pause != null
 
     // Radio shutdown can leave Android's track/prediction unavailable while
@@ -30,6 +34,7 @@ internal class DefaultOutputPolicy(initial: OutputSelection, protectedSpeaker: B
     fun select(selection: OutputSelection, protectSpeakerOnReturn: Boolean = false) {
         if (stopped) return
         followsDefault = !selection.explicit
+        if (!followsDefault) lastRouteWasWired = false
         // Choosing phone speaker is an explicit override. Switching back to
         // default later starts a fresh routing choice, without storing ports.
         if (selection.kind == OutputKind.PHONE) protectSpeaker = false
@@ -44,6 +49,7 @@ internal class DefaultOutputPolicy(initial: OutputSelection, protectedSpeaker: B
     fun observe(kinds: List<OutputKind>?) {
         if (stopped || !followsDefault) return
         if (kinds.isNullOrEmpty()) { pause = OutputPause.ROUTE; return }
+        lastRouteWasWired = OutputKind.PHONE !in kinds && kinds.any { it == OutputKind.WIRED || it == OutputKind.USB }
         if (kinds.any { it.bluetooth }) protectSpeaker = true
         pause = if (protectSpeaker && OutputKind.PHONE in kinds) OutputPause.BLUETOOTH else null
     }

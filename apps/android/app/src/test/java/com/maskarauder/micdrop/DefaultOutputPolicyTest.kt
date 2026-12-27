@@ -125,6 +125,40 @@ class DefaultOutputPolicyTest {
         assertFalse(gate.muted || policy.held || focus.pause != null)
     }
 
+    @Test fun pausedHeadphonesProtectTheSpeakerEvenWithoutANoisyBroadcast() {
+        for (kind in listOf(OutputKind.WIRED, OutputKind.USB, OutputKind.BLUETOOTH)) {
+            val previous = DefaultOutputPolicy(OutputSelection())
+            previous.observe(listOf(kind))
+            assertFalse(previous.held)
+            previous.stop() // No route callbacks while the playback card is paused.
+            previous.observe(listOf(OutputKind.PHONE))
+            val resumed = DefaultOutputPolicy(OutputSelection(), previous.protectSpeakerOnResume)
+            resumed.observe(listOf(OutputKind.PHONE))
+            assertTrue("$kind", resumed.held)
+            resumed.observe(listOf(kind))
+            assertFalse("$kind", resumed.held)
+            resumed.select(OutputSelection.restored(OutputKind.PHONE))
+            assertFalse(resumed.held)
+            assertFalse(resumed.protectSpeakerOnResume)
+        }
+    }
+
+    @Test fun onlyTheLastObservedDefaultRouteCanAddWiredProtection() {
+        val policy = DefaultOutputPolicy(OutputSelection())
+        assertFalse(policy.protectSpeakerOnResume)
+        policy.observe(listOf(OutputKind.WIRED))
+        policy.changing()
+        policy.observe(null)
+        assertTrue(policy.protectSpeakerOnResume)
+        policy.observe(listOf(OutputKind.PHONE))
+        assertFalse(policy.held)
+        assertFalse(policy.protectSpeakerOnResume)
+        policy.observe(listOf(OutputKind.USB))
+        policy.select(OutputSelection.fallbackSpeaker())
+        policy.select(OutputSelection())
+        assertFalse(policy.protectSpeakerOnResume)
+    }
+
     @Test fun aFocusOrSourceReplacementRetainsTheDefaultSpeakerGuard() {
         val old = DefaultOutputPolicy(OutputSelection())
         old.observe(listOf(OutputKind.BLUETOOTH))

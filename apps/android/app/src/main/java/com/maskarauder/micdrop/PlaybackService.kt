@@ -174,7 +174,11 @@ class PlaybackService : MediaLibraryService() {
         adaptiveJitterHold: Boolean = false) {
         expireInterruptionIfNeeded()
         if (sessionState.view.busy) return
-        outputPause = null; protectedDefaultSpeaker = false
+        outputPause = null
+        if (protectedDefaultSpeaker) {
+            protectedDefaultSpeaker = PausedPlayback.ticket(this)
+                ?.keepsSpeakerProtection(sessionState, text, reconnect, selectedOutput) == true
+        }
         record("app_connect")
         beginConnection(text, fastRecovery, baseline, false, reconnect, enabledOutput, selectedOutput,
             adaptiveJitterHold = adaptiveJitterHold)
@@ -388,6 +392,9 @@ class PlaybackService : MediaLibraryService() {
         if (!sessionState.pause(id, automatic)) return
         record(if (automatic) "automatic_resume_armed" else "manual_pause")
         receiver?.close(reason) // mute locally before publishing Play
+        // Read after close freezes the worker's route. A queued output callback can no longer
+        // update the service, and unplug broadcasts may be missed while paused.
+        if (!outputSelection.explicit && receiver?.protectSpeakerOnResume() == true) protectedDefaultSpeaker = true
         if (sessionState.resumeOnFocus && !wasWaiting) {
             interruptionWindow.retain(SystemClock.elapsedRealtime())
             handler.postDelayed(interruptionTimeout, interruptionWindow.limitMs)
