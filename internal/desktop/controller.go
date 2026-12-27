@@ -749,9 +749,11 @@ func (c *Controller) publish(generation uint64, e Event) {
 			sess.resuming = false
 			sess.connected = true
 			sess.interrupted = false
-		case "disconnected", "failed", "checking":
+		case "disconnected", "failed", "checking", "new", "connecting":
+			// A poll can miss the disconnect. Treat new and connecting
+			// like checking, with a quiet first setup and a visible recovery.
 			state := "connecting"
-			if sess.connected || e.State != "checking" {
+			if sess.connected || e.State == "disconnected" || e.State == "failed" {
 				state = "reconnecting"
 			}
 			sess.state = state

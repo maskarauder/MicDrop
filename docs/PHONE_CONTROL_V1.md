@@ -130,11 +130,13 @@ The host keeps the fresh settings in that report available for **Reload**.
 
 ## Availability and status display
 
-Pausing closes the media/control session. Desktop apps keep a clearly identified
-last-known Paused row, disables remote settings, and marks old statistics stale.
-Disconnected/offline changes are not queued. The list can hold multiple paired
-devices; paired v3 hosts permit up to four concurrent active audio sessions
-(one per phone).
+Pausing closes the media/control session. Desktop apps keep a last-known Paused
+row, disable remote settings and mark old statistics stale. New edits require
+connected media, even if the phone keeps sending settings while its audio route
+is connecting. A previously connected phone shows Reconnecting until the route
+is ready again. An edit already queued for that session keeps its deadline.
+Other connected phones remain editable. Paired v3 hosts permit up to four
+concurrent active audio sessions (one per phone).
 
 Network RTT, jitter-buffer time and output queue are measured/estimated counters,
 not end-to-end speaker or microphone delay. The UI names them accordingly.
