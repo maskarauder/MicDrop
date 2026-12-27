@@ -97,7 +97,10 @@ func (d *desktopStream) command(command desktop.Command, manager *pairing.Manage
 		}
 	case "approve":
 		err = manager.Approve(command.Value)
-		if err == nil {
+		if errors.Is(err, pairing.ErrDeviceLimit) {
+			// The manager is authoritative if the displayed list was stale.
+			err = errors.New(desktop.PairingListFull)
+		} else if err == nil {
 			d.emit(desktop.Event{Kind: "pairing_closed", Message: "Phone approved. Connect from the phone when ready."})
 		}
 	case "reject":
@@ -109,7 +112,7 @@ func (d *desktopStream) command(command desktop.Command, manager *pairing.Manage
 		err = manager.Revoke(command.Value)
 		control.Revoke(command.Value) // Persistence failure also fails closed.
 		if err == nil {
-			d.emit(desktop.Event{Kind: "pairing_closed", Message: "Phone removed. Pair it again to allow another connection."})
+			d.emit(desktop.Event{Kind: "pairing_closed", Message: "Phone removed. Choose Pair a phone for a new code."})
 		}
 	default:
 		err = errors.New("unknown desktop operation")

@@ -36,6 +36,92 @@ class ResumeTicketTest {
         assertEquals("live", session.token)
     }
 
+    @Test fun restoredCardProtectsHeadphonesBeforeTeardownFinishesAndWhileFocusIsLost() {
+        val ticket = ResumeTicket("playing", ResumeTicket.fingerprint("saved"), false, adaptiveJitterHold = true)
+        for (automatic in listOf(false, true)) {
+            val session = SessionLifecycle()
+            assertTrue(session.begin(ticket.id, "Computer"))
+            assertTrue(session.update(ticket.id, SessionPhase.PLAYING))
+            assertTrue(session.pause(ticket.id, automatic))
+            assertEquals(SessionPhase.PAUSING, session.view.phase)
+            for (finished in listOf(false, true)) {
+                if (finished) {
+                    assertTrue(session.finish(ticket.id, "Waiting"))
+                    assertEquals(if (automatic) SessionPhase.INTERRUPTED else SessionPhase.PAUSED, session.view.phase)
+                }
+                val updated = checkNotNull(ticket.protectionUpdate(session, true))
+                assertEquals(ticket.copy(protectDefaultSpeaker = true), updated)
+                assertNull(updated.protectionUpdate(session, true))
+                assertEquals(ticket, updated.protectionUpdate(session, false))
+                val restored = SessionLifecycle()
+                val policy = DefaultOutputPolicy(OutputSelection(), updated.restorePause(restored, OutputSelection()))
+                assertEquals(SessionPhase.PAUSED, restored.view.phase)
+                assertFalse(restored.resumeOnFocus)
+                policy.observe(listOf(OutputKind.PHONE))
+                assertTrue(policy.held)
+                policy.observe(listOf(OutputKind.USB))
+                assertFalse(policy.held)
+            }
+        }
+    }
+
+    @Test fun aLiveRouteChangeUpdatesTheCardWithoutChangingCurrentPlayback() {
+        val session = SessionLifecycle()
+        val original = ResumeTicket("current", ResumeTicket.fingerprint("saved"), true)
+        assertTrue(session.begin(original.id, "Computer"))
+        assertTrue(session.update(original.id, SessionPhase.PLAYING))
+        val live = DefaultOutputPolicy(OutputSelection())
+        live.observe(listOf(OutputKind.PHONE))
+        assertNull(original.protectionUpdate(session, live.protectionForService(StreamMode.PLAYBACK)))
+        for (kind in listOf(OutputKind.WIRED, OutputKind.USB)) {
+            live.observe(listOf(kind))
+            assertFalse(live.held)
+            assertFalse(live.speakerProtected)
+            assertFalse(live.protectionForService(StreamMode.DUPLEX))
+            val card = checkNotNull(original.protectionUpdate(session, live.protectionForService(StreamMode.PLAYBACK)))
+            assertNull(card.protectionUpdate(session, live.protectionForService(StreamMode.PLAYBACK)))
+            val restored = SessionLifecycle()
+            val next = DefaultOutputPolicy(OutputSelection(), card.restorePause(restored, OutputSelection()))
+            next.observe(listOf(OutputKind.PHONE))
+            assertTrue(next.held)
+            live.observe(listOf(OutputKind.PHONE))
+            assertFalse(live.held)
+            assertEquals(original, card.protectionUpdate(session, live.protectionForService(StreamMode.PLAYBACK)))
+        }
+    }
+
+    @Test fun bluetoothProtectionSurvivesRecoveryUntilAnExplicitSpeakerChoice() {
+        val ticket = ResumeTicket("current", ResumeTicket.fingerprint("saved"), true)
+        val session = SessionLifecycle()
+        assertTrue(session.begin(ticket.id, "Computer"))
+        assertTrue(session.update(ticket.id, SessionPhase.PLAYING))
+        assertTrue(session.update(ticket.id, SessionPhase.RECOVERING))
+        val live = DefaultOutputPolicy(OutputSelection())
+        live.observe(listOf(OutputKind.BLUETOOTH))
+        val card = checkNotNull(ticket.protectionUpdate(session, live.protectionForService(StreamMode.PLAYBACK)))
+        live.observe(listOf(OutputKind.PHONE))
+        assertTrue(live.held)
+        assertTrue(live.protectionForService(StreamMode.DUPLEX))
+        assertNull(card.protectionUpdate(session, live.protectionForService(StreamMode.PLAYBACK)))
+        live.select(OutputSelection.restored(OutputKind.PHONE))
+        assertEquals(ticket, card.protectionUpdate(session, live.protectionForService(StreamMode.PLAYBACK)))
+    }
+
+    @Test fun lateProtectionChangesCannotRewriteAnUnrelatedOrStoppedCard() {
+        val ticket = ResumeTicket("current", ResumeTicket.fingerprint("saved"), true)
+        val session = SessionLifecycle()
+        assertTrue(session.begin(ticket.id, "Computer"))
+        assertNull(ticket.protectionUpdate(session, true))
+        assertTrue(session.update(ticket.id, SessionPhase.PLAYING))
+        assertNull(ticket.copy(id = "replacement").protectionUpdate(session, true))
+        assertTrue(session.pause(ticket.id, true))
+        assertNull(ticket.copy(id = "replacement").protectionUpdate(session, true))
+        assertTrue(session.stopping(ticket.id))
+        assertNull(ticket.protectionUpdate(session, true))
+        assertTrue(session.finish(ticket.id, "Stopped"))
+        assertNull(ticket.protectionUpdate(session, true))
+    }
+
     @Test fun speakerProtectionOnlyFollowsThePausedDefaultOutputBackToItsSavedLink() {
         val link = "micdrop://v2/saved-link"
         val ticket = ResumeTicket("paused", ResumeTicket.fingerprint(link), true)

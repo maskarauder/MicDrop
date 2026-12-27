@@ -29,9 +29,11 @@ func reselectPendingPhone(t *testing.T, uiDo func(func())) {
 	}
 }
 
-// The first phone times out and reports fresh fields while the other row
-// is selected. Returning to the first row must not count as a Reload.
-func checkReselectAfterTimeout(t *testing.T, uiDo func(func()), emit func(Event), phone *DeviceConnection) {
+// Fail the first phone's edit both after submission and before it gets
+// a command ID. Returning to the first row must not count as a Reload.
+func checkReselectAfterFailedEdits(t *testing.T, uiDo func(func()), emit func(Event), phone *DeviceConnection,
+	phoneEdits <-chan Command,
+) {
 	t.Helper()
 	selectPhone := func(index int) {
 		uiDo(func() {
@@ -64,6 +66,43 @@ func checkReselectAfterTimeout(t *testing.T, uiDo func(func()), emit func(Event)
 	})
 	if !editable {
 		t.Fatal("the same timeout required a second Reload")
+	}
+
+	// The host can fail to submit an edit without assigning a command ID.
+	// Keep that failure on the originating phone while viewing another row.
+	uiDo(func() {
+		triggerControlForTest(idPhoneFieldBool, 0)
+		triggerControlForTest(idPhoneSettingsApply, 0)
+	})
+	select {
+	case command := <-phoneEdits:
+		if command.Value != phone.Key || command.Session != 1 {
+			t.Fatal("unexpected edit target", command.Value, command.Session)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("setting did not reach the host before submission failed")
+	}
+	selectPhone(1)
+	const reason = "wait for the phone to reconnect before changing its settings"
+	emit(Event{Kind: "phone_settings_error", Session: 1, PhoneKey: phone.Key, Message: reason})
+	emit(Event{Kind: "phone_state", Session: 1, Connection: phone})
+	selectPhone(0)
+	uiDo(func() {
+		blocked = !uiIsEnabled(idPhoneSettingsApply) && uiIsEnabled(idPhoneSettingsReload) &&
+			strings.Contains(uiTextAt(idPhoneSettingsStatus), reason)
+		triggerControlForTest(idPhoneSettingsReload, 0)
+	})
+	if !blocked {
+		t.Error("returning to the first phone lost the queue error")
+	}
+	selectPhone(1)
+	emit(Event{Kind: "phone_state", Session: 1, Connection: phone})
+	selectPhone(0)
+	uiDo(func() {
+		editable = uiIsEnabled(idPhoneSettingsApply) && !strings.Contains(uiTextAt(idPhoneSettingsStatus), reason)
+	})
+	if !editable {
+		t.Fatal("a later report restored the queue error after Reload")
 	}
 }
 
@@ -112,6 +151,34 @@ func checkPhoneDraftDuringReportGap(t *testing.T, uiDo func(func()), wait func(f
 	})
 	checkFields(true)
 	// The following Apply must still send the unsaved "false" value.
+}
+
+// A removal can finish after the user has returned to the device editor.
+func checkOpenPhoneRemoved(t *testing.T, uiDo func(func()), emit func(Event), otherKey string) {
+	t.Helper()
+	var closed, unselected, reselected bool
+	uiDo(func() {
+		u := activeWindow
+		triggerControlForTest(idPhoneSettingsBack, 0)
+		triggerControlForTest(idDeviceSettings, 0)
+		if u.page != 4 || u.phoneEditor == nil || u.phoneEditor.key == otherKey {
+			return
+		}
+		emit(Event{Kind: "phones", Phones: []Phone{{Key: otherKey, Name: "Second phone"}}})
+		u.tick()
+		closed = u.page == 2 && u.phoneEditor == nil && !controlVisibleForTest(idPhoneSettingsTitle)
+		// A later label change must not silently select the remaining phone either.
+		emit(Event{Kind: "session_begin", Session: 3, PhoneKey: otherKey})
+		u.tick()
+		unselected = u.selectedDeviceKey() == "" && !uiIsEnabled(idDeviceMute) &&
+			!uiIsEnabled(idDeviceDeafen) && !uiIsEnabled(idDeviceSettings)
+		uiListItems(idDeviceList, []string{"Second phone"}, 0)
+		triggerControlForTest(idDeviceList, 1)
+		reselected = u.selectedDeviceKey() == otherKey && uiIsEnabled(idDeviceMute) && uiIsEnabled(idDeviceDeafen)
+	})
+	if !closed || !unselected || !reselected {
+		t.Fatalf("phone removal: editor closed=%t controls cleared=%t explicit selection restored=%t", closed, unselected, reselected)
+	}
 }
 
 func TestSyncConfirmedDeviceAudioPersistsOnStopExitAndCrash(t *testing.T) {

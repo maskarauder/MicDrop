@@ -154,6 +154,41 @@ func TestStaleDesktopCommandCannotReachSamePhoneSuccessor(t *testing.T) {
 	waitSession(t, current)
 }
 
+func TestPhoneSettingsWaitForConnectedMedia(t *testing.T) {
+	for _, state := range []string{"new", "connecting"} {
+		for _, wasConnected := range []bool{false, true} {
+			name := state + "/initial"
+			if wasConnected {
+				name = state + "/after-connected"
+			}
+			t.Run(name, func(t *testing.T) {
+				h, _, _ := phoneControlHost(t, nil)
+				token, current := phoneControlClaim(t, h, "phone", true)
+				peer := current.resources.Peer.(*cyclePeer)
+				value := settingsSnapshot()
+				post := func(media string) {
+					t.Helper()
+					peer.status.State = media
+					if w := microphoneCall(h, "phone", "/status", token, settingsBody(value)); w.Code != 200 {
+						t.Fatalf("status %s: %d", media, w.Code)
+					}
+				}
+				if wasConnected {
+					post("connected")
+				}
+				post(state)
+				if _, err := h.QueuePhoneSettings("phone", current.resources.ID, settingsEdit(value)); err == nil || h.PhoneStatus().Pending {
+					t.Fatal("queued an edit while only the control connection was ready")
+				}
+				post("connected")
+				if _, err := h.QueuePhoneSettings("phone", current.resources.ID, settingsEdit(value)); err != nil {
+					t.Fatal("connected media did not restore editing", err)
+				}
+			})
+		}
+	}
+}
+
 func TestPhoneSettingsDuringMediaRecovery(t *testing.T) {
 	h, _, _ := phoneControlHost(t, nil)
 	token, current := phoneControlClaim(t, h, "phone", true)

@@ -93,6 +93,7 @@ const (
 	idUpdateBannerText
 	idUpdateBannerAction
 	idUpdateBannerDismiss
+	idLogWarning
 )
 
 type uiResult struct {
@@ -138,7 +139,7 @@ type desktopWindow struct {
 	audioRetry                 time.Time
 	phoneEditor                *phoneSettingsEditor
 	phoneFieldsVisible         bool
-	currentLink                string
+	pairing                    pairingView
 	qr                         [][]bool
 	lastRevision               uint64
 	statusTone                 int
@@ -541,6 +542,7 @@ func (u *desktopWindow) build() error {
 	add(idMessage, C.MD_KIND_HINT, "Select your audio devices and LAN adapter, then start the host.", -1, 18, -76, -18, 26)
 	button(idSave, "Save settings", C.MD_STYLE_PRIMARY, -1, 16, -42, 136)
 	button(idLogs, "Open logs", C.MD_STYLE_DEFAULT, -1, 164, -42, 120)
+	add(idLogWarning, C.MD_KIND_HINT, "", -1, 296, -38, -124, 22)
 	button(idExit, "Quit", C.MD_STYLE_DEFAULT, -1, -112, -42, 96)
 
 	// Page 0: Audio.
@@ -970,9 +972,9 @@ func (u *desktopWindow) tick() {
 	for _, id := range []int{idPair, idRemove, idPhoneList} {
 		uiEnabled(id, ready && !u.closing)
 	}
-	for _, id := range []int{idApprove, idReject} {
-		uiEnabled(id, ready && state.Pending.ID != "" && !u.closing)
-	}
+	canDecide := ready && state.Pending.ID != "" && !u.closing
+	uiEnabled(idApprove, canDecide && !state.needsPairingSlot())
+	uiEnabled(idReject, canDecide)
 	uiEnabled(idCopy, state.Link != "" && !u.closing)
 
 	if uiTextAt(idStatus) != state.Status {
@@ -984,6 +986,9 @@ func (u *desktopWindow) tick() {
 	}
 	if state.Revision != u.lastRevision {
 		u.lastRevision = state.Revision
+		if warning := state.logWarning(); uiTextAt(idLogWarning) != warning {
+			uiSetText(idLogWarning, warning)
+		}
 		if state.Message != "" {
 			uiSetText(idMessage, state.Message)
 		}
@@ -1015,15 +1020,11 @@ func (u *desktopWindow) tick() {
 		}
 	}
 
-	pending := "No pending approval."
-	if state.Pending.ID != "" {
-		pending = "Unverified name: " + state.Pending.Name + "\nRequest ID: " + state.Pending.ID + "\nPhone key: " + state.Pending.Key
-	}
+	pending := state.pendingText("\n")
 	if uiTextAt(idPending) != pending {
 		uiSetText(idPending, pending)
 	}
-	if state.Link != u.currentLink {
-		u.currentLink = state.Link
+	if state.Link != u.pairing.link {
 		u.qr = nil
 		if state.Link != "" {
 			code, err := qrcode.New(state.Link, qrcode.Low)
@@ -1038,6 +1039,7 @@ func (u *desktopWindow) tick() {
 		}
 	}
 
+	u.pairing = pairingView{link: state.Link, pending: state.Pending}
 	expiry := "Pairing is closed."
 	if state.Link != "" {
 		expiry = "Private · expires in " + strconv.Itoa(max(0, int(time.Until(state.Expires).Seconds()))) + " seconds"
@@ -1194,10 +1196,10 @@ func (u *desktopWindow) action(id int) {
 	case idPair:
 		u.showErr(u.controller.Command(Command{Action: "pair"}))
 	case idApprove, idReject:
-		pending := state.Pending
-		if pending.ID == "" {
-			return
+		if !u.pairing.canDecide(state) {
+			break // Refresh the displayed request before accepting a new click.
 		}
+		pending := state.Pending
 		action := "reject"
 		if id == idApprove {
 			if !u.askConfirm("Approve this phone only if its request ID matches:\n\n" + pending.ID + "\n\nUnverified name: " + pending.Name + "\nPhone key: " + pending.Key) {
@@ -1217,17 +1219,10 @@ func (u *desktopWindow) action(id int) {
 		}
 		key := u.phoneKeys[idx]
 		if u.askConfirm("Remove this phone and stop its active stream?\n\nPhone key: " + key) {
-			if u.closing || u.destroyed {
-				return
-			}
-			if err := u.controller.Command(Command{Action: "revoke", Value: key}); err != nil {
-				u.showErr(err)
-			} else {
-				u.clearSavedDeviceAudio(key)
-			}
+			u.showErr(u.queuePhoneRemoval(key))
 		}
 	case idCopy:
-		if state.Link != "" {
+		if u.pairing.canCopy(state) {
 			cs := C.CString(state.Link)
 			ok := C.md_ui_copy_clipboard(cs)
 			C.free(unsafe.Pointer(cs))

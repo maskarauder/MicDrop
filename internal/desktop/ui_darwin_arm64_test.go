@@ -88,7 +88,6 @@ func TestDarwinDesktopControls(t *testing.T) {
 					if command.Action == "pair" {
 						emit(Event{Kind: "invitation", Link: "micdrop://pair/v1/test-fixture-not-a-credential", Expires: time.Now().Add(time.Minute)})
 					} else if command.Action == "phone_settings" {
-						emit(Event{Kind: "phone_settings_queued", PhoneKey: command.Value, Session: command.Session, SettingsCommandID: strings.Repeat("c", 32)})
 						phoneEdits <- command
 					} else if command.Action == "device_audio" {
 						deviceAudio <- command
@@ -218,6 +217,7 @@ func TestDarwinDesktopControls(t *testing.T) {
 
 	phoneKey := strings.Repeat("1", 64)
 	otherKey := strings.Repeat("2", 64)
+	checkFullPhoneListControls(emit, wait, uiRead, uiEnabledAt, phoneKey)
 	emit(Event{Kind: "phones", Phones: []Phone{{Name: "iPhone 16 (test)", Key: phoneKey}, {Name: "Second phone (test)", Key: otherKey}}})
 	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: phoneKey})
 	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
@@ -346,12 +346,13 @@ func TestDarwinDesktopControls(t *testing.T) {
 	if !uiCheckedAt(idPhoneFieldBool) || !uiEnabledAt(idPhoneSettingsApply) {
 		t.Fatal("live phone setting did not load")
 	}
-	checkReselectAfterTimeout(t, uiDo, emit, &phoneState)
+	checkReselectAfterFailedEdits(t, uiDo, emit, &phoneState, phoneEdits)
 	uiClick(idPhoneFieldBool)
 	checkPhoneDraftDuringReportGap(t, uiDo, wait, emit, phoneState)
 	uiClick(idPhoneSettingsApply)
 	select {
 	case command := <-phoneEdits:
+		emit(Event{Kind: "phone_settings_queued", PhoneKey: command.Value, Session: command.Session, SettingsCommandID: strings.Repeat("c", 32)})
 		if command.Value != phoneKey || command.Session != 1 || command.Settings == nil || command.Settings.BaseRevision != phoneSettings.Revision || string(command.Settings.Changes["live.audio_enabled"]) != "false" {
 			t.Fatalf("wrong selected-device update: %+v", command)
 		}
@@ -485,6 +486,7 @@ func TestDarwinDesktopControls(t *testing.T) {
 	expectAudio(false, true)
 	uiClick(idDeviceDeafen)
 	expectAudio(false, false)
+	checkOpenPhoneRemoved(t, uiDo, emit, otherKey)
 
 	uiClick(idStop)
 	select {
@@ -526,8 +528,8 @@ func TestDarwinDesktopControls(t *testing.T) {
 	uiClick(idRefreshNetwork)
 	wait(func() bool { return uiEnabledAt(idRefreshNetwork) })
 	uiClick(idDeviceMute)
-	if muted, err := LoadSettings(directory); err != nil || muted.Port != settings.Port || !muted.DeviceAudio[phoneKey].Muted {
-		t.Fatalf("Mute after a refresh saved port %d and muted=%v (err %v), want port %d and muted", muted.Port, muted.DeviceAudio[phoneKey].Muted, err, settings.Port)
+	if muted, err := LoadSettings(directory); err != nil || muted.Port != settings.Port || !muted.DeviceAudio[otherKey].Muted || len(muted.DeviceAudio) != 1 {
+		t.Fatalf("Mute after a refresh saved port %d and audio=%+v (err %v), want port %d and only the remaining phone muted", muted.Port, muted.DeviceAudio, err, settings.Port)
 	} else if muted.CaptureDevice != settings.CaptureDevice || muted.MicrophoneDevice != settings.MicrophoneDevice {
 		t.Fatal("Mute after a refresh saved the unsaved audio routes")
 	}

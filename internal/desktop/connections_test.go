@@ -172,6 +172,54 @@ func TestRemovingAPausedPhoneClearsItsStatus(t *testing.T) {
 	}
 }
 
+func TestNativeConnectingStateSuspendsOnlyThatPhonesEditor(t *testing.T) {
+	for _, state := range []string{"new", "connecting"} {
+		t.Run(state, func(t *testing.T) {
+			c, emit, _ := testController(t, nil)
+			emit(Event{Kind: "phones", Phones: []Phone{{Name: "Alpha", Key: "a"}, {Name: "Beta", Key: "b"}}})
+			for i, key := range []string{"a", "b"} {
+				id := uint64(i + 1)
+				emit(Event{Kind: "session_begin", Session: id, PhoneKey: key})
+				emit(Event{Kind: "session_status", Session: id, State: state})
+				if s := c.Snapshot(); s.Connections[i].State != "connecting" || len(c.Notices()) != 0 {
+					t.Fatal("initial setup looked like recovery")
+				}
+				emit(Event{Kind: "session_status", Session: id, State: "connected"})
+				emit(Event{Kind: "phone_state", Session: id, Connection: &DeviceConnection{
+					Key: key, UpdatedAt: time.Now(), Settings: controlSnapshot(),
+				}})
+				c.Notices()
+			}
+			// A poll can miss the disconnected state between connected and connecting.
+			for range 2 {
+				emit(Event{Kind: "session_status", Session: 1, State: state})
+			}
+			s := c.Snapshot()
+			if s.Connections[0].State != "reconnecting" || s.Connections[1].State != "connected" ||
+				s.SessionState != "connected" || s.PhoneKey != "b" || len(c.Notices()) != 0 {
+				t.Errorf("wrong recovery state: %s, %s, active %q", s.Connections[0].State, s.Connections[1].State, s.PhoneKey)
+			}
+			edit := &phonecontrol.Edit{BaseRevision: controlSnapshot().Revision,
+				Changes: map[string]json.RawMessage{"audio.fast_recovery": json.RawMessage("false")}}
+			if c.Command(Command{Action: "phone_settings", Session: 1, Value: "a", Settings: edit}) == nil {
+				t.Error("queued a new change during route setup")
+			}
+			if err := c.Command(Command{Action: "phone_settings", Session: 2, Value: "b", Settings: edit}); err != nil {
+				t.Fatal("other phone was blocked", err)
+			}
+			for range 2 {
+				emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			}
+			if notices := c.Notices(); len(notices) != 1 || notices[0].Title != "Connection restored" {
+				t.Fatalf("restoration notices: %v", notices)
+			}
+			if err := c.Command(Command{Action: "phone_settings", Session: 1, Value: "a", Settings: edit}); err != nil {
+				t.Fatal("edit after recovery", err)
+			}
+		})
+	}
+}
+
 func TestPhoneSettingsCommandRequiresFreshSelectedSessionAndCopiesPatch(t *testing.T) {
 	c, emit, input := testController(t, nil)
 	emit(Event{Kind: "phones", Phones: []Phone{{Name: "Pixel", Key: "pixel"}}})
@@ -310,6 +358,78 @@ func TestQueuedSettingsSurviveDelayedReportsAndReconnect(t *testing.T) {
 	emit(Event{Kind: "phone_settings_queued", Session: 9, PhoneKey: "one", SettingsCommandID: id})
 	if row := c.Snapshot().Connections[0]; row.SettingsPending || row.SettingsCommandID != "" || row.SettingsMessage != "" {
 		t.Fatalf("new session inherited the old edit: %+v", row)
+	}
+}
+
+func TestPhoneEditorRetainsUnsentChangeUntilReload(t *testing.T) {
+	c, emit, input := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: "one"}, {Key: "two"}}})
+	row := DeviceConnection{Key: "one", UpdatedAt: time.Now(), Settings: controlSnapshot(),
+		SettingsCommandID: strings.Repeat("a", 32), SettingsMessage: "Earlier change applied."}
+	row.Settings.Ack = &phonecontrol.Ack{ID: row.SettingsCommandID, Status: "applied", Message: row.SettingsMessage}
+	for i, key := range []string{"one", "two"} {
+		session := uint64(i + 1)
+		emit(Event{Kind: "session_begin", Session: session, PhoneKey: key})
+		emit(Event{Kind: "session_status", Session: session, State: "connected"})
+		report := row
+		report.Key = key
+		emit(Event{Kind: "phone_state", Session: session, Connection: &report})
+	}
+	edit := Command{Action: "phone_settings", Value: "one", Session: 1, Settings: &phonecontrol.Edit{
+		BaseRevision: row.Settings.Revision, Changes: map[string]json.RawMessage{"audio.fast_recovery": json.RawMessage("false")},
+	}}
+	const reason = "wait for the phone to reconnect before changing its settings"
+	for attempt := range 2 {
+		if err := c.Command(edit); err != nil {
+			t.Fatal(err)
+		}
+		<-input
+		// A failed submission has no ID. A later report can still carry
+		// confirmation of the previous successful edit.
+		emit(Event{Kind: "phone_settings_error", Session: 1, PhoneKey: "one", Message: reason})
+		emit(Event{Kind: "phone_state", Session: 1, Connection: &row})
+		if other, ok := c.reloadPhoneSettings("two"); !ok || other.queueErrorNeedsReload() {
+			t.Fatal("queue failure affected a different phone")
+		}
+		reopen := func() (string, bool) {
+			t.Helper()
+			current := c.Snapshot().Connections[0]
+			editor := phoneSettingsEditor{key: current.Key}
+			editor.load(current)
+			return editor.statusMessage(current, true, "")
+		}
+		if message, stale := reopen(); !stale || !strings.Contains(message, reason) || !strings.Contains(message, "Reload") {
+			t.Errorf("attempt %d: reselecting the first phone hid the failure: %q stale=%t", attempt, message, stale)
+		}
+		if attempt == 0 {
+			gap := row
+			gap.Settings = nil
+			emit(Event{Kind: "phone_state", Session: 1, Connection: &gap})
+			if _, ok := c.reloadPhoneSettings("one"); ok {
+				t.Fatal("missing report cleared the queue error")
+			}
+			emit(Event{Kind: "phone_state", Session: 1, Connection: &row})
+			if message, stale := reopen(); !stale || !strings.Contains(message, reason) {
+				t.Fatal("the error disappeared during a report gap", message)
+			}
+		}
+		if _, ok := c.reloadPhoneSettings("one"); !ok {
+			t.Fatal("first phone could not reload")
+		}
+		emit(Event{Kind: "phone_state", Session: 1, Connection: &row})
+		if message, stale := reopen(); stale || strings.Contains(message, reason) || message == row.SettingsMessage {
+			t.Fatalf("Reload retained the failure or restored the earlier reply: %q stale=%t", message, stale)
+		}
+	}
+}
+
+func TestPhoneEditorDropsOldErrorWhenSessionChanges(t *testing.T) {
+	editor := phoneSettingsEditor{session: 1, snapshot: controlSnapshot(), awaiting: true}
+	row := DeviceConnection{Session: 1, Settings: controlSnapshot(), settingsQueueFailed: true, SettingsMessage: "Old session error."}
+	editor.finishEdit(row)
+	row = DeviceConnection{Session: 2, Settings: controlSnapshot()}
+	if message, stale := editor.statusMessage(row, true, ""); !stale || !strings.Contains(message, "Reload") || strings.Contains(message, "Old session") {
+		t.Fatalf("old error hid the new session: %q stale=%t", message, stale)
 	}
 }
 

@@ -85,6 +85,7 @@ const (
 	idUpdateBannerAction
 	idUpdateBannerDismiss
 	idInvitationTitle
+	idLogWarning
 )
 
 // The Phones and phone settings pages need this client height, in 96 DPI
@@ -144,7 +145,7 @@ func (c chrome) shift(id int, ctl control) int {
 		return c.banner
 	case id == idMessage:
 		return c.message
-	case id == idSave || id == idLogs || id == idExit:
+	case id == idSave || id == idLogs || id == idLogWarning || id == idExit:
 		return c.buttons
 	case id == idAudio || id == idConnection || id == idPhones || id == idOptions:
 		return c.push + c.tabs
@@ -232,7 +233,7 @@ type desktopWindow struct {
 	audioRetry                          time.Time
 	phoneEditor                         *phoneSettingsEditor
 	phoneFieldsVisible                  bool
-	currentLink                         string
+	pairing                             pairingView
 	qr                                  [][]bool
 	lastRevision                        uint64
 	labelID                             int
@@ -574,6 +575,8 @@ func (u *desktopWindow) build() error {
 	u.setLabelRole(idMessage, labelRoleHint)
 	button(idSave, "&Save settings", buttonRolePrimary, -1, 16, -42, 136)
 	button(idLogs, "Open &logs", buttonRoleDefault, -1, 164, -42, 120)
+	add(idLogWarning, "STATIC", "", 0, -1, 296, -38, -124, 22)
+	u.setLabelRole(idLogWarning, labelRoleHint)
 	button(idExit, "E&xit", buttonRoleDefault, -1, -112, -42, 96)
 
 	// Page 0: Audio.
@@ -1075,9 +1078,9 @@ func (u *desktopWindow) tick() {
 	for _, id := range []int{idPair, idRemove, idPhoneList} {
 		enabled(u.controls[id].handle, ready && !u.closing)
 	}
-	for _, id := range []int{idApprove, idReject} {
-		enabled(u.controls[id].handle, ready && state.Pending.ID != "" && !u.closing)
-	}
+	canDecide := ready && state.Pending.ID != "" && !u.closing
+	enabled(u.controls[idApprove].handle, canDecide && !state.needsPairingSlot())
+	enabled(u.controls[idReject].handle, canDecide)
 	enabled(u.controls[idCopy].handle, state.Link != "" && !u.closing)
 	if textAt(u.controls[idStatus].handle) != state.Status {
 		setText(u.controls[idStatus].handle, state.Status)
@@ -1088,6 +1091,9 @@ func (u *desktopWindow) tick() {
 	}
 	if state.Revision != u.lastRevision {
 		u.lastRevision = state.Revision
+		if warning := state.logWarning(); textAt(u.controls[idLogWarning].handle) != warning {
+			setText(u.controls[idLogWarning].handle, warning)
+		}
 		if state.Message != "" {
 			setText(u.controls[idMessage].handle, state.Message)
 		}
@@ -1117,15 +1123,11 @@ func (u *desktopWindow) tick() {
 			}
 		}
 	}
-	pending := "No pending approval."
-	if state.Pending.ID != "" {
-		pending = "Unverified name: " + state.Pending.Name + "\r\nRequest ID: " + state.Pending.ID + "\r\nPhone key: " + state.Pending.Key
-	}
+	pending := state.pendingText("\r\n")
 	if textAt(u.controls[idPending].handle) != pending {
 		setText(u.controls[idPending].handle, pending)
 	}
-	if state.Link != u.currentLink {
-		u.currentLink = state.Link
+	if state.Link != u.pairing.link {
 		u.qr = nil
 		if state.Link != "" {
 			code, err := qrcode.New(state.Link, qrcode.Low)
@@ -1135,6 +1137,7 @@ func (u *desktopWindow) tick() {
 		}
 		invalidateRect.Call(u.controls[idQR].handle, 0, 1)
 	}
+	u.pairing = pairingView{link: state.Link, pending: state.Pending}
 	expiry := "Pairing is closed."
 	if state.Link != "" {
 		expiry = "Private · expires in " + strconv.Itoa(max(0, int(time.Until(state.Expires).Seconds()))) + " seconds"
@@ -1366,10 +1369,10 @@ func (u *desktopWindow) action(id int) {
 	case idPair:
 		u.showErr(u.controller.Command(Command{Action: "pair"}))
 	case idApprove, idReject:
-		pending := state.Pending
-		if pending.ID == "" {
-			return
+		if !u.pairing.canDecide(state) {
+			break // Refresh the displayed request before accepting a new click.
 		}
+		pending := state.Pending
 		action := "reject"
 		if id == idApprove {
 			if !u.askConfirm("Approve this phone only if its request ID matches:\r\n\r\n" + pending.ID + "\r\n\r\nUnverified name: " + pending.Name + "\r\nPhone key: " + pending.Key) {
@@ -1386,14 +1389,10 @@ func (u *desktopWindow) action(id int) {
 		}
 		key := u.phoneKeys[idx]
 		if u.askConfirm("Remove this phone and stop its active stream?\r\n\r\nPhone key: " + key) {
-			if err := u.controller.Command(Command{Action: "revoke", Value: key}); err != nil {
-				u.showErr(err)
-			} else {
-				u.clearSavedDeviceAudio(key)
-			}
+			u.showErr(u.queuePhoneRemoval(key))
 		}
 	case idCopy:
-		if state.Link != "" {
+		if u.pairing.canCopy(state) {
 			u.showErr(copyText(u.hwnd, state.Link))
 		}
 	case idLogs:

@@ -31,8 +31,9 @@ Windows, Linux, and macOS.
 | Gradle | 9.9.4, wrapper with distribution SHA-256 verification |
 | Android Gradle plugin | 9.5.3 (with built-in Kotlin support) |
 | Kotlin plugin | 2.5.0 (via `kotlin-gradle-plugin` override for AGP built-in Kotlin) |
-| Android compile / target SDK | 36 |
-| Android Build Tools | 35.0.0 |
+| Android app compile / target SDK | 37 (`platforms;android-37.0`) / 36 |
+| Android pairing-check compile / target SDK | 36 (`platforms;android-36`) / 36 |
+| Android Build Tools | 36.0.0 |
 | Android NDK | 27.0.12077973, for packaging prebuilt native libraries |
 | iPhone | iOS 17.0+, arm64 iPhone (`com.maskarauder.micdrop`); App Store / TestFlight distribution IPA (`Apple Distribution`) and unsigned sideload IPA |
 | Xcode | 27+ on GitHub-hosted `xcode-27` (iOS 27+ SDK for iPhone builds); 26.6 (17F113) on `macos-26` for the macOS desktop host |
@@ -161,7 +162,15 @@ that PCM has not started before authorization. It does not open an audio endpoin
 Use `--device` for an explicit output and `--port` for a different control port.
 Both `--port` and `--log-retention` read digit strings as decimal, including
 leading zeros. For example, `--port 08080 --log-retention 010` uses port 8080
-and keeps the ten newest connection logs. The default port is 9844.
+and keeps the ten newest connection logs. If several phones connect within
+one second, retention uses the recorded start times to order their logs.
+A log counts toward the limit once its first record is complete. A failed
+or partial first write leaves the previous readable logs in place.
+An older active log can remain until the session ends. On Linux and macOS,
+hosts sharing a directory use advisory file locks. Use separate directories
+if an older host that lacks these locks is also running. If the filesystem
+does not support locking, recording can continue but cleanup may warn and
+leave extra files. The default port is 9844.
 The default retention of 0 keeps all logs. For another base, use an explicit
 `0x` (hexadecimal), `0o` (octal), or `0b` (binary) prefix.
 

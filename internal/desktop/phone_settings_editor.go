@@ -24,6 +24,12 @@ func (device DeviceConnection) needsSettingsReload() bool {
 		device.SettingsCommandID != "" && !device.settingsAcknowledged()
 }
 
+// An unsent edit has no command ID to match. Keep the error in the
+// editor until Reload, even if the user selected a different row first.
+func (device DeviceConnection) queueErrorNeedsReload() bool {
+	return device.settingsQueueFailed && !device.settingsReloaded
+}
+
 func (e *phoneSettingsEditor) load(device DeviceConnection) {
 	// Selecting a row can happen before, during or after the timeout.
 	e.awaiting = device.SettingsPending
@@ -79,7 +85,13 @@ func (e *phoneSettingsEditor) statusMessage(device DeviceConnection, available b
 		message = "Enable ‘Allow computer to change phone settings’ on the phone to edit here."
 	case e.awaiting || device.SettingsPending:
 		message = "Waiting for the phone to confirm…"
-	case e.errorMessage != "":
+	case device.queueErrorNeedsReload() && device.Session == e.session:
+		stale = true
+		message = "Change not sent. Select Reload to try again."
+		if device.SettingsMessage != "" {
+			message += " " + device.SettingsMessage
+		}
+	case e.errorMessage != "" && device.Session == e.session:
 		message = e.errorMessage
 	case stale:
 		message = "Settings changed or unconfirmed. Reload before making another change."

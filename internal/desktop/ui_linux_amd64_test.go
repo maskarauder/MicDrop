@@ -140,7 +140,6 @@ func TestLinuxDesktopControls(t *testing.T) {
 					if command.Action == "pair" {
 						emit(Event{Kind: "invitation", Link: "micdrop://pair/v1/test-fixture-not-a-credential", Expires: time.Now().Add(time.Minute)})
 					} else if command.Action == "phone_settings" {
-						emit(Event{Kind: "phone_settings_queued", PhoneKey: command.Value, Session: command.Session, SettingsCommandID: strings.Repeat("c", 32)})
 						phoneEdits <- command
 					} else if command.Action == "device_audio" {
 						deviceAudio <- command
@@ -280,6 +279,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 
 	phoneKey := strings.Repeat("1", 64)
 	otherKey := strings.Repeat("2", 64)
+	checkFullPhoneListControls(emit, wait, uiRead, uiEnabledAt, phoneKey)
 	emit(Event{Kind: "phones", Phones: []Phone{{Name: "Pixel 9 Pro (test)", Key: phoneKey}, {Name: "Second phone (test)", Key: otherKey}}})
 	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: phoneKey})
 	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
@@ -418,12 +418,13 @@ func TestLinuxDesktopControls(t *testing.T) {
 	if !uiCheckedAt(idPhoneFieldBool) || !uiEnabledAt(idPhoneSettingsApply) {
 		t.Fatal("live phone setting did not load")
 	}
-	checkReselectAfterTimeout(t, uiDo, emit, &phoneState)
+	checkReselectAfterFailedEdits(t, uiDo, emit, &phoneState, phoneEdits)
 	uiClick(idPhoneFieldBool)
 	checkPhoneDraftDuringReportGap(t, uiDo, wait, emit, phoneState)
 	uiClick(idPhoneSettingsApply)
 	select {
 	case command := <-phoneEdits:
+		emit(Event{Kind: "phone_settings_queued", PhoneKey: command.Value, Session: command.Session, SettingsCommandID: strings.Repeat("c", 32)})
 		if command.Value != phoneKey || command.Session != 1 || command.Settings == nil || command.Settings.BaseRevision != phoneSettings.Revision || string(command.Settings.Changes["live.audio_enabled"]) != "false" {
 			t.Fatalf("wrong selected-device update: %+v", command)
 		}
@@ -575,7 +576,13 @@ func TestLinuxDesktopControls(t *testing.T) {
 	expectAudio(false, true)
 	uiClick(idDeviceDeafen)
 	expectAudio(false, false)
+	checkOpenPhoneRemoved(t, uiDo, emit, otherKey)
 
+	if uiRead(idLogWarning) != "" {
+		t.Fatal("unexpected log warning")
+	}
+	emit(Event{Kind: "log_incomplete"})
+	wait(func() bool { return uiRead(idLogWarning) == "Log incomplete. Copy phone report." })
 	uiClick(idStop)
 	select {
 	case <-hostDone:
@@ -583,6 +590,9 @@ func TestLinuxDesktopControls(t *testing.T) {
 		t.Fatal("Stop did not cancel host")
 	}
 	wait(func() bool { return uiRead(idStatus) == "Stopped" })
+	if uiRead(idLogWarning) == "" {
+		t.Fatal("Stop hid the log warning")
+	}
 	if uiEnabledAt(idCopy) {
 		t.Fatal("stopped invitation remains copyable")
 	}
@@ -616,8 +626,8 @@ func TestLinuxDesktopControls(t *testing.T) {
 	uiClick(idRefreshNetwork)
 	wait(func() bool { return uiEnabledAt(idRefreshNetwork) })
 	uiClick(idDeviceMute)
-	if muted, err := LoadSettings(directory); err != nil || muted.Port != settings.Port || !muted.DeviceAudio[phoneKey].Muted {
-		t.Fatalf("Mute after a refresh saved port %d and muted=%v (err %v), want port %d and muted", muted.Port, muted.DeviceAudio[phoneKey].Muted, err, settings.Port)
+	if muted, err := LoadSettings(directory); err != nil || muted.Port != settings.Port || !muted.DeviceAudio[otherKey].Muted || len(muted.DeviceAudio) != 1 {
+		t.Fatalf("Mute after a refresh saved port %d and audio=%+v (err %v), want port %d and only the remaining phone muted", muted.Port, muted.DeviceAudio, err, settings.Port)
 	} else if muted.CaptureDevice != settings.CaptureDevice || muted.MicrophoneDevice != settings.MicrophoneDevice {
 		t.Fatal("Mute after a refresh saved the unsaved audio routes")
 	}
@@ -1004,6 +1014,59 @@ func TestLinuxDesktopGracefulQuitWaitsForControllerStop(t *testing.T) {
 	_ = lockFile.Close()
 }
 
+func TestLinuxPairingActionsWaitForDisplayedRequest(t *testing.T) {
+	for _, action := range []string{"reject", "approve"} {
+		t.Run(action, func(t *testing.T) {
+			c, emit, commands := testController(t, nil)
+			u := &desktopWindow{controller: c, headlessTest: true, directory: t.TempDir()}
+			var prompts []string
+			u.modalRunner = func(kind, title, message string) (bool, string) {
+				prompts = append(prompts, message)
+				return true, ""
+			}
+			invite := func(id string) {
+				emit(Event{Kind: "invitation", Link: "micdrop://pair/v1/test-" + id, Expires: time.Now().Add(time.Minute)})
+				emit(Event{Kind: "pending", Pending: Pending{ID: id, Name: "Test phone", Key: "key-" + id}})
+			}
+			button := idReject
+			if action == "approve" {
+				button = idApprove
+			}
+
+			invite("first")
+			u.tick()
+			// The host replaces the invitation after the last render, but
+			// before this click is dispatched on the desktop thread.
+			invite("second")
+			u.action(button)
+			if len(prompts) != 0 {
+				t.Errorf("opened a dialog for an unseen request: %v", prompts)
+			}
+			select {
+			case cmd := <-commands:
+				t.Fatalf("click on first request sent %s for %q", cmd.Action, cmd.Value)
+			default:
+			}
+
+			// The rejected click refreshes the view. Unrelated events must
+			// not invalidate a decision about the same request.
+			emit(Event{Kind: "message", Message: "Unrelated update"})
+			u.action(button)
+			select {
+			case cmd := <-commands:
+				if cmd.Action != action || cmd.Value != "second" {
+					t.Fatalf("wrong pairing command: %+v", cmd)
+				}
+			default:
+				t.Fatal("fresh click did not act on the displayed request")
+			}
+			if action == "approve" && (len(prompts) != 1 || !strings.Contains(prompts[0], "key-second")) {
+				t.Fatalf("approval dialogs: %v", prompts)
+			}
+		})
+	}
+}
+
 func TestLinuxModalShutdownStateMachine(t *testing.T) {
 	for _, trigger := range []string{"signal", "exit_action"} {
 		for _, dialogCase := range []struct {
@@ -1121,6 +1184,9 @@ func TestLinuxModalShutdownStateMachine(t *testing.T) {
 					return true, "/tmp/should-not-import.json"
 				}
 
+				if dialogCase.name == "confirm_approve" {
+					u.tick() // Display the pending request before clicking Approve.
+				}
 				dialogCase.open(u)
 
 				if !cancelled.Load() {

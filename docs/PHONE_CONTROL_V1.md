@@ -115,6 +115,9 @@ The receiver retains at most 1024 processed IDs; after that it rejects new edits
 until Stop/Connect rather than evicting replay protection. An `applied` live-control
 acknowledgment confirms acceptance of the requested state; asynchronous audio
 transitions remain visible in the subsequent stream status.
+The desktop keeps the first matching reply received while the edit is pending.
+Later reports refresh the settings even when they omit the reply or replay an
+older ID. The result stays with that session until the next edit is queued.
 The desktop host expires an unacknowledged update after 15 seconds; it never replays it
 into a new session or another phone. A heartbeat without `phone_control` keeps
 the connection alive but does not refresh the settings. The desktop disables
@@ -128,13 +131,20 @@ the same timeout.
 A late acknowledgment after a timeout or opt-out cannot confirm the old edit.
 The host keeps the fresh settings in that report available for **Reload**.
 
+If the host cannot queue a change, the phone receives no update. The editor
+keeps the error with that phone when you switch rows. Select **Reload** to
+check its current value before trying again. An earlier confirmation cannot
+stand in for the unsent change.
+
 ## Availability and status display
 
-Pausing closes the media/control session. Desktop apps keep a clearly identified
-last-known Paused row, disables remote settings, and marks old statistics stale.
-Disconnected/offline changes are not queued. The list can hold multiple paired
-devices; paired v3 hosts permit up to four concurrent active audio sessions
-(one per phone).
+Pausing closes the media/control session. Desktop apps keep a last-known Paused
+row, disable remote settings and mark old statistics stale. New edits require
+connected media, even if the phone keeps sending settings while its audio route
+is connecting. A previously connected phone shows Reconnecting until the route
+is ready again. An edit already queued for that session keeps its deadline.
+Other connected phones remain editable. Paired v3 hosts permit up to four
+concurrent active audio sessions (one per phone).
 
 Network RTT, jitter-buffer time and output queue are measured/estimated counters,
 not end-to-end speaker or microphone delay. The UI names them accordingly.

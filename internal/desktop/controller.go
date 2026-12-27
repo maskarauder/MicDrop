@@ -72,6 +72,7 @@ type Snapshot struct {
 
 	unlistedSession bool
 	replaceOnStop   bool
+	logIncomplete   bool
 }
 
 // Each desktop view retains its last footer when Message is empty. Mark
@@ -153,6 +154,13 @@ const (
 	invitationPrompt = "Scan the QR code on your phone, then tap Connect."
 	approvalTitle    = "Pairing approval requested"
 )
+
+func (s Snapshot) logWarning() string {
+	if s.logIncomplete {
+		return "Log incomplete. Copy phone report."
+	}
+	return ""
+}
 
 func (c *Controller) closeInvitationLocked() {
 	c.state.Link = ""
@@ -495,6 +503,9 @@ func (c *Controller) Command(command Command) error {
 		if command.Value == "" || c.state.Pending.ID != command.Value || !time.Now().Before(c.state.Expires) {
 			return errors.New("that pairing request is no longer current")
 		}
+		if command.Action == "approve" && c.state.needsPairingSlot() {
+			return errors.New(PairingListFull)
+		}
 	case "revoke":
 		found := false
 		for _, p := range c.state.Phones {
@@ -555,6 +566,15 @@ const pairingSaveFailure = "Could not verify saved phone approvals. Check pairin
 func (c *Controller) publish(generation uint64, e Event) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// A log can fail to flush during Stop. Keep the warning separate from
+	// session guidance and pairing errors until the next host run.
+	if e.Kind == "log_incomplete" {
+		if generation == c.generation && c.cancel != nil && !c.state.logIncomplete {
+			c.state.logIncomplete = true
+			c.state.Revision++
+		}
+		return
+	}
 	// The manager can no longer authorize any phone. Retire the QR and
 	// stop every session. Preserve the warning even if Stop raced the save.
 	if e.Kind == "pairing_failed" && generation == c.generation && c.cancel != nil {
@@ -658,8 +678,12 @@ func (c *Controller) publish(generation uint64, e Event) {
 		c.state.Expires = e.Expires
 		c.state.hostGuidance(invitationPrompt)
 	case "pending":
-		c.notice(approvalTitle, "Open MicDrop and compare the request ID shown on your phone.", false)
 		c.state.Pending = e.Pending
+		if c.state.needsPairingSlot() {
+			c.notice(approvalTitle, "The paired phone list is full. Open MicDrop to review it.", false)
+		} else {
+			c.notice(approvalTitle, "Open MicDrop and compare the request ID shown on your phone.", false)
+		}
 	case "pairing_closed":
 		c.closeInvitationLocked()
 		c.state.hostGuidance(e.Message)
@@ -749,9 +773,11 @@ func (c *Controller) publish(generation uint64, e Event) {
 			sess.resuming = false
 			sess.connected = true
 			sess.interrupted = false
-		case "disconnected", "failed", "checking":
+		case "disconnected", "failed", "checking", "new", "connecting":
+			// A poll can miss the disconnect. Treat new and connecting
+			// like checking, with a quiet first setup and a visible recovery.
 			state := "connecting"
-			if sess.connected || e.State != "checking" {
+			if sess.connected || e.State == "disconnected" || e.State == "failed" {
 				state = "reconnecting"
 			}
 			sess.state = state

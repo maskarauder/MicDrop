@@ -25,6 +25,10 @@ type DeviceAudioState struct {
 
 const maxSavedDeviceAudio = 64
 
+// JSON can expand a byte in an endpoint or interface name to six bytes.
+// Allow all three names, the address and 64 pairs of saved audio flags.
+const maxSettingsBytes = 32 * 1024
+
 type Settings struct {
 	Version          int                         `json:"version"`
 	Interface        string                      `json:"interface"`
@@ -180,16 +184,17 @@ func LoadSettings(directory string) (Settings, error) {
 	}
 	defer file.Close()
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 16*1024 {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxSettingsBytes {
 		return Settings{}, errors.New("invalid desktop settings file")
 	}
 	s := Settings{SaveLogs: true, CheckUpdates: true} // Only new fields get migration defaults.
-	decoder := json.NewDecoder(io.LimitReader(file, 16*1024+1))
+	input := &io.LimitedReader{R: file, N: maxSettingsBytes + 1}
+	decoder := json.NewDecoder(input)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&s); err != nil {
 		return Settings{}, fmt.Errorf("cannot read desktop settings: %w", err)
 	}
-	if decoder.Decode(new(any)) != io.EOF {
+	if decoder.Decode(new(any)) != io.EOF || input.N == 0 {
 		return Settings{}, errors.New("invalid trailing desktop settings")
 	}
 	if err := s.Validate(); err != nil {
@@ -206,6 +211,15 @@ func SaveSettings(directory string, s Settings) error {
 	if !filepath.IsAbs(directory) {
 		return errors.New("desktop settings require an absolute directory")
 	}
+	// Never replace working preferences with a file this app cannot reload.
+	data, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	if len(data) > maxSettingsBytes {
+		return errors.New("desktop settings exceed the file size limit")
+	}
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return err
 	}
@@ -220,7 +234,7 @@ func SaveSettings(directory string, s Settings) error {
 		return err
 	}
 	defer os.Remove(file.Name())
-	writeErr := json.NewEncoder(file).Encode(s)
+	_, writeErr := file.Write(data)
 	syncErr := file.Sync()
 	closeErr := file.Close()
 	if writeErr != nil {

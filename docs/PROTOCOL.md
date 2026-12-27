@@ -85,6 +85,12 @@ window (configurable from `1` to `10` in [Advanced settings](ADVANCED_SETTINGS.m
 Recovery neither renews the original media deadline nor creates another session.
 An accepted answer renews the control heartbeat. Cached replies do not.
 
+After the initial answer, the host starts the media window on the first
+observation that the route is not ready. This includes native `new` and
+`connecting` states at startup and during a handoff. Status polls can keep
+the control connection alive, but only connected media on the current route
+clears the window before its deadline.
+
 The same approved phone must own every request, alongside the current session
 bearer. Offer requests are bounded to 1 KiB, SDP to 64 KiB, answer JSON to 96 KiB;
 existing TLS, Origin/query rejection and shared rate/concurrency limits remain.
@@ -276,6 +282,13 @@ request starts in time but finishes arriving too late, the host returns HTTP
 410 without renewing the heartbeat. A microphone command must arrive before the
 media recovery deadline even if the control heartbeat has time left. Stop still
 ends the session without renewing the heartbeat.
+
+The host also checks the applicable deadlines when native offer, answer and
+status calls return. A call can start in time and block the watchdog while it
+holds the session lock. If it finishes too late, the host ends the session
+without renewing the heartbeat, accepting the report or publishing a new
+offer. This applies to initial setup and ICE restarts. Setup and heartbeat
+accept the exact deadline. Media recovery must finish before its deadline.
 
 After heartbeat or media recovery expiry, desktop mute and deafen changes
 update the saved preference for a future session. They cannot reopen either

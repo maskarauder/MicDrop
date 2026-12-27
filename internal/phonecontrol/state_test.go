@@ -233,6 +233,62 @@ func TestCommandsAreBoundedSessionLocalAndAcknowledged(t *testing.T) {
 	}
 }
 
+func TestFirstTimelyReplySurvivesLaterReports(t *testing.T) {
+	now := time.Now()
+	var state State
+	snapshot := testSnapshot()
+	state.Receive(snapshot, now)
+	queue := func() string {
+		t.Helper()
+		id, err := state.Queue(testEdit(snapshot), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	first := Ack{ID: queue(), Status: "applied", Message: "Saved."}
+	snapshot.Ack = &first
+	state.Receive(snapshot, now)
+	want := Ack{ID: queue(), Status: "rejected", Message: "Changed on the phone."}
+	state.Receive(snapshot, now) // Replay of the first command while the second is pending.
+	if cmd := state.Command(now); cmd == nil || cmd.ID != want.ID {
+		t.Fatal("earlier reply settled a different edit")
+	}
+	reply := want
+	snapshot.Ack = &reply
+	state.Receive(snapshot, now)
+	reply.Message = "Caller changed the input."
+
+	for _, ack := range []*Ack{&first, nil, {ID: want.ID, Status: "applied", Message: "Conflicting duplicate."}} {
+		now = now.Add(time.Second)
+		snapshot.Ack = ack
+		snapshot.Revision = strings.Repeat("b", 64)
+		snapshot.Fields[0].Value = json.RawMessage("false")
+		state.Receive(snapshot, now)
+		got, pending, message := state.View(now)
+		if pending || got == nil || got.Ack == nil || *got.Ack != want || message != want.Message {
+			t.Fatalf("report with ack %+v lost the first result: view=%+v pending=%v message=%q", ack, got, pending, message)
+		}
+		if got.Revision != snapshot.Revision || string(got.Fields[0].Value) != "false" {
+			t.Fatal("kept the old fields with the reply")
+		}
+		got.Ack.Message = "Caller changed the view."
+	}
+	now = now.Add(CommandTimeout)
+	if view, _, _ := state.View(now); view != nil {
+		t.Fatal("retaining the result kept stale fields visible")
+	}
+	snapshot.Ack = nil
+	state.Receive(snapshot, now)
+	if view, _, _ := state.View(now); view.Ack == nil || *view.Ack != want {
+		t.Fatal("fresh fields lost the last edit's result after snapshot expiry")
+	}
+	queue()
+	if view, pending, _ := state.View(now); !pending || view.Ack != nil {
+		t.Fatal("a new edit inherited a previous result")
+	}
+}
+
 func TestViewWithholdsExpiredSettingsWithoutLosingPendingCommand(t *testing.T) {
 	now := time.Now()
 	var state State

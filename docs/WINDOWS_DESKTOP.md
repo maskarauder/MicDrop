@@ -32,6 +32,12 @@ session.
    link is private and goes to the Windows clipboard only when **Copy pairing
    link** is explicitly clicked.
 
+The host can remember 16 phones. When the list is full, you can still approve
+the same phone key again or reject a new request. To make room, select a
+phone you no longer use under **Phones**, verify its key and choose **Remove
+phone**. This stops that phone's stream and closes the current invitation.
+Choose **Pair a phone** and scan the new code. The other approvals stay in place.
+
 The UI is native Win32, with dark slate (`#202831`) and gold (`#D4AC45`) accents,
 standard Windows control behavior/application icon and a text wordmark. Buttons,
 device lists and option controls use flat slate surfaces with black text, including
@@ -72,7 +78,15 @@ may temporarily exceed the limit. Turning logging off keeps existing files and
 skips pruning. Save changes with the host stopped; they apply on the next Start.
 A recovery belongs to the same connection log, while an explicit new connection
 creates another. The CLI supports `--log-retention N` and `--no-log`.
- Identity and remote secrets
+
+If the desktop cannot create or finish a log, or a log reaches the size
+limit, **Log incomplete** appears beside **Open logs**. It means at least
+one session in this host run may have missing records. Audio can continue.
+On the affected phone, open **Diagnostics** and copy the last stream report.
+The warning stays through Stop and clears at the next Start. Turning off
+**Save connection logs** does not trigger it.
+
+Identity and remote secrets
 remain in the existing DPAPI-protected `identity` subfolder. Desktop preferences
 contain no credentials or invitations. Invalid/newer settings are reported and
 left intact instead of being overwritten with defaults.
@@ -138,10 +152,12 @@ roll back to the truthful applied state and display the error). Updated Android
 and iPhone apps display **Muted by computer**, **Deafened by computer**, or
 **Muted and deafened by computer** in the status card while active.
 
-If **Mute/Deafen not saved** appears in place of live statistics, the confirmed
-controls stay in effect while MicDrop retries the save. Check free space and
-write access to the settings folder. Wait for the warning to clear before
-quitting or installing an update. A new process uses the last successful save.
+While the host is running, **Mute/Deafen not saved** means a change is in
+effect in memory while MicDrop retries the save. This includes changes for
+offline phones. Check free space and write access to the settings folder.
+Wait for the warning to clear before quitting or installing an update. A new
+process uses the last successful save. With the host stopped, a failed save
+leaves the previous setting in place.
 
 Pausing closes the transport; Paused is explicitly a last-reported state rather
 than proof the phone is reachable. Settings controls and live statistics are

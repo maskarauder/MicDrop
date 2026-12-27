@@ -13,6 +13,18 @@ internal data class ResumeTicket(
 ) {
     fun matches(link: String): Boolean = digest == fingerprint(link)
 
+    // Update only the existing card. A late route event must not recreate a
+    // cleared ticket or replace a different session's resumption metadata.
+    fun protectionUpdate(session: SessionLifecycle, protect: Boolean): ResumeTicket? {
+        if (id != session.token || protect == protectDefaultSpeaker) return null
+        return when (session.view.phase) {
+            SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.SWITCHING,
+            SessionPhase.PAUSING, SessionPhase.INTERRUPTED, SessionPhase.PAUSED ->
+                copy(protectDefaultSpeaker = protect)
+            else -> null
+        }
+    }
+
     // Restoring a media card never starts playback. Only restore its hold for
     // the matching paused session, and leave explicit output choices alone.
     fun restorePause(session: SessionLifecycle, output: OutputSelection): Boolean {

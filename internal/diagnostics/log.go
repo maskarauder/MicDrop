@@ -104,7 +104,7 @@ func startFile(file *os.File, source Source, now time.Time) (*Log, string, error
 			sourceName = "stereo_probe"
 		}
 	}
-	l.submit(record{Type: "session_start", Details: map[string]any{
+	l.submit(record{Type: "session_start", HostTime: now.UTC(), Details: map[string]any{
 		"schema_version": 1, "platform": runtime.GOOS + "/" + runtime.GOARCH,
 		"app_version": version.Current().Version, "go_version": runtime.Version(), "revision": revision, "modified": modified,
 		"source": sourceName, "audio_direction": direction,
@@ -134,8 +134,10 @@ func (l *Log) submit(entry record) string {
 	if l.state != "active" {
 		return l.state
 	}
-	entry.HostTime = time.Now().UTC()
-	entry.ElapsedMS = time.Since(l.started).Milliseconds()
+	if entry.HostTime.IsZero() {
+		entry.HostTime = time.Now().UTC()
+		entry.ElapsedMS = time.Since(l.started).Milliseconds()
+	}
 	select {
 	case l.queue <- entry:
 		return "accepted"
@@ -214,6 +216,14 @@ func (l *Log) write(writer io.WriteCloser, limit int) {
 	if file, ok := writer.(*os.File); ok {
 		path, _ := filepath.Abs(file.Name())
 		defer trackLog(path, false)
+		if err := protectActiveLog(file); err != nil {
+			// Never publish a recognizable header after lock contention.
+			l.mu.Lock()
+			l.state = "unavailable"
+			l.mu.Unlock()
+			_ = file.Close()
+			return
+		}
 	}
 	failed := false
 	setState := func(state string) { l.mu.Lock(); l.state = state; l.mu.Unlock() }

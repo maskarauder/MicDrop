@@ -65,6 +65,30 @@ func sessionCaptureDevice(source diagnostics.Source, settings desktop.Settings, 
 	return desktop.ResolveSessionCapture(settings, devices, loopback, microphoneReturn)
 }
 
+func (ui *desktopStream) openSessionLog(directory string, source diagnostics.Source, started time.Time, stderr io.Writer) (*diagnostics.Log, string) {
+	recorder, path, err := diagnostics.CreateInDirectory(directory, source, started)
+	if err != nil {
+		fmt.Fprintln(stderr, "Could not create the combined log. Audio can continue. On your phone, open Diagnostics and select Copy last stream report.")
+		ui.emit(desktop.Event{Kind: "log_incomplete"})
+	}
+	return recorder, path
+}
+
+func (ui *desktopStream) sessionLogClosed(state string, logError error, stderr io.Writer) {
+	if logError != nil {
+		fmt.Fprintln(stderr, logError)
+	}
+	// A short session can finish before the watchdog sees the size limit.
+	if logError != nil || state == "full" {
+		ui.emit(desktop.Event{Kind: "log_incomplete"})
+	}
+}
+
+func (ui *desktopStream) sessionLogStopped(stderr io.Writer) {
+	fmt.Fprintln(stderr, "Combined logging stopped (disk error or size limit). Audio continues. On your phone, open Diagnostics and select Copy last stream report.")
+	ui.emit(desktop.Event{Kind: "log_incomplete"})
+}
+
 func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.Writer, ui *desktopStream) int {
 	if ctx.Err() != nil {
 		return 0
@@ -255,12 +279,8 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 			var recorder *diagnostics.Log
 			var path string
 			if !*noLog {
-				var logErr error
-				recorder, path, logErr = diagnostics.CreateInDirectory(*logDirectory, source, started)
+				recorder, path = ui.openSessionLog(*logDirectory, source, started, stderr)
 				retention.Request()
-				if logErr != nil {
-					fmt.Fprintln(stderr, "Could not create the combined log. Audio can continue. On your phone, open Diagnostics and select Copy last stream report.")
-				}
 			}
 			fmt.Fprintln(stdout, "Session initializing.")
 			if recorder != nil {
@@ -271,9 +291,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 			var setupErr error
 			resources := session.Resources{ID: sessionID, Log: recorder, End: func(ended string, logError error, finalStatus *rtc.Status) {
 				retention.Request()
-				if logError != nil {
-					fmt.Fprintln(stderr, logError)
-				}
+				ui.sessionLogClosed(recorder.State(), logError, stderr)
 				fmt.Fprintln(stdout, "Session ended:", ended)
 				for _, event := range desktopSessionEnd(sessionID, ended, setupErr) {
 					ui.emit(event)
@@ -315,7 +333,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 					}
 				}
 			}, LogWarning: func() {
-				fmt.Fprintln(stderr, "Combined logging stopped (disk error or size limit). Audio continues. On your phone, open Diagnostics and select Copy last stream report.")
+				ui.sessionLogStopped(stderr)
 			}}
 			var peer rtc.Peer
 			var openErr error

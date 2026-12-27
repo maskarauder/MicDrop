@@ -186,6 +186,8 @@ func TestWindowsDesktopControls(t *testing.T) {
 	wait(func() bool { return textAt(child(idExpiry)) != "Pairing is closed." })
 	phoneKey := strings.Repeat("1", 64)
 	otherKey := strings.Repeat("2", 64)
+	checkFullPhoneListControls(emit, wait, func(id int) string { return textAt(child(id)) },
+		func(id int) bool { return themeEnabled(child(id)) }, phoneKey)
 	emit(Event{Kind: "phones", Phones: []Phone{{Name: "Pixel 8 (test)", Key: phoneKey}, {Name: "Second phone (test)", Key: otherKey}}})
 	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: phoneKey})
 	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
@@ -389,6 +391,12 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if !fieldsVisible(true) || checked(child(idPhoneFieldBool)) || !themeEnabled(child(idPhoneSettingsApply)) {
 		t.Fatal("the same revision did not restore the unsent draft")
 	}
+	reopen := func() {
+		for _, row := range []uintptr{1, 0} {
+			send(child(idDeviceList), 0x186, row, 0)
+			send(hwnd, 0x111, uintptr(idDeviceList)|1<<16, 0)
+		}
+	}
 	// A pending edit belongs to the phone even when its row is reselected
 	// before the timeout, with or without a current settings snapshot.
 	for i, reselect := range []string{"stay", "with snapshot", "without snapshot", "after timeout"} {
@@ -439,12 +447,6 @@ func TestWindowsDesktopControls(t *testing.T) {
 			!strings.Contains(textAt(child(idPhoneSettingsStatus)), "Reload") {
 			t.Errorf("%s: fresh report bypassed Reload after timeout: %q", reselect, textAt(child(idPhoneSettingsStatus)))
 		}
-		reopen := func() {
-			for _, row := range []uintptr{1, 0} {
-				send(child(idDeviceList), 0x186, row, 0)
-				send(hwnd, 0x111, uintptr(idDeviceList)|1<<16, 0)
-			}
-		}
 		reopen()
 		if themeEnabled(child(idPhoneSettingsApply)) || !themeEnabled(child(idPhoneSettingsReload)) ||
 			!strings.Contains(textAt(child(idPhoneSettingsStatus)), "Reload") {
@@ -470,8 +472,15 @@ func TestWindowsDesktopControls(t *testing.T) {
 	wait(func() bool {
 		return strings.Contains(textAt(child(idPhoneSettingsStatus)), "Phone rejected that change.") && !themeEnabled(child(idPhoneSettingsApply))
 	})
+	reopen()
+	if themeEnabled(child(idPhoneSettingsApply)) || !themeEnabled(child(idPhoneSettingsReload)) ||
+		!strings.Contains(textAt(child(idPhoneSettingsStatus)), "Phone rejected that change.") {
+		t.Error("returning to this phone lost the queue error")
+	}
 	send(hwnd, 0x111, uintptr(idPhoneSettingsReload), 0)
-	if !themeEnabled(child(idPhoneSettingsApply)) {
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &phoneState})
+	reopen()
+	if !themeEnabled(child(idPhoneSettingsApply)) || strings.Contains(textAt(child(idPhoneSettingsStatus)), "Phone rejected that change.") {
 		t.Fatal("Reload did not recover after phone_settings_error")
 	}
 	phoneSettings = phonecontrol.CloneSnapshot(phoneSettings)
@@ -592,6 +601,24 @@ func TestWindowsDesktopControls(t *testing.T) {
 	expectAudio(false, true)
 	send(hwnd, 0x111, uintptr(idDeviceDeafen), 0)
 	expectAudio(false, false)
+	// Removal finishes after the device editor reopens. The remaining
+	// phone must not inherit the target of the old phone's buttons.
+	send(hwnd, 0x111, uintptr(idPhoneSettingsBack), 0)
+	send(hwnd, 0x111, uintptr(idDeviceSettings), 0)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: otherKey, Name: "Second phone"}}})
+	send(hwnd, 0x113, 1, 0)
+	emit(Event{Kind: "session_begin", Session: 3, PhoneKey: otherKey})
+	send(hwnd, 0x113, 1, 0)
+	titleStyle, _, _ := user32.NewProc("GetWindowLongPtrW").Call(child(idPhoneSettingsTitle), ^uintptr(15))
+	if titleStyle&0x10000000 != 0 || int32(send(child(idDeviceList), 0x188, 0, 0)) != -1 ||
+		themeEnabled(child(idDeviceMute)) || themeEnabled(child(idDeviceDeafen)) || themeEnabled(child(idDeviceSettings)) {
+		t.Fatal("removing the open phone left its editor or another phone's controls active")
+	}
+	send(child(idDeviceList), 0x186, 0, 0)
+	send(hwnd, 0x111, uintptr(idDeviceList)|1<<16, 0)
+	if !themeEnabled(child(idDeviceMute)) || !themeEnabled(child(idDeviceDeafen)) {
+		t.Fatal("explicitly selecting the remaining phone did not restore its controls")
+	}
 	send(hwnd, 0x111, uintptr(idStop), 0)
 	select {
 	case <-hostDone:
@@ -629,8 +656,8 @@ func TestWindowsDesktopControls(t *testing.T) {
 	send(hwnd, 0x111, uintptr(idRefreshNetwork), 0)
 	wait(func() bool { return themeEnabled(child(idRefreshNetwork)) })
 	send(hwnd, 0x111, uintptr(idDeviceMute), 0)
-	if muted, err := LoadSettings(directory); err != nil || muted.Port != settings.Port || !muted.DeviceAudio[phoneKey].Muted {
-		t.Fatalf("Mute after a refresh saved port %d and muted=%v (err %v), want port %d and muted", muted.Port, muted.DeviceAudio[phoneKey].Muted, err, settings.Port)
+	if muted, err := LoadSettings(directory); err != nil || muted.Port != settings.Port || !muted.DeviceAudio[otherKey].Muted || len(muted.DeviceAudio) != 1 {
+		t.Fatalf("Mute after a refresh saved port %d and audio=%+v (err %v), want port %d and only the remaining phone muted", muted.Port, muted.DeviceAudio, err, settings.Port)
 	} else if muted.CaptureDevice != settings.CaptureDevice || muted.MicrophoneDevice != settings.MicrophoneDevice {
 		t.Fatal("Mute after a refresh saved the unsaved audio routes")
 	}
@@ -876,6 +903,10 @@ func TestWindowsUpdateBannerAndCheck(t *testing.T) {
 			}
 		}
 		message, save := boundsOf(idMessage), boundsOf(idSave)
+		if warning := boundsOf(idLogWarning); warning.Top < message.Bottom || warning.Bottom > client.Bottom ||
+			overlap(warning, boundsOf(idLogs)) || overlap(warning, boundsOf(idExit)) {
+			t.Errorf("%s: log warning does not fit in the footer: %+v", state, warning)
+		}
 		if message.Top < card.Bottom || save.Top < message.Bottom || save.Bottom > client.Bottom {
 			t.Errorf("%s: footer message %+v and buttons %+v do not fit between the content card at %d and the window's edge at %d", state, message, save, card.Bottom, client.Bottom)
 		}

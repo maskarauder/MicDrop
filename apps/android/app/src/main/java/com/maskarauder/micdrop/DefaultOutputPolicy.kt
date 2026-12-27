@@ -24,6 +24,11 @@ internal class DefaultOutputPolicy(initial: OutputSelection, protectedSpeaker: B
     val protectSpeakerOnResume get() = followsDefault && (protectSpeaker || lastRouteWasWired)
     val held get() = stopped || pause != null
 
+    // Only playback has a restorable media card. A wired route can change
+    // what that card must remember without changing the live speaker gate.
+    fun protectionForService(mode: StreamMode): Boolean =
+        if (mode == StreamMode.PLAYBACK) protectSpeakerOnResume else speakerProtected
+
     // Radio shutdown can leave Android's track/prediction unavailable while
     // the last Bluetooth media port has already disappeared. Inventory only
     // explains this existing hold; it never verifies a route or releases audio.
