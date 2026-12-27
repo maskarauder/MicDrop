@@ -2,6 +2,22 @@ package com.maskarauder.micdrop
 
 internal data class HeadsetRecoveryTicket(val episode: Long, val revision: Long)
 
+// Worker-owned. A network hold stops AudioRecord, even when the headset
+// and recovery ticket never change. Only a new probe can restart capture.
+internal class RecoveryAudio {
+    var probingHeadset = false
+    private var suspended = false
+
+    fun suspendForNetwork(): Boolean {
+        if (suspended) return false
+        suspended = true
+        probingHeadset = false
+        return true
+    }
+
+    fun networkRestored() { suspended = false }
+}
+
 // Shared by route callbacks and the session worker. Repeated changes invalidate
 // a pending resume without extending its original deadline. Native audio gates
 // and completion are serialized separately by StreamReceiver's audio lock.

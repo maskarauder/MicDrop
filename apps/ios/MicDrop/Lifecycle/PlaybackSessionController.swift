@@ -246,16 +246,20 @@ final class PlaybackSessionController {
     /// Current session token (nil when IDLE/ENDED).
     var token: String? { lifecycle.token }
 
-    /// Inputs of the playback Now Playing card.
+    /// During a saved-link lookup the ticket stays paused until it is verified, but the user has
+    /// already pressed Play. Show Connecting so a second headset click cancels that request.
     var nowPlayingState: NowPlayingPublisher.PlaybackState {
-        NowPlayingPublisher.PlaybackState(
-            view: view, token: lifecycle.token,
+        var mediaView = view
+        if playLookup != nil && mediaView.phase == .paused { mediaView.phase = .connecting }
+        return NowPlayingPublisher.PlaybackState(
+            view: mediaView, token: lifecycle.token,
             automatic: lifecycle.resumeOnFocus, queued: lifecycle.playAfterPause)
     }
 
     /// `MediaPresentation.of(view:automatic:queued:)` of the current state (toggle command).
     var presentation: MediaPresentation {
-        MediaPresentation.of(view: view, automatic: lifecycle.resumeOnFocus, queued: lifecycle.playAfterPause)
+        let state = nowPlayingState
+        return MediaPresentation.of(view: state.view, automatic: state.automatic, queued: state.queued)
     }
 
     // MARK: - App-facing API (`PlaybackSessionControlling`)
@@ -291,6 +295,15 @@ final class PlaybackSessionController {
         _ = expireInterruptionIfNeeded()
         guard let id = lifecycle.token else { return }
         stopSession(id, reason: .user)
+    }
+
+    /// Headset clicks follow the transport button shown on the Now Playing card.
+    func toggleFromMediaControls() {
+        if presentation.playWhenReady {
+            pause()
+        } else {
+            playFromMediaControls()
+        }
     }
 
     /// Media Play: never while the microphone owns audio; PAUSING → queue once; INTERRUPTED → user resume; PAUSED → one
@@ -391,10 +404,10 @@ final class PlaybackSessionController {
     // MARK: - Coordinator entry points
 
     /// Interruption `.began` (focus loss, row 1): busy → `focus_loss_transient` + `pauseSession(id, automatic: true,
-    /// .focusTransient)`; PAUSED/ENDED/IDLE → ignore.
+    /// .focusTransient)`. A pending media Play is cancelled, leaving its ticket paused.
     func interruptionBegan() {
         _ = expireInterruptionIfNeeded()
-        guard !terminating, lifecycle.view.busy, let id = lifecycle.token else { return }
+        guard !terminating, lifecycle.view.busy || playLookup != nil, let id = lifecycle.token else { return }
         record(ControlEventLog.Event.focusLossTransient)
         pauseSession(id, automatic: true, reason: .focusTransient)
     }
@@ -446,10 +459,10 @@ final class PlaybackSessionController {
         }
     }
 
-    /// `mediaServicesWereResetNotification`: busy → `stopSession(.failure)`; the arbiter re-applies nothing until the
-    /// next explicit Connect.
+    /// A pending Play must not activate audio after a reset. A paused ticket without a Play
+    /// in progress has no audio objects to invalidate.
     func mediaServicesWereReset() {
-        guard !terminating, lifecycle.view.busy, let id = lifecycle.token else { return }
+        guard !terminating, lifecycle.view.busy || playLookup != nil, let id = lifecycle.token else { return }
         stopSession(id, reason: .failure)
     }
 
@@ -516,6 +529,7 @@ final class PlaybackSessionController {
         if microphoneOwnsSession() { return }
         let id = UUID().uuidString
         guard lifecycle.begin(id, destination: "") else { return }
+        cancelLookups()
         link = nil
         resumable = false
         let parsed: ConnectionLink
@@ -833,7 +847,7 @@ final class PlaybackSessionController {
     /// `stopSession`: `stopping`; `stop_<wire>`; cancel pending/lookups/timers; clear the ticket;
     /// `receiver.close(reason)`; publish; no receiver → finish now with `reason.message`.
     private func stopSession(_ id: String, reason: StopReason) {
-        guard lifecycle.stopping(id) else { return }
+        guard lifecycle.stopping(id, reason: reason) else { return }
         record(ControlEventLog.Event.stop(reason))
         pending = nil
         cancelLookups()
@@ -863,7 +877,8 @@ final class PlaybackSessionController {
         receiver = nil
         pending = nil
         cancelStartTimeout()
-        record(failed ? ControlEventLog.Event.streamFailed : ControlEventLog.Event.streamClosed)
+        let endedWithFailure = lifecycle.view.failureId != nil
+        record(endedWithFailure ? ControlEventLog.Event.streamFailed : ControlEventLog.Event.streamClosed)
         if pausing {
             completePause(id)
             return
@@ -1024,10 +1039,16 @@ final class PlaybackSessionController {
 
     /// expiry while still CONNECTING (no audio yet) → `background_setup_expired`; `receiver.expireBackgroundSetup()`
     /// (worker fails with `stage_timeout`), or without a receiver (still pending) finish with the start-timeout text.
-    /// Other phases: nothing (the worker keeps going while iOS allows).
+    /// A pending Play lookup cannot outlive its background task. Leave the paused ticket for a new Play.
     private func leaseExpired() {
         lease = nil
-        guard !terminating, lifecycle.view.phase == .connecting else { return }
+        guard !terminating else { return }
+        if playLookup != nil {
+            cancelLookups()
+            publish()
+            return
+        }
+        guard lifecycle.view.phase == .connecting else { return }
         record(ControlEventLog.Event.backgroundSetupExpired)
         if let live = receiver {
             live.expireBackgroundSetup()

@@ -24,6 +24,13 @@ struct QRFrameDecoder {
     /// The first QR observation with a non-nil `payloadStringValue`, or nil.
     func decode(_ image: CIImage) -> String? {
         let request = VNDetectBarcodesRequest()
+        #if targetEnvironment(simulator)
+            // The simulator can time out loading the model used since revision 3. Prefer
+            // the first supported pre-model revision. Changing revisions resets symbologies.
+            if let revision = VNDetectBarcodesRequest.supportedRevisions.first, revision < 3 {
+                request.revision = revision
+            }
+        #endif
         request.symbologies = [.qr]
         let handler = VNImageRequestHandler(ciImage: image, options: [:])
         do {

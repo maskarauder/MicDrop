@@ -33,7 +33,7 @@ final class MicrophoneBackgroundKeepAliveTests: XCTestCase {
         func currentInputs() -> [AudioPortDescriptor] { [port] }
         func currentOutputs() -> [AudioPortDescriptor] { outputs }
         var sampleRate: Double { 48_000 }
-        var outputNumberOfChannels: Int { 2 }
+        var outputNumberOfChannels = 2
         var isActive: Bool { true }
         var categoryRawValue: String { AudioSessionPlan.Category.playAndRecord.rawValue }
         var modeRawValue: String { AudioSessionPlan.Mode.default.rawValue }
@@ -228,6 +228,39 @@ final class MicrophoneBackgroundKeepAliveTests: XCTestCase {
         f.control.setMicrophoneMuted(false)
         f.control.setMicrophoneMuted(true)
         try assertCancelledUnmuteCanRetry(f)
+    }
+
+    func testMuteCancelsQueuedUnmuteWhileTheHeadsetIsUnavailable() throws {
+        let f = try fixture(port: Self.headset)
+        try headsetRoute(f)
+        f.hooks.appliedMuted = true
+        f.session.available = []
+        f.control.inputRouteLost()
+        try f.control.loopStep(token: "test-token")
+        XCTAssertEqual(f.hooks.reportedMuted, [true])
+
+        // Both taps precede the next route check. Mute needs its own completion even though
+        // the last reported value was already muted.
+        f.control.setMicrophoneMuted(false)
+        f.control.setMicrophoneMuted(true)
+        try f.control.loopStep(token: "test-token")
+        try f.control.loopStep(token: "test-token")
+        XCTAssertTrue(f.recovery.pending())
+        XCTAssertEqual(f.hooks.reportedMuted, [true, true])
+        XCTAssertFalse(f.hooks.controlDirty)
+        XCTAssertEqual(f.host.muted, [true])
+        XCTAssertFalse(f.capture.captureActive)
+        XCTAssertFalse(f.engine.gates.contains(true))
+
+        f.control.setMicrophoneMuted(false)
+        try f.control.loopStep(token: "test-token")
+        XCTAssertEqual(f.hooks.reportedMuted, [true, true, false])
+        XCTAssertFalse(f.capture.sampleGateOpen)
+        f.session.available = [Self.headset]
+        try f.control.loopStep(token: "test-token")
+        XCTAssertFalse(f.recovery.pending())
+        XCTAssertTrue(f.capture.sampleGateOpen)
+        XCTAssertEqual(f.host.muted, [true, false])
     }
 
     func testMuteCancelsUnmuteDuringInputStart() throws {
@@ -712,6 +745,42 @@ final class MicrophoneBackgroundKeepAliveTests: XCTestCase {
     }
 
     // MARK: - Configured headset recovery window
+
+    func testNetworkHoldDuringHeadsetRecoveryRestartsGatedProbeAfterLastReselection() throws {
+        let f = try fixture(mode: .duplex, port: Self.headset)
+        try headsetRoute(f)
+        try startUnmuted(f)
+        f.control.inputRouteLost()
+
+        // The input is back but the HFP output still reports stereo through the last reselection.
+        for _ in 0..<HeadsetRecovery.requestsPerEpisode {
+            try f.control.loopStep(token: "test-token")
+            f.hooks.now += HeadsetRecovery.requestSpacingMs
+        }
+        XCTAssertTrue(f.recovery.pending())
+        XCTAssertTrue(f.capture.captureActive)
+        XCTAssertFalse(f.capture.sampleGateOpen)
+        XCTAssertEqual(f.host.muted, [true])
+
+        f.hooks.networkHeld = true
+        f.control.suspendForNetwork()
+        XCTAssertFalse(f.capture.captureActive)
+        f.hooks.networkHeld = false
+        f.control.markDirtyAfterNetworkRelease()
+        try f.control.loopStep(token: "test-token")
+        XCTAssertTrue(f.capture.captureActive)
+        XCTAssertFalse(f.engine.gates.contains(true))
+        XCTAssertEqual(f.host.muted, [true])
+
+        // Only the verified mono output can release the gates.
+        f.session.outputNumberOfChannels = 1
+        try f.control.loopStep(token: "test-token")
+        XCTAssertFalse(f.recovery.pending())
+        XCTAssertTrue(f.capture.sampleGateOpen)
+        XCTAssertEqual(f.hooks.captureEnabledCount, 1)
+        XCTAssertEqual(f.host.muted, [true, false])
+        XCTAssertTrue(f.hooks.failureCodes.isEmpty)
+    }
 
     func testHeadsetRecoveryUsesTheConfiguredWindowAndRepeatedLossesDoNotExtendIt() throws {
         let f = try fixture(port: Self.headset, windowMs: 7_500)

@@ -4,7 +4,7 @@
 #include "capture.h"
 #include "bridge.h"
 #include "bridge_signal.h"
-#include "pcm.h"
+#include "capture_timing.h"
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -825,10 +825,8 @@ int run_capture_stream(
         if (nbytes == 0) break;
 
         if (!raw) {
-          // Buffer hole reported by PulseAudio/PipeWire.
+          // One or more holes flag the next packet, if one arrives.
           require_state(api.stream_drop(stream.stream) >= 0, "Drop desktop loopback gap");
-          ++report.discontinuities;
-          if (report.packets == 0) report.first_packet_discontinuity = 1;
           pending_discontinuity = true;
           continue;
         }
@@ -847,11 +845,8 @@ int run_capture_stream(
         std::memcpy(aligned_samples.data(), raw, sample_count * sizeof(float));
         require_state(api.stream_drop(stream.stream) >= 0, "Release desktop loopback packet");
 
-        uint32_t pkt_flags = 0;
-        if (pending_discontinuity) {
-          pkt_flags |= 1u;  // Discontinuity
-          pending_discontinuity = false;
-        }
+        const uint32_t pkt_flags = micdrop::pcm::discontinuity_flag(report, pending_discontinuity);
+        pending_discontinuity = false;
 
         const uint64_t qpc = monotonic_100ns();
         positions.add(report.frames, qpc, frames, false);

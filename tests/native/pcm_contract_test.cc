@@ -1,5 +1,4 @@
-#include "pcm.h"
-#include "capture.h"
+#include "capture_timing.h"
 #include <array>
 #include <cstdio>
 #include <limits>
@@ -66,5 +65,34 @@ int main() {
   times.add(180, 19000, 10, false);
   expect(times.regressions == 1 && times.gaps == 20 && times.first_frame == 100 && times.last_frame == 180 &&
       times.first_qpc == 10000 && times.last_qpc == 19000, "regressions do not underflow gap counter");
+  mdw_report report{};
+  Positions positions;
+  auto packet = [&](double sample, bool valid = true) {
+    const auto flags = sample_time_flags(report, positions, valid, sample, report.packets, 480);
+    ++report.packets;
+    return flags;
+  };
+  expect(packet(0) == 0 && packet(0, false) == 4 && packet(960) == 0,
+      "resume after a missing timestamp without a spurious stream discontinuity");
+  expect(positions.valid == 2 && positions.gaps == 0 && report.timestamp_errors == 1 &&
+      report.discontinuities == 0, "untimed audio is not a position gap");
+  expect(packet(1560) == 1 && positions.gaps == 120 && packet(100) == 1 &&
+      positions.regressions == 1 && report.discontinuities == 2, "real jumps still flag the stream");
+  for (const double invalid : {-1.0, std::numeric_limits<double>::quiet_NaN(),
+                               std::numeric_limits<double>::infinity(), 0x1p64}) {
+    expect(packet(invalid) == 4 && packet(0) == 0, "unrepresentable sample times break comparisons");
+  }
+  expect(report.timestamp_errors == 5 && report.discontinuities == 2 && positions.regressions == 1,
+      "unusable positions cannot add jumps");
+  expect(sample_time_flags(report, positions, true, std::nextafter(0x1p64, 0.0), 99, 4096) == 4 &&
+      !positions.previous_valid, "position plus packet size cannot wrap");
+
+  mdw_report holes{};
+  expect(discontinuity_flag(holes, true) == 1 && holes.first_packet_discontinuity == 1 &&
+      holes.discontinuities == 0, "first packet flag is separate from later glitches");
+  ++holes.packets;
+  expect(discontinuity_flag(holes, false) == 0 && holes.discontinuities == 0, "clean packet");
+  ++holes.packets;
+  expect(discontinuity_flag(holes, true) == 1 && holes.discontinuities == 1, "later packet flag counted");
   return failures ? 1 : 0;
 }

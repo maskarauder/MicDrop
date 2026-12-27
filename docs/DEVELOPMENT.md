@@ -159,6 +159,12 @@ exercises the installed DLL through Go, generates/discards an offer, and verifie
 that PCM has not started before authorization. It does not open an audio endpoint.
 `stream` uses a reusable connection link valid for this host run; remove `--probe` to capture desktop audio.
 Use `--device` for an explicit output and `--port` for a different control port.
+Both `--port` and `--log-retention` read digit strings as decimal, including
+leading zeros. For example, `--port 08080 --log-retention 010` uses port 8080
+and keeps the ten newest connection logs. The default port is 9844.
+The default retention of 0 keeps all logs. For another base, use an explicit
+`0x` (hexadecimal), `0o` (octal), or `0b` (binary) prefix.
+
 An authenticated connection creates a combined host and phone log in
 `diagnostics-private`; the console prints its path at initialization and completion.
 Stop finalizes that log and releases media while Windows keeps accepting new
@@ -226,9 +232,9 @@ them before sharing. Do not commit recordings.
 | `elapsed_ms`, `delivered_audio_ms` | Wall capture time and duration of delivered frames; they can differ during idle output or packet gaps |
 | `channel_levels` | Per-channel linear peak/RMS; 1.0 is full scale, 0 is silence |
 | `silent_flag_frames` | Frames explicitly flagged silent by WASAPI; zero-valued ordinary packets need not carry that flag |
-| `discontinuities_after_first_packet` | Glitch flags after startup; the first packet's flag is reported separately |
+| `discontinuities_after_first_packet` | Glitch flags after startup. The first packet's flag is reported separately. Consecutive Linux buffer holes flag only the next delivered packet, if any. |
 | `position_gap_frames`, `position_regressions` | Gaps/backward movement between consecutive valid positions; idle gaps are not necessarily glitches |
-| `timestamp_errors`, `valid_timestamps` | Timestamp validity; invalid packets break continuity comparisons |
+| `timestamp_errors`, `valid_timestamps` | Timestamp validity. After an invalid timestamp the next valid position starts a new comparison interval. |
 | `first/last_device_frame`, `first/last_qpc_100ns` | First-frame positions of valid packets; QPC is already in 100 ns units, not raw ticks or another device's clock |
 
 Idle playback may produce no packets. In that case the command prints a report,

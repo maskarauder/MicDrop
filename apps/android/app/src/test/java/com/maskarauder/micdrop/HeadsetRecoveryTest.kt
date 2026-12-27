@@ -7,6 +7,26 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 class HeadsetRecoveryTest {
+    @Test fun networkHoldStopsTheProbeEvenAfterTheLastHeadsetReselection() {
+        val recovery = HeadsetRecovery()
+        val audio = RecoveryAudio()
+        assertTrue(recovery.request(0))
+        val ticket = requireNotNull(recovery.current())
+        for (now in listOf(0L, 500L, 1000L)) {
+            assertTrue(recovery.reselectionDue(now))
+            audio.probingHeadset = true // Still waiting for the duplex output to verify.
+        }
+        assertTrue(audio.suspendForNetwork())
+        assertFalse(audio.suspendForNetwork())
+        audio.networkRestored()
+        assertFalse(audio.probingHeadset)
+        assertFalse(recovery.reselectionDue(2000))
+        assertEquals(ticket, recovery.current())
+        assertEquals(18000L, recovery.remaining(2000))
+        audio.probingHeadset = true
+        assertTrue(recovery.complete(ticket, 2020))
+    }
+
     @Test fun customWindowKeepsOneDeadlineAndStopRejectsLateRestoration() {
         val recovery = HeadsetRecovery(60500)
         recovery.request(1000)

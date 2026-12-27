@@ -899,12 +899,8 @@ func (u *desktopWindow) preferences() (Settings, error) {
 	s.LogRetention = retention
 	return s, s.Validate()
 }
-func (u *desktopWindow) save() error {
-	s, err := u.preferences()
-	if err != nil {
-		return err
-	}
-	if err = u.saveSettings(s); err != nil {
+func (u *desktopWindow) commitPreferences(s Settings) error {
+	if err := u.saveSettings(s); err != nil {
 		return err
 	}
 	setText(u.controls[idMessage].handle, "Settings saved.")
@@ -1355,16 +1351,7 @@ func (u *desktopWindow) action(id int) {
 				check(u.controls[idStartup].handle, false)
 				return
 			}
-			if err := u.save(); err != nil {
-				u.showErr(err)
-				check(u.controls[idStartup].handle, false)
-				return
-			}
-			networks, err := Networks()
-			if err == nil {
-				_, err = ResolveNetwork(u.settings, networks)
-			}
-			if err != nil {
+			if err := u.saveForStartup(); err != nil {
 				u.showErr(err)
 				check(u.controls[idStartup].handle, false)
 				return

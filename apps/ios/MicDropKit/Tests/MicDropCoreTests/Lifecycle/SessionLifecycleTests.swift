@@ -223,6 +223,42 @@ final class SessionLifecycleTests: XCTestCase {
         }
     }
 
+    func testStopDuringPauseReplacesOnlyTheHeadlineAndOnlyForThatSession() {
+        var session = SessionLifecycle()
+        let suffix = ReportText.StopConfirmation.watchdog.suffix
+        for failed in [false, true] {
+            session.begin("live", destination: "host")
+            session.update("live", phase: .playing)
+            session.pause("live", automatic: true)
+            XCTAssertTrue(session.stopping("live", reason: .user))
+            XCTAssertFalse(session.stopping("live", reason: .output))
+            let worker = failed ? "Connection failed." : StopReason.focusTransient.message
+            session.finish("live", message: worker + suffix, failed: failed)
+            XCTAssertEqual(session.view.message, (failed ? worker : StopReason.user.message) + suffix)
+            XCTAssertNil(session.token)
+            session.begin("next", destination: "host")
+            session.finish("next", message: StopReason.output.message)
+            XCTAssertEqual(session.view.message, StopReason.output.message)
+        }
+    }
+
+    func testResetWhilePausingFailsTheSessionUnlessTheUserAlreadyStoppedIt() {
+        for first in [StopReason.failure, .user] {
+            var session = SessionLifecycle()
+            session.begin("live", destination: "host")
+            session.update("live", phase: .playing)
+            session.pause("live", automatic: true)
+            session.queuePlay("live")
+            XCTAssertTrue(session.stopping("live", reason: first))
+            XCTAssertFalse(session.stopping("live", reason: .failure))
+            session.finish("live", message: StopReason.focusTransient.message)
+            XCTAssertEqual(session.view.message, first.message)
+            XCTAssertEqual(session.view.failureId, first == .failure ? "live" : nil)
+            XCTAssertFalse(session.playAfterPause)
+            XCTAssertFalse(session.view.retained)
+        }
+    }
+
     func testRestoredPausedStateStaysSilentAndOldActionsCannotStopNewPlayback() {
         var session = SessionLifecycle()
         session.restorePause("paused")

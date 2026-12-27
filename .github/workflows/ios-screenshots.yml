@@ -16,7 +16,13 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/ios-screenshots.yml'
-      - 'apps/ios/**'
+      - 'apps/ios/MicDrop/App/**'
+      - 'apps/ios/MicDrop/UI/**'
+      - 'apps/ios/MicDrop/Assets.xcassets/**'
+      - 'apps/ios/MicDrop/Info.plist'
+      - 'apps/ios/MicDropAppTests/ScreenshotFixtureTests.swift'
+      - 'apps/ios/MicDropKit/Sources/MicDropCore/Presentation/**'
+      - 'apps/ios/project.yml'
       - 'tools/*app_store_screenshots*'
       - 'tools/capture_ios_screenshots.sh'
       - 'internal/version/version.properties'
@@ -24,7 +30,13 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/ios-screenshots.yml'
-      - 'apps/ios/**'
+      - 'apps/ios/MicDrop/App/**'
+      - 'apps/ios/MicDrop/UI/**'
+      - 'apps/ios/MicDrop/Assets.xcassets/**'
+      - 'apps/ios/MicDrop/Info.plist'
+      - 'apps/ios/MicDropAppTests/ScreenshotFixtureTests.swift'
+      - 'apps/ios/MicDropKit/Sources/MicDropCore/Presentation/**'
+      - 'apps/ios/project.yml'
       - 'tools/*app_store_screenshots*'
       - 'tools/capture_ios_screenshots.sh'
       - 'internal/version/version.properties'
