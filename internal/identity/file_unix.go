@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
@@ -19,10 +20,28 @@ func openUnixNoFollow(path string, flags int, mode uint32) (int, error) {
 	}
 }
 
+func verifyIdentityDir(dir string) error {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return os.ErrNotExist
+		}
+		return ErrUnavailable
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o022 != 0 || !ok || int(st.Uid) != os.Geteuid() {
+		return ErrInvalid
+	}
+	return nil
+}
+
 // readIdentityFile opens a current-user identity-state file without following
 // symlinks or blocking on FIFOs and rejects group/other permissions, matching
 // the Unix master-key reader.
 func readIdentityFile(path string, max int64) ([]byte, error) {
+	if err := verifyIdentityDir(filepath.Dir(path)); err != nil {
+		return nil, err
+	}
 	fd, err := openUnixNoFollow(path, syscall.O_RDONLY, 0)
 	if err != nil {
 		if errors.Is(err, syscall.ENOENT) {

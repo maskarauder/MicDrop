@@ -1,8 +1,9 @@
 // Siri and Apple Shortcuts integration via App Intents (iOS 17+).
 //
 // Requires no Siri entitlement or provisioning-profile changes. Background-safe controls (Stop,
-// Pause, Mute, Deafen) run without pulling the user away from their current app; Connect, Resume,
-// Unmute, and Undeafen bring MicDrop to the foreground so iOS audio activation and microphone
+// Pause, Mute, Deafen) run without pulling the user away from their current app and remain
+// available on active sessions while locked; Connect, Resume, Unmute, and Undeafen require local
+// device authentication and bring MicDrop to the foreground so iOS audio activation and microphone
 // consent work reliably.
 
 import AppIntents
@@ -14,6 +15,7 @@ struct ConnectMicDropIntent: AppIntent {
     static let description = IntentDescription(
         "Connects MicDrop to your saved computer or resumes a paused session.")
     static let openAppWhenRun: Bool = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
@@ -54,6 +56,7 @@ struct ResumeMicDropIntent: AppIntent {
     static let description = IntentDescription(
         "Resumes a paused MicDrop session or connects to your saved computer.")
     static let openAppWhenRun: Bool = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
@@ -80,6 +83,7 @@ struct UnmuteMicDropIntent: AppIntent {
     static let title: LocalizedStringResource = "Unmute MicDrop"
     static let description = IntentDescription("Unmutes your microphone in MicDrop.")
     static let openAppWhenRun: Bool = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
@@ -108,6 +112,7 @@ struct UndeafenMicDropIntent: AppIntent {
     static let description = IntentDescription(
         "Restores desktop audio and unmutes your microphone in MicDrop.")
     static let openAppWhenRun: Bool = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {

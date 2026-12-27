@@ -1,5 +1,6 @@
 package com.maskarauder.micdrop
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 
@@ -7,6 +8,10 @@ import android.content.Intent
 // live PlaybackService and MicrophoneService instances without exported receivers.
 internal object VoiceSessionBridge {
     val handoff = VoiceCommandHandoff { android.os.SystemClock.elapsedRealtime() }
+    internal var deviceLockedCheck: (Context) -> Boolean = { context ->
+        val keyguard = context.getSystemService(KeyguardManager::class.java)
+        keyguard != null && (keyguard.isDeviceLocked || keyguard.isKeyguardLocked)
+    }
     private var playbackService: PlaybackService? = null
     private var microphoneService: MicrophoneService? = null
 
@@ -27,10 +32,14 @@ internal object VoiceSessionBridge {
     }
 
     fun executeFromAppFunction(context: Context, action: VoiceCommandAction): VoiceCommandOutcome {
+        val appContext = context.applicationContext ?: context
+        val locked = deviceLockedCheck(appContext)
+        if (locked && VoiceCommandPlanner.requiresUnlock(action)) {
+            return VoiceCommandOutcome(false, "Unlock your phone first.")
+        }
         // Cancel setup before reading service state. A permission or pairing callback
         // may be ready even when there is no service-owned session to stop yet.
         var cancelledSetup = action == VoiceCommandAction.STOP && handoff.stop()
-        val appContext = context.applicationContext ?: context
         val playback = playbackService
         val microphone = microphoneService
         val ticket = if (playback == null) PausedPlayback.ticket(appContext) else null
@@ -56,6 +65,9 @@ internal object VoiceSessionBridge {
         )
         val plan = VoiceCommandPlanner.plan(action, state)
         val effect = plan.effect ?: return plan.outcome
+        if (locked && effect is VoiceCommandEffect.UpdatePreferences) {
+            return VoiceCommandOutcome(false, "Unlock your phone first.")
+        }
         return when (effect) {
             VoiceCommandEffect.ConnectSaved -> {
                 val revision = saved.revisionForVoiceStart()

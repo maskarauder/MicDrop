@@ -8,7 +8,8 @@ with **experimental** Linux x64 (GTK3 `micdrop-host desktop` + CLI) and Apple
 Silicon macOS 14.2+ (AppKit `MicDrop.app` + CLI) hosts. Features include desktop
 playback, phone microphone return and duplex, up to four simultaneous paired
 phones with independent per-device mute/deafen, paired LAN, opt-in remote access,
-native desktop controls, and phone diagnostics screens.
+native desktop controls, hands-free Siri and Android voice commands/shortcuts,
+and phone diagnostics screens.
 
 Windows/Android LAN and remote streaming have passed functional checks on tested
 hardware, the Linux host has passed live PulseAudio/PipeWire loopback and Xvfb
@@ -41,9 +42,10 @@ established by those results.
   Recording` Process Tap permission, built-in/USB/AirPods output capture,
   BlackHole microphone return, sleep/wake, and `NSStatusItem` / `LaunchAgent`
   behavior; see [macOS desktop](MACOS_DESKTOP.md#hardware-testing-status--feedback-wanted)).
-- Complete broader physical iPhone route, locked-screen, remote/handoff, and
-  desktop phone-settings device checks, plus wired/USB route validation across
-  both mobile clients.
+- Complete broader physical iPhone route, locked-screen, Siri App Intents,
+  remote/handoff, and desktop phone-settings device checks, plus wired/USB route
+  validation and physical Android 16+ AppFunctions / Play Connected Apps Console
+  enrollment checks across both mobile clients.
 - Obtain independent security review and calibrated device/latency measurements
   before making wider compatibility or performance claims.
 

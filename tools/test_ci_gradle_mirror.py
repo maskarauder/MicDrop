@@ -86,6 +86,7 @@ class AndroidBuildToolsTests(unittest.TestCase):
             ("build.yml", "android"),
             ("build.yml", "android-pairing"),
             ("android-screenshots.yml", "screenshots"),
+            ("draft-release.yml", "packages"),
         ):
             with self.subTest(workflow=workflow, job=job):
                 jobs = parse_workflow_jobs((WORKFLOWS_DIR / workflow).read_text(encoding="utf-8"))
@@ -95,6 +96,9 @@ class AndroidBuildToolsTests(unittest.TestCase):
                 if job == "android":
                     for tool in ("zipalign", "apksigner"):
                         self.assertIn(f"$ANDROID_HOME/build-tools/{version}/{tool}", "\n".join(jobs[job]))
+
+        draft_release = (REPO_ROOT / "tools" / "draft_release.py").read_text(encoding="utf-8")
+        self.assertIn(f'/ "build-tools" / "{version}"', draft_release)
 
 
 class CiGradleMirrorTests(unittest.TestCase):

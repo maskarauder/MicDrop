@@ -51,6 +51,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 open class MainActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var activeDialog: AlertDialog? = null
+    private var voiceConfirmDialog: AlertDialog? = null
     private lateinit var audioManager: AudioManager
     private lateinit var focusRequest: AudioFocusRequest
     private lateinit var scrollView: ScrollView
@@ -638,11 +639,12 @@ open class MainActivity : ComponentActivity() {
         crashButton.setOnClickListener {
             crashButton.isEnabled = false
             val app = applicationContext
+            val mainHandler = handler
             val activityRef = java.lang.ref.WeakReference(this)
             val buttonRef = java.lang.ref.WeakReference(crashButton)
             Thread({
                 val report = runCatching { CrashDiagnostics.latest(app) }.getOrDefault("Crash information unavailable.")
-                handler.post {
+                mainHandler.post {
                     val activity = activityRef.get() ?: return@post
                     if (!activity.isDestroyed) {
                         buttonRef.get()?.isEnabled = true
@@ -890,6 +892,7 @@ open class MainActivity : ComponentActivity() {
         VoiceSessionBridge.handoff.unregister(cancelVoiceSetup)
         activeDialog?.dismiss()
         activeDialog = null
+        voiceConfirmDialog = null
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -920,6 +923,7 @@ open class MainActivity : ComponentActivity() {
         screenResumed = false
         handler.removeCallbacks(voiceCommandRunner)
         pendingVoiceCommand = null
+        dismissVoiceConfirmDialog()
         // Local measurement tools are foreground-only. A service-owned stream
         // survives Home, screen lock, rotation, and activity recreation.
         stopLocalPlayback()
@@ -956,9 +960,13 @@ open class MainActivity : ComponentActivity() {
             VoiceSessionBridge.handoff.take(incoming.getStringExtra(VoiceCommandHandoff.EXTRA_ID), parsed)
                 ?: return
         } else {
+            // Unauthenticated external/shortcut intents only permit the four static shortcuts
+            // declared in shortcuts.xml; audio-enabling commands require an AppFunctions handoff.
+            if (!VoiceCommandHandoff.isAllowedShortcutAction(parsed)) return
             // onCreate can run before onStart attaches the saved-state observer.
             VoiceSessionBridge.handoff.shortcut(parsed, savedConnections.revisionForVoiceStart())
         }
+        dismissVoiceConfirmDialog()
         handler.removeCallbacks(voiceCommandRunner)
         pendingVoiceCommand = command
         if (screenResumed) {
@@ -1019,14 +1027,26 @@ open class MainActivity : ComponentActivity() {
                     return
                 }
                 if (command.expired()) return
+                if (command.requiresConnectConfirmation) {
+                    confirmShortcutStart(effect, plan.outcome.message)
+                    return
+                }
                 connect(saved, true)
                 showVoiceFeedback(idleMessage ?: plan.outcome.message)
             }
             VoiceCommandEffect.ResumePlayback -> {
+                if (command.requiresConnectConfirmation) {
+                    confirmShortcutStart(effect, plan.outcome.message)
+                    return
+                }
                 playback?.resumeFromVoice()
                 showVoiceFeedback(plan.outcome.message)
             }
             VoiceCommandEffect.ResumeDuplex -> {
+                if (command.requiresConnectConfirmation) {
+                    confirmShortcutStart(effect, plan.outcome.message)
+                    return
+                }
                 if (microphoneView.mode.playback && !microphoneView.input.kind.bluetooth &&
                     requestOutputConsent(PendingOutputPermission(selectedOutput, outputPermissionScope(), OutputPermissionAction.RESUME_DUPLEX))) {
                     return
@@ -1071,6 +1091,87 @@ open class MainActivity : ComponentActivity() {
                 showVoiceFeedback(plan.outcome.message)
             }
         }
+    }
+
+    private fun confirmShortcutStart(effect: VoiceCommandEffect, confirmationMessage: String) {
+        val expectedRevision = savedConnections.revisionForVoice()
+        val expectedScope = outputPermissionScope()
+        val title = if (effect == VoiceCommandEffect.ConnectSaved) "Connect MicDrop?" else "Resume MicDrop?"
+        val buttonLabel = if (effect == VoiceCommandEffect.ConnectSaved) "Connect" else "Resume"
+        val prompt = when (effect) {
+            VoiceCommandEffect.ConnectSaved -> when {
+                preferences.microphoneEnabled && preferences.outputEnabled ->
+                    "Connect to your saved computer with desktop audio and phone microphone?"
+                preferences.microphoneEnabled ->
+                    "Connect to your saved computer and send your phone microphone?"
+                else ->
+                    "Connect to your saved computer to listen to desktop audio?"
+            }
+            VoiceCommandEffect.ResumeDuplex ->
+                "Resume your paused MicDrop session (desktop audio and phone microphone)?"
+            VoiceCommandEffect.ResumePlayback ->
+                "Resume your paused MicDrop playback session?"
+            else -> return
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(prompt)
+            .setPositiveButton(buttonLabel) { _, _ ->
+                if (isFinishing || isDestroyed) return@setPositiveButton
+                updateControls()
+                when (effect) {
+                    VoiceCommandEffect.ConnectSaved -> {
+                        if (savedState.working || savedConnections.revisionForVoice() != expectedRevision) {
+                            showVoiceFeedback("The MicDrop session or saved computer changed. Try again.")
+                            return@setPositiveButton
+                        }
+                        val saved = savedConnections.connection() ?: run {
+                            connectionSection.expand(true)
+                            invitationInput.error = getString(R.string.invitation_required)
+                            showVoiceFeedback("No paired computer is saved yet. Open MicDrop and pair with your computer first.")
+                            return@setPositiveButton
+                        }
+                        connect(saved, true)
+                        showVoiceFeedback(idleMessage ?: confirmationMessage)
+                    }
+                    VoiceCommandEffect.ResumePlayback -> {
+                        if (outputPermissionScope() != expectedScope) {
+                            showVoiceFeedback("The MicDrop session or saved computer changed. Try again.")
+                            return@setPositiveButton
+                        }
+                        playback?.resumeFromVoice()
+                        showVoiceFeedback(confirmationMessage)
+                    }
+                    VoiceCommandEffect.ResumeDuplex -> {
+                        if (outputPermissionScope() != expectedScope) {
+                            showVoiceFeedback("The MicDrop session or saved computer changed. Try again.")
+                            return@setPositiveButton
+                        }
+                        if (microphoneView.mode.playback && !microphoneView.input.kind.bluetooth &&
+                            requestOutputConsent(PendingOutputPermission(selectedOutput, outputPermissionScope(), OutputPermissionAction.RESUME_DUPLEX))) {
+                            return@setPositiveButton
+                        }
+                        microphone?.resumeFromActivity()
+                        showVoiceFeedback(confirmationMessage)
+                    }
+                    else -> Unit
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        voiceConfirmDialog = dialog
+        showDialog(dialog)
+        dialog.setOnDismissListener {
+            if (activeDialog === dialog) activeDialog = null
+            if (voiceConfirmDialog === dialog) voiceConfirmDialog = null
+        }
+    }
+
+    private fun dismissVoiceConfirmDialog() {
+        val dialog = voiceConfirmDialog ?: return
+        voiceConfirmDialog = null
+        if (activeDialog === dialog) activeDialog = null
+        dialog.dismiss()
     }
 
     private fun showVoiceFeedback(message: String) {
@@ -1851,12 +1952,13 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun cancelPendingSetup(): Boolean {
-        val pending = pendingVoiceCommand != null || pendingConnect || pairingConnect.pending ||
+        val pending = pendingVoiceCommand != null || voiceConfirmDialog != null || pendingConnect || pairingConnect.pending ||
             pendingMicrophoneText != null || pendingOutputPermission != null || pendingInputChoice != null ||
             (screenVisible && savedState.pairing) || localProbe != null
         if (!pending) return false
         handler.removeCallbacks(voiceCommandRunner)
         pendingVoiceCommand = null
+        dismissVoiceConfirmDialog()
         pendingConnect = false
         pairingConnect.cancel()
         pendingOutputPermission = null; outputPermissionReady = false

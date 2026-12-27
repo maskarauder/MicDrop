@@ -225,3 +225,17 @@ func TestDirectoryUsesPersistentStorageRoot(t *testing.T) {
 		t.Fatalf("cache cleanup lost desktop settings: got=%+v err=%v", loaded, err)
 	}
 }
+
+func TestLoadSettingsRejectsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "real.json")
+	if err := os.WriteFile(target, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, "desktop-v1.json")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if _, err := LoadSettings(dir); err == nil {
+		t.Fatal("expected symlink desktop settings to be rejected")
+	}
+}

@@ -20,7 +20,8 @@ final class QRScannerController: UIViewController {
 
     private let session = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "com.maskarauder.micdrop.qr.session")
-    private let videoQueue = DispatchQueue(label: "com.maskarauder.micdrop.qr.video")
+    private let videoQueue = DispatchQueue(
+        label: "com.maskarauder.micdrop.qr.video", autoreleaseFrequency: .workItem)
     private let processor = QRFrameProcessor()
     private var previewLayer: AVCaptureVideoPreviewLayer?
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
@@ -229,8 +230,10 @@ private final class QRFrameProcessor: NSObject, AVCaptureVideoDataOutputSampleBu
         lastFrame = now
         let inverted = invertNext
         invertNext.toggle()
-        let image = CIImage(cvPixelBuffer: pixelBuffer)
-        if let payload = decoder.decodeAlternating(image, inverted: inverted) {
+        let payload = autoreleasepool {
+            decoder.decodeAlternating(CIImage(cvPixelBuffer: pixelBuffer), inverted: inverted)
+        }
+        if let payload {
             finished = true
             onPayload?(payload)
         }

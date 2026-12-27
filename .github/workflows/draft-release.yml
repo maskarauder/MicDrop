@@ -78,11 +78,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Ensure Android build-tools 35.0.0
+      - name: Ensure Android build-tools 36.0.0
         if: matrix.platform == 'android'
         run: |
-          if [ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ] || [ ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          if [ ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ] || [ ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" ]; then
+            bash tools/ci_sdkmanager_install.sh "build-tools;36.0.0"
           fi
       - name: Prepare retained artifact directory
         id: paths

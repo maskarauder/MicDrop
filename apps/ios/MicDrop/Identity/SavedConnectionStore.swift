@@ -279,7 +279,7 @@ public final class SavedConnectionStore {
         let vault = self.vault
         let enroll = dependencies.enroll
         let describe = dependencies.describePairingFailure
-        let task = Task {
+        let task = Task { [weak self] in
             var record: String?
             var failed = false
             var message = SavedConnectionView.Messages.pairingCancelled
@@ -310,7 +310,7 @@ public final class SavedConnectionStore {
                     message = describe(error)
                 }
             }
-            finishPairing(
+            self?.finishPairing(
                 operation: operation, attempt: attempt, previous: previous,
                 record: record, failed: failed, message: message)
         }

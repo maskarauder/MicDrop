@@ -138,6 +138,9 @@ func (s *Store) Ensure() (*Identity, bool, error) {
 	if os.MkdirAll(s.directory, 0700) != nil {
 		return nil, false, ErrUnavailable
 	}
+	if err := verifyIdentityDir(s.directory); err != nil {
+		return nil, false, err
+	}
 	staged, err := os.CreateTemp(s.directory, ".identity-*.tmp")
 	if err != nil {
 		return nil, false, ErrUnavailable

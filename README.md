@@ -13,7 +13,7 @@ Linux x64 and Apple Silicon macOS 14.2+ desktop and CLI hosts are experimental.
 
 **[Official Website](https://maskarauder.com/micdrop/)** · **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)** · **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)** · **[Latest Releases](https://github.com/maskarauder/MicDrop/releases)** · **[Setup & Audio Guides](https://maskarauder.com/guides/)** · **[Audio Tools](https://maskarauder.com/tools/)** · **[Privacy Policy](https://maskarauder.com/micdrop/privacy/)**
 
-**Current release (`v0.1.7`):** Windows 11, Android ([Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)),
+**Current release (`v0.1.8`):** Windows 11, Android ([Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)),
 and iPhone ([App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593))
 are publicly released. Linux x64 and Apple Silicon macOS 14.2+ desktop/CLI hosts
 remain **experimental** — physical Apple Silicon Mac hardware feedback is
@@ -31,6 +31,10 @@ especially welcome (see
 - **Built for daily use:** Choose audio outputs and inputs from the phone, mute,
   pause/resume, keep streaming with the screen off, and recover automatically
   from brief Wi-Fi or headset interruptions.
+- **Voice commands & shortcuts:** Control sessions hands-free via Siri & Apple
+  Shortcuts on iPhone (`Connect`, `Stop`, `Pause`, `Resume`, `Mute`, `Unmute`,
+  `Deafen`, `Undeafen`) and via app-icon launcher shortcuts, Google Assistant
+  Routines (`shortcuts.xml`), and Android 16+ AppFunctions on Android.
 - **Optional remote access:** Connect away from home through a self-hosted
   rendezvous and TURN relay service when you need it.
 

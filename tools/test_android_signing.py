@@ -53,6 +53,10 @@ def _build_signed_aab(
     abi="arm64-v8a",
     r8_meta=_DEFAULT_R8_META,
     include_mapping=True,
+    app_functions_xml=(
+        b"<appfunctions><appfunction><id>connectMicDrop</id></appfunction>"
+        b"<appfunction><id>stopMicDrop</id></appfunction></appfunctions>"
+    ),
 ):
     with zipfile.ZipFile(target_path, "w") as bundle:
         bundle.writestr("BundleConfig.pb", b"\x08\x01")
@@ -68,6 +72,8 @@ def _build_signed_aab(
                 "BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map",
                 b"com.maskarauder.micdrop.Foo -> a.a:\n",
             )
+        if app_functions_xml is not None:
+            bundle.writestr("base/root/assets/micdrop_app_functions.xml", app_functions_xml)
     env = os.environ.copy()
     env["TEST_STOREPASS"] = store_password
     subprocess.run(
@@ -305,6 +311,17 @@ class AndroidSigningTest(unittest.TestCase):
             bundle.writestr("base/assets/injected.txt", b"unsigned")
         with self.assertRaisesRegex(RuntimeError, "unsigned"):
             android_signing.verify_aab(tampered_aab, expected_sha256=expected)
+
+        missing_app_functions_aab = self.root / "missing-app-functions.aab"
+        _build_signed_aab(
+            missing_app_functions_aab,
+            ks1,
+            "password123",
+            "upload",
+            app_functions_xml=None,
+        )
+        with self.assertRaisesRegex(ValueError, "AppFunctions metadata"):
+            android_signing.verify_aab(missing_app_functions_aab, expected_sha256=expected)
 
     def test_verify_aab_rejects_unoptimized_or_unmapped_bundles(self):
         ks = self.root / "r8-check.p12"

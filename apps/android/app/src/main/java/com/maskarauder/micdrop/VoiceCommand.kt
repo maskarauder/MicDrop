@@ -79,6 +79,18 @@ internal object VoiceCommandParser {
 // Mirrors iOS VoiceCommandPlanner: Deafen/Undeafen follow Discord semantics (both desktop
 // audio and microphone), and Pause stays listen-only.
 internal object VoiceCommandPlanner {
+    // Commands that start or re-enable audio/microphone capture always require an unlocked device.
+    fun requiresUnlock(action: VoiceCommandAction): Boolean = when (action) {
+        VoiceCommandAction.CONNECT,
+        VoiceCommandAction.RESUME,
+        VoiceCommandAction.UNMUTE,
+        VoiceCommandAction.UNDEAFEN -> true
+        VoiceCommandAction.STOP,
+        VoiceCommandAction.PAUSE,
+        VoiceCommandAction.MUTE,
+        VoiceCommandAction.DEAFEN -> false
+    }
+
     fun plan(action: VoiceCommandAction, state: VoiceCommandState): VoiceCommandPlan = when (action) {
         VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME -> planConnect(state)
         VoiceCommandAction.PAUSE -> planPause(state)

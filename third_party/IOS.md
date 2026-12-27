@@ -42,7 +42,7 @@ generating new pins. The macOS job also checks that Xcode resolved exactly the
 committed pins.
 
 System frameworks (AVFoundation, AVFAudio, MediaPlayer, Network, Security,
-CryptoKit, Vision, VisionKit, MetricKit) are not third-party components. Android's
+CryptoKit, Vision, VisionKit, MetricKit, AppIntents) are not third-party components. Android's
 ZXing notices have no iOS counterpart.
 
 Notices are bundled as `ios-notices.txt` (from

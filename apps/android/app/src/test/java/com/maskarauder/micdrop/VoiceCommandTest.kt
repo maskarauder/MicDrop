@@ -228,4 +228,17 @@ class VoiceCommandTest {
         val unsavedPlan = VoiceCommandPlanner.plan(VoiceCommandAction.CONNECT, idleUnsaved)
         assertTrue(VoiceCommandPlanner.shouldPromptForInvitation(VoiceCommandAction.CONNECT, idleUnsaved, unsavedPlan))
     }
+
+    @Test
+    fun unlockPolicyProtectsAudioEnablingCommandsWhileKeepingEmergencyControlsAvailable() {
+        assertTrue(VoiceCommandPlanner.requiresUnlock(VoiceCommandAction.CONNECT))
+        assertTrue(VoiceCommandPlanner.requiresUnlock(VoiceCommandAction.RESUME))
+        assertTrue(VoiceCommandPlanner.requiresUnlock(VoiceCommandAction.UNMUTE))
+        assertTrue(VoiceCommandPlanner.requiresUnlock(VoiceCommandAction.UNDEAFEN))
+
+        assertFalse(VoiceCommandPlanner.requiresUnlock(VoiceCommandAction.STOP))
+        assertFalse(VoiceCommandPlanner.requiresUnlock(VoiceCommandAction.PAUSE))
+        assertFalse(VoiceCommandPlanner.requiresUnlock(VoiceCommandAction.MUTE))
+        assertFalse(VoiceCommandPlanner.requiresUnlock(VoiceCommandAction.DEAFEN))
+    }
 }

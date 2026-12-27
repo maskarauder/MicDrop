@@ -174,8 +174,25 @@ func (s Settings) Validate() error {
 }
 
 func LoadSettings(directory string) (Settings, error) {
-	path := filepath.Join(directory, "desktop-v1.json")
-	file, err := os.Open(path)
+	root, err := os.OpenRoot(directory)
+	if errors.Is(err, os.ErrNotExist) {
+		return Defaults(), nil
+	}
+	if err != nil {
+		return Settings{}, err
+	}
+	defer root.Close()
+	info, err := root.Lstat("desktop-v1.json")
+	if errors.Is(err, os.ErrNotExist) {
+		return Defaults(), nil
+	}
+	if err != nil {
+		return Settings{}, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxSettingsBytes {
+		return Settings{}, errors.New("invalid desktop settings file")
+	}
+	file, err := root.Open("desktop-v1.json")
 	if errors.Is(err, os.ErrNotExist) {
 		return Defaults(), nil
 	}
@@ -183,8 +200,8 @@ func LoadSettings(directory string) (Settings, error) {
 		return Settings{}, err
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxSettingsBytes {
+	finfo, err := file.Stat()
+	if err != nil || !finfo.Mode().IsRegular() || finfo.Size() > maxSettingsBytes {
 		return Settings{}, errors.New("invalid desktop settings file")
 	}
 	s := Settings{SaveLogs: true, CheckUpdates: true} // Only new fields get migration defaults.

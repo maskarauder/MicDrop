@@ -76,7 +76,7 @@ Do not treat a local network, a displayed hostname, or successful connectivity a
 P-256 host key on Windows, a persistent current-user AES-256-GCM keystore
 envelope (`os.UserConfigDir()/MicDrop`: `~/.config/MicDrop` on Linux,
 `~/Library/Application Support/MicDrop` on macOS, protected with `0700`
-directory modes, `0600` regular-file `O_NOFOLLOW`/UID checks, and `flock`
+directory modes, `0600` regular-file `O_NOFOLLOW`/`O_NONBLOCK`/UID checks, and `flock`
 exclusive locking—a current-user filesystem boundary rather than OS hardware
 key sealing) on Linux and macOS, a non-exportable AndroidKeyStore P-256 signing
 key on Android, and a Secure Enclave (or Keychain fallback) P-256 signing key
@@ -172,13 +172,19 @@ Provide an always-accessible mute/stop control during an active microphone sessi
 
 Voice commands (iPhone Siri App Intents, Android 16+ AppFunctions, and Android
 `shortcuts.xml` launcher shortcuts) preserve these boundaries: iPhone App
-Intents are system-mediated and bring MicDrop to the foreground for Connect,
-Resume, Unmute, and Undeafen; Android AppFunctions are restricted to privileged
-system agents via `android.permission.BIND_APP_FUNCTION_SERVICE`; and Android
-shortcut intents accept only a closed allowlist of fixed command names (never
-pairing invitations, URLs, or host addresses), executing only after
-`MainActivity` is visibly resumed in the foreground through the same permission
-and saved-pairing checks as manual controls.
+Intents are system-mediated, require local device authentication
+(`requiresLocalDeviceAuthentication`) and active foreground presentation for
+Connect, Resume, Unmute, and Undeafen, and block idle preference changes while
+locked (while keeping Stop, Pause, Mute, and Deafen usable on active sessions);
+Android AppFunctions are restricted to privileged system agents via
+`android.permission.BIND_APP_FUNCTION_SERVICE`, reject audio/mic-enabling
+commands and idle preference writes whenever `KeyguardManager` reports a locked
+device, and hand off Connect and duplex Resume to `MainActivity` via a
+single-use process-local token; and unauthenticated Android shortcut intents
+accept only the four static shortcuts (`Connect`, `Stop`, `Mute`, `Deafen` —
+never `Unmute`, `Undeafen`, pairing invitations, URLs, or host addresses),
+requiring an explicit in-app confirmation tap before `Connect` or `Resume` can
+start audio or microphone capture.
 
 ## Stored data and diagnostics
 

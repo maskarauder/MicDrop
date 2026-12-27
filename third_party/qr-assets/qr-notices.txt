@@ -8,7 +8,7 @@ ZXing core 3.5.4
 Copyright ZXing authors.
 https://github.com/zxing/zxing/tree/zxing-3.5.4
 
-AndroidX Activity 1.11.0, AndroidX Media3 Session 1.11.1, and AndroidX support dependencies
+AndroidX Activity 1.11.0, AndroidX Media3 Session 1.11.1, AndroidX AppFunctions 1.0.0, and AndroidX support dependencies
 Copyright The Android Open Source Project.
 https://android.googlesource.com/platform/frameworks/support/
 

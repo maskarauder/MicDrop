@@ -12,11 +12,12 @@ looks for QR codes only. All three frameworks ship with iOS.
 
 | Component | Pinned source / package | License and packaging |
 | --- | --- | --- |
-| Windows encoder | [skip2/go-qrcode](https://github.com/skip2/go-qrcode/tree/da1b6568686e89143e94f980a98bc2dbd5537f13), `v0.0.0-20200617195104-da1b6568686e` in `go.mod` / `go.sum` | MIT; `QR-CODE-NOTICE.txt` copied beside the Windows executable |
+| Desktop host encoder | [skip2/go-qrcode](https://github.com/skip2/go-qrcode/tree/da1b6568686e89143e94f980a98bc2dbd5537f13), `v0.0.0-20200617195104-da1b6568686e` in `go.mod` / `go.sum` | MIT; `QR-CODE-NOTICE.txt` copied beside the desktop host executable |
 | Android camera UI and decoder integration | [ZXing Android Embedded 4.3.0](https://github.com/journeyapps/zxing-android-embedded/tree/v4.3.0), Maven Central `com.journeyapps:zxing-android-embedded:4.3.0` | Apache-2.0; bundled in APK, notice/license available in Open-source notices |
 | Android QR decoding | [ZXing core 3.5.4](https://github.com/zxing/zxing/tree/zxing-3.5.4), Maven Central `com.google.zxing:core:3.5.4` | Apache-2.0; explicitly upgrades the camera library's older transitive core; same notices screen |
 | Activity result lifecycle | [AndroidX Activity 1.11.0](https://developer.android.com/jetpack/androidx/releases/activity#1.11.0), Google Maven `androidx.activity:activity:1.11.0` | Apache-2.0; same notices screen |
 | Media session lifecycle | [AndroidX Media3 Session 1.11.1](https://developer.android.com/jetpack/androidx/releases/media3#1.11.1), Google Maven `androidx.media3:media3-session:1.11.1` | Apache-2.0; same notices screen |
+| Voice commands (Android 16+) | [AndroidX AppFunctions 1.0.0](https://developer.android.com/jetpack/androidx/releases/appfunctions#1.0.0), Google Maven `androidx.appfunctions:appfunctions:1.0.0` | Apache-2.0; same notices screen |
 | Kotlin runtime | [Kotlin Standard Library 2.5.0](https://github.com/JetBrains/kotlin/tree/v2.5.0), Maven Central `org.jetbrains.kotlin:kotlin-stdlib:2.5.0` | Apache-2.0; same notices screen |
 
 These are pinned compatible releases, not a claim that all are the newest.

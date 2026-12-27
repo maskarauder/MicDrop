@@ -31,6 +31,7 @@ Windows, Linux, and macOS.
 | Gradle | 9.9.4, wrapper with distribution SHA-256 verification |
 | Android Gradle plugin | 9.5.3 (with built-in Kotlin support) |
 | Kotlin plugin | 2.5.0 (via `kotlin-gradle-plugin` override for AGP built-in Kotlin) |
+| KSP / AppFunctions compiler | `com.google.devtools.ksp` `2.3.16` + `androidx.appfunctions:appfunctions-compiler:1.0.0` |
 | Android app compile / target SDK | 37 (`platforms;android-37.0`) / 36 |
 | Android pairing-check compile / target SDK | 36 (`platforms;android-36`) / 36 |
 | Android Build Tools | 36.0.0 |
@@ -529,9 +530,11 @@ provisioning-profile changes: **Connect / Start**, **Stop / Disconnect**,
 **Pause** (listen-only playback), **Resume**, **Mute**, **Unmute**,
 **Deafen** (silences desktop audio and mutes the microphone), and
 **Undeafen** (restores both). **Stop**, **Pause**, **Mute**, and **Deafen**
-run in the background without opening MicDrop; **Connect**, **Resume**,
-**Unmute**, and **Undeafen** open MicDrop in the foreground so iOS audio
-session activation and microphone consent run cleanly.
+run in the background without opening MicDrop and remain usable on active
+sessions while locked (idle preference updates require an unlocked iPhone);
+**Connect**, **Resume**, **Unmute**, and **Undeafen** require local device
+authentication (`requiresLocalDeviceAuthentication`) and open MicDrop in the
+foreground so iOS audio session activation and microphone consent run cleanly.
 
 When idle, **Connect** and **Resume** can wait for the first saved connection
 to load. If pairing, changing the address or forgetting the computer is

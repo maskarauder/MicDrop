@@ -17,6 +17,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import xml.etree.ElementTree as ET
 
 MAX_DEBUG_B64_LEN = 48 * 1024
 MAX_UPLOAD_B64_LEN = 96 * 1024
@@ -370,6 +371,30 @@ def verify_aab(aab_path, expected_sha256=None):
                 "Release AAB is missing non-empty R8 mapping file "
                 "(BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map)"
             )
+
+        app_functions_entry = next(
+            (
+                candidate
+                for candidate in (
+                    "base/assets/micdrop_app_functions.xml",
+                    "base/root/assets/micdrop_app_functions.xml",
+                )
+                if candidate in names and bundle.getinfo(candidate).file_size > 0
+            ),
+            None,
+        )
+        if app_functions_entry is None:
+            raise ValueError(
+                "Release AAB is missing Android 16+ AppFunctions metadata "
+                "(base/assets/micdrop_app_functions.xml or base/root/assets/micdrop_app_functions.xml)"
+            )
+        app_functions_xml = bundle.read(app_functions_entry)
+        try:
+            ET.fromstring(app_functions_xml)
+        except ET.ParseError as exc:
+            raise ValueError("Release AAB contains invalid AppFunctions XML metadata") from exc
+        if b"connectMicDrop" not in app_functions_xml or b"stopMicDrop" not in app_functions_xml:
+            raise ValueError("Release AAB AppFunctions metadata is missing expected MicDrop declarations")
 
         native_libs = [
             name

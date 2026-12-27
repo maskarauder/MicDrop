@@ -324,3 +324,46 @@ func TestUnixIdentityStateRejectsFIFOWithoutBlocking(t *testing.T) {
 	}
 	restoreFile(keyPath, keyBackup)
 }
+
+func TestUnixIdentityDirectoryRejectsWritablePermissionsAndSymlink(t *testing.T) {
+	useTempKeystore(t)
+	s, err := NewStore(filepath.Join(t.TempDir(), "identity"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	for _, badMode := range []os.FileMode{0o775, 0o777} {
+		if err := os.Chmod(s.directory, badMode); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Load(); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("writable identity dir (%#o): %v", badMode, err)
+		}
+		if _, created, err := s.Ensure(); created || !errors.Is(err, ErrInvalid) {
+			t.Fatalf("writable identity dir (%#o) replaced: created=%t err=%v", badMode, created, err)
+		}
+	}
+	if err := os.Chmod(s.directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Load(); err != nil {
+		t.Fatalf("restored identity dir failed: %v", err)
+	}
+
+	linkDir := filepath.Join(t.TempDir(), "identity-link")
+	if err := os.Symlink(s.directory, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	linked, err := NewStore(linkDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := linked.Load(); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("symlink identity dir load: %v", err)
+	}
+	if _, created, err := linked.Ensure(); created || !errors.Is(err, ErrInvalid) {
+		t.Fatalf("symlink identity dir ensure: created=%t err=%v", created, err)
+	}
+}

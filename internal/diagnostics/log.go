@@ -81,7 +81,7 @@ func startFile(file *os.File, source Source, now time.Time) (*Log, string, error
 		return nil, "", err
 	}
 	trackLog(abs, true)
-	l := newLog(file, maxLogBytes, now)
+	l := newTrackedLog(file, abs, maxLogBytes, now)
 	revision, modified := "unavailable", false
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, setting := range info.Settings {
@@ -115,8 +115,12 @@ func startFile(file *os.File, source Source, now time.Time) (*Log, string, error
 }
 
 func newLog(writer io.WriteCloser, limit int, now time.Time) *Log {
+	return newTrackedLog(writer, "", limit, now)
+}
+
+func newTrackedLog(writer io.WriteCloser, trackedPath string, limit int, now time.Time) *Log {
 	l := &Log{queue: make(chan record, 64), done: make(chan struct{}), started: now, state: "active"}
-	go l.write(writer, limit)
+	go l.write(writer, trackedPath, limit)
 	return l
 }
 
@@ -211,11 +215,16 @@ func (l *Log) Close(reason string) error {
 	}
 }
 
-func (l *Log) write(writer io.WriteCloser, limit int) {
+func (l *Log) write(writer io.WriteCloser, trackedPath string, limit int) {
 	defer close(l.done)
+	if trackedPath != "" {
+		defer trackLog(trackedPath, false)
+	}
 	if file, ok := writer.(*os.File); ok {
-		path, _ := filepath.Abs(file.Name())
-		defer trackLog(path, false)
+		if trackedPath == "" {
+			path, _ := filepath.Abs(file.Name())
+			defer trackLog(path, false)
+		}
 		if err := protectActiveLog(file); err != nil {
 			// Never publish a recognizable header after lock contention.
 			l.mu.Lock()

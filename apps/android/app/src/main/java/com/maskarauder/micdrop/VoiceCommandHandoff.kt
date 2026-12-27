@@ -16,6 +16,20 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
         // write can commit a new computer or restore the old one at the same revision.
         fun startRevision(revision: Long, initialReadRevision: Long, working: Boolean): Long? =
             revision.takeUnless { working && it != initialReadRevision }
+
+        // Only the four static shortcuts declared in shortcuts.xml are accepted without
+        // a process-local AppFunctions handoff ID. Audio-enabling actions (UNMUTE,
+        // UNDEAFEN, RESUME) are never accepted from unauthenticated external intents.
+        fun isAllowedShortcutAction(action: VoiceCommandAction): Boolean = when (action) {
+            VoiceCommandAction.CONNECT,
+            VoiceCommandAction.STOP,
+            VoiceCommandAction.MUTE,
+            VoiceCommandAction.DEAFEN -> true
+            VoiceCommandAction.PAUSE,
+            VoiceCommandAction.RESUME,
+            VoiceCommandAction.UNMUTE,
+            VoiceCommandAction.UNDEAFEN -> false
+        }
     }
 
     // Keep the selected target in this process. The intent only carries the action
@@ -32,6 +46,8 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
         private val target: Target
     ) {
         val action get() = target.action
+        val requiresConnectConfirmation: Boolean
+            get() = target is Target.Shortcut && action == VoiceCommandAction.CONNECT
 
         fun expired(): Boolean = now() >= deadline
 
