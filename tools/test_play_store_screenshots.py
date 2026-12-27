@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 from pathlib import Path
+import re
 import struct
 import sys
 import tempfile
@@ -73,6 +74,23 @@ def _synthetic_scene_rgba(width, height, variant):
 
 
 class PlayStoreScreenshotsTest(unittest.TestCase):
+    def test_workflow_covers_visible_labels_and_build_inputs(self):
+        workflow = Path(__file__).resolve().parent.parent / ".github/workflows/android-screenshots.yml"
+        text = workflow.read_text(encoding="utf-8")
+        blocks = re.findall(r"^    paths:\n((?:      - '[^']+'\n)+)", text, re.MULTILINE)
+        self.assertEqual(len(blocks), 1)
+        paths = set(re.findall(r"^      - '([^']+)'$", blocks[0], re.MULTILINE))
+        expected = {
+            "apps/android/app/src/main/AndroidManifest.xml",
+            "apps/android/app/src/main/java/com/maskarauder/micdrop/OutputSelection.kt",
+            "apps/android/app/src/main/java/com/maskarauder/micdrop/MicrophoneSelection.kt",
+            "apps/android/gradle.properties",
+            "apps/android/gradlew",
+            "internal/version/version.properties",
+        }
+        self.assertFalse(expected - paths, f"Missing screenshot paths: {expected - paths}")
+        self.assertNotIn("apps/android/**", paths)
+
     def test_decode_all_five_png_filters_and_normalize_to_rgb(self):
         w, h = 360, 640
         rgba = _synthetic_scene_rgba(w, h, 0)
