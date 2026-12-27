@@ -945,7 +945,7 @@ jobs:
       - name: Install pinned Android packages
         run: >-
           bash tools/ci_sdkmanager_install.sh
-          "platforms;android-37" "build-tools;35.0.0"
+          "platforms;android-37.0" "build-tools;35.0.0"
           "ndk;27.0.12077973"
       - name: Fetch verified Android WebRTC
         run: python tools/fetch_webrtc.py android

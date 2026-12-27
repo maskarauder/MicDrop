@@ -7,6 +7,7 @@ import XCTest
 
 @MainActor
 final class VoiceCommandControllerTests: XCTestCase {
+    @MainActor
     private final class Harness {
         var session = SessionView()
         var microphone = MicrophoneView()

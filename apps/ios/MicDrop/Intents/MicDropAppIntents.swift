@@ -123,7 +123,7 @@ struct MicDropAppShortcuts: AppShortcutsProvider {
             intent: ConnectMicDropIntent(),
             phrases: [
                 "Connect \(.applicationName)",
-                "Start \(.applicationName)"
+                "Start \(.applicationName)",
             ],
             shortTitle: "Connect MicDrop",
             systemImageName: "play.fill")
@@ -131,7 +131,7 @@ struct MicDropAppShortcuts: AppShortcutsProvider {
             intent: StopMicDropIntent(),
             phrases: [
                 "Stop \(.applicationName)",
-                "Disconnect \(.applicationName)"
+                "Disconnect \(.applicationName)",
             ],
             shortTitle: "Stop MicDrop",
             systemImageName: "stop.fill")
@@ -153,7 +153,7 @@ struct MicDropAppShortcuts: AppShortcutsProvider {
             intent: MuteMicDropIntent(),
             phrases: [
                 "Mute \(.applicationName)",
-                "Mute microphone in \(.applicationName)"
+                "Mute microphone in \(.applicationName)",
             ],
             shortTitle: "Mute MicDrop",
             systemImageName: "mic.slash.fill")
@@ -161,7 +161,7 @@ struct MicDropAppShortcuts: AppShortcutsProvider {
             intent: UnmuteMicDropIntent(),
             phrases: [
                 "Unmute \(.applicationName)",
-                "Unmute microphone in \(.applicationName)"
+                "Unmute microphone in \(.applicationName)",
             ],
             shortTitle: "Unmute MicDrop",
             systemImageName: "mic.fill")

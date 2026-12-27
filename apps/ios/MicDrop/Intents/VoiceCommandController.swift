@@ -43,10 +43,12 @@ final class VoiceCommandController {
         playback: PlaybackSessionController,
         microphone: MicrophoneSessionController,
         mainViewModel: MainViewModel,
-        savedConnections: SavedConnectionStore = .shared,
-        preferences: AudioPreferencesStore = .shared
+        savedConnections: SavedConnectionStore? = nil,
+        preferences: AudioPreferencesStore? = nil
     ) -> VoiceCommandController {
-        VoiceCommandController(
+        let savedStore = savedConnections ?? SavedConnectionStore.shared
+        let preferencesStore = preferences ?? AudioPreferencesStore.shared
+        return VoiceCommandController(
             dependencies: Dependencies(
                 expireDeadlines: {
                     _ = playback.expireInterruptionIfNeeded()
@@ -54,15 +56,15 @@ final class VoiceCommandController {
                 },
                 sessionView: { playback.view },
                 microphoneView: { microphone.view },
-                loadPreferences: { preferences.load() },
+                loadPreferences: { preferencesStore.load() },
                 updatePreferences: { change in
-                    preferences.update(change)
+                    preferencesStore.update(change)
                 },
                 awaitSavedConnection: {
-                    try? await savedConnections.awaitLoaded(timeout: .seconds(5))
+                    try? await savedStore.awaitLoaded(timeout: .seconds(5))
                 },
                 hasSavedConnection: {
-                    savedConnections.connection() != nil
+                    savedStore.connection() != nil
                 },
                 isConnectPending: {
                     mainViewModel.isConnectPending
