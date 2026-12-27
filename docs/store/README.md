@@ -1,7 +1,9 @@
 # MicDrop store listings for shared listening
 
 These descriptions apply to builds with the [offline setup guides](../../apps/shared/setup/micdrop-setup.json)
-introduced in [0.1.8](../releases/0.1.8.md). The guides cover seven locales.
+introduced in [0.1.8](../releases/0.1.8.md). That release has seven guide
+choices, including separate Rioplatense Spanish. The eight additional
+listings below require a build with [the expanded guide set](https://github.com/maskarauder/MicDrop/pull/257).
 The phone controls are in English. Each translation explains where to find
 the guide and uses the control names a customer will see.
 
@@ -20,6 +22,49 @@ Apple promotional text only on a custom product page linked from the campaign.
 These four fields deliberately stay out of the default metadata exports.
 Do not replace the general `es-419` or `es-MX` text with this variant.
 
+## Eight additional listings
+
+| Listing language | App Store Connect | Play Console |
+| --- | --- | --- |
+| [简体中文](zh-CN.md) | zh-Hans | zh-CN |
+| [繁體中文](zh-TW.md) | zh-Hant | zh-TW |
+| [繁體中文（香港）](zh-HK.md) | Shared zh-Hant, use the preceding row | zh-HK |
+| [हिन्दी](hi-IN.md) | hi | hi-IN |
+| [বাংলা](bn-BD.md) | bn-BD | bn-BD |
+| [தமிழ்](ta-IN.md) | ta-IN | ta-IN |
+| [తెలుగు](te-IN.md) | te-IN | te-IN |
+| [한국어](ko-KR.md) | ko | ko-KR |
+
+Use [Apple's locale codes](https://developer.apple.com/documentation/appstoreconnectapi/managing-metadata-in-your-app-by-using-locale-shortcodes)
+and [Play's translation options](https://support.google.com/googleplay/android-developer/answer/9844778?hl=en).
+A language code selects copy. It does not enable distribution in any country.
+
+- **Chinese.** Prefer Simplified Chinese for readers who select it, including in
+  Singapore. Apple shares Traditional Chinese across Hong Kong, Macao and
+  Taiwan. Use the general Traditional Chinese text there. Play has a distinct
+  Hong Kong slot for the Cantonese wording. An Apple-only export rejects
+  `zh-HK` before creating files. A combined export includes those three Play
+  fields and leaves Apple's shared text alone.
+- **India.** English can remain the default. Add Hindi, Bangla, Tamil or
+  Telugu for readers using that language. Both stores use `bn-BD` for
+  Bangla. The app also recognizes `bn-IN`. Do not use a country setting to
+  infer a reader's language.
+- **Korea.** The same Korean copy goes to `ko` on Apple and `ko-KR` on Play.
+
+Run the following after checking the guide names and controls on the target
+build. The combined export contains 35 Apple files and 24 Play files. The
+second command prepares just eight Play descriptions for a separate test.
+
+```sh
+python tools/store_listings.py build/asia zh-CN zh-TW zh-HK hi-IN bn-BD ta-IN te-IN ko-KR
+python tools/store_listings.py build/asia-play zh-CN zh-TW zh-HK hi-IN bn-BD ta-IN te-IN ko-KR --store play --descriptions-only
+```
+
+The new descriptions use a concrete example of listening while away from the
+desk. Keep the distinction between audio, screen control and off-network use
+with a [self-hosted service](../REMOTE_ACCESS.md). Check line wrapping on a
+small phone and with large text, especially for the Indian scripts.
+
 ## Use the copy
 
 1. Check the selected language in [Apple’s localization table](https://developer.apple.com/help/app-store-connect/reference/app-information/app-store-localizations/)
@@ -32,8 +77,8 @@ Do not replace the general `es-419` or `es-MX` text with this variant.
 2. Save the original fields and screenshot order privately for rollback.
    Use the [publishing guide](../STORE_PUBLISHING.md) for account, review,
    privacy and build steps. Test one field at a time. Each code block
-   contains plain text. The last block is the long description for either
-   store.
+   contains plain text. The last block is the long description. The Hong Kong
+   file is for Google Play only.
 3. Keep the platform-specific OS limits in the listing settings. Check
    [Windows playback](../WINDOWS_DESKTOP.md), the [optional virtual cable](../VIRTUAL_AUDIO_CABLE.md)
    and the [experimental platforms](../ROADMAP.md) against the shipping build.
@@ -76,7 +121,7 @@ as the default for all Spanish-speaking customers.
 ## Export only the translations you want to submit
 
 Run this from the repository root to create 40 plain UTF-8 files for the
-five translated listings. The output path must be new. Remove locale codes
+five earlier translated listings. The output path must be new. Remove locale codes
 to export fewer translations. English stays out unless you include `en-US`.
 
 ```sh
