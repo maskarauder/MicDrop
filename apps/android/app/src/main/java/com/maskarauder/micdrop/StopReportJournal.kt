@@ -1,5 +1,15 @@
 package com.maskarauder.micdrop
 
+// Keep live controls and signaling out of the reusable measurements. A new
+// host status or Stop can arrive before the next WebRTC stats sample.
+internal fun streamReportText(snapshot: String, mode: StreamMode, outputEnabled: Boolean,
+    hostMuted: Boolean, hostDeafened: Boolean, signaling: String, hasAudioSnapshot: Boolean = true): String {
+    val output = if (hasAudioSnapshot) "App audio output: ${if (outputEnabled) "enabled" else "silenced"}" else null
+    val notice = hostAudioNotice(hostMuted, hostDeafened,
+        playbackActive = mode.playback && outputEnabled, microphoneActive = mode.microphone)
+    return listOfNotNull(snapshot, output, notice, signaling).joinToString("\n")
+}
+
 // Written by the session owner before each teardown boundary. Persistence is
 // best effort; failure must not prevent local gates, Stop, or media destruction.
 internal class StopReportJournal(private val header: String, private val save: (String) -> Unit) {
