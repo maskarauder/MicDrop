@@ -694,7 +694,9 @@ func (s *Server) checkMedia(status rtc.Status, now time.Time) error {
 	s.recovery.mediaReady = status.State == "connected" && !s.recovery.pending && current
 	if s.recovery.mediaReady {
 		s.disconnectedAt = time.Time{}
-	} else if (status.State == "disconnected" || status.State == "failed" || !current) && s.disconnectedAt.IsZero() {
+	} else if s.disconnectedAt.IsZero() {
+		// A peer can stay new or connecting while control polls succeed.
+		// Start one media window even if no poll caught a disconnect.
 		s.disconnectedAt = now
 	}
 	return nil

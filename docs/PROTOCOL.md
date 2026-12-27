@@ -85,6 +85,12 @@ window (configurable from `1` to `10` in [Advanced settings](ADVANCED_SETTINGS.m
 Recovery neither renews the original media deadline nor creates another session.
 An accepted answer renews the control heartbeat. Cached replies do not.
 
+After the initial answer, the host starts the media window on the first
+observation that the route is not ready. This includes native `new` and
+`connecting` states at startup and during a handoff. Status polls can keep
+the control connection alive, but only connected media on the current route
+clears the window before its deadline.
+
 The same approved phone must own every request, alongside the current session
 bearer. Offer requests are bounded to 1 KiB, SDP to 64 KiB, answer JSON to 96 KiB;
 existing TLS, Origin/query rejection and shared rate/concurrency limits remain.
