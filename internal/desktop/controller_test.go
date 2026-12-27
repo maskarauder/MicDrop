@@ -445,3 +445,46 @@ func TestResumeIsQuietOnlyOnceAndHostRestartClearsPause(t *testing.T) {
 		})
 	}
 }
+
+func TestPairingSaveFailureStopsTheHostAndSurvivesCleanup(t *testing.T) {
+	cleanup := make(chan struct{})
+	c, emit, _ := testController(t, cleanup)
+	defer close(cleanup)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: "existing"}}})
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "existing"})
+	emit(Event{Kind: "invitation", Link: "test", Expires: time.Now().Add(time.Minute)})
+	emit(Event{Kind: "pending", Pending: Pending{ID: "test"}})
+	emit(Event{Kind: "pairing_failed"})
+	emit(Event{Kind: "session_end", Session: 1, Message: "device_revoked"})
+	emit(Event{Kind: "pending", Pending: Pending{ID: "late"}})
+	if got := c.Snapshot(); got.Phase != "stopping" || got.Link != "" || got.Pending.ID != "" || !got.Failed {
+		t.Fatal("failed storage left the desktop accepting pairing actions")
+	}
+	if c.Command(Command{Action: "pair"}) == nil {
+		t.Fatal("accepted a fresh QR on a failed pairing store")
+	}
+	if len(c.Notices()) != 0 {
+		t.Fatal("obsolete approval notice survived shutdown")
+	}
+}
+
+func TestPairingSaveFailureDoesNotClaimTheSavedListIsUnchanged(t *testing.T) {
+	for _, stoppedFirst := range []bool{true, false} {
+		cleanup := make(chan struct{})
+		c, emit, _ := testController(t, cleanup)
+		emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "phone"})
+		if stoppedFirst {
+			c.Stop()
+		}
+		emit(Event{Kind: "pairing_failed"})
+		close(cleanup)
+		<-c.Stop()
+		s := c.Snapshot()
+		if s.Phase != "stopped" || !s.Failed || s.Message != pairingSaveFailure || s.HasActiveSession() {
+			t.Fatal("pairing failure lost on cleanup", s)
+		}
+		if notices := c.Notices(); len(notices) != 1 || !notices[0].Warning || notices[0].Message != s.Message {
+			t.Fatal("missing or inconsistent pairing warning", notices)
+		}
+	}
+}

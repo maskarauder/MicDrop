@@ -219,9 +219,11 @@ The host key is decrypted in the process when needed; it is not a hardware-backe
 non-exportable key. Same-user malicious code, administrators and compromised OSes
 are outside the boundary. Writes are not a backup or an absolute power-loss
 guarantee. Invalid/foreign/corrupt state fails closed. An existing grant database
-prevents silently recreating a missing host identity. Approval/revocation write
-failure disables live authorization and reports failure, rather than claiming a
-durable change. Preserve state and investigate; no automatic reset/export exists.
+prevents silently recreating a missing host identity. If the host cannot verify
+an approval or removal, it disables live authorization. The desktop closes
+the QR, stops the host and displays a warning. Verification can fail after a
+file replacement, so check the saved phone list after resolving the storage
+problem. Preserve the existing files. There is no automatic reset or export.
 
 The host renews its 24-hour IP certificate from the same key while running.
 Android generates a P-256 signing key in AndroidKeyStore permitting SHA-256 and
