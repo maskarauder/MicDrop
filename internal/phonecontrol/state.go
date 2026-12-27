@@ -12,33 +12,32 @@ const CommandTimeout = 15 * time.Second
 // State belongs to one authenticated media session. Its owner serializes access.
 // It must never be copied into a successor session.
 type State struct {
-	snapshot  *Snapshot
-	received  time.Time
-	pending   *Update
-	deadline  time.Time
-	lastID    string
-	message   string
-	abandoned bool // The last edit timed out or was cancelled by opt-out.
+	snapshot *Snapshot
+	received time.Time
+	pending  *Update
+	deadline time.Time
+	lastID   string
+	lastAck  *Ack
+	message  string
 }
 
 func (s *State) Receive(snapshot *Snapshot, now time.Time) {
 	s.Expire(now)
 	s.snapshot = CloneSnapshot(snapshot)
 	s.received = now
-	if snapshot.Ack != nil && snapshot.Ack.ID == s.lastID {
-		if s.abandoned {
-			// Keep the new fields for Reload. A delayed or repeated reply
-			// must not turn an unconfirmed edit into a confirmed one.
-			s.snapshot.Ack = nil
-			return
-		}
+	// Only the pending edit can settle. A replay, timeout or opt-out must
+	// never let a later reply replace an already settled outcome.
+	if s.pending != nil && snapshot.Ack != nil && snapshot.Ack.ID == s.pending.ID {
+		s.lastAck = s.snapshot.Ack
 		s.pending = nil
-		s.message = snapshot.Ack.Message
+		s.message = s.lastAck.Message
 	} else if s.pending != nil && !snapshot.Enabled {
 		s.pending = nil
-		s.abandoned = true
 		s.message = "‘Allow computer to change phone settings’ was disabled on the phone."
 	}
+	// The desktop needs the newest fields and the result of its own last
+	// edit, even if this report omits the reply or repeats an older one.
+	s.snapshot.Ack = s.lastAck
 }
 
 func (s *State) Queue(edit Edit, now time.Time) (string, error) {
@@ -59,7 +58,7 @@ func (s *State) Queue(edit Edit, now time.Time) (string, error) {
 	id := hex.EncodeToString(random[:])
 	s.pending = &Update{ID: id, BaseRevision: edit.BaseRevision, Changes: CloneChanges(edit.Changes)}
 	s.lastID, s.deadline = id, now.Add(CommandTimeout)
-	s.abandoned = false
+	s.lastAck, s.snapshot.Ack = nil, nil
 	s.message = "Waiting for the phone to confirm the settings update…"
 	return id, nil
 }
@@ -73,7 +72,6 @@ func (s *State) Expire(now time.Time) {
 	}
 	if s.pending != nil && !now.Before(s.deadline) {
 		s.pending = nil
-		s.abandoned = true
 		s.snapshot = nil // Even a recent report predates this timeout.
 		s.message = "The phone did not confirm the update. Reload its settings before trying again."
 	}
@@ -89,6 +87,8 @@ func (s *State) Command(now time.Time) *Update {
 	return &result
 }
 
+// View returns the local editor's settings and command result. Its Ack
+// belongs to LastCommandID, independent of the latest report on the wire.
 func (s *State) View(now time.Time) (*Snapshot, bool, string) {
 	s.Expire(now)
 	return CloneSnapshot(s.snapshot), s.pending != nil, s.message
