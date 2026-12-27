@@ -34,11 +34,14 @@ public struct OutputSnapshot: Equatable, Sendable {
     public var performanceMode: String
     public var timestampAgeMs: Double?
     public var estimatedQueueMs: Double?
+    /// Captured iOS audio session description for the local test and its later baseline. Never serialized.
+    private let localAudioSessionText: String?
 
     public init(
         backend: String, capturedUptimeMs: Int64, route: String?, trackGeneration: Int, routeChanges: Int,
         sampleRateHz: Int, channels: Int, bufferFrames: Int, capacityFrames: Int, underruns: Int,
-        performanceMode: String, timestampAgeMs: Double?, estimatedQueueMs: Double?
+        performanceMode: String, timestampAgeMs: Double?, estimatedQueueMs: Double?,
+        localAudioSessionText: String? = nil
     ) {
         self.backend = backend
         self.capturedUptimeMs = capturedUptimeMs
@@ -53,6 +56,7 @@ public struct OutputSnapshot: Equatable, Sendable {
         self.performanceMode = performanceMode
         self.timestampAgeMs = timestampAgeMs
         self.estimatedQueueMs = estimatedQueueMs
+        self.localAudioSessionText = localAudioSessionText
     }
 
     /// `RecoveryMonitor` epoch `(trackGeneration, routeChanges)` (`OutputSnapshot.kt:68`).
@@ -81,6 +85,15 @@ public struct OutputSnapshot: Equatable, Sendable {
     /// iOS audio route:". Durations follow Android's `String.format(Locale.US, "%.1f ms", value)` (see
     /// `javaOneDecimal`).
     public func text() -> String {
+        let routeLine = "Actual iOS audio route: \(route ?? "unavailable")"
+        if let localAudioSessionText {
+            // The iPhone probe observes the session format and timing only. Its compatibility
+            // fields for capacity, underruns, track generation and route changes are placeholders.
+            return [
+                routeLine, localAudioSessionText,
+                "Buffer capacity, underrun counts and queued output are unavailable in the local test.",
+            ].joined(separator: "\n")
+        }
         func ms(_ value: Double?) -> String {
             guard let value else { return "unavailable" }
             return OutputSnapshot.javaOneDecimal(value) + " ms"
@@ -89,7 +102,7 @@ public struct OutputSnapshot: Equatable, Sendable {
         let buffer = ms(Double(bufferFrames) * 1000.0 / rate)
         let capacity = ms(Double(capacityFrames) * 1000.0 / rate)
         return [
-            "Actual iOS audio route: \(route ?? "unavailable")",
+            routeLine,
             "Output: \(sampleRateHz) Hz / \(channels) channels · Performance: \(performanceMode)",
             "Buffer size: \(buffer) · Capacity: \(capacity) (not queue occupancy)",
             "Output underruns: \(underruns) · Track generation: \(trackGeneration) · "

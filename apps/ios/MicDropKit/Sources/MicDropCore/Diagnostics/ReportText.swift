@@ -249,12 +249,13 @@ public enum ReportText {
         sampleRateHz: Double, outputChannels: Int, ioBufferSeconds: Double,
         outputLatencySeconds: Double
     ) -> String {
-        func fixed(_ value: Double, _ format: String) -> String {
-            value.isFinite && value >= 0 ? String(format: format, value) : "unavailable"
+        func fixed(_ value: Double, _ format: String, unit: String) -> String {
+            value.isFinite && value > 0 ? String(format: format, value) + unit : "unavailable"
         }
-        var text = "iOS audio session: \(fixed(sampleRateHz, "%.0f")) Hz / \(outputChannels) channels"
-        text += " · I/O buffer: \(fixed(ioBufferSeconds * 1000, "%.1f")) ms"
-        text += " · Reported output latency: \(fixed(outputLatencySeconds * 1000, "%.1f")) ms"
+        let channels = outputChannels > 0 ? "\(outputChannels) channels" : "unavailable"
+        var text = "iOS audio session: \(fixed(sampleRateHz, "%.0f", unit: " Hz")) / \(channels)"
+        text += " · I/O buffer: \(fixed(ioBufferSeconds * 1000, "%.1f", unit: " ms"))"
+        text += " · Reported output latency: \(fixed(outputLatencySeconds * 1000, "%.1f", unit: " ms"))"
         text += "\nAudio session values are OS estimates; headset rendering and physical latency remain unmeasured."
         return text
     }
@@ -338,9 +339,11 @@ public enum ReportText {
         return lines.joined(separator: "\n")
     }
 
-    /// Line prefixes the terminal report replaces by the current signaling text (`StreamReceiver.kt:860-863`).
+    /// The terminal report writes the entire current signaling block again, including connection timing
+    /// and the live audio policy. Keep the preceding snapshot's actual muted capture observation.
     public static let staleSignalingPrefixes = [
-        "Signaling:", "Signaling history:", "Cellular media candidates:", "LAN signaling route:",
+        "Signaling:", "Signaling history:", "Cellular media candidates:", "LAN signaling route:", "Remote signaling:",
+        "Connection order —", "Connection deadlines —", "Connection timing (ms):", "Bluetooth route recovery:",
     ]
 
     /// `finalSnapshot` (`K:StreamReceiver.kt:839-863`): replaces stale lines with fresh ones. `headsetLines` (Bluetooth
