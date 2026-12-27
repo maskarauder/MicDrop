@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 SCRIPT_PATH = Path(__file__).resolve().parent / "ci_sdkmanager_install.sh"
-PACKAGES = ["platforms;android-36", "build-tools;35.0.0", "emulator"]
+PACKAGES = ["platforms;android-36", "build-tools;36.0.0", "emulator"]
 
 
 @unittest.skipIf(os.name == "nt" or shutil.which("bash") is None, "POSIX bash helper test")
