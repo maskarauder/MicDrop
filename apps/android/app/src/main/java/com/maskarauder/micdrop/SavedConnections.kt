@@ -34,7 +34,7 @@ internal class SavedConnections private constructor(context: Context) {
     private var view = SavedConnectionView()
     private var pairingAttempt: PairingAttempt? = null
 
-    init { load() }
+    private val initialReadRevision = load()
 
     fun observe(observer: (SavedConnectionView) -> Unit) { observers.add(observer); observer(view) }
     fun removeObserver(observer: (SavedConnectionView) -> Unit) { observers.remove(observer) }
@@ -44,6 +44,9 @@ internal class SavedConnections private constructor(context: Context) {
     // Completing the initial read preserves this revision. Pair, Forget or a
     // different saved connection invalidate a foreground voice request.
     fun revisionForVoice(): Long = revision
+
+    fun revisionForVoiceStart(): Long? =
+        VoiceCommandHandoff.startRevision(revision, initialReadRevision, view.working)
 
     fun connection(): String? {
         if (view.working) return null
@@ -97,7 +100,7 @@ internal class SavedConnections private constructor(context: Context) {
         return ConnectionEnvelope.open(bytes, key(false))
     }
 
-    private fun load() {
+    private fun load(): Long {
         val operation = ++revision
         worker.execute {
             var loaded: String? = null
@@ -121,6 +124,7 @@ internal class SavedConnections private constructor(context: Context) {
             val saved = loaded
             main.post { if (operation == revision) { link = saved; publish(result) } }
         }
+        return operation
     }
 
     // Called only after the stream first reaches Playing. A rejected link never

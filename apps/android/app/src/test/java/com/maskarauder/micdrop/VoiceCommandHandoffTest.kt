@@ -123,8 +123,46 @@ class VoiceCommandHandoffTest {
         assertFalse(command.matches(VoiceCommandEffect.ResumeDuplex, scope, 3L))
     }
 
+    @Test fun onlyTheInitialReadCanFinishAfterAVoiceStart() {
+        val cold = VoiceCommandHandoff.startRevision(1L, initialReadRevision = 1L, working = true)
+        assertEquals(1L, cold)
+        assertTrue(handoff.shortcut(connect, cold).matches(VoiceCommandEffect.ConnectSaved, idle, 1L))
+        assertNull(VoiceCommandHandoff.startRevision(3L, initialReadRevision = 1L, working = true))
+        assertEquals(3L, VoiceCommandHandoff.startRevision(3L, initialReadRevision = 1L, working = false))
+    }
+
+    @Test fun launcherStartCannotFollowAChangedSavedComputerWhileBinding() {
+        for (action in listOf(connect, resume)) {
+            val command = handoff.shortcut(action, revision = 3L)
+            val plan = VoiceCommandPlanner.plan(action, VoiceCommandState(hasSavedConnection = true))
+            assertEquals(VoiceCommandEffect.ConnectSaved, plan.effect)
+            assertTrue(command.matches(plan.effect!!, idle, 3L))
+            assertFalse(command.matches(plan.effect, idle, 4L))
+        }
+    }
+
+    @Test fun launcherStartDuringPairingCannotUseTheLinkRestoredOnCancellation() {
+        for (action in listOf(connect, resume)) {
+            val mutation = VoiceCommandHandoff.startRevision(3L, initialReadRevision = 1L, working = true)
+            val command = handoff.shortcut(action, mutation)
+            val plan = VoiceCommandPlanner.plan(action, VoiceCommandState(hasSavedConnection = true))
+            assertFalse(command.matches(plan.effect!!, idle, 3L))
+            val scope = OutputPermissionScope(StreamMode.DUPLEX, "paused")
+            assertFalse(command.matches(VoiceCommandEffect.ResumeDuplex, scope, 3L))
+        }
+    }
+
+    @Test fun pendingPairingDoesNotBlockProtectiveShortcuts() {
+        val stop = handoff.shortcut(VoiceCommandAction.STOP, revision = null)
+        assertTrue(stop.matches(VoiceCommandEffect.Stop, idle, 4L))
+        val mute = handoff.shortcut(VoiceCommandAction.MUTE, revision = null)
+        assertTrue(mute.matches(VoiceCommandEffect.SetMicrophoneMuted(true), idle, 4L))
+        val deafen = handoff.shortcut(VoiceCommandAction.DEAFEN, revision = null)
+        assertTrue(deafen.matches(VoiceCommandEffect.SetDeafened(false, true), idle, 4L))
+    }
+
     @Test fun launcherShortcutStillPlansAgainstTheCurrentSession() {
-        val command = handoff.shortcut(connect)
+        val command = handoff.shortcut(connect, revision = 4L)
         val scope = OutputPermissionScope(StreamMode.PLAYBACK, "new")
         assertTrue(command.matches(VoiceCommandEffect.ResumePlayback, scope, 4L))
         now += VoiceCommandHandoff.TIMEOUT_MS

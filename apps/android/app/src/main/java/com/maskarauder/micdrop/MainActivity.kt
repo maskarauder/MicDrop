@@ -925,7 +925,8 @@ open class MainActivity : ComponentActivity() {
             VoiceSessionBridge.handoff.take(incoming.getStringExtra(VoiceCommandHandoff.EXTRA_ID), parsed)
                 ?: return
         } else {
-            VoiceSessionBridge.handoff.shortcut(parsed)
+            // onCreate can run before onStart attaches the saved-state observer.
+            VoiceSessionBridge.handoff.shortcut(parsed, savedConnections.revisionForVoiceStart())
         }
         handler.removeCallbacks(voiceCommandRunner)
         pendingVoiceCommand = command
