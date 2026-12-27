@@ -300,6 +300,39 @@ final class MainViewModel {
         derive()
     }
 
+    // MARK: Voice command hooks
+
+    /// Whether the main scene is active in the foreground.
+    var isScreenResumed: Bool { screenResumed }
+
+    /// Whether a connect, microphone permission request, or pairing approval is in flight.
+    var isConnectPending: Bool { pendingConnect || pendingMicrophoneText != nil || pairingIntent.pending }
+
+    /// Starts a foreground connection to the saved computer, returning a failure description if rejected immediately.
+    func connectSavedForVoice() -> String? {
+        guard screenResumed else { return "Open MicDrop to finish connecting." }
+        if micView.canResume {
+            microphone.resume()
+            derive()
+            return nil
+        }
+        guard let text = saved.connection() else {
+            expand(.connection)
+            invitationPrompt = Strings.invitationRequired
+            focusInvitation()
+            derive()
+            return "No paired computer is saved yet. Open MicDrop and pair with your computer first."
+        }
+        idleMessage = nil
+        connect(text, reconnect: true)
+        return idleMessage
+    }
+
+    /// Stops any active or paused session and cancels pending setup flows.
+    func stopForVoice() {
+        stopPlayback()
+    }
+
     // MARK: Connection setup section
 
     /// Every text change re-derives (`MainActivity.kt:375-381`); truncated to 4096 characters.

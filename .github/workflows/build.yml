@@ -877,7 +877,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           # Includes the system image for the emulator step below (same API level, target and
           # arch). That step would otherwise download it itself, without a retry.
-          bash tools/ci_sdkmanager_install.sh "platforms;android-36" "build-tools;35.0.0" "platform-tools" "emulator" \
+          bash tools/ci_sdkmanager_install.sh "platforms;android-36" "build-tools;36.0.0" "platform-tools" "emulator" \
             "system-images;android-35;google_apis;x86_64"
       - name: Enable KVM permissions on Ubuntu runner
         run: |
@@ -945,7 +945,7 @@ jobs:
       - name: Install pinned Android packages
         run: >-
           bash tools/ci_sdkmanager_install.sh
-          "platforms;android-36" "build-tools;35.0.0"
+          "platforms;android-37.0" "build-tools;36.0.0"
           "ndk;27.0.12077973"
       - name: Fetch verified Android WebRTC
         run: python tools/fetch_webrtc.py android
@@ -968,12 +968,12 @@ jobs:
       - name: Verify Android native 16 KB alignment
         run: |
           python tools/check_android_page_sizes.py apps/android/app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 apps/android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 apps/android/app/build/outputs/apk/debug/app-debug.apk
           python tools/check_android_page_sizes.py apps/android/app/build/outputs/bundle/release/app-release.aab
       - name: Verify Android APK and Play AAB signing certificates
         id: android_bundle_identity
         run: |
-          python tools/android_signing.py verify apps/android/app/build/outputs/apk/debug/app-debug.apk "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          python tools/android_signing.py verify apps/android/app/build/outputs/apk/debug/app-debug.apk "$ANDROID_HOME/build-tools/36.0.0/apksigner"
           python tools/android_signing.py verify-aab apps/android/app/build/outputs/bundle/release/app-release.aab
           echo "aab_sha256=$(sha256sum apps/android/app/build/outputs/bundle/release/app-release.aab | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           echo "certificate_sha256=$MICDROP_RELEASE_KEYSTORE_SHA256" >> "$GITHUB_OUTPUT"

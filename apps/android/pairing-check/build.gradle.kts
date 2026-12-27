@@ -18,7 +18,7 @@ val syncPairingSources = tasks.register<Sync>("syncPairingSources") {
 android {
   namespace = "com.maskarauder.micdrop.pairingcheck"
   compileSdk = 36
-  buildToolsVersion = "35.0.0"
+  buildToolsVersion = "36.0.0"
   defaultConfig {
     applicationId = "com.maskarauder.micdrop.pairingcheck"
     minSdk = 31

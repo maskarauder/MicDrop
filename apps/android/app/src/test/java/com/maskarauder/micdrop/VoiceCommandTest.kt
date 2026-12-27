@@ -1,0 +1,179 @@
+package com.maskarauder.micdrop
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VoiceCommandTest {
+    private fun playingPlayback(outputEnabled: Boolean = true) =
+        SessionView(phase = SessionPhase.PLAYING, outputEnabled = outputEnabled)
+
+    private fun pausedPlayback(outputEnabled: Boolean = true) =
+        SessionView(phase = SessionPhase.PAUSED, outputEnabled = outputEnabled)
+
+    private fun liveDuplex(
+        phase: SessionPhase = SessionPhase.PLAYING,
+        muted: Boolean = false,
+        changing: Boolean = false,
+        outputEnabled: Boolean = true
+    ) = MicrophoneView(
+        session = SessionView(phase = phase, outputEnabled = outputEnabled),
+        muted = muted,
+        changing = changing,
+        mode = StreamMode.DUPLEX
+    )
+
+    private fun liveMicOnly(
+        phase: SessionPhase = SessionPhase.PLAYING,
+        muted: Boolean = false,
+        changing: Boolean = false
+    ) = MicrophoneView(
+        session = SessionView(phase = phase, outputEnabled = false),
+        muted = muted,
+        changing = changing,
+        mode = StreamMode.MICROPHONE
+    )
+
+    @Test
+    fun parserAcceptsExpectedVoiceSynonymsAndRejectsUntrustedPayloads() {
+        assertEquals(VoiceCommandAction.CONNECT, VoiceCommandParser.parse("connect"))
+        assertEquals(VoiceCommandAction.CONNECT, VoiceCommandParser.parse("  Start MicDrop! "))
+        assertEquals(VoiceCommandAction.STOP, VoiceCommandParser.parse("disconnect"))
+        assertEquals(VoiceCommandAction.PAUSE, VoiceCommandParser.parse("Pause playback"))
+        assertEquals(VoiceCommandAction.RESUME, VoiceCommandParser.parse("resume"))
+        assertEquals(VoiceCommandAction.MUTE, VoiceCommandParser.parse("Mute microphone"))
+        assertEquals(VoiceCommandAction.UNMUTE, VoiceCommandParser.parse("unmute mic"))
+        assertEquals(VoiceCommandAction.DEAFEN, VoiceCommandParser.parse("Deafen MicDrop"))
+        assertEquals(VoiceCommandAction.UNDEAFEN, VoiceCommandParser.parse("undeafen"))
+
+        assertNull(VoiceCommandParser.parse(null))
+        assertNull(VoiceCommandParser.parse(""))
+        assertNull(VoiceCommandParser.parse("micdrop-pair://192.168.1.2:9844#secret"))
+        assertNull(VoiceCommandParser.parse("https://example.com/connect"))
+        assertNull(VoiceCommandParser.parse("connect " + "a".repeat(80)))
+        assertNull(VoiceCommandParser.parse("forget"))
+    }
+
+    @Test
+    fun connectAndResumeHandleIdlePausedAndActiveStates() {
+        val idleSaved = VoiceCommandState(hasSavedConnection = true)
+        assertEquals(VoiceCommandEffect.ConnectSaved, VoiceCommandPlanner.plan(VoiceCommandAction.CONNECT, idleSaved).effect)
+        assertEquals(VoiceCommandEffect.ConnectSaved, VoiceCommandPlanner.plan(VoiceCommandAction.RESUME, idleSaved).effect)
+
+        val idleUnsaved = VoiceCommandState(hasSavedConnection = false)
+        val unsavedPlan = VoiceCommandPlanner.plan(VoiceCommandAction.CONNECT, idleUnsaved)
+        assertNull(unsavedPlan.effect)
+        assertFalse(unsavedPlan.outcome.performed)
+
+        val pausedPlay = VoiceCommandState(session = pausedPlayback(), hasSavedConnection = true)
+        assertEquals(VoiceCommandEffect.ResumePlayback, VoiceCommandPlanner.plan(VoiceCommandAction.CONNECT, pausedPlay).effect)
+        assertEquals(VoiceCommandEffect.ResumePlayback, VoiceCommandPlanner.plan(VoiceCommandAction.RESUME, pausedPlay).effect)
+
+        val pausedDuplex = VoiceCommandState(microphone = liveDuplex(phase = SessionPhase.PAUSED), hasSavedConnection = true)
+        assertEquals(VoiceCommandEffect.ResumeDuplex, VoiceCommandPlanner.plan(VoiceCommandAction.CONNECT, pausedDuplex).effect)
+        assertEquals(VoiceCommandEffect.ResumeDuplex, VoiceCommandPlanner.plan(VoiceCommandAction.RESUME, pausedDuplex).effect)
+
+        val alreadyPlaying = VoiceCommandState(session = playingPlayback(), hasSavedConnection = true)
+        val playingPlan = VoiceCommandPlanner.plan(VoiceCommandAction.CONNECT, alreadyPlaying)
+        assertNull(playingPlan.effect)
+        assertTrue(playingPlan.outcome.performed)
+    }
+
+    @Test
+    fun pauseIsListenOnlyAndExplainsDuplexLimit() {
+        assertEquals(
+            VoiceCommandEffect.PausePlayback,
+            VoiceCommandPlanner.plan(VoiceCommandAction.PAUSE, VoiceCommandState(session = playingPlayback())).effect
+        )
+        assertNull(
+            VoiceCommandPlanner.plan(VoiceCommandAction.PAUSE, VoiceCommandState(session = pausedPlayback())).effect
+        )
+        val duplexPlan = VoiceCommandPlanner.plan(VoiceCommandAction.PAUSE, VoiceCommandState(microphone = liveDuplex()))
+        assertNull(duplexPlan.effect)
+        assertFalse(duplexPlan.outcome.performed)
+        assertTrue(duplexPlan.outcome.message.contains("listen-only"))
+
+        val idlePlan = VoiceCommandPlanner.plan(VoiceCommandAction.PAUSE, VoiceCommandState())
+        assertNull(idlePlan.effect)
+        assertFalse(idlePlan.outcome.performed)
+    }
+
+    @Test
+    fun stopCoversActivePausedAndPendingStates() {
+        assertEquals(VoiceCommandEffect.Stop, VoiceCommandPlanner.plan(VoiceCommandAction.STOP, VoiceCommandState(session = playingPlayback())).effect)
+        assertEquals(VoiceCommandEffect.Stop, VoiceCommandPlanner.plan(VoiceCommandAction.STOP, VoiceCommandState(session = pausedPlayback())).effect)
+        assertEquals(VoiceCommandEffect.Stop, VoiceCommandPlanner.plan(VoiceCommandAction.STOP, VoiceCommandState(microphone = liveDuplex())).effect)
+        assertEquals(VoiceCommandEffect.Stop, VoiceCommandPlanner.plan(VoiceCommandAction.STOP, VoiceCommandState(busyConnecting = true)).effect)
+        assertNull(VoiceCommandPlanner.plan(VoiceCommandAction.STOP, VoiceCommandState()).effect)
+    }
+
+    @Test
+    fun muteAndUnmuteRespectSessionModeAndIdlePreferences() {
+        val unmutedDuplex = VoiceCommandState(microphone = liveDuplex(muted = false))
+        assertEquals(VoiceCommandEffect.SetMicrophoneMuted(true), VoiceCommandPlanner.plan(VoiceCommandAction.MUTE, unmutedDuplex).effect)
+        assertNull(VoiceCommandPlanner.plan(VoiceCommandAction.UNMUTE, unmutedDuplex).effect)
+
+        val mutedDuplex = VoiceCommandState(microphone = liveDuplex(muted = true))
+        assertNull(VoiceCommandPlanner.plan(VoiceCommandAction.MUTE, mutedDuplex).effect)
+        assertEquals(VoiceCommandEffect.SetMicrophoneMuted(false), VoiceCommandPlanner.plan(VoiceCommandAction.UNMUTE, mutedDuplex).effect)
+
+        val listenOnly = VoiceCommandState(session = playingPlayback())
+        assertTrue(VoiceCommandPlanner.plan(VoiceCommandAction.MUTE, listenOnly).outcome.performed)
+        val listenOnlyUnmute = VoiceCommandPlanner.plan(VoiceCommandAction.UNMUTE, listenOnly)
+        assertNull(listenOnlyUnmute.effect)
+        assertFalse(listenOnlyUnmute.outcome.performed)
+
+        val idleOn = VoiceCommandState(preferences = AudioPreferences(outputEnabled = true, microphoneEnabled = true))
+        assertEquals(
+            VoiceCommandEffect.UpdatePreferences(outputEnabled = null, microphoneEnabled = false),
+            VoiceCommandPlanner.plan(VoiceCommandAction.MUTE, idleOn).effect
+        )
+        val idleOff = VoiceCommandState(preferences = AudioPreferences(outputEnabled = true, microphoneEnabled = false))
+        assertEquals(
+            VoiceCommandEffect.UpdatePreferences(outputEnabled = null, microphoneEnabled = true),
+            VoiceCommandPlanner.plan(VoiceCommandAction.UNMUTE, idleOff).effect
+        )
+    }
+
+    @Test
+    fun discordStyleDeafenAndUndeafenAffectBothDesktopAudioAndMic() {
+        val activeDuplex = VoiceCommandState(microphone = liveDuplex(muted = false, outputEnabled = true))
+        val deafen = VoiceCommandPlanner.plan(VoiceCommandAction.DEAFEN, activeDuplex)
+        assertEquals(VoiceCommandEffect.SetDeafened(outputEnabled = false, microphoneMuted = true), deafen.effect)
+        assertTrue(deafen.outcome.performed)
+
+        val deafenedDuplex = VoiceCommandState(microphone = liveDuplex(muted = true, outputEnabled = false))
+        assertNull(VoiceCommandPlanner.plan(VoiceCommandAction.DEAFEN, deafenedDuplex).effect)
+        val undeafen = VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, deafenedDuplex)
+        assertEquals(VoiceCommandEffect.SetDeafened(outputEnabled = true, microphoneMuted = false), undeafen.effect)
+        assertTrue(undeafen.outcome.performed)
+
+        val changingDuplex = VoiceCommandState(microphone = liveDuplex(muted = true, changing = true, outputEnabled = false))
+        val partialUndeafen = VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, changingDuplex)
+        assertEquals(VoiceCommandEffect.SetDeafened(outputEnabled = true, microphoneMuted = null), partialUndeafen.effect)
+        assertFalse(partialUndeafen.outcome.performed)
+
+        val playbackAudible = VoiceCommandState(session = playingPlayback(outputEnabled = true))
+        assertEquals(VoiceCommandEffect.SetOutputEnabled(false), VoiceCommandPlanner.plan(VoiceCommandAction.DEAFEN, playbackAudible).effect)
+        val playbackSilenced = VoiceCommandState(session = playingPlayback(outputEnabled = false))
+        assertEquals(VoiceCommandEffect.SetOutputEnabled(true), VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, playbackSilenced).effect)
+
+        val micOnlyLive = VoiceCommandState(microphone = liveMicOnly(muted = false))
+        assertEquals(VoiceCommandEffect.SetMicrophoneMuted(true), VoiceCommandPlanner.plan(VoiceCommandAction.DEAFEN, micOnlyLive).effect)
+        val micOnlyMuted = VoiceCommandState(microphone = liveMicOnly(muted = true))
+        assertEquals(VoiceCommandEffect.SetMicrophoneMuted(false), VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, micOnlyMuted).effect)
+
+        val idleActive = VoiceCommandState(preferences = AudioPreferences(outputEnabled = true, microphoneEnabled = true))
+        assertEquals(
+            VoiceCommandEffect.UpdatePreferences(outputEnabled = false, microphoneEnabled = false),
+            VoiceCommandPlanner.plan(VoiceCommandAction.DEAFEN, idleActive).effect
+        )
+        val idleDeafened = VoiceCommandState(preferences = AudioPreferences(outputEnabled = false, microphoneEnabled = false))
+        assertEquals(
+            VoiceCommandEffect.UpdatePreferences(outputEnabled = true, microphoneEnabled = true),
+            VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, idleDeafened).effect
+        )
+    }
+}

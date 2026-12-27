@@ -97,6 +97,25 @@ open class MainActivity : ComponentActivity() {
     private var discoveryView = DiscoveryView()
     private var pendingScan: ScanIntentResult? = null
     private var screenResumed = false
+    private var pendingVoiceCommand: VoiceCommandHandoff.Command? = null
+    private val cancelVoiceSetup: () -> Boolean = { cancelPendingSetup() }
+    private val voiceCommandRunner = object : Runnable {
+        override fun run() {
+            val command = pendingVoiceCommand ?: return
+            if (command.expired()) {
+                pendingVoiceCommand = null
+                updateControls()
+                return
+            }
+            if (!screenResumed || playback == null || microphone == null ||
+                (savedState.working && !savedState.pairing)) {
+                handler.postDelayed(this, 50)
+                return
+            }
+            pendingVoiceCommand = null
+            executeVoiceCommand(command)
+        }
+    }
     private val scanLauncher = registerForActivityResult(ScanContract()) { result ->
         pendingScan = result
         // Results can arrive during onStart, before the screen is visible and
@@ -311,7 +330,14 @@ open class MainActivity : ComponentActivity() {
             }, handler).build()
 
         createLayout(savedInstanceState)
+        VoiceSessionBridge.handoff.register(cancelVoiceSetup)
         updateControls()
+        if (savedInstanceState == null) receiveVoiceCommand(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receiveVoiceCommand(intent)
     }
 
     private fun createLayout(savedState: Bundle?) {
@@ -830,6 +856,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        VoiceSessionBridge.handoff.unregister(cancelVoiceSetup)
         activeDialog?.dismiss()
         activeDialog = null
         handler.removeCallbacksAndMessages(null)
@@ -860,6 +887,8 @@ open class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         screenResumed = false
+        handler.removeCallbacks(voiceCommandRunner)
+        pendingVoiceCommand = null
         // Local measurement tools are foreground-only. A service-owned stream
         // survives Home, screen lock, rotation, and activity recreation.
         stopLocalPlayback()
@@ -870,11 +899,148 @@ open class MainActivity : ComponentActivity() {
     override fun onPostResume() {
         super.onPostResume()
         screenResumed = true
+        // Stop must win over results which became ready while a permission dialog was open.
+        if (pendingVoiceCommand?.action == VoiceCommandAction.STOP) runVoiceStop()
         consumeInputChoice()
         consumeOutputPermission()
         consumeScanResult()
         consumeMicrophonePermission()
         consumeApprovedPairing()
+        if (pendingVoiceCommand != null) {
+            handler.removeCallbacks(voiceCommandRunner)
+            handler.post(voiceCommandRunner)
+        }
+    }
+
+    private fun receiveVoiceCommand(incoming: Intent?) {
+        // AdbControlActivity subclasses MainActivity with its own permission-protected
+        // command path; only MainActivity handles allowlisted voice/shortcut intents.
+        if (javaClass != MainActivity::class.java) return
+        if (incoming?.action != VoiceCommand.ACTION_VOICE_COMMAND) return
+        val raw = incoming.getStringExtra(VoiceCommand.EXTRA_VOICE_COMMAND)
+            ?: incoming.getStringExtra(VoiceCommand.EXTRA_VOICE_FEATURE)
+        setIntent(Intent(this, MainActivity::class.java))
+        val parsed = VoiceCommandParser.parse(raw) ?: return
+        val command = if (incoming.hasExtra(VoiceCommandHandoff.EXTRA_ID)) {
+            VoiceSessionBridge.handoff.take(incoming.getStringExtra(VoiceCommandHandoff.EXTRA_ID), parsed)
+                ?: return
+        } else {
+            VoiceSessionBridge.handoff.shortcut(parsed)
+        }
+        handler.removeCallbacks(voiceCommandRunner)
+        pendingVoiceCommand = command
+        if (screenResumed) {
+            if (parsed == VoiceCommandAction.STOP) runVoiceStop()
+            else {
+                updateControls()
+                handler.post(voiceCommandRunner)
+            }
+        }
+    }
+
+    private fun runVoiceStop() {
+        val command = pendingVoiceCommand ?: return
+        pendingVoiceCommand = null
+        if (command.expired()) return
+        // Service registration can precede binding. Use the same Stop as AppFunctions
+        // without waiting for both bindings or the saved-link read to finish.
+        val outcome = VoiceSessionBridge.executeFromAppFunction(this, VoiceCommandAction.STOP)
+        updateControls()
+        showVoiceFeedback(outcome.message)
+    }
+
+    private fun executeVoiceCommand(command: VoiceCommandHandoff.Command) {
+        val action = command.action
+        updateControls()
+        val busyConnecting = pendingConnect || pendingMicrophoneText != null ||
+            pendingOutputPermission != null || pendingInputChoice != null || pairingConnect.pending
+        val state = VoiceCommandState(
+            session = sessionView,
+            microphone = microphoneView,
+            preferences = preferences,
+            hasSavedConnection = savedConnections.connection() != null,
+            busyConnecting = busyConnecting
+        )
+        val plan = VoiceCommandPlanner.plan(action, state)
+        if (plan.effect != null && !command.matches(plan.effect, outputPermissionScope(), savedConnections.revisionForVoice())) {
+            if (!command.expired()) showVoiceFeedback("The MicDrop session or saved computer changed. Try again.")
+            return
+        }
+        when (val effect = plan.effect) {
+            null -> {
+                if (action in listOf(VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME) &&
+                    savedConnections.connection() == null && !sessionView.retained && !microphoneView.ownsSession) {
+                    connectionSection.expand(true)
+                    invitationInput.error = getString(R.string.invitation_required)
+                }
+                showVoiceFeedback(plan.outcome.message)
+            }
+            VoiceCommandEffect.ConnectSaved -> {
+                val saved = savedConnections.connection() ?: run {
+                    connectionSection.expand(true)
+                    invitationInput.error = getString(R.string.invitation_required)
+                    showVoiceFeedback("No paired computer is saved yet. Open MicDrop and pair with your computer first.")
+                    return
+                }
+                if (command.expired()) return
+                connect(saved, true)
+                showVoiceFeedback(idleMessage ?: plan.outcome.message)
+            }
+            VoiceCommandEffect.ResumePlayback -> {
+                playback?.resumeFromVoice()
+                showVoiceFeedback(plan.outcome.message)
+            }
+            VoiceCommandEffect.ResumeDuplex -> {
+                if (microphoneView.mode.playback && !microphoneView.input.kind.bluetooth &&
+                    requestOutputConsent(PendingOutputPermission(selectedOutput, outputPermissionScope(), OutputPermissionAction.RESUME_DUPLEX))) {
+                    return
+                }
+                if (command.expired()) return
+                microphone?.resumeFromActivity()
+                showVoiceFeedback(plan.outcome.message)
+            }
+            VoiceCommandEffect.PausePlayback -> {
+                playback?.pauseFromActivity()
+                showVoiceFeedback(plan.outcome.message)
+            }
+            VoiceCommandEffect.Stop -> {
+                stopPlayback()
+                showVoiceFeedback(plan.outcome.message)
+            }
+            is VoiceCommandEffect.SetMicrophoneMuted -> {
+                microphone?.setMuted(effect.muted)
+                updateControls()
+                showVoiceFeedback(plan.outcome.message)
+            }
+            is VoiceCommandEffect.SetOutputEnabled -> {
+                if (microphoneView.ownsSession) microphone?.setOutputEnabled(effect.enabled)
+                else playback?.setOutputEnabled(effect.enabled)
+                updateControls()
+                showVoiceFeedback(plan.outcome.message)
+            }
+            is VoiceCommandEffect.SetDeafened -> {
+                microphone?.setOutputEnabled(effect.outputEnabled)
+                effect.microphoneMuted?.let { microphone?.setMuted(it) }
+                updateControls()
+                showVoiceFeedback(plan.outcome.message)
+            }
+            is VoiceCommandEffect.UpdatePreferences -> {
+                preferences = AppAudioSettings.update(this) { previous ->
+                    previous.copy(
+                        outputEnabled = effect.outputEnabled ?: previous.outputEnabled,
+                        microphoneEnabled = effect.microphoneEnabled ?: previous.microphoneEnabled
+                    )
+                }
+                updateControls()
+                showVoiceFeedback(plan.outcome.message)
+            }
+        }
+    }
+
+    private fun showVoiceFeedback(message: String) {
+        if (!screenVisible || message.isBlank()) return
+        connectionToast?.cancel()
+        connectionToast = Toast.makeText(this, message, Toast.LENGTH_SHORT).also { it.show() }
     }
 
     private fun setStatusNote(view: TextView, text: CharSequence) {
@@ -1655,14 +1821,28 @@ open class MainActivity : ComponentActivity() {
         updateControls()
     }
 
-    private fun stopPlayback() {
+    private fun cancelPendingSetup(): Boolean {
+        val pending = pendingVoiceCommand != null || pendingConnect || pairingConnect.pending ||
+            pendingMicrophoneText != null || pendingOutputPermission != null || pendingInputChoice != null ||
+            (screenVisible && savedState.pairing) || localProbe != null
+        if (!pending) return false
+        handler.removeCallbacks(voiceCommandRunner)
+        pendingVoiceCommand = null
+        pendingConnect = false
         pairingConnect.cancel()
-        if (savedState.pairing) savedConnections.cancelPairing()
         pendingOutputPermission = null; outputPermissionReady = false
         pendingMicrophoneText = null; microphonePermissionReady = false
         pendingInputChoice = null; inputChoiceReady = false
+        if (screenVisible && savedState.pairing) savedConnections.cancelPairing()
+        if (localProbe != null) stopLocalPlayback()
+        else if (screenVisible) updateControls()
+        return true
+    }
+
+    private fun stopPlayback() {
+        VoiceSessionBridge.handoff.stop()
         if (microphoneView.ownsSession) microphone?.stopFromActivity()
-        else if (sessionView.retained) playback?.stopFromActivity() else stopLocalPlayback()
+        else if (sessionView.retained) playback?.stopFromActivity()
     }
 
     private fun stopLocalPlayback() {
@@ -1698,8 +1878,12 @@ open class MainActivity : ComponentActivity() {
         try {
             preferences = AppAudioSettings.load(this)
             val local = localProbe != null
-            val idle = !sessionView.busy && !microphoneView.ownsSession && pendingMicrophoneText == null && pendingOutputPermission == null &&
-                pendingInputChoice == null && !pendingConnect && !pairingConnect.pending && !local && playback != null && !savedState.working
+            val awaitingVoiceStart = pendingVoiceCommand?.action == VoiceCommandAction.CONNECT ||
+                pendingVoiceCommand?.action == VoiceCommandAction.RESUME
+            val setupPending = awaitingVoiceStart || pendingInputChoice != null || pendingMicrophoneText != null ||
+                pendingOutputPermission != null || pendingConnect || pairingConnect.pending
+            val idle = !setupPending && !sessionView.busy && !microphoneView.ownsSession &&
+                !local && playback != null && !savedState.working
             if (idle && !sessionView.retained) {
                 // Shows idle Windows edits. A wired/USB port chosen in this
                 // process comes back exactly while attached (AudioSettingsStore).
@@ -1707,7 +1891,6 @@ open class MainActivity : ComponentActivity() {
                 selectedOutput = AppAudioSettings.output(this)
                 rememberedInput = selectedMicrophone; rememberedOutput = selectedOutput
             }
-            val setupPending = pendingInputChoice != null || pendingMicrophoneText != null || pendingOutputPermission != null || pendingConnect || pairingConnect.pending
             if (!sessionView.retained && !microphoneView.ownsSession) OutputDevices.refresh(this, selectedOutput)?.let {
                 selectedOutput = it; rememberedOutput = it
             }
@@ -1816,7 +1999,8 @@ open class MainActivity : ComponentActivity() {
             )
             connectButton.text = when {
                 resume -> getString(R.string.resume_listen_and_talk)
-                pendingConnect || pairingConnect.pending || pendingMicrophoneText != null || pendingOutputPermission != null -> "Connecting…"
+                awaitingVoiceStart || pendingConnect || pairingConnect.pending ||
+                    pendingMicrophoneText != null || pendingOutputPermission != null -> "Connecting…"
                 entered.isEmpty() && savedState.available -> RECONNECT_LABEL
                 else -> getString(R.string.connect)
             }
@@ -1861,7 +2045,7 @@ open class MainActivity : ComponentActivity() {
             pauseButton.visibility = if (canPause) View.VISIBLE else View.GONE
             pauseButton.isEnabled = canPause
             pauseButton.text = if (sessionView.phase == SessionPhase.INTERRUPTED) "Keep paused" else getString(R.string.pause)
-            stopButton.isEnabled = pairingConnect.pending || savedState.pairing || pendingMicrophoneText != null || pendingInputChoice != null || pendingOutputPermission != null || local ||
+            stopButton.isEnabled = setupPending || savedState.pairing || local ||
                 (microphoneView.ownsSession && microphoneView.session.phase != SessionPhase.STOPPING && microphone != null) ||
                 (sessionView.retained && sessionView.phase != SessionPhase.STOPPING && playback != null)
 

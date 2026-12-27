@@ -31,8 +31,9 @@ Windows, Linux, and macOS.
 | Gradle | 9.9.4, wrapper with distribution SHA-256 verification |
 | Android Gradle plugin | 9.5.3 (with built-in Kotlin support) |
 | Kotlin plugin | 2.5.0 (via `kotlin-gradle-plugin` override for AGP built-in Kotlin) |
-| Android compile / target SDK | 36 |
-| Android Build Tools | 35.0.0 |
+| Android app compile / target SDK | 37 (`platforms;android-37.0`) / 36 |
+| Android pairing-check compile / target SDK | 36 (`platforms;android-36`) / 36 |
+| Android Build Tools | 36.0.0 |
 | Android NDK | 27.0.12077973, for packaging prebuilt native libraries |
 | iPhone | iOS 17.0+, arm64 iPhone (`com.maskarauder.micdrop`); App Store / TestFlight distribution IPA (`Apple Distribution`) and unsigned sideload IPA |
 | Xcode | 27+ on GitHub-hosted `xcode-27` (iOS 27+ SDK for iPhone builds); 26.6 (17F113) on `macos-26` for the macOS desktop host |
@@ -521,6 +522,16 @@ audio interruptions**. **Diagnostics** holds the build, both report copies,
 test runs), the diagnostics text, **Open-source notices**, and **Privacy
 policy**. Automated SwiftPM and iOS simulator checks run in CI; broader physical
 iPhone hardware validation remains tracked in the [roadmap](ROADMAP.md).
+
+The iPhone app also exposes Siri and Apple Shortcuts commands via iOS 17+
+`AppIntents` (`MicDropAppShortcuts`), requiring no Siri entitlement or
+provisioning-profile changes: **Connect / Start**, **Stop / Disconnect**,
+**Pause** (listen-only playback), **Resume**, **Mute**, **Unmute**,
+**Deafen** (silences desktop audio and mutes the microphone), and
+**Undeafen** (restores both). **Stop**, **Pause**, **Mute**, and **Deafen**
+run in the background without opening MicDrop; **Connect**, **Resume**,
+**Unmute**, and **Undeafen** open MicDrop in the foreground so iOS audio
+session activation and microphone consent run cleanly.
 
 The portable Swift package `apps/ios/MicDropKit` (protocol, identity and TLS transport) builds and
 tests on Linux. With Docker Desktop on Windows, from the repository root:

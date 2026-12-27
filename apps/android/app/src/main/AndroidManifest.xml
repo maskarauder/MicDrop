@@ -39,6 +39,9 @@
       android:exported="false"
       android:stateNotNeeded="true"
       android:windowSoftInputMode="stateAlwaysHidden" />
+    <property
+      android:name="android.app.appfunctions.app_metadata"
+      android:resource="@xml/app_metadata" />
     <service android:name=".PlaybackService" android:exported="true"
       android:foregroundServiceType="mediaPlayback" android:stopWithTask="false">
       <intent-filter>
@@ -48,12 +51,29 @@
     </service>
     <service android:name=".MicrophoneService" android:exported="false"
       android:foregroundServiceType="microphone|mediaPlayback" android:stopWithTask="false" />
+    <service android:name=".MicDropAppFunctionService" android:exported="true"
+      android:permission="android.permission.BIND_APP_FUNCTION_SERVICE"
+      tools:targetApi="36">
+      <property
+        android:name="android.app.appfunctions.v2"
+        android:value="micdrop_app_functions.xml" />
+      <intent-filter>
+        <action android:name="android.app.appfunctions.AppFunctionService" />
+      </intent-filter>
+    </service>
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
       android:windowSoftInputMode="adjustNothing">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
+      <intent-filter>
+        <action android:name="com.maskarauder.micdrop.VOICE_COMMAND" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+      <meta-data
+        android:name="android.app.shortcuts"
+        android:resource="@xml/shortcuts" />
     </activity>
   </application>
 </manifest>

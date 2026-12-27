@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/res-auto"
+  appfn:displayDescription="@string/app_functions_description"
+  appfn:instructions="Controls MicDrop PC-to-phone audio streaming and phone microphone sessions: connect, start, pause, resume, stop, mute, unmute, deafen, and undeafen." />

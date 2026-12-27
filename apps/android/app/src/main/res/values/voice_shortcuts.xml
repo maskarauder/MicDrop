@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_functions_description">Control MicDrop PC audio streaming and phone microphone sessions by voice.</string>
+
+  <string name="shortcut_connect_short">Connect</string>
+  <string name="shortcut_connect_long">Connect MicDrop</string>
+  <string name="shortcut_stop_short">Stop</string>
+  <string name="shortcut_stop_long">Stop MicDrop</string>
+  <string name="shortcut_mute_short">Mute</string>
+  <string name="shortcut_mute_long">Mute microphone</string>
+  <string name="shortcut_deafen_short">Deafen</string>
+  <string name="shortcut_deafen_long">Deafen MicDrop</string>
+
+  <string-array name="voice_shortcut_connect_synonyms">
+    <item>connect</item>
+    <item>start</item>
+    <item>connect MicDrop</item>
+    <item>start MicDrop</item>
+  </string-array>
+  <string-array name="voice_shortcut_stop_synonyms">
+    <item>stop</item>
+    <item>disconnect</item>
+    <item>stop MicDrop</item>
+    <item>disconnect MicDrop</item>
+  </string-array>
+  <string-array name="voice_shortcut_mute_synonyms">
+    <item>mute</item>
+    <item>mute mic</item>
+    <item>mute microphone</item>
+    <item>mute MicDrop</item>
+  </string-array>
+  <string-array name="voice_shortcut_deafen_synonyms">
+    <item>deafen</item>
+    <item>deafen MicDrop</item>
+  </string-array>
+</resources>

@@ -56,6 +56,30 @@ aids, wired and USB routes require device-specific testing; an available picker
 entry is not proof of stereo duplex or low latency. Mark unavailable hardware
 checks skipped with a reason.
 
+## Voice commands and shortcuts
+
+MicDrop supports voice controls and launcher shortcuts on Android:
+
+- **Android 16+ AppFunctions (Gemini / system agents):** Exposes
+  `connectMicDrop`, `stopMicDrop`, `pauseMicDrop`, `resumeMicDrop`,
+  `muteMicDrop`, `unmuteMicDrop`, `deafenMicDrop`, and `undeafenMicDrop`
+  through `MicDropAppFunctionService`, protected by Android's privileged
+  `android.permission.BIND_APP_FUNCTION_SERVICE` permission. Local inspection
+  and invocation work on Android 16+ devices via
+  `adb shell cmd app_function list-app-functions`; live Gemini routing requires
+  Play Store enrollment in Google's Connected Apps Console.
+- **Launcher shortcuts and `shortcuts.xml`:** Long-pressing the MicDrop app icon
+  offers **Connect**, **Stop**, **Mute**, and **Deafen**, and `shortcuts.xml`
+  declares `actions.intent.OPEN_APP_FEATURE` mappings for classic Google
+  Assistant and custom Routines.
+- **Semantics and safety:** **Deafen** silences desktop audio and mutes the
+  microphone together (Discord-style); **Undeafen** restores both when active.
+  **Pause** applies to listen-only playback sessions (during duplex sessions,
+  use Mute, Deafen, or Stop). Starting a new connection or microphone session
+  always opens MicDrop in the foreground and honors all existing pairing and
+  permission checks; shortcut intents only accept a closed allowlist of command
+  names and never accept links, addresses, or credentials.
+
 ## Settings and diagnostics
 
 [Advanced settings](ADVANCED_SETTINGS.md) covers remote/LAN ordering, timeouts,

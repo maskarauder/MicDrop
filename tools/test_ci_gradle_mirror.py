@@ -70,6 +70,33 @@ def parse_workflow_jobs(text):
     return parsed
 
 
+class AndroidBuildToolsTests(unittest.TestCase):
+    def test_gradle_and_ci_use_supported_build_tools(self):
+        # AGP 9.5 ignores older pins and requests 36.0.0 even on a provisioned runner.
+        version = "36.0.0"
+        for module in ("app", "pairing-check"):
+            with self.subTest(module=module):
+                script = ANDROID_SETTINGS_PATH.parent / module / "build.gradle.kts"
+                self.assertRegex(
+                    script.read_text(encoding="utf-8"),
+                    rf'(?m)^\s*buildToolsVersion\s*=\s*"{re.escape(version)}"\s*$',
+                )
+
+        for workflow, job in (
+            ("build.yml", "android"),
+            ("build.yml", "android-pairing"),
+            ("android-screenshots.yml", "screenshots"),
+        ):
+            with self.subTest(workflow=workflow, job=job):
+                jobs = parse_workflow_jobs((WORKFLOWS_DIR / workflow).read_text(encoding="utf-8"))
+                installs = [step for step in jobs[job] if "bash tools/ci_sdkmanager_install.sh" in step]
+                self.assertEqual(len(installs), 1)
+                self.assertIn(f'"build-tools;{version}"', installs[0])
+                if job == "android":
+                    for tool in ("zipalign", "apksigner"):
+                        self.assertIn(f"$ANDROID_HOME/build-tools/{version}/{tool}", "\n".join(jobs[job]))
+
+
 class CiGradleMirrorTests(unittest.TestCase):
     def test_init_script_exists_and_declares_google_mirror_and_central_fallback(self):
         self.assertTrue(INIT_SCRIPT_PATH.is_file(), f"Missing {INIT_SCRIPT_PATH}")

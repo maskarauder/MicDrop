@@ -132,7 +132,15 @@ class MicrophoneService : Service() {
             internal set
     }
     private val localBinder = LocalBinder(this)
+    override fun onCreate() {
+        super.onCreate()
+        VoiceSessionBridge.registerMicrophone(this)
+    }
     override fun onBind(intent: Intent?): IBinder = localBinder
+    internal fun currentViewForVoice(): MicrophoneView {
+        expirePauseIfNeeded()
+        return currentView()
+    }
     internal fun observe(observer: (MicrophoneView) -> Unit) {
         expirePauseIfNeeded(); observers.add(observer); observer(lastView)
     }
@@ -603,6 +611,7 @@ class MicrophoneService : Service() {
         noisyRegistered = false
     }
     override fun onDestroy() {
+        VoiceSessionBridge.unregisterMicrophone(this)
         destroyed = true; localBinder.service = null; foregroundActive = false; receiver?.close(StopReason.SERVICE); receiver = null
         retainedLink = null; resumable = false
         inputChange.cancel(); handler.removeCallbacks(inputChangeTimeout)

@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
   id("com.android.application")
+  id("com.google.devtools.ksp")
 }
 
 val releaseIdentity = Properties().apply {
@@ -14,8 +15,8 @@ require(micdropVersionCode in 1..2100000000)
 
 android {
   namespace = "com.maskarauder.micdrop"
-  compileSdk = 36
-  buildToolsVersion = "35.0.0"
+  compileSdk = 37
+  buildToolsVersion = "36.0.0"
   ndkVersion = "27.0.12077973"
   buildFeatures { buildConfig = true }
 
@@ -109,6 +110,9 @@ dependencies {
   implementation("com.google.zxing:core:3.5.4")
   // Session/UI lifecycle only; the existing native WebRTC engine still owns PCM.
   implementation("androidx.media3:media3-session:1.11.1")
+  // Android 16+ AppFunctions (on-device MCP for Gemini and privileged system agents).
+  implementation("androidx.appfunctions:appfunctions:1.0.0")
+  ksp("androidx.appfunctions:appfunctions-compiler:1.0.0")
   implementation(files("../../../.deps/webrtc/android/libwebrtc.aar"))
   testImplementation("junit:junit:4.13.2")
   androidTestImplementation("androidx.test.ext:junit:1.3.0")
