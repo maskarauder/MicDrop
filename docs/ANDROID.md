@@ -75,10 +75,16 @@ MicDrop supports voice controls and launcher shortcuts on Android:
 - **Semantics and safety:** **Deafen** silences desktop audio and mutes the
   microphone together (Discord-style); **Undeafen** restores both when active.
   **Pause** applies to listen-only playback sessions (during duplex sessions,
-  use Mute, Deafen, or Stop). Starting a new connection or microphone session
-  always opens MicDrop in the foreground and honors all existing pairing and
-  permission checks; shortcut intents only accept a closed allowlist of command
-  names and never accept links, addresses, or credentials.
+  use Mute, Deafen, or Stop). Audio-enabling AppFunctions (**Connect**,
+  **Resume**, **Unmute**, **Undeafen**) require an unlocked phone, and idle
+  preference changes are rejected while locked; **Stop**, **Pause**, **Mute**,
+  and **Deafen** stay usable on active sessions while locked. Starting a new
+  connection or resuming a duplex session opens MicDrop in the foreground and
+  honors all existing pairing and permission checks. Unauthenticated external
+  or launcher-shortcut intents only accept the four static shortcuts
+  (**Connect**, **Stop**, **Mute**, **Deafen**)—never `Unmute`, `Undeafen`,
+  links, addresses, or credentials—and **Connect** prompts for an explicit
+  in-app confirmation tap before starting audio or microphone capture.
   Voice commands and shortcuts can wait for the initial saved connection to
   load. If pairing or another change is in progress when you ask to connect,
   or the saved computer changes while MicDrop opens, try again after setup

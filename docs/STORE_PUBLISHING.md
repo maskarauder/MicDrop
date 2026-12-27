@@ -69,7 +69,7 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are configured in `release-signing`:
   ```text
   Stream PC audio over Wi-Fi & send your mic back. Up to 4 phones, private, local.
   ```
-- **Full Description (2,337 / 4,000 chars):**
+- **Full Description (2,619 / 4,000 chars):**
   ```text
   MicDrop streams desktop audio from your computer to your Android phone over local Wi-Fi and lets you send your phone or headset microphone back to your PC—with no account, cloud login, or subscription.
 
@@ -78,11 +78,12 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are configured in `release-signing`:
   • Phone to PC (Talk): Route your phone or headset microphone into Discord, OBS, voice chat, games, or recording software using a standard desktop virtual audio cable.
   • Full Duplex (Both): Listen to desktop playback and talk back simultaneously over a single encrypted WebRTC session.
   • Up to 4 Phones at Once: Connect up to four paired Android or iPhone devices to one desktop host—desktop audio fans out to every listener, unmuted microphones mix cleanly into one virtual cable, and the host can independently mute or deafen each device.
+  • Voice Commands & Shortcuts: Control playback and microphone state hands-free using Android app-icon shortcuts (Connect, Stop, Mute, Deafen), Google Assistant Routines, and Android 16+ AppFunctions.
 
   DESIGNED FOR PRIVACY & CONTROL
   • Direct Local Pairing: Scan a one-time QR code or paste an invitation link from the open-source MicDrop desktop app, then approve the pairing on your computer.
   • Mutual TLS & Pinned Identity: Control traffic and WebRTC audio streams are encrypted end-to-end between your paired phone and desktop host.
-  • Explicit Session Lifecycle: Audio playback and microphone capture run only when you tap Connect, show persistent system status indicators while active, and stop immediately when you tap Stop.
+  • Explicit Session Lifecycle: Audio playback and microphone capture start only from explicit foreground user action (in-app Connect, confirmed shortcut, or unlocked Android 16+ AppFunction), show persistent system status indicators while active, and stop immediately on Stop.
   • Open Source: First-party code is licensed under MPL-2.0 with no ads, analytics SDKs, or telemetry.
   • Convenience Build: This one-time paid store release supports development with easy installation and automatic updates. Free desktop hosts, source code, and sideloadable developer builds are available on GitHub (github.com/maskarauder/MicDrop).
 
@@ -154,7 +155,7 @@ You can also trigger `iPhone App Store screenshots` manually from the GitHub Act
 - **Marketing URL:** `https://maskarauder.com/micdrop/`
 - **Privacy Policy URL:** `https://maskarauder.com/micdrop/privacy/`
 - **Copyright:** `2026 Maskarauder`
-- **Description:** Reuse the Full Description in §2.2 with iPhone-specific wording (2,340 / 4,000 chars):
+- **Description:** Reuse the Full Description in §2.2 with iPhone-specific wording (2,517 / 4,000 chars):
   ```text
   MicDrop streams desktop audio from your computer to your iPhone over local Wi-Fi and lets you send your iPhone or headset microphone back to your PC—with no account, cloud login, or subscription.
 
@@ -163,11 +164,12 @@ You can also trigger `iPhone App Store screenshots` manually from the GitHub Act
   • Phone to PC (Talk): Route your iPhone or headset microphone into Discord, OBS, voice chat, games, or recording software using a standard desktop virtual audio cable.
   • Full Duplex (Both): Listen to desktop playback and talk back simultaneously over a single encrypted WebRTC session.
   • Up to 4 Phones at Once: Connect up to four paired iPhone or Android devices to one desktop host—desktop audio fans out to every listener, unmuted microphones mix cleanly into one virtual cable, and the host can independently mute or deafen each device.
+  • Siri & Apple Shortcuts: Connect, Stop, Pause, Resume, Mute, Unmute, Deafen, and Undeafen hands-free with built-in iOS App Shortcuts—no extra configuration needed.
 
   DESIGNED FOR PRIVACY & CONTROL
   • Direct Local Pairing: Scan a one-time QR code or paste an invitation link from the open-source MicDrop desktop app, then approve the pairing on your computer.
   • Mutual TLS & Pinned Identity: Control traffic and WebRTC audio streams are encrypted end-to-end between your paired iPhone and desktop host.
-  • Explicit Session Lifecycle: Audio playback and microphone capture run only when you tap Connect, integrate with Lock Screen Now Playing controls while active, and stop immediately when you tap Stop.
+  • Explicit Session Lifecycle: Audio playback and microphone capture start only from explicit unlocked foreground action, integrate with Lock Screen Now Playing controls while active, and stop immediately on Stop.
   • Open Source: First-party code is licensed under MPL-2.0 with no ads, analytics SDKs, or telemetry.
   • Convenience Build: This one-time paid store release supports development with easy installation and automatic updates. Free desktop hosts, source code, and sideloadable developer builds are available on GitHub (github.com/maskarauder/MicDrop).
 
@@ -202,6 +204,7 @@ HOW TO TEST FULL END-TO-END STREAMING WITH A MAC OR WINDOWS PC ON THE SAME WI-FI
 2. Open the desktop app -> Phones -> Pair a phone to display a one-time pairing QR code.
 3. In MicDrop on iPhone, scan the QR code, tap Connect, and click Approve on the desktop app.
 4. Background audio mode ("audio" in UIBackgroundModes) keeps live desktop audio playback and/or active voice microphone streaming running when the iPhone screen locks, with Lock Screen Now Playing Pause/Stop controls.
+5. Siri & Shortcuts (iOS 17+ AppIntents via MicDropAppShortcuts; no Siri entitlement required) expose Connect, Stop, Pause, Resume, Mute, Unmute, Deafen, and Undeafen: audio-enabling intents require local device authentication and open MicDrop in the foreground, while Stop/Pause/Mute/Deafen run in the background on active sessions.
 
 Please also see the attached demo video showing live desktop pairing, Lock Screen audio controls, and microphone return.
 ```

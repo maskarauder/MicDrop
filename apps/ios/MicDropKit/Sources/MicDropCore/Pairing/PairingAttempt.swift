@@ -28,6 +28,7 @@ public final class PairingAttempt: @unchecked Sendable {
         let close = closer
         closer = nil
         let stopTask = cancelTask
+        cancelTask = nil
         lock.unlock()
         close?()
         stopTask?()

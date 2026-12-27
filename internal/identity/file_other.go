@@ -7,10 +7,37 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 )
 
+func verifyIdentityDir(dir string) error {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return os.ErrNotExist
+		}
+		return ErrUnavailable
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return ErrInvalid
+	}
+	return nil
+}
+
 func readIdentityFile(path string, max int64) ([]byte, error) {
-	info, err := os.Lstat(path)
+	dir, name := filepath.Dir(path), filepath.Base(path)
+	if err := verifyIdentityDir(dir); err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, os.ErrNotExist
+	}
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	defer root.Close()
+	info, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, os.ErrNotExist
 	}
@@ -20,11 +47,18 @@ func readIdentityFile(path string, max int64) ([]byte, error) {
 	if !info.Mode().IsRegular() || info.Size() > max {
 		return nil, ErrInvalid
 	}
-	file, err := os.Open(path)
+	file, err := root.Open(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, os.ErrNotExist
+	}
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, ErrInvalid
 	}
 	defer file.Close()
+	finfo, err := file.Stat()
+	if err != nil || !finfo.Mode().IsRegular() || finfo.Size() > max {
+		return nil, ErrInvalid
+	}
 	data, err := io.ReadAll(io.LimitReader(file, max+1))
 	if err != nil {
 		return nil, ErrUnavailable

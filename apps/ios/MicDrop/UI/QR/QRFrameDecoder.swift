@@ -23,26 +23,28 @@ enum QRScanResult: Equatable, Sendable {
 struct QRFrameDecoder {
     /// The first QR observation with a non-nil `payloadStringValue`, or nil.
     func decode(_ image: CIImage) -> String? {
-        let request = VNDetectBarcodesRequest()
-        #if targetEnvironment(simulator)
-            // The simulator can time out loading the model used since revision 3. Prefer
-            // the first supported pre-model revision. Changing revisions resets symbologies.
-            if let revision = VNDetectBarcodesRequest.supportedRevisions.first, revision < 3 {
-                request.revision = revision
+        autoreleasepool {
+            let request = VNDetectBarcodesRequest()
+            #if targetEnvironment(simulator)
+                // The simulator can time out loading the model used since revision 3. Prefer
+                // the first supported pre-model revision. Changing revisions resets symbologies.
+                if let revision = VNDetectBarcodesRequest.supportedRevisions.first, revision < 3 {
+                    request.revision = revision
+                }
+            #endif
+            request.symbologies = [.qr]
+            let handler = VNImageRequestHandler(ciImage: image, options: [:])
+            do {
+                try handler.perform([request])
+            } catch {
+                return nil
             }
-        #endif
-        request.symbologies = [.qr]
-        let handler = VNImageRequestHandler(ciImage: image, options: [:])
-        do {
-            try handler.perform([request])
-        } catch {
+            guard let observations = request.results else { return nil }
+            for observation in observations {
+                if let payload = observation.payloadStringValue { return payload }
+            }
             return nil
         }
-        guard let observations = request.results else { return nil }
-        for observation in observations {
-            if let payload = observation.payloadStringValue { return payload }
-        }
-        return nil
     }
 
     /// Decodes `image` as-is (`inverted == false`) or its `CIColorInvert` copy (`inverted == true`).

@@ -179,6 +179,9 @@ can add substantial delay outside MicDrop's network path.
   does not expose remote system-volume control or LE Audio microphone input, and
   wired device selections without persistent OS identifiers are not saved across
   app relaunches.
+- Test voice commands and shortcuts where available:
+  - **iPhone (Siri & Apple Shortcuts):** Try `"Connect MicDrop"`, `"Mute MicDrop"`, `"Deafen MicDrop"`, `"Undeafen MicDrop"`, `"Pause MicDrop"` (listen-only), `"Resume MicDrop"`, and `"Stop MicDrop"`. Verify that `Stop`/`Pause`/`Mute`/`Deafen` run in the background without opening MicDrop, while `Connect`/`Resume`/`Unmute`/`Undeafen` require unlocking the iPhone and open MicDrop in the foreground.
+  - **Android (launcher shortcuts & Android 16+ AppFunctions):** Long-press the MicDrop app icon to test **Connect** (verifying the in-app confirmation prompt before starting audio/mic), **Stop**, **Mute**, and **Deafen**. On Android 16+, optionally verify registered AppFunctions via `adb shell cmd app_function list-app-functions` and confirm locked-screen requests block audio-enabling commands while active-session Stop/Mute/Deafen still work.
 - Test remote access only after configuring a self-hosted rendezvous/TURN
   service (see [remote access](REMOTE_ACCESS.md)). Local-network playback does
   not need it.

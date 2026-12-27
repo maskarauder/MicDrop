@@ -89,3 +89,17 @@
 -keep,includedescriptorclasses class androidx.activity.EdgeToEdge {
     public static void enable(...);
 }
+
+# Keep Android 16+ AppFunctions service entry point, declarations, and serializable
+# results under R8 full mode so Play Store release builds retain Gemini voice commands.
+-keep class com.maskarauder.micdrop.MicDropAppFunctionService {
+    public <init>();
+}
+-keep class com.maskarauder.micdrop.BaseMicDropAppFunctionService {
+    @androidx.appfunctions.AppFunctionDeclaration <methods>;
+}
+-keep @androidx.appfunctions.AppFunctionSerializable class com.maskarauder.micdrop.** {
+    public <init>(...);
+    <fields>;
+    <methods>;
+}

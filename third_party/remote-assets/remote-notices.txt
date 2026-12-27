@@ -1,7 +1,7 @@
 Android remote transport dependencies
 
-Java-WebSocket 1.6.0
-https://github.com/TooTallNate/Java-WebSocket/tree/v1.6.0
+Java-WebSocket 1.6.1
+https://github.com/TooTallNate/Java-WebSocket/tree/v1.6.1
 
  Copyright (c) 2010-2020 Nathan Rajlich
 

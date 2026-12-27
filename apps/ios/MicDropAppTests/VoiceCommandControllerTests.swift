@@ -16,6 +16,7 @@ final class VoiceCommandControllerTests: XCTestCase {
         var savedRevision: Int64? = 1
         var connectPending = false
         var screenResumed = true
+        var deviceLocked = false
         var connectFailure: String?
         var actions: [String] = []
         var foregroundWaitDeadlineNs: UInt64 = 100_000_000
@@ -49,6 +50,7 @@ final class VoiceCommandControllerTests: XCTestCase {
                         self.onScreenCheck?()
                         return self.screenResumed
                     },
+                    isDeviceLocked: { self.deviceLocked },
                     connectSaved: {
                         self.actions.append("connectSaved")
                         return self.connectFailure
@@ -443,5 +445,62 @@ final class VoiceCommandControllerTests: XCTestCase {
         let shortcuts = MicDropAppShortcuts.appShortcuts
         XCTAssertEqual(shortcuts.count, 8)
         XCTAssertLessThanOrEqual(shortcuts.count, 10)
+    }
+
+    func testIntentAuthenticationPoliciesMatchSecurityModel() {
+        XCTAssertEqual(ConnectMicDropIntent.authenticationPolicy, .requiresLocalDeviceAuthentication)
+        XCTAssertEqual(ResumeMicDropIntent.authenticationPolicy, .requiresLocalDeviceAuthentication)
+        XCTAssertEqual(UnmuteMicDropIntent.authenticationPolicy, .requiresLocalDeviceAuthentication)
+        XCTAssertEqual(UndeafenMicDropIntent.authenticationPolicy, .requiresLocalDeviceAuthentication)
+
+        XCTAssertEqual(StopMicDropIntent.authenticationPolicy, .alwaysAllowed)
+        XCTAssertEqual(PauseMicDropIntent.authenticationPolicy, .alwaysAllowed)
+        XCTAssertEqual(MuteMicDropIntent.authenticationPolicy, .alwaysAllowed)
+        XCTAssertEqual(DeafenMicDropIntent.authenticationPolicy, .alwaysAllowed)
+    }
+
+    func testLockedDeviceBlocksAudioEnablingAndIdlePrefsWhileAllowingEmergencyControls() async {
+        for action in [VoiceCommandAction.connect, .resume, .unmute, .undeafen] {
+            let harness = Harness()
+            harness.deviceLocked = true
+            harness.screenResumed = false
+            harness.microphone = MicrophoneView(
+                session: SessionView(phase: .playing, outputEnabled: false),
+                muted: true, changing: false, mode: .duplex)
+            let outcome = await harness.makeController().perform(action)
+            XCTAssertFalse(outcome.performed, "\(action) should fail while locked")
+            XCTAssertEqual(outcome.message, "Unlock your iPhone first.")
+            XCTAssertFalse(harness.actions.contains("awaitSaved"))
+            XCTAssertFalse(harness.actions.contains("connectSaved"))
+            XCTAssertTrue(harness.microphone.muted)
+        }
+
+        // Active-session Stop, Pause, Mute, and Deafen remain usable while locked.
+        let activeDuplex = Harness()
+        activeDuplex.deviceLocked = true
+        activeDuplex.screenResumed = false
+        activeDuplex.microphone = MicrophoneView(
+            session: SessionView(phase: .playing, outputEnabled: true),
+            muted: false, changing: false, mode: .duplex)
+        let muteOutcome = await activeDuplex.makeController().perform(.mute)
+        XCTAssertTrue(muteOutcome.performed)
+        XCTAssertTrue(activeDuplex.microphone.muted)
+
+        let stopOutcome = await activeDuplex.makeController().perform(.stop)
+        XCTAssertTrue(stopOutcome.performed)
+        XCTAssertTrue(activeDuplex.actions.contains("stop"))
+
+        // Idle Mute and Deafen must not mutate saved preferences while locked.
+        for action in [VoiceCommandAction.mute, .deafen] {
+            let idle = Harness()
+            idle.deviceLocked = true
+            idle.screenResumed = false
+            idle.preferences = AudioPreferences(outputEnabled: true, microphoneEnabled: true)
+            let outcome = await idle.makeController().perform(action)
+            XCTAssertFalse(outcome.performed)
+            XCTAssertEqual(outcome.message, "Unlock your iPhone first.")
+            XCTAssertTrue(idle.preferences.outputEnabled)
+            XCTAssertTrue(idle.preferences.microphoneEnabled)
+        }
     }
 }

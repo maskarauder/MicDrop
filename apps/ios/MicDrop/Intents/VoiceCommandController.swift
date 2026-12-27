@@ -6,6 +6,7 @@
 
 import Foundation
 import MicDropCore
+import UIKit
 
 @MainActor
 final class VoiceCommandController {
@@ -22,6 +23,7 @@ final class VoiceCommandController {
         var sessionToken: () -> String?
         var isConnectPending: () -> Bool
         var isScreenResumed: () -> Bool
+        var isDeviceLocked: () -> Bool = { false }
         var connectSaved: () -> String?
         var resumePlayback: () -> Void
         var resumeDuplex: () -> Void
@@ -76,6 +78,9 @@ final class VoiceCommandController {
                 isScreenResumed: {
                     mainViewModel.isScreenResumed
                 },
+                isDeviceLocked: {
+                    !UIApplication.shared.isProtectedDataAvailable
+                },
                 connectSaved: {
                     mainViewModel.connectSavedForVoice()
                 },
@@ -111,6 +116,14 @@ final class VoiceCommandController {
         commandGeneration &+= 1
         let generation = commandGeneration
         dependencies.expireDeadlines()
+        let locked = dependencies.isDeviceLocked()
+        let unlockRequired = VoiceCommandOutcome(performed: false, message: "Unlock your iPhone first.")
+        switch action {
+        case .connect, .resume, .unmute, .undeafen:
+            if locked { return unlockRequired }
+        case .stop, .pause, .mute, .deafen:
+            break
+        }
         let token = dependencies.sessionToken()
         let cancelled = VoiceCommandOutcome(performed: false, message: "MicDrop command cancelled.")
         var savedLink: String?
@@ -171,6 +184,9 @@ final class VoiceCommandController {
         if let foregroundDeadline {
             guard !Task.isCancelled else { return cancelled }
             guard dependencies.now() < foregroundDeadline else { return inactive }
+        }
+        if locked, case .updatePreferences = finalEffect {
+            return unlockRequired
         }
         switch finalEffect {
         case .connectSaved:

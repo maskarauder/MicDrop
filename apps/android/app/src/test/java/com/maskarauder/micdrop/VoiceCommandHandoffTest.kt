@@ -168,4 +168,22 @@ class VoiceCommandHandoffTest {
         now += VoiceCommandHandoff.TIMEOUT_MS
         assertFalse(command.matches(VoiceCommandEffect.ResumePlayback, scope, 4L))
     }
+
+    @Test fun unauthenticatedShortcutsOnlyAllowStaticActionsAndConfirmConnect() {
+        assertTrue(VoiceCommandHandoff.isAllowedShortcutAction(VoiceCommandAction.CONNECT))
+        assertTrue(VoiceCommandHandoff.isAllowedShortcutAction(VoiceCommandAction.STOP))
+        assertTrue(VoiceCommandHandoff.isAllowedShortcutAction(VoiceCommandAction.MUTE))
+        assertTrue(VoiceCommandHandoff.isAllowedShortcutAction(VoiceCommandAction.DEAFEN))
+        assertFalse(VoiceCommandHandoff.isAllowedShortcutAction(VoiceCommandAction.PAUSE))
+        assertFalse(VoiceCommandHandoff.isAllowedShortcutAction(VoiceCommandAction.RESUME))
+        assertFalse(VoiceCommandHandoff.isAllowedShortcutAction(VoiceCommandAction.UNMUTE))
+        assertFalse(VoiceCommandHandoff.isAllowedShortcutAction(VoiceCommandAction.UNDEAFEN))
+
+        assertTrue(handoff.shortcut(VoiceCommandAction.CONNECT, revision = 4L).requiresConnectConfirmation)
+        assertFalse(handoff.shortcut(VoiceCommandAction.STOP, revision = null).requiresConnectConfirmation)
+        assertFalse(handoff.shortcut(VoiceCommandAction.MUTE, revision = null).requiresConnectConfirmation)
+        assertFalse(handoff.shortcut(VoiceCommandAction.DEAFEN, revision = null).requiresConnectConfirmation)
+        assertFalse(handoff.take(handoff.begin(saved), connect)!!.requiresConnectConfirmation)
+        assertFalse(handoff.take(handoff.begin(paused), resume)!!.requiresConnectConfirmation)
+    }
 }

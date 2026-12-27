@@ -363,7 +363,7 @@ def stage(platform, root, output, run_id, attempt, sha, identity, command=run_co
     elif platform == "android":
         files = retained(root, "android-apk", run_id, attempt, sha)
         apk = files["app-debug.apk"]
-        sdk = Path(os.environ["ANDROID_HOME"]) / "build-tools" / "35.0.0"
+        sdk = Path(os.environ["ANDROID_HOME"]) / "build-tools" / "36.0.0"
         badging = command([sdk / "aapt2", "dump", "badging", apk])
         match = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'", badging, re.MULTILINE)
         if not match or match.groups() != ("com.maskarauder.micdrop.dev", str(identity["android_version_code"]), identity["version"]):

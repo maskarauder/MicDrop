@@ -22,6 +22,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -432,12 +433,12 @@ struct PulseSession {
   const PulseApi& api;
   pa_mainloop* loop = nullptr;
   pa_context* context = nullptr;
-  std::unique_ptr<CancelLoopBinding> binding;
+  std::optional<CancelLoopBinding> binding;
 
   explicit PulseSession(const PulseApi& pulse, mdw_cancel* cancel = nullptr) : api(pulse) {
     loop = api.mainloop_new();
     require_state(loop != nullptr, "Create PulseAudio mainloop", kErrOutOfMemory);
-    if (cancel) binding = std::make_unique<CancelLoopBinding>(cancel, api, loop);
+    if (cancel) binding.emplace(cancel, api, loop);
     context = api.context_new(api.mainloop_get_api(loop), "MicDrop");
     if (!context) {
       binding.reset();
@@ -489,7 +490,10 @@ struct PulseSession {
       const PulseApi& api;
       pa_operation* op;
       ~OpGuard() {
-        if (op) api.operation_unref(op);
+        if (op) {
+          if (api.operation_get_state(op) == PA_OPERATION_RUNNING) api.operation_cancel(op);
+          api.operation_unref(op);
+        }
       }
     } guard{api, op};
 
@@ -516,6 +520,8 @@ struct StreamGuard {
   pa_stream* stream = nullptr;
   ~StreamGuard() {
     if (stream) {
+      api.stream_set_moved_callback(stream, nullptr, nullptr);
+      api.stream_set_underflow_callback(stream, nullptr, nullptr);
       api.stream_disconnect(stream);
       api.stream_unref(stream);
     }
@@ -774,10 +780,10 @@ int run_capture_stream(
     }
 
     pa_sample_spec spec{PA_SAMPLE_FLOAT32LE, sample_rate, static_cast<uint8_t>(channels)};
+    std::atomic<bool> moved{false};
     StreamGuard stream{api, api.stream_new(session.context, "MicDrop Desktop Capture", &spec, nullptr)};
     require_state(stream.stream != nullptr, "Create desktop loopback capture stream", kErrOutOfMemory);
 
-    std::atomic<bool> moved{false};
     api.stream_set_moved_callback(stream.stream, on_stream_moved, &moved);
 
     pa_buffer_attr attr{};
@@ -1101,11 +1107,11 @@ extern "C" int mdw_bridge_check(
     constexpr size_t frame_bytes = micdrop::bridge_signal::frame_bytes;
     pa_sample_spec spec{PA_SAMPLE_FLOAT32LE, micdrop::bridge_signal::rate,
                         static_cast<uint8_t>(micdrop::bridge_signal::channels)};
+    std::atomic<bool> moved{false};
+    std::atomic<uint64_t> underflows{0};
     StreamGuard stream{api, api.stream_new(session.context, "MicDrop Bridge Check", &spec, nullptr)};
     require_state(stream.stream != nullptr, "Create bridge playback stream", kErrOutOfMemory);
 
-    std::atomic<bool> moved{false};
-    std::atomic<uint64_t> underflows{0};
     api.stream_set_moved_callback(stream.stream, on_stream_moved, &moved);
     api.stream_set_underflow_callback(stream.stream, on_stream_underflow, &underflows);
 
@@ -1238,11 +1244,11 @@ extern "C" int mdw_bridge_live(
     constexpr size_t frame_bytes = micdrop::bridge_signal::frame_bytes;
     pa_sample_spec spec{PA_SAMPLE_FLOAT32LE, micdrop::bridge_signal::rate,
                         static_cast<uint8_t>(micdrop::bridge_signal::channels)};
+    std::atomic<bool> moved{false};
+    std::atomic<uint64_t> underflows{0};
     StreamGuard stream{api, api.stream_new(session.context, "MicDrop Microphone Return", &spec, nullptr)};
     require_state(stream.stream != nullptr, "Create microphone cable stream", kErrOutOfMemory);
 
-    std::atomic<bool> moved{false};
-    std::atomic<uint64_t> underflows{0};
     api.stream_set_moved_callback(stream.stream, on_stream_moved, &moved);
     api.stream_set_underflow_callback(stream.stream, on_stream_underflow, &underflows);
 

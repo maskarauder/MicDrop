@@ -102,7 +102,7 @@ android.sourceSets.getByName("main").assets.directories.add(projectLicenseAssets
 tasks.named("preBuild") { dependsOn(syncProjectLicenses) }
 
 dependencies {
-  implementation("org.java-websocket:Java-WebSocket:1.6.0")
+  implementation("org.java-websocket:Java-WebSocket:1.6.1")
   implementation("org.slf4j:slf4j-nop:2.0.20")
   implementation("androidx.activity:activity:1.11.0")
   // Bundled decoder and camera UI: scanning also works without internet/GMS.
