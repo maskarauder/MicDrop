@@ -1877,13 +1877,14 @@ open class MainActivity : ComponentActivity() {
                 enabled = outputEnabled.isEnabled,
                 stateDesc = getString(outputStateResource(current, mode)),
             )
-            val micPaused = duplexPaused && microphoneEnabled.isChecked
+            val micPaused = microphoneView.microphonePaused
             val microphoneState = getString(when {
                 micPaused -> R.string.microphone_paused
                 microphoneEnabled.isChecked -> R.string.microphone_on
                 mode?.microphone == true -> R.string.microphone_muted
                 else -> R.string.microphone_off
             })
+            microphoneEnabled.stateDescription = microphoneState.takeIf { mode?.microphone == true }
             updateQuickPill(
                 quickMicButton,
                 iconRes = R.drawable.ic_microphone,
@@ -1893,7 +1894,7 @@ open class MainActivity : ComponentActivity() {
                     mode?.microphone == true -> R.string.quick_mic_muted
                     else -> R.string.quick_mic_off
                 },
-                active = microphoneEnabled.isChecked && !duplexPaused,
+                active = microphoneEnabled.isChecked && !micPaused,
                 enabled = microphoneEnabled.isEnabled,
                 stateDesc = microphoneState,
             )

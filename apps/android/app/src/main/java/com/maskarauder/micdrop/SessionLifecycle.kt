@@ -53,9 +53,10 @@ internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val busy: Boolean get() = active || phase == SessionPhase.INTERRUPTED
     val retained: Boolean get() = busy || phase == SessionPhase.PAUSED
     val canSetOutput: Boolean get() = retained && phase != SessionPhase.STOPPING
-    // A session pause silences playback even with a healthy route. Leave the
-    // user's output choice and any separate route hold intact for resume.
-    val outputPaused: Boolean get() = outputEnabled && (outputPause != null ||
+    // Both recovery paths silence the session automatically. A separate
+    // output-only route or focus hold can leave microphone capture live.
+    val recoveringAudio: Boolean get() = phase == SessionPhase.RECOVERING || phase == SessionPhase.ROUTE_RECOVERING
+    val outputPaused: Boolean get() = outputEnabled && (outputPause != null || recoveringAudio ||
         phase == SessionPhase.PAUSING || phase == SessionPhase.PAUSED || phase == SessionPhase.INTERRUPTED)
     // Speaker fallback is a temporary hold, not a change to the user's audio
     // request. Only an explicit choice on a live default-output session may
