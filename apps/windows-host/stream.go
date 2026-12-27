@@ -539,7 +539,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 		case update := <-watchdogCh:
 			entry := update.status
 			status := entry.Status
-			ui.emit(desktop.Event{Kind: "session_status", Session: entry.Session, PhoneKey: entry.Client, State: status.State})
+			ui.emit(desktopSessionStatus(entry))
 			if update.phone != nil {
 				row := desktopPhoneState(update.phone, &status)
 				ui.emit(desktop.Event{Kind: "phone_state", Session: entry.Session, PhoneKey: entry.Client, Connection: &row})

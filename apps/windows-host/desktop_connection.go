@@ -43,6 +43,18 @@ func desktopPhoneState(phone *session.PhoneStatus, native *rtc.Status) desktop.D
 // for another connection, even if the phone and settings revision match.
 var desktopSession atomic.Uint64
 
+func desktopSessionStatus(entry session.SessionStatus) desktop.Event {
+	// As in Server.checkMedia, an old selected ICE pair can still report
+	// connected before the answer or the new continuous route is ready.
+	status := &entry.Status
+	state := status.State
+	oldPair := status.ContinuousICE != nil && status.ICERestarts > 0 && !status.ICEGenerationCurrent
+	if state == "connected" && (status.RecoveryPending || oldPair) {
+		state = "checking"
+	}
+	return desktop.Event{Kind: "session_status", Session: entry.Session, PhoneKey: entry.Client, State: state}
+}
+
 // Only authenticated offer metadata reaches the desktop; the resume reason is
 // one of the host's fixed labels, never raw header text.
 func desktopSessionBegin(offer session.OfferOptions) desktop.Event {
