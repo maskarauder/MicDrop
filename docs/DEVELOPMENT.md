@@ -203,8 +203,12 @@ a different output for desktop capture.
 The default duration is 5 seconds; allowed durations are 100 ms to 1 minute in
 whole milliseconds. Ctrl+C cancels and discards an incomplete recording. No PCM
 recording is retained without `--output`. When requested, a new filename is
-reserved before opening the device; existing files are never overwritten. All
-file writes happen after capture stops. Native PCM16 recording storage is
+reserved before opening the device. Existing files are never overwritten.
+Leave the empty reservation in place until the command finishes. If MicDrop
+finds that another app replaced or filled it during capture, it leaves that
+file alone and skips saving the WAV. The checks do not lock out other writers
+while the WAV is being saved. All file writes happen after capture stops.
+Native PCM16 recording storage is
 preallocated and capped at 64 MiB, then copied to Go after capture (up to roughly
 128 MiB combined PCM storage during that copy). Very long multichannel/high-rate
 recordings fail before starting; choose a shorter duration. Capacity exhaustion

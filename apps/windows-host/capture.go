@@ -22,6 +22,36 @@ func writeJSON(w io.Writer, v any) error {
 	return enc.Encode(v)
 }
 
+// The output is reserved for up to a minute before we write any audio.
+// Another application may move it or fill the empty file in the meantime.
+type captureOutput struct {
+	file    *os.File
+	initial os.FileInfo
+	written int64
+	saved   bool
+}
+
+func (o *captureOutput) Write(p []byte) (int, error) {
+	n, err := o.file.Write(p)
+	o.written += int64(n)
+	return n, err
+}
+
+func (o *captureOutput) unchanged() bool {
+	info, err := os.Lstat(o.file.Name())
+	return err == nil && info.Mode().IsRegular() && info.Size() == o.written && os.SameFile(o.initial, info)
+}
+
+func (o *captureOutput) cleanup() {
+	if o.saved {
+		return
+	}
+	_ = o.file.Close()
+	if o.unchanged() {
+		_ = os.Remove(o.file.Name())
+	}
+}
+
 func runCapture(ctx context.Context, args []string, stdout, stderr io.Writer, capture captureFunc) int {
 	flags := flag.NewFlagSet("capture", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -40,27 +70,28 @@ func runCapture(ctx context.Context, args []string, stdout, stderr io.Writer, ca
 		fmt.Fprintln(stderr, "capture accepts flags only")
 		return 2
 	}
-	var file *os.File
+	var wav *captureOutput
 	if *output != "" {
-		var err error
-		file, err = os.OpenFile(*output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		file, err := os.OpenFile(*output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-	}
-	keepFile := false
-	defer func() {
-		if file != nil {
+		initial, err := file.Stat()
+		if err != nil {
 			_ = file.Close()
-			if !keepFile {
-				_ = os.Remove(*output)
-			}
+			fmt.Fprintln(stderr, err)
+			return 1
 		}
-	}()
+		wav = &captureOutput{file: file, initial: initial}
+		defer wav.cleanup()
+	}
 	// Only stderr carries progress; stdout can be redirected to a JSON report.
 	fmt.Fprintf(stderr, "Capturing desktop audio for %s. Press Ctrl+C to cancel.\n", *duration)
 	report, pcm, err := capture(ctx, config)
+	if err == nil {
+		err = ctx.Err()
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -87,16 +118,24 @@ func runCapture(ctx context.Context, args []string, stdout, stderr io.Writer, ca
 		warnings = append(warnings, "Nonfinite samples become silence; WAV samples beyond full scale are clipped to PCM16 range.")
 	}
 	wavPath := ""
-	if file != nil && report.Frames > 0 {
-		if err := writeCaptureWAV(file, report.Format, report.Frames, pcm); err != nil {
+	if wav != nil && report.Frames > 0 {
+		if !wav.unchanged() {
+			fmt.Fprintln(stderr, "capture output changed during recording; choose a new filename and retry")
+			return 1
+		}
+		if err := writeCaptureWAV(wav, report.Format, report.Frames, pcm); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-		if err := file.Close(); err != nil {
+		if err := wav.file.Close(); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-		keepFile = true
+		wav.saved = true // Keep the completed recording even if reporting fails.
+		if !wav.unchanged() {
+			fmt.Fprintln(stderr, "capture output changed while saving; choose a new filename and retry")
+			return 1
+		}
 		wavPath = *output
 	}
 	if err := writeJSON(stdout, struct {
