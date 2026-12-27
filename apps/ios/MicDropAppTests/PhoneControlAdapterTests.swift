@@ -117,7 +117,8 @@ final class PhoneControlFixture: @unchecked Sendable {
         self.inventory = inventory
 
         let closed = self.closed
-        wait = SessionWorkerWait(isCancelled: { closed.value })
+        // The worker calls this outside the fixture's main actor, including in Swift 6 mode.
+        wait = SessionWorkerWait(isCancelled: { @Sendable in closed.value })
 
         let live = self.live
         let liveReads = self.liveReads
