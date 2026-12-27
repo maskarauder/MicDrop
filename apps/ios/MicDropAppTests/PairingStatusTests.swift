@@ -23,7 +23,9 @@
             func pair(_ text: String, label: String) throws -> Int64? { nil }
             func cancelPairing() {}
             func dismissPairingFailure() { view.pairingFailure = nil }
-            func forget() { view = SavedConnectionView(message: SavedConnectionView.Messages.forgotten, working: false) }
+            func forget() {
+                view = SavedConnectionView(message: SavedConnectionView.Messages.forgotten, working: false)
+            }
             func updateAddress(host: String, port: Int) throws {}
         }
 
