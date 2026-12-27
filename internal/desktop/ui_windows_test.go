@@ -883,6 +883,10 @@ func TestWindowsUpdateBannerAndCheck(t *testing.T) {
 			}
 		}
 		message, save := boundsOf(idMessage), boundsOf(idSave)
+		if warning := boundsOf(idLogWarning); warning.Top < message.Bottom || warning.Bottom > client.Bottom ||
+			overlap(warning, boundsOf(idLogs)) || overlap(warning, boundsOf(idExit)) {
+			t.Errorf("%s: log warning does not fit in the footer: %+v", state, warning)
+		}
 		if message.Top < card.Bottom || save.Top < message.Bottom || save.Bottom > client.Bottom {
 			t.Errorf("%s: footer message %+v and buttons %+v do not fit between the content card at %d and the window's edge at %d", state, message, save, card.Bottom, client.Bottom)
 		}

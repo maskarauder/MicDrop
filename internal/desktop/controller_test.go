@@ -72,6 +72,47 @@ func TestStopOwnsCleanupAndRejectsLateEvents(t *testing.T) {
 	}
 }
 
+func TestLogWarningSurvivesPhoneChangesWithoutReplacingErrors(t *testing.T) {
+	c, emit, _ := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Name: "Alpha", Key: "a"}, {Name: "Beta", Key: "b"}}})
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+	emit(Event{Kind: "log_incomplete"})
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+	emit(Event{Kind: "session_begin", Session: 2, PhoneKey: "b"})
+	emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+	emit(Event{Kind: "session_end", Session: 1, Message: "receiver_pause"})
+	emit(Event{Kind: "message", Message: "Another operation failed."})
+	before := c.Snapshot()
+	emit(Event{Kind: "log_incomplete"})
+	got := c.Snapshot()
+	if got.logWarning() == "" || got.Failed || got.Session != 2 || got.SessionState != "connected" ||
+		got.Message != "Another operation failed." || got.Revision != before.Revision {
+		t.Fatal("log warning was lost, repeated or interfered with the host", got)
+	}
+	if notices := c.Notices(); len(notices) != 2 || notices[0].Warning || notices[1].Warning {
+		t.Fatal("unexpected notification", notices)
+	}
+}
+
+func TestLogWarningDuringStopBelongsToOneRun(t *testing.T) {
+	cleanup := make(chan struct{})
+	c, emit, _ := testController(t, cleanup)
+	stopped := c.Stop()
+	emit(Event{Kind: "log_incomplete"})
+	close(cleanup)
+	<-stopped
+	if got := c.Snapshot(); got.logWarning() == "" || got.Failed || len(c.Notices()) != 0 {
+		t.Fatal("finalization warning missing or treated as a host failure")
+	}
+	if err := c.Start(Defaults()); err != nil {
+		t.Fatal(err)
+	}
+	emit(Event{Kind: "log_incomplete"})
+	if c.Snapshot().logWarning() != "" {
+		t.Fatal("previous log failure carried into a new host run")
+	}
+}
+
 func TestStopReplacesHostGuidanceButKeepsErrors(t *testing.T) {
 	const idle = "Start the host to pair or reconnect a phone."
 	for _, tc := range []struct {

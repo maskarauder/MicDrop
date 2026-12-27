@@ -72,6 +72,7 @@ type Snapshot struct {
 
 	unlistedSession bool
 	replaceOnStop   bool
+	logIncomplete   bool
 }
 
 // Each desktop view retains its last footer when Message is empty. Mark
@@ -153,6 +154,13 @@ const (
 	invitationPrompt = "Scan the QR code on your phone, then tap Connect."
 	approvalTitle    = "Pairing approval requested"
 )
+
+func (s Snapshot) logWarning() string {
+	if s.logIncomplete {
+		return "Log incomplete. Copy phone report."
+	}
+	return ""
+}
 
 func (c *Controller) closeInvitationLocked() {
 	c.state.Link = ""
@@ -555,6 +563,15 @@ const pairingSaveFailure = "Could not verify saved phone approvals. Check pairin
 func (c *Controller) publish(generation uint64, e Event) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// A log can fail to flush during Stop. Keep the warning separate from
+	// session guidance and pairing errors until the next host run.
+	if e.Kind == "log_incomplete" {
+		if generation == c.generation && c.cancel != nil && !c.state.logIncomplete {
+			c.state.logIncomplete = true
+			c.state.Revision++
+		}
+		return
+	}
 	// The manager can no longer authorize any phone. Retire the QR and
 	// stop every session. Preserve the warning even if Stop raced the save.
 	if e.Kind == "pairing_failed" && generation == c.generation && c.cancel != nil {

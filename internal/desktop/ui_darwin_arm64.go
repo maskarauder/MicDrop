@@ -94,6 +94,7 @@ const (
 	idUpdateBannerText
 	idUpdateBannerAction
 	idUpdateBannerDismiss
+	idLogWarning
 )
 
 type uiResult struct {
@@ -536,6 +537,7 @@ func (u *desktopWindow) build() error {
 	add(idMessage, C.MD_KIND_HINT, "Select your audio devices and LAN adapter, then start the host.", -1, 18, -76, -18, 26)
 	button(idSave, "Save settings", C.MD_STYLE_PRIMARY, -1, 16, -42, 136)
 	button(idLogs, "Open logs", C.MD_STYLE_DEFAULT, -1, 164, -42, 120)
+	add(idLogWarning, C.MD_KIND_HINT, "", -1, 296, -38, -124, 22)
 	button(idExit, "Quit", C.MD_STYLE_DEFAULT, -1, -112, -42, 96)
 
 	// Page 0: Audio.
@@ -943,6 +945,9 @@ func (u *desktopWindow) tick() {
 	}
 	if state.Revision != u.lastRevision {
 		u.lastRevision = state.Revision
+		if warning := state.logWarning(); uiTextAt(idLogWarning) != warning {
+			uiSetText(idLogWarning, warning)
+		}
 		if state.Message != "" {
 			uiSetText(idMessage, state.Message)
 		}

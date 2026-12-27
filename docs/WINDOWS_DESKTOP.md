@@ -72,7 +72,15 @@ may temporarily exceed the limit. Turning logging off keeps existing files and
 skips pruning. Save changes with the host stopped; they apply on the next Start.
 A recovery belongs to the same connection log, while an explicit new connection
 creates another. The CLI supports `--log-retention N` and `--no-log`.
- Identity and remote secrets
+
+If the desktop cannot create or finish a log, or a log reaches the size
+limit, **Log incomplete** appears beside **Open logs**. It means at least
+one session in this host run may have missing records. Audio can continue.
+On the affected phone, open **Diagnostics** and copy the last stream report.
+The warning stays through Stop and clears at the next Start. Turning off
+**Save connection logs** does not trigger it.
+
+Identity and remote secrets
 remain in the existing DPAPI-protected `identity` subfolder. Desktop preferences
 contain no credentials or invitations. Invalid/newer settings are reported and
 left intact instead of being overwritten with defaults.
