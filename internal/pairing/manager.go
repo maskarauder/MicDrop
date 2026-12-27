@@ -202,7 +202,7 @@ func (m *Manager) Approve(id string) error {
 func (m *Manager) Reject(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.pending == nil || m.pending.ID != id {
+	if !m.live() || m.pending == nil || m.pending.ID != id {
 		return ErrRequest
 	}
 	m.window, m.pending = nil, nil // Rejection burns the entire window.
