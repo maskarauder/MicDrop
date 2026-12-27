@@ -608,6 +608,20 @@ func TestLinuxDesktopControls(t *testing.T) {
 	uiClick(idDeviceMute)
 
 	uiClick(idOptions)
+	// Enabling startup without a selected adapter must leave both the saved
+	// profile and the edits on screen alone. The user can still correct them.
+	uiDo(func() { uiSetText(idLogRetention, "7") })
+	uiClick(idStartup)
+	if uiCheckedAt(idStartup) || !strings.Contains(uiRead(idMessage), "network adapter") {
+		t.Fatalf("startup accepted a missing adapter or lost the explanation: %q", uiRead(idMessage))
+	}
+	if got, err := LoadSettings(directory); err != nil || !got.Equal(settings) {
+		t.Fatalf("failed startup saved the draft: port=%d logs=%d capture=%q mic=%q, err=%v",
+			got.Port, got.LogRetention, got.CaptureDevice, got.MicrophoneDevice, err)
+	}
+	if uiRead(idPort) != "9876" || uiRead(idLogRetention) != "7" {
+		t.Fatal("failed startup discarded unsaved edits")
+	}
 	if nets, err := Networks(); err == nil && len(nets) > 0 {
 		uiDo(func() {
 			if activeWindow != nil && len(activeWindow.networks) > 1 {
@@ -621,6 +635,10 @@ func TestLinuxDesktopControls(t *testing.T) {
 		uiClick(idStartup)
 		if !uiCheckedAt(idStartup) {
 			t.Fatal("XDG autostart checkbox did not enable")
+		}
+		if got, err := LoadSettings(directory); err != nil || got.Interface == "" || got.Port != 9876 ||
+			got.LogRetention != 7 || got.CaptureDevice != "speaker" || got.MicrophoneDevice != "cable" {
+			t.Fatal("startup did not save the corrected draft", err)
 		}
 		autostartFile := filepath.Join(xdgConfig, "autostart", "micdrop.desktop")
 		if _, err := os.Stat(autostartFile); err != nil {
