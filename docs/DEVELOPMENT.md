@@ -161,7 +161,15 @@ that PCM has not started before authorization. It does not open an audio endpoin
 Use `--device` for an explicit output and `--port` for a different control port.
 Both `--port` and `--log-retention` read digit strings as decimal, including
 leading zeros. For example, `--port 08080 --log-retention 010` uses port 8080
-and keeps the ten newest connection logs. The default port is 9844.
+and keeps the ten newest connection logs. If several phones connect within
+one second, retention uses the recorded start times to order their logs.
+A log counts toward the limit once its first record is complete. A failed
+or partial first write leaves the previous readable logs in place.
+An older active log can remain until the session ends. On Linux and macOS,
+hosts sharing a directory use advisory file locks. Use separate directories
+if an older host that lacks these locks is also running. If the filesystem
+does not support locking, recording can continue but cleanup may warn and
+leave extra files. The default port is 9844.
 The default retention of 0 keeps all logs. For another base, use an explicit
 `0x` (hexadecimal), `0o` (octal), or `0b` (binary) prefix.
 
