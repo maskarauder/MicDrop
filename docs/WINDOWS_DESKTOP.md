@@ -138,10 +138,12 @@ roll back to the truthful applied state and display the error). Updated Android
 and iPhone apps display **Muted by computer**, **Deafened by computer**, or
 **Muted and deafened by computer** in the status card while active.
 
-If **Mute/Deafen not saved** appears in place of live statistics, the confirmed
-controls stay in effect while MicDrop retries the save. Check free space and
-write access to the settings folder. Wait for the warning to clear before
-quitting or installing an update. A new process uses the last successful save.
+While the host is running, **Mute/Deafen not saved** means a change is in
+effect in memory while MicDrop retries the save. This includes changes for
+offline phones. Check free space and write access to the settings folder.
+Wait for the warning to clear before quitting or installing an update. A new
+process uses the last successful save. With the host stopped, a failed save
+leaves the previous setting in place.
 
 Pausing closes the transport; Paused is explicitly a last-reported state rather
 than proof the phone is reachable. Settings controls and live statistics are
