@@ -107,7 +107,7 @@ func validICEURL(raw string, turn bool) bool {
 		return false
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Host != "" || u.User != nil || u.Path != "" || u.Fragment != "" {
+	if err != nil || !strings.HasPrefix(raw, u.Scheme+":") || u.Host != "" || u.User != nil || u.Path != "" || u.Fragment != "" {
 		return false
 	}
 	if (!turn && (u.Scheme != "stun" || u.RawQuery != "" || u.ForceQuery)) || (turn && u.Scheme != "turn" && u.Scheme != "turns") {

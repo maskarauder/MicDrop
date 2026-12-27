@@ -55,15 +55,17 @@ type routeState struct {
 	waiting [2][]*endpoint
 }
 type endpoint struct {
-	conn      *websocket.Conn
-	ctx       context.Context
-	cancel    context.CancelFunc
-	ready     chan struct{}
-	readySent atomic.Bool
-	data      chan relayMessage
-	readDone  chan struct{}
-	peer      *endpoint // guarded by Server.mu until ready is closed
-	principal *principal
+	conn            *websocket.Conn
+	ctx             context.Context
+	cancel          context.CancelFunc
+	firstReadCtx    context.Context
+	firstReadCancel context.CancelFunc
+	ready           chan struct{}
+	readySent       atomic.Bool
+	data            chan relayMessage
+	readDone        chan struct{}
+	peer            *endpoint // guarded by Server.mu until ready is closed
+	principal       *principal
 }
 
 type relayMessage struct {
@@ -205,7 +207,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer c.CloseNow()
 	c.SetReadLimit(MaxFrameBytes)
 	ctx, cancel := context.WithTimeout(s.ctx, s.lifetime)
-	e := &endpoint{conn: c, ctx: ctx, cancel: cancel, ready: make(chan struct{}), data: make(chan relayMessage, 1), readDone: make(chan struct{}), principal: p}
+	firstReadCtx, firstReadCancel := context.WithCancel(ctx)
+	e := &endpoint{conn: c, ctx: ctx, cancel: cancel, firstReadCtx: firstReadCtx, firstReadCancel: firstReadCancel, ready: make(chan struct{}), data: make(chan relayMessage, 1), readDone: make(chan struct{}), principal: p}
 	go s.read(e)
 	defer func() { s.detach(e); c.CloseNow(); <-e.readDone }()
 	s.match(e)
@@ -235,6 +238,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !s.write(e, websocket.MessageText, []byte(Ready)) {
 		return
 	}
+	// Pre-match waiting must not consume the active socket idle timeout.
+	idle := time.AfterFunc(s.idleTimeout, e.firstReadCancel)
+	defer idle.Stop()
 	// Each handler writes only its own socket, so Ready always precedes TLS data.
 	for {
 		select {
@@ -321,10 +327,22 @@ func (s *Server) read(e *endpoint) {
 	defer e.cancel()
 	bytes, frames := newBucket(256*1024, 64*1024), newBucket(128, 64)
 	var total int64
+	first := true
 	for {
-		ctx, cancel := context.WithTimeout(e.ctx, s.idleTimeout)
-		typ, b, err := e.conn.Read(ctx)
-		cancel()
+		var (
+			typ websocket.MessageType
+			b   []byte
+			err error
+		)
+		if first {
+			first = false
+			typ, b, err = e.conn.Read(e.firstReadCtx)
+			e.firstReadCancel()
+		} else {
+			ctx, cancel := context.WithTimeout(e.ctx, s.idleTimeout)
+			typ, b, err = e.conn.Read(ctx)
+			cancel()
+		}
 		if err != nil || typ != websocket.MessageBinary || len(b) == 0 {
 			return
 		}

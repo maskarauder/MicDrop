@@ -370,3 +370,58 @@ func TestRemoteListenerShutdownLetsInFlightResponseFlush(t *testing.T) {
 type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestICECacheUsesCompletionClockForBackoffAndValidation(t *testing.T) {
+	c := testConfig()
+	c.STUNURLs = []string{"stun:relay.example.test:3478"}
+	now := time.Unix(1_800_000_000, 0).UTC()
+
+	// 1. A slow transport timeout (>= 3s) must still enforce the full 3s post-failure cooldown.
+	hits := 0
+	client := &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		hits++
+		now = now.Add(4 * time.Second)
+		return nil, errors.New("i/o timeout")
+	})}
+	cache := NewICECache(remoteFixture(c, "https://relay.example.test"), client)
+	cache.now = func() time.Time { return now }
+	if _, err := cache.Get(context.Background()); err == nil {
+		t.Fatal("expected transport timeout error")
+	}
+	now = now.Add(1 * time.Second) // Only 1s after failure completed; must stay in 3s cooldown.
+	if _, err := cache.Get(context.Background()); err == nil {
+		t.Fatal("expected cooldown error")
+	}
+	if hits != 1 {
+		t.Fatalf("cooldown bypassed after slow timeout: hits=%d want=1", hits)
+	}
+	now = now.Add(2 * time.Second) // 3s after failure completed; retry allowed.
+	if _, err := cache.Get(context.Background()); err == nil {
+		t.Fatal("expected second timeout error")
+	}
+	if hits != 2 {
+		t.Fatalf("retry did not fire after 3s post-failure cooldown: hits=%d want=2", hits)
+	}
+
+	// 2. A slow valid response whose expiry is within 60s skew of completion time must not trigger ErrICEClock.
+	now = time.Unix(1_800_000_000, 0).UTC()
+	slowClient := &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		now = now.Add(6 * time.Second)
+		// Server clock is 55s ahead of completion time (within 60s skew), but 61s ahead of pre-request time.
+		body, _ := json.Marshal(ICEConfiguration{
+			Version:   1,
+			ExpiresAt: now.Add(55*time.Second + CredentialLifetime).Unix(),
+			Servers:   []ICEServer{{URLs: []string{"stun:relay.example.test:3478"}}},
+		})
+		return &http.Response{
+			StatusCode: 200,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(string(body))),
+		}, nil
+	})}
+	slowCache := NewICECache(remoteFixture(c, "https://relay.example.test"), slowClient)
+	slowCache.now = func() time.Time { return now }
+	if _, err := slowCache.Get(context.Background()); err != nil {
+		t.Fatalf("slow response falsely failed validation against pre-request clock: %v", err)
+	}
+}
