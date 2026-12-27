@@ -346,6 +346,10 @@ class MicrophoneService : Service() {
             supersededReceiver = expected; inputSwitchActionOrigin = expected
             input = selected; changing = true
             receiver?.close(StopReason.PAUSE)
+            // The old worker owns the actual output route. Its last callback
+            // may still be queued, and a device can disappear before the
+            // replacement starts observing routes. Read after the gate closes.
+            if (!outputSelection.explicit && receiver?.protectSpeakerOnResume() == true) protectedDefaultSpeaker = true
             handler.postDelayed(inputChangeTimeout, 20000)
         }
         AppAudioSettings.selectInput(this, selected)

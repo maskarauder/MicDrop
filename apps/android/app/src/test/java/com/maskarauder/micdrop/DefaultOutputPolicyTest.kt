@@ -160,14 +160,19 @@ class DefaultOutputPolicyTest {
     }
 
     @Test fun aFocusOrSourceReplacementRetainsTheDefaultSpeakerGuard() {
-        val old = DefaultOutputPolicy(OutputSelection())
-        old.observe(listOf(OutputKind.BLUETOOTH))
-        old.noisy()
-        val replacement = DefaultOutputPolicy(OutputSelection(), old.speakerProtected)
-        replacement.observe(listOf(OutputKind.PHONE))
-        assertTrue(replacement.held)
-        replacement.observe(listOf(OutputKind.LE))
-        assertFalse(replacement.held)
+        for (kind in listOf(OutputKind.WIRED, OutputKind.USB, OutputKind.BLUETOOTH, OutputKind.LE, OutputKind.PHONE)) {
+            val old = DefaultOutputPolicy(OutputSelection())
+            old.observe(listOf(kind))
+            // Only Bluetooth gets the noisy broadcast in this fixture. A
+            // duplex input change can beat every pending route callback.
+            if (kind == OutputKind.BLUETOOTH) old.noisy()
+            old.stop()
+            val replacement = DefaultOutputPolicy(OutputSelection(), old.protectSpeakerOnResume)
+            replacement.observe(listOf(OutputKind.PHONE))
+            assertEquals(kind.name, kind != OutputKind.PHONE, replacement.held)
+            replacement.observe(listOf(if (kind == OutputKind.BLUETOOTH) OutputKind.LE else kind))
+            assertFalse(replacement.held)
+        }
     }
 
     @Test fun outputPauseLeavesDuplexMicrophoneControlsUsableForBothMuteChoices() {
