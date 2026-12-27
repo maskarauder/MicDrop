@@ -50,6 +50,7 @@ type ContinuousICE struct {
 	LocalSections, RemoteSections []ICESection
 	Local, Remote                 []ICECandidate
 	Revision, RemoteRevision, Ack uint64
+	remoteDirty                   bool
 }
 
 func currentCandidates(cs []ICECandidate, sections []ICESection, relay bool) ([]ICECandidate, error) {
@@ -134,7 +135,7 @@ func (x *ContinuousICE) Accept(d ICESnapshot, add, remove func(ICECandidate) err
 		return bad
 	}
 	if d.Candidates == nil {
-		if d.Revision != x.RemoteRevision {
+		if d.Revision != x.RemoteRevision || x.remoteDirty {
 			return bad
 		}
 	} else {
@@ -142,27 +143,44 @@ func (x *ContinuousICE) Accept(d ICESnapshot, add, remove func(ICECandidate) err
 		if err != nil {
 			return err
 		}
-		if d.Revision == x.RemoteRevision && !slices.Equal(cs, x.Remote) {
+		if !x.remoteDirty && d.Revision == x.RemoteRevision && !slices.Equal(cs, x.Remote) {
 			return bad
 		}
 		// Validate the whole replacement before native work. Remove departed
-		// candidates before additions, bounding the native set too. Retained
-		// selected routes and tracks are never removed just to prefer another.
+		// candidates before additions, bounding the native set too, and keep
+		// x.Remote synchronized with native state if a mid-batch call fails.
+		applied := append([]ICECandidate(nil), x.Remote...)
+		mutated := false
 		for _, c := range x.Remote {
 			if !slices.Contains(cs, c) {
 				if err := remove(c); err != nil {
+					if mutated {
+						x.Remote = applied
+						x.remoteDirty = true
+					}
 					return err
+				}
+				mutated = true
+				if i := slices.Index(applied, c); i >= 0 {
+					applied = slices.Delete(applied, i, i+1)
 				}
 			}
 		}
 		for _, c := range cs {
-			if !slices.Contains(x.Remote, c) {
+			if !slices.Contains(applied, c) {
 				if err := add(c); err != nil {
+					if mutated {
+						x.Remote = applied
+						x.remoteDirty = true
+					}
 					return err
 				}
+				mutated = true
+				applied = append(applied, c)
 			}
 		}
 		x.Remote = cs
+		x.remoteDirty = false
 	}
 	x.RemoteRevision, x.Ack = d.Revision, d.Ack
 	return nil
