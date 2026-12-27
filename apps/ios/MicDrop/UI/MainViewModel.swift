@@ -16,8 +16,11 @@ final class MainViewModel {
 
     /// Every text/enabled/visible value of the screen (`ControlsDeriver.derive`).
     private(set) var render = ControlsRender()
-    /// Invitation field text (never persisted; at most `ConnectionLink.maxLinkLength` characters).
+    /// The editable field contains only manual input. Never place the scan payload in it or its undo history.
     private(set) var invitationText = ""
+    @ObservationIgnored private var scannedLink: String?
+    private var scannedEndpoint: LANEndpoint?
+    var hasScannedInvitation: Bool { scannedEndpoint != nil }
     /// Inline prompt shown below the invitation field when Connect needs a link (no failure toast).
     private(set) var invitationPrompt = ""
     /// `scanStatusView` (hidden when empty).
@@ -246,6 +249,8 @@ final class MainViewModel {
             pendingInputChoice = nil
             inputChoiceReady = false
             pendingScannerPresentation = false
+            pendingScan = nil
+            if hasScannedInvitation { resetScan() }
             derive()
         }
         if resumed && !screenResumed {
@@ -272,7 +277,7 @@ final class MainViewModel {
             derive()
             return
         }
-        let entered = ConnectionLink.trimmed(invitationText)
+        let entered = scannedLink ?? ConnectionLink.trimmed(invitationText)
         if !entered.isEmpty {
             connect(entered, reconnect: false)
             return
@@ -343,6 +348,7 @@ final class MainViewModel {
         let limited =
             text.count > ConnectionLink.maxLinkLength ? String(text.prefix(ConnectionLink.maxLinkLength)) : text
         if limited != invitationText {
+            resetScan()
             invitationText = limited
             if !invitationPrompt.isEmpty, !ConnectionLink.trimmed(limited).isEmpty {
                 invitationPrompt = ""
@@ -351,12 +357,24 @@ final class MainViewModel {
         derive()
     }
 
+    func clearScannedInvitation() {
+        resetScan()
+        derive()
+    }
+
+    private func resetScan() {
+        if hasScannedInvitation && toasts.current?.text == Strings.scanComplete { toasts.cancel() }
+        scannedLink = nil
+        scannedEndpoint = nil
+        scanStatus = ""
+        scanSettingsVisible = false
+    }
+
     /// `scanPairing` (`MainActivity.kt:607-628`).
     func scanTapped() {
         guard render.scanEnabled else { return }
+        resetScan()
         clearDiscovery()
-        scanStatus = ""
-        scanSettingsVisible = false
         guard permissions.cameraAvailable else {
             scanStatus = Strings.scanCameraUnavailable
             showConnectionNotice(Strings.scanCameraUnavailable)
@@ -385,7 +403,7 @@ final class MainViewModel {
 
     /// The scanner screen finished; the result is consumed after the cover is dismissed.
     func scannerFinished(_ result: QRScanResult) {
-        pendingScan = result
+        pendingScan = screenVisible ? result : nil
         scannerPresented = false
     }
 
@@ -478,6 +496,7 @@ final class MainViewModel {
         pairingIntent.cancel()
         if sessionView.phase == .paused { playback.stop() }
         clearPausedPlayback()
+        resetScan()
         saved.forget()
         derive()
     }
@@ -803,6 +822,7 @@ final class MainViewModel {
             selectedOutput: selectedOutput,
             selectedMicrophone: selectedMicrophone,
             entered: ConnectionLink.trimmed(invitationText),
+            scannedEndpoint: scannedEndpoint,
             latestDiagnostics: latestDiagnostics,
             idleMessage: idleMessage,
             outputChoices: try? outputs.choices(),
@@ -871,8 +891,7 @@ final class MainViewModel {
         }
         invitationPrompt = ""
         clearDiscovery()
-        scanStatus = ""
-        scanSettingsVisible = false
+        resetScan()
         if PairingInvitation.isPairingLink(text) {
             pairWithWindows(text)
             return
@@ -1246,6 +1265,7 @@ final class MainViewModel {
             showConnectionNotice(Strings.scanCameraUnavailable)
         case .decoded(let payload):
             // A rejected scan must not leave an older link ready to connect.
+            resetScan()
             invitationText = ""
             let text = ConnectionLink.trimmed(payload)
             do {
@@ -1255,7 +1275,9 @@ final class MainViewModel {
                     showConnectionNotice(Strings.connectionLinkExpired)
                 } else {
                     invitationPrompt = ""
-                    invitationText = text
+                    scannedLink = text
+                    scannedEndpoint = invitation.endpoint
+                    idleMessage = nil
                     scanStatus = Strings.scanReady(
                         host: invitation.endpoint.host.description,
                         port: Int(invitation.endpoint.port))

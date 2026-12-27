@@ -57,8 +57,9 @@ public struct ControlsInput: Equatable {
     public var showingMicrophone: Bool
     public var selectedOutput: OutputSelection
     public var selectedMicrophone: MicrophoneSelection
-    /// Trimmed invitation field text.
+    /// Trimmed manual entry only. A scan supplies the display endpoint without passing its secret to the UI.
     public var entered: String
+    public var scannedEndpoint: LANEndpoint?
     public var latestDiagnostics: String?
     public var idleMessage: String?
     /// `OutputRouteProviding.choices()`; nil if listing threw.
@@ -109,6 +110,7 @@ public struct ControlsInput: Equatable {
         selectedOutput: OutputSelection = OutputSelection(),
         selectedMicrophone: MicrophoneSelection = MicrophoneSelection(),
         entered: String = "",
+        scannedEndpoint: LANEndpoint? = nil,
         latestDiagnostics: String? = nil,
         idleMessage: String? = nil,
         outputChoices: [OutputChoice]? = [],
@@ -141,6 +143,7 @@ public struct ControlsInput: Equatable {
         self.selectedOutput = selectedOutput
         self.selectedMicrophone = selectedMicrophone
         self.entered = entered
+        self.scannedEndpoint = scannedEndpoint
         self.latestDiagnostics = latestDiagnostics
         self.idleMessage = idleMessage
         self.outputChoices = outputChoices

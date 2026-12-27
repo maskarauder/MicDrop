@@ -117,7 +117,14 @@ Only `micdrop://pair/v1/` invitations (and `micdrop://remote/v1/` invitations
 wrapping a `micdrop://pair/v1/` payload) are accepted by the scanner; it never
 opens web links, imports saved pairing records or starts audio. Malformed/unrelated
 codes and expired invitations show a brief notice plus inline recovery text.
-Connect rechecks expiry, so a QR that expires after scanning is still rejected.
+A successful scan shows **Ready to pair** and the computer address. The
+private invitation stays out of the editable text field. Tap **Connect**
+and approve only if both request IDs match. Connect checks expiry again.
+
+**Clear scanned code** discards that scan without forgetting an existing
+pairing. Starting another scan, editing the manual field or leaving the app
+also clears it. If a computer was already saved, **Reconnect** still points
+to that computer. Scan the new code again to pair with a different one.
 
 Camera preview stops when scanning ends or the scanner goes into the background.
 Scanned frames are not saved. The QR and its text are private enrollment material:
