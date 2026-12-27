@@ -1,0 +1,84 @@
+# How to share PC audio with two, three or four phones over Wi-Fi
+
+Two people want to hear the same PC through their own headphones. One has an
+iPhone, the other has an Android phone. Connect each headset to its owner's phone
+and use [MicDrop](https://maskarauder.com/micdrop/) to stream the same Windows 11
+audio to both. You can have up to **four active phones** on one paired desktop
+host. Each listener controls their own phone volume.
+
+This works best with headphones. The phones buffer audio independently, so
+speakers in the same room may sound like an echo. MicDrop does not synchronize
+the speakers or silence your PC's speakers. Check the computer's own output
+before relying on private listening.
+
+## What do I need?
+
+- A Windows 11 x64 PC with the [free MicDrop desktop app](https://github.com/maskarauder/MicDrop/releases/latest).
+  Choose the Windows setup installer or extract the entire portable ZIP.
+- MicDrop on each phone. The [Android app on Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)
+  needs Android 12+ on arm64. The [iPhone app on the App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)
+  needs iOS 17+. The stores sell one-time downloads with updates. Free
+  [developer builds and installation instructions](../README.md#download--quick-start)
+  are also available.
+- One local network. The PC can use Ethernet while the phones use Wi-Fi.
+  Avoid guest networks that keep devices apart. There is no MicDrop account
+  to create, and listening requires no virtual audio cable or microphone access.
+
+## Get sound on the first phone
+
+1. Open MicDrop on the PC. In **Audio**, choose the Windows output playing
+   your audio. Leave the phone microphone destination disabled.
+2. In **Connection**, choose the adapter and address for your home network.
+   Save and select **Start host**. See the [Windows setup guide](WINDOWS_DESKTOP.md)
+   for the first-run firewall prompt.
+3. On the phone, leave **Play desktop audio** on and **Send microphone** off.
+   On iPhone, allow local network access.
+4. On the PC, open **Phones → Pair a phone**. Tap **Scan pairing QR** on
+   the phone or paste the private pairing link. Tap **Connect**. Compare the
+   request IDs on both screens and approve on the PC only if they match.
+5. Start with the phone volume low. Play the
+   [left and right stereo test](https://maskarauder.com/tools/stereo-test/)
+   in the **PC browser**. Check both sides of the headphones connected to
+   the phone. A test on the phone itself would skip the PC audio path.
+
+## Add another phone without disconnecting the first
+
+Leave the first phone playing. Open **Phones → Pair a phone** again for a
+fresh QR code. Repeat steps 3–5 on the second phone. Each phone needs its
+own approval. Keep codes and links private even after use.
+
+Check the active count on the PC. Select the second phone and choose
+**Deafen**. Its audio should go quiet while the first phone keeps playing.
+Undo **Deafen** and listen again. Repeat for a third or fourth phone.
+Next time, use **Reconnect** on each saved phone.
+
+| What you want | Which control to use |
+| --- | --- |
+| Change one listener's volume | Adjust that phone's media volume. |
+| Silence PC audio for one phone | Select that phone on the PC and use **Deafen**. |
+| Keep one phone's voice out of the PC mix | Use **Mute** for that phone on the PC. To stop sending from the phone, turn off **Send microphone** there. |
+| Free a spot for another listener | Tap **Stop** on a connected phone. Its pairing stays saved. |
+| End someone's access | Verify the device under **Phones** and choose **Remove phone**. This also closes any open invitation. |
+
+## Why can only one phone hear my PC?
+
+- **Only one phone shows Connected.** Use a separate invitation for each new
+  phone. If discovery fails, use the QR code and check the
+  [local network checklist](https://maskarauder.com/guides/micdrop-connection-troubleshooting/).
+  The Windows host can remember 16 phones, but only four can stream at once.
+- **Both phones show Connected.** If one works, start on the silent phone.
+  Check **Deafened by computer**, **Play desktop audio**, the selected output
+  and media volume. Host mute and deafen settings can persist across restarts.
+  If neither works, [check the PC audio source](https://maskarauder.com/guides/micdrop-no-sound/).
+- **One listener hears the sound later.** Try wired headphones on both phones
+  to isolate Bluetooth delay. [Compare the playback paths](https://maskarauder.com/guides/reduce-pc-to-phone-audio-latency/)
+  before changing network settings.
+
+## Can both phones be microphones too?
+
+Yes. For voice chat or recording, first set up a
+[virtual audio cable](VIRTUAL_AUDIO_CABLE.md) on the computer. On each
+participating phone, stop playback, enable **Send microphone** and reconnect.
+Use headphones to reduce feedback. The computer receives **one mix** of the
+unmuted phones, so a recording app cannot recover individual tracks from that
+input. Leave each listener's microphone off unless they want to speak.

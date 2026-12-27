@@ -1,8 +1,13 @@
 # MicDrop
 
-Use your Android phone or iPhone—and its connected headphones or headset—as a
-wireless speaker, microphone, or two-way headset for your Windows 11 PC, with
-experimental Linux x64 and Apple Silicon macOS 14.2+ desktop and CLI host support.
+Stream audio from a Windows 11 PC to your Android phone or iPhone over Wi-Fi.
+Listen through your headphones, use the phone as a wireless PC microphone,
+or do both. You can [share PC audio with up to four phones](docs/SHARE_PC_AUDIO.md)
+at once, including a mix of Android phones and iPhones.
+
+Listening needs the free desktop app and a phone app. The store apps are
+one-time purchases. Microphone return needs a [virtual audio cable](docs/VIRTUAL_AUDIO_CABLE.md).
+Linux x64 and Apple Silicon macOS 14.2+ desktop and CLI hosts are experimental.
 
 **[Official Website](https://maskarauder.com/micdrop/)** · **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)** · **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)** · **[Latest Releases](https://github.com/maskarauder/MicDrop/releases)** · **[Setup & Audio Guides](https://maskarauder.com/guides/)** · **[Audio Tools](https://maskarauder.com/tools/)** · **[Privacy Policy](https://maskarauder.com/micdrop/privacy/)**
 
@@ -84,6 +89,7 @@ Step-by-step walkthroughs, routing checklists, and browser sound checks on
 | Topic | Guide |
 | --- | --- |
 | **Listen on phone** | [Stream PC audio to an Android phone](https://maskarauder.com/guides/stream-pc-audio-to-android/) · [Stream Windows PC audio to an iPhone](https://maskarauder.com/guides/stream-pc-audio-to-iphone/) · [Stream Mac audio to phone](https://maskarauder.com/guides/stream-mac-audio-to-phone/) · [Stream Linux audio to phone](https://maskarauder.com/guides/stream-linux-audio-to-phone/) |
+| **Listen together** | [Connect two to four phones to one PC and control each listener](docs/SHARE_PC_AUDIO.md) |
 | **Phone as PC mic** | [Use your phone as a Windows microphone](https://maskarauder.com/guides/use-phone-as-windows-microphone/) · [VB-CABLE Input vs. Output setup](https://maskarauder.com/guides/vb-cable-setup-windows/) |
 | **Voice & streaming apps** | [Phone microphone in Discord](https://maskarauder.com/guides/phone-microphone-discord/) · [Phone microphone in OBS](https://maskarauder.com/guides/phone-microphone-obs/) |
 | **Connection & playback fixes** | [Connected but no sound](https://maskarauder.com/guides/micdrop-no-sound/) · [Cannot find or connect on LAN](https://maskarauder.com/guides/micdrop-connection-troubleshooting/) · [Fix Wi-Fi audio stuttering & jitter](https://maskarauder.com/guides/fix-wifi-audio-stuttering-jitter/) · [Android audio stops with screen off](https://maskarauder.com/guides/android-audio-stops-screen-off/) |

@@ -32,6 +32,9 @@ session.
    link is private and goes to the Windows clipboard only when **Copy pairing
    link** is explicitly clicked.
 
+To [listen on two to four phones at once](SHARE_PC_AUDIO.md), leave the
+first phone connected and open a fresh invitation for each additional phone.
+
 The host can remember 16 phones. When the list is full, you can still approve
 the same phone key again or reject a new request. To make room, select a
 phone you no longer use under **Phones**, verify its key and choose **Remove
