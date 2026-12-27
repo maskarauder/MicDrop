@@ -176,4 +176,30 @@ class VoiceCommandTest {
             VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, idleDeafened).effect
         )
     }
+
+    @Test
+    fun pairingInProgressReportsSetupAndNeverPromptsForInvitation() {
+        val states = listOf(
+            VoiceCommandState(hasSavedConnection = false, busyConnecting = true),
+            VoiceCommandState(hasSavedConnection = true, busyConnecting = true),
+            VoiceCommandState(session = pausedPlayback(), busyConnecting = true),
+            VoiceCommandState(microphone = liveDuplex(phase = SessionPhase.PAUSED), busyConnecting = true)
+        )
+        for (state in states) {
+            for (action in listOf(VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME)) {
+                val plan = VoiceCommandPlanner.plan(action, state)
+                assertNull(plan.effect)
+                assertFalse(plan.outcome.performed)
+                assertTrue(plan.outcome.message.contains("setup"))
+                assertFalse(VoiceCommandPlanner.shouldPromptForInvitation(action, state, plan))
+            }
+            val stopPlan = VoiceCommandPlanner.plan(VoiceCommandAction.STOP, state)
+            assertEquals(VoiceCommandEffect.Stop, stopPlan.effect)
+            assertFalse(VoiceCommandPlanner.shouldPromptForInvitation(VoiceCommandAction.STOP, state, stopPlan))
+        }
+
+        val idleUnsaved = VoiceCommandState(hasSavedConnection = false, busyConnecting = false)
+        val unsavedPlan = VoiceCommandPlanner.plan(VoiceCommandAction.CONNECT, idleUnsaved)
+        assertTrue(VoiceCommandPlanner.shouldPromptForInvitation(VoiceCommandAction.CONNECT, idleUnsaved, unsavedPlan))
+    }
 }

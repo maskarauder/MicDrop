@@ -90,7 +90,24 @@ internal object VoiceCommandPlanner {
         VoiceCommandAction.UNDEAFEN -> planUndeafen(state)
     }
 
+    // Only expand the invitation prompt when Connect/Resume truly has no saved computer
+    // and no pairing or setup flow is already in flight.
+    fun shouldPromptForInvitation(
+        action: VoiceCommandAction,
+        state: VoiceCommandState,
+        plan: VoiceCommandPlan
+    ): Boolean = plan.effect == null &&
+        action in listOf(VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME) &&
+        !state.hasSavedConnection && !state.busyConnecting &&
+        !state.session.retained && !state.microphone.ownsSession
+
     private fun planConnect(state: VoiceCommandState, isResume: Boolean): VoiceCommandPlan {
+        if (state.busyConnecting) {
+            return VoiceCommandPlan(
+                null,
+                VoiceCommandOutcome(false, "MicDrop setup is in progress. Try again in a moment.")
+            )
+        }
         if (state.microphone.canResume) {
             return VoiceCommandPlan(
                 VoiceCommandEffect.ResumeDuplex,
@@ -106,14 +123,14 @@ internal object VoiceCommandPlanner {
             )
         }
         val activePhase = if (state.microphone.ownsSession) state.microphone.session.phase else state.session.phase
-        if (state.microphone.ownsSession || state.session.busy || state.busyConnecting) {
+        if (state.microphone.ownsSession || state.session.busy) {
             if (activePhase == SessionPhase.STOPPING) {
                 return VoiceCommandPlan(
                     null,
                     VoiceCommandOutcome(false, "MicDrop is stopping. Try again in a moment.")
                 )
             }
-            if (!isResume && (activePhase in listOf(SessionPhase.CONNECTING, SessionPhase.SWITCHING) || state.busyConnecting)) {
+            if (!isResume && activePhase in listOf(SessionPhase.CONNECTING, SessionPhase.SWITCHING)) {
                 return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop is already connecting."))
             }
             return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop is already connected."))
