@@ -136,8 +136,8 @@ extension SessionController {
                 body: WireBody.object([("version", .int(3)), ("muted", .bool(muted))]),
                 timeoutMs: timeoutMs)
         } catch let failure as HTTPFailure {
-            if failure.status == 410 || failure.status == 500 {
-                fail(Messages.hostMicrophoneGateFailed, code: .hostMicrophoneGate)
+            if let message = StreamMode.microphoneControlFailure(status: failure.status) {
+                fail(message, code: .hostMicrophoneGate, error: failure)
             }
             throw failure
         }

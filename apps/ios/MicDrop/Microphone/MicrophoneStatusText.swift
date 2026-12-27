@@ -123,18 +123,6 @@ enum MicrophoneStatusText {
         static let microphoneStartFailed = "The selected microphone failed to start."
         /// Record runtime error (`StreamReceiver.kt:434`).
         static let microphoneRuntimeFailed = "The selected microphone stopped unexpectedly."
-        /// Host cable gate failure, HTTP 410/500 on `/microphone` (`StreamReceiver.kt:1336`).
-        static let hostMicrophoneGateFailed =
-            "Windows ended microphone return or could not apply its cable gate. Check the Windows console and the selected render endpoint with bridge-devices before retrying."
-        /// DUPLEX + HTTP 400 on `/offer` (`StreamReceiver.kt:1218`).
-        static let duplexUnsupported =
-            "Windows does not support duplex. Update both apps, then enable Play desktop audio and Send microphone and tap Connect again."
-        /// Microphone mode + HTTP 409 on `/offer` (`StreamReceiver.kt:1220`).
-        static let microphoneReturnNotConfigured =
-            "Windows microphone return is not configured. Restart Windows with --paired and --microphone-device using the cable render ID from bridge-devices."
-        /// Mode confirmation mismatch (`StreamReceiver.kt:387-390`).
-        static let modeNotConfirmed =
-            "Windows did not confirm the requested audio mode. Update both apps and select a cable endpoint for microphone return."
         /// mic-only Mute while backgrounded keeps capture open with every gate closed (Advanced "Keep microphone active
         /// while muted in background" on, the default).
         static let mutedKeptOpen = "Muted · microphone kept open so iOS keeps MicDrop running"

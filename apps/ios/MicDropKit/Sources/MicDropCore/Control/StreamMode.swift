@@ -13,7 +13,7 @@ public enum StreamMode: String, Sendable, Equatable, CaseIterable, Codable {
     /// Sent when a fresh offer does not confirm the requested mode (`A/StreamReceiver.kt:388`),
     /// code `.modeNotConfirmed`.
     public static let modeNotConfirmedMessage =
-        "Windows did not confirm the requested audio mode. Update both apps and select a cable endpoint for microphone return."
+        "The computer didn't confirm the selected audio mode. Check that both apps are up to date, then reconnect."
 
     /// Kotlin `microphone`: the phone sends its microphone (microphone and duplex).
     public var hasMicrophone: Bool { self != .playback }
@@ -85,17 +85,31 @@ public enum StreamMode: String, Sendable, Equatable, CaseIterable, Codable {
     public func offerFailure(status: Int) -> (message: String, code: SessionFailure)? {
         if self == .duplex && status == 400 {
             return (
-                "Windows does not support duplex. Update both apps, then enable Play desktop audio and Send microphone and tap Connect again.",
+                "The computer rejected listening and talking together. Check that both apps are up to date. To listen only, turn off Send microphone and reconnect.",
                 .modeNotConfirmed
             )
         }
         if hasMicrophone && status == 409 {
             return (
-                "Windows microphone return is not configured. Restart Windows with --paired and --microphone-device using the cable render ID from bridge-devices.",
+                "The computer can't receive your mic. To listen only, turn on Play desktop audio, "
+                    + "turn off Send microphone and reconnect. For voice, choose a virtual cable under "
+                    + "Audio → Phone microphone destination while the host is stopped. Save and start the host.",
                 .hostMicrophoneGate
             )
         }
         return nil
+    }
+
+    /// Only terminal /microphone errors. A 409 here can be a temporary recovery hold.
+    public static func microphoneControlFailure(status: Int) -> String? {
+        switch status {
+        case 410:
+            return "The computer ended the session. Check that the host is running, then reconnect."
+        case 500:
+            return "The computer couldn't apply the microphone change. Check the virtual cable under Audio → Phone microphone destination before reconnecting."
+        default:
+            return nil
+        }
     }
 }
 

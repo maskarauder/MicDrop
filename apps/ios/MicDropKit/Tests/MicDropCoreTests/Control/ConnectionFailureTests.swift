@@ -11,6 +11,37 @@ final class ConnectionFailureTests: XCTestCase {
     private static let forbiddenDetail =
         "This phone is not approved on your computer, or its pairing was revoked. In the desktop app, open Phones → Pair a phone and pair again."
 
+    func testMissingMicrophoneOffersBothPathsOnlyForSendingModes() throws {
+        for mode in [StreamMode.microphone, .duplex] {
+            let rejection = try XCTUnwrap(mode.offerFailure(status: 409))
+            XCTAssertEqual(rejection.code, .hostMicrophoneGate)
+            XCTAssertTrue(rejection.message.contains("Play desktop audio"))
+            XCTAssertTrue(rejection.message.contains("turn off Send microphone"))
+            XCTAssertTrue(rejection.message.contains("Audio → Phone microphone destination"))
+            XCTAssertFalse(rejection.message.contains("--"))
+            XCTAssertFalse(rejection.message.contains("\n"))
+        }
+        XCTAssertNil(StreamMode.playback.offerFailure(status: 409))
+        XCTAssertNil(StreamMode.microphoneControlFailure(status: 409))
+        XCTAssertFalse(StreamMode.modeNotConfirmedMessage.contains("cable"))
+    }
+
+    func testOfferAndMicrophoneRejectionsStaySeparateFromBusyAndPermissionFailures() throws {
+        let duplex = try XCTUnwrap(StreamMode.duplex.offerFailure(status: 400))
+        XCTAssertEqual(duplex.code, .modeNotConfirmed)
+        XCTAssertTrue(duplex.message.contains("turn off Send microphone"))
+        XCTAssertNil(StreamMode.microphone.offerFailure(status: 400))
+        XCTAssertNil(StreamMode.playback.offerFailure(status: 400))
+        for mode in StreamMode.allCases {
+            for status in [401, 403, 410, 423, 500] {
+                XCTAssertNil(mode.offerFailure(status: status))
+            }
+        }
+        XCTAssertTrue(StreamMode.microphoneControlFailure(status: 410)?.contains("host is running") == true)
+        XCTAssertTrue(StreamMode.microphoneControlFailure(status: 500)?.contains("Phone microphone destination") == true)
+        XCTAssertNil(StreamMode.microphoneControlFailure(status: 403))
+    }
+
     func testHTTP400UsesThePlatformNeutralText() {
         let detail = ConnectionFailure.httpDetail(status: 400, action: "Reconnect")
         XCTAssertEqual(detail, Self.badRequestDetail)

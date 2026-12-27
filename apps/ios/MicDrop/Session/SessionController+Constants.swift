@@ -91,15 +91,6 @@ extension SessionController {
             "Connection lost. Tap \(action) after Windows finishes the session."
         }
 
-        static let modeNotConfirmed =
-            "Windows did not confirm the requested audio mode. Update both apps and select a cable endpoint for microphone return."
-        /// (`StreamReceiver.kt:1218`).
-        static let duplexUnsupported =
-            "Windows does not support duplex. Update both apps, then enable Play desktop audio and Send microphone and tap Connect again."
-        static let microphoneReturnNotConfigured =
-            "Windows microphone return is not configured. Restart Windows with --paired and --microphone-device using the cable render ID from bridge-devices."
-        static let hostMicrophoneGateFailed =
-            "Windows ended microphone return or could not apply its cable gate. Check the Windows console and the selected render endpoint with bridge-devices before retrying."
         /// (`StreamReceiver.kt:1514`).
         static let cleanupFailed = "Audio cleanup failed [TEARDOWN_FAILED]. Restart MicDrop before retrying."
         /// iOS-only.

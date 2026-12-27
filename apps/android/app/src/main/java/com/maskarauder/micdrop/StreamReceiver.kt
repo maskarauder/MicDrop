@@ -462,7 +462,7 @@ internal class StreamReceiver(
             offerReply = OfferReply.ACCEPTED
             SessionStopRetry.shared.accepted(stopDestination)
             if (!mode.acceptsOffer(offer.optInt("microphone_return_version"), offer.optInt("duplex_version"), offer.optString("audio_direction"))) {
-                fail("Windows did not confirm the requested audio mode. Update both apps and select a cable endpoint for microphone return.", SessionFailure.MODE_NOT_CONFIRMED)
+                fail(StreamMode.MODE_NOT_CONFIRMED_MESSAGE, SessionFailure.MODE_NOT_CONFIRMED)
                 return
             }
             val description = offer.getString("sdp"); require(description.length <= 65536)
@@ -1370,12 +1370,8 @@ internal class StreamReceiver(
                 retry = BusyOfferRetry(true, android.os.SystemClock.elapsedRealtime(), connectionPreferences[ConnectionTimeout.BUSY_HOST].toLong())
             }
             catch (error: HttpFailure) {
-                if (mode == StreamMode.DUPLEX && error.status == 400) {
-                    fail("Windows does not support duplex. Update both apps, then tap Listen + send microphone again.", SessionFailure.MODE_NOT_CONFIRMED)
-                    throw error
-                }
-                if (microphoneReturn && error.status == 409) {
-                    fail("Windows microphone return is not configured. Restart Windows with --paired and --microphone-device using the cable render ID from bridge-devices.", SessionFailure.HOST_MICROPHONE_GATE)
+                mode.offerFailure(error.status)?.let { failure ->
+                    fail(failure.message, failure.code, error)
                     throw error
                 }
                 // Only an explicit 423 proves no new session was allocated.
@@ -1514,8 +1510,9 @@ internal class StreamReceiver(
         val acknowledgment = try {
             request("/microphone", token, JSONObject().put("version", 3).put("muted", muted), timeout)
         } catch (error: HttpFailure) {
-            if (error.status in listOf(410, 500))
-                fail("Windows ended microphone return or could not apply its cable gate. Check the Windows console and the selected render endpoint with bridge-devices before retrying.", SessionFailure.HOST_MICROPHONE_GATE)
+            StreamMode.microphoneControlFailure(error.status)?.let { message ->
+                fail(message, SessionFailure.HOST_MICROPHONE_GATE, error)
+            }
             throw error
         }
         check(acknowledgment.optBoolean("ok") && acknowledgment.opt("muted") is Boolean && acknowledgment.getBoolean("muted") == muted)
