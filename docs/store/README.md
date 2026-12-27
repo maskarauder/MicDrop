@@ -1,0 +1,95 @@
+# MicDrop store listings for shared listening
+
+These drafts lead with a listening use case and explain the computer and
+microphone requirements before purchase. The copy is for the store pages.
+The current phone UI uses English control names. Keep that disclosure in
+every translation until the corresponding release has a translated UI.
+
+| Copy | App Store Connect | Play Console |
+| --- | --- | --- |
+| [English](en-US.md) | English (US) | en-US |
+| [Español de España](es-ES.md) | Spanish (Spain) | es-ES |
+| [Español de México](es-MX.md) | Spanish (Mexico) | es-419 (Latin America) |
+| [Português do Brasil](pt-BR.md) | Portuguese (Brazil) | pt-BR |
+| [Deutsch](de-DE.md) | German | de-DE |
+| [日本語](ja-JP.md) | Japanese | ja-JP |
+
+**Argentina** has a [separate Rioplatense Spanish listing and quick start](argentina/README.md).
+Use its three Play fields only in a country-specific custom listing and its
+Apple promotional text only on a custom product page linked from the campaign.
+These four fields deliberately stay out of the default metadata exports.
+Do not replace the general `es-419` or `es-MX` text with this variant.
+
+## Use the copy
+
+1. Check the selected language in [Apple’s localization table](https://developer.apple.com/help/app-store-connect/reference/app-information/app-store-localizations/)
+   or [Play Console](https://support.google.com/googleplay/android-developer/answer/9867158?hl=en).
+   Compare the current regional listing before replacing anything. The
+   [Mexican](https://apps.apple.com/mx/app/micdrop-audio/id6834570593) and
+   [Brazilian](https://apps.apple.com/br/app/micdrop-audio/id6834570593)
+   iPhone pages already have local copy. Check control names against the
+   release candidate and preserve region-specific vocabulary.
+2. Save the original fields and screenshot order privately for rollback.
+   Use the [publishing guide](../STORE_PUBLISHING.md) for account, review,
+   privacy and build steps. Test one field at a time. Each code block
+   contains plain text. The last block is the long description for either
+   store.
+3. Keep the platform-specific OS limits in the listing settings. Check
+   [Windows playback](../WINDOWS_DESKTOP.md), the [optional virtual cable](../VIRTUAL_AUDIO_CABLE.md)
+   and the [experimental platforms](../ROADMAP.md) against the shipping build.
+   Preserve the price and account model in the publishing guide. Keep exact
+   prices out of the copy so the store can show local pricing.
+4. Run `python -B -m unittest discover -s tools -p 'test_store_listings.py' -v`
+   before submitting. It runs offline and uploads nothing. [Apple](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/)
+   counts **bytes** for keywords. [Google](https://support.google.com/googleplay/android-developer/answer/9859152?hl=en)
+   sets the title, short and full description limits. Also review [Apple’s metadata rules](https://developer.apple.com/app-store/review/guidelines/#accurate-metadata)
+   and [Google’s metadata policy](https://support.google.com/googleplay/android-developer/answer/9898842?hl=en).
+
+## Export only the translations you want to submit
+
+Run this from the repository root to create 40 plain UTF-8 files for the
+five translated listings. The output path must be new. Remove locale codes
+to export fewer translations. English stays out unless you include `en-US`.
+
+```sh
+python tools/store_listings.py build/listing-translations es-ES es-MX pt-BR de-DE ja-JP
+```
+
+Use the files directly for console entry or as inputs to the release team's
+metadata workflow. The `apple` folder uses [deliver field names and locale codes](https://docs.fastlane.tools/actions/deliver/),
+including `ja`. The `play` folder uses [supply field names](https://docs.fastlane.tools/actions/supply/)
+and [Play listing locales](https://support.google.com/googleplay/android-developer/answer/9844778?hl=en),
+including `ja-JP` and `es-419`. Check that the selected app ID is
+`com.maskarauder.micdrop`. Preserve the existing support and privacy links,
+release notes, screenshots, prices and binaries. The exporter does not
+include those assets, sign in or submit anything.
+
+## Which change should we try first?
+
+Start in the language with enough recent store visits to evaluate a difference.
+Record the original listing, release version, dates, country, traffic source
+and baseline before any change. For a new translation, do a staged rollout
+and review local feedback. Do not pool new locales into a screenshot test.
+
+- **First impression.** If setup leads today, compare it with the connected
+  screen first. Use the same four current-build assets. Change only the order
+  from 01, 02, 03, 04 to **02, 01, 03, 04**. If connected already leads,
+  skip this test. The first shot shows the listening controls. The next shows
+  the mic off before pairing. The third shows the optional microphone setup.
+  Keep reports last. File numbers in the [capture tools](../../tools/play_store_screenshots.py)
+  identify scenes. The actual store order can differ.
+- **Play text.** In a separate experiment compare the current short description
+  with the translated short field. Keep the title, price, long description
+  and images unchanged. Use the title suggestion only in a later release.
+- **Apple text.** Review the localized name, subtitle and keywords at version
+  submission. Use promotional text for the use case. Apple describes how
+  [search and promotional text differ](https://developer.apple.com/app-store/product-page/).
+  The [product page test](https://developer.apple.com/help/app-store-connect/create-product-page-optimization-tests/overview-of-product-page-optimization/)
+  is for visual assets. An ordinary metadata edit has no randomized control.
+
+Keep the same release and price during a test when possible. Follow the
+console’s sample estimates and confidence guidance. Cover at least a full
+week on [Play](https://play.google.com/console/about/store-listing-experiments/).
+If traffic is too low to decide, keep the control and record the uncertainty.
+Review paid units, refunds, proceeds and setup complaints alongside conversion.
+A lift in downloads alone does not establish an increase in paid sales.
