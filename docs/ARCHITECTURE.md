@@ -108,7 +108,10 @@ uses fixed, preallocated storage, capped at 64 MiB; after capture stops, Go copi
 and writes it. This short-run API is a feasibility harness, not a proposed
 streaming queue. The separate `mdw_capture_live` entry point shares capture and
 format decoding, then hands borrowed float blocks to the native stereo/resampling
-adapter without retaining PCM in Go. Hardware soak tests still need to
+adapter without retaining PCM in Go. A capture discontinuity discards partial
+input and clears the sample-rate converter's filter history with one silent
+block. That block is never sent to phones. A missing timestamp alone leaves
+continuous audio intact. Hardware soak tests still need to
 characterize idle/resumption and long-session clock behavior across platforms;
 there is no application catch-up queue.
 

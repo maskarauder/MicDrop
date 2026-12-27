@@ -2,6 +2,7 @@
 #include "audio_hub.h"
 #include "../platform/windows/capture_timing.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -113,6 +114,51 @@ int TestCaptureContinuity() {
     if (client.fail_calls != 0 || client.format_calls != 1) return 2;
     if (client.sample_calls != (real_gap ? 0 : 1)) return 3;
     if (!real_gap && client.last_left != 4096) return 4;
+  }
+  return 0;
+}
+
+// The adapter keeps a short filter history even after delivering a complete
+// block. A discontinuity must drop both that history and any partial input.
+int TestResampledGap() {
+  struct Client : FakeCaptureClient {
+    std::array<std::array<int16_t, 960>, 3> blocks{};
+    bool OnCaptureFormat(const char*, uint32_t, uint32_t channels) override { return channels == 2; }
+    void OnCaptureSamples(const int16_t* samples) override {
+      const auto index = static_cast<size_t>(sample_calls++);
+      if (index < blocks.size()) std::copy_n(samples, 960, blocks[index].begin());
+    }
+  };
+  for (uint32_t rate : {8000u, 44100u, 48000u, 96000u}) {
+    for (uint32_t flag : {0u, 1u, 4u}) {
+      Client client;
+      auto feed = [rate, flag](const char*, mdw_cancel*, const std::atomic<bool>&, void* ctx,
+                              mdw_format_sink format, mdw_packet_sink packet, mdw_error*) {
+        mdw_report report{};
+        report.sample_rate = rate;
+        report.channels = 2;
+        report.channel_mask = 3;
+        if (format(ctx, &report) != 0) return 1;
+        const uint32_t frames = rate / 100;
+        std::array<float, 1920> input{};
+        input.fill(0.5f);
+        if (packet(ctx, input.data(), frames, 0) != 0) return 1;
+        if (flag == 1 && packet(ctx, input.data(), frames / 2, 0) != 0) return 1;
+        input.fill(0);
+        if (packet(ctx, input.data(), frames, flag) != 0) return 1;
+        input.fill(-0.25f);
+        return packet(ctx, input.data(), frames, 0) == 0 ? 2 : 1;
+      };
+      micdrop::CaptureHub hub("synthetic", feed, [] {});
+      if (hub.Attach(&client) != micdrop::HubAttachResult::kAttached || !hub.Start()) return 1;
+      hub.StopAndJoin();
+      if (client.fail_calls != 0 || client.sample_calls != 3) return 2;
+      if (client.blocks[0].back() <= 0 || client.blocks[2].back() >= 0) return 3;
+      const auto& silent = client.blocks[1];
+      const bool has_tail = std::any_of(silent.begin(), silent.end(), [](int16_t x) { return x != 0; });
+      // A timestamp error alone (4) must leave continuous resampling intact.
+      if (has_tail != (flag != 1 && rate != 48000)) return 4;
+    }
   }
   return 0;
 }
@@ -392,6 +438,10 @@ int main() {
   }
   if (int rc = TestCaptureContinuity(); rc != 0) {
     std::printf("TestCaptureContinuity failed: %d\n", rc);
+    return 1;
+  }
+  if (int rc = TestResampledGap(); rc != 0) {
+    std::printf("TestResampledGap failed: %d\n", rc);
     return 1;
   }
   if (int rc = TestCaptureHub(); rc != 0) {

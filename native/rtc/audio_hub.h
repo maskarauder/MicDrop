@@ -238,13 +238,8 @@ class CaptureHub {
     const size_t in_frames = format->sample_rate / 100;
     if (in_frames == 0 || in_frames > self.input_.size() / 2) return 1;
     self.input_frames_ = in_frames;
-    self.filled_ = 0;
-    self.input_.fill(0);
-    self.output_.fill(0);
     self.resampler_ = std::make_unique<webrtc::PushResampler<int16_t>>(in_frames, 480, 2);
-    self.resampler_->Resample(
-        webrtc::InterleavedView<const int16_t>(self.input_.data(), in_frames, 2),
-        webrtc::InterleavedView<int16_t>(self.output_.data(), 480, 2));
+    self.PrimeWithSilence();
 
     std::lock_guard lock(self.slots_mutex_);
     const size_t id_len = strnlen(format->device.id, sizeof(format->device.id));
@@ -270,19 +265,36 @@ class CaptureHub {
     return 0;
   }
 
+  void ResampleBlock() {
+    resampler_->Resample(
+        webrtc::InterleavedView<const int16_t>(input_.data(), input_frames_, 2),
+        webrtc::InterleavedView<int16_t>(output_.data(), 480, 2));
+  }
+
+  // One silent 10 ms block replaces the resampler's short filter history.
+  // Discard the output. Never allocate or send an extra packet on a gap.
+  void PrimeWithSilence() {
+    filled_ = 0;
+    input_.fill(0);
+    ResampleBlock();
+    has_history_ = false;
+  }
+
   static int Packet(void* context, const float* samples, uint32_t frames, uint32_t flags) {
     auto& self = *static_cast<CaptureHub*>(context);
-    if ((flags & 1) != 0) self.filled_ = 0;  // AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY
     const uint32_t channels = self.source_channels_;
     if (channels == 0 || !self.resampler_ || (frames > 0 && !samples)) return 1;
+    if ((flags & 1) != 0) {  // AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY
+      self.filled_ = 0;
+      if (self.has_history_) self.PrimeWithSilence();
+    }
     for (uint32_t frame = 0; frame < frames; ++frame) {
       const auto mixed = self.matrix_.Mix(samples + static_cast<size_t>(frame) * channels);
       self.input_[self.filled_ * 2] = pcm::to_pcm16(mixed[0]);
       self.input_[self.filled_ * 2 + 1] = pcm::to_pcm16(mixed[1]);
       if (++self.filled_ == self.input_frames_) {
-        self.resampler_->Resample(
-            webrtc::InterleavedView<const int16_t>(self.input_.data(), self.input_frames_, 2),
-            webrtc::InterleavedView<int16_t>(self.output_.data(), 480, 2));
+        self.ResampleBlock();
+        self.has_history_ = self.input_frames_ != 480;
         {
           std::lock_guard lock(self.slots_mutex_);
           for (const auto& slot : self.slots_) {
@@ -319,6 +331,7 @@ class CaptureHub {
   std::array<int16_t, 960> output_{};
   size_t filled_ = 0;
   size_t input_frames_ = 0;
+  bool has_history_ = false;  // 48 kHz passes through without a filter.
 };
 
 class CaptureRegistry {
