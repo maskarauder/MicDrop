@@ -1175,6 +1175,7 @@ final class PhoneControlAdapterTests: XCTestCase {
         let fixture = try Fixture(self)
         let adapter = fixture.adapter()
         let snapshot = try XCTUnwrap(try onWorker { try adapter.snapshot() })
+        XCTAssertNil(adapter.snapshotOnMain(), "a snapshot returned to the worker is de-duplicated")
         let revision = try XCTUnwrap(snapshot["revision"])
         guard case .string(let base) = revision else { return XCTFail("revision") }
         try onWorker { try adapter.receive(Fixture.command(1, base: base, [(Key.fastRecovery, .bool(false))])) }
@@ -1201,7 +1202,32 @@ final class PhoneControlAdapterTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(result.value).get())
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         XCTAssertEqual(fixture.liveReads.value, 0, "the abandoned block never built a snapshot")
-        XCTAssertNotNil(try onWorker { try adapter.snapshot() })
+        XCTAssertNotNil(adapter.snapshotOnMain(), "the late block did not consume the first snapshot")
+    }
+
+    /// Hold a read that already started until the worker has given up. An unchanged snapshot must still be
+    /// available immediately, even though the previous main-actor block finished building it.
+    @MainActor
+    func testSnapshotFinishingAfterTheHopTimeoutDoesNotSuppressTheNextPoll() throws {
+        let fixture = try Fixture(self)
+        let returned = DispatchSemaphore(value: 0)
+        var environment = fixture.environment
+        let readAudio = environment.audio
+        environment.audio = {
+            if fixture.liveReads.value == 1 {
+                XCTAssertEqual(returned.wait(timeout: .now() + 5), .success)
+            }
+            return readAudio()
+        }
+        let adapter = fixture.adapter(environment: environment)
+        let snapshot = try onWorker {
+            defer { returned.signal() }
+            return try adapter.snapshot()
+        }
+        XCTAssertNil(snapshot)
+        XCTAssertEqual(fixture.liveReads.value, 1, "the timeout happened during the read")
+        XCTAssertNotNil(adapter.snapshotOnMain(), "retry without advancing the fixture clock")
+        XCTAssertNil(adapter.snapshotOnMain(), "the successful retry counts once")
     }
 
     /// Stop wakes the hop at once with `SessionStopped`, even while the main actor is blocked (as in
