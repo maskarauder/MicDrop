@@ -178,21 +178,25 @@ class VoiceCommandTest {
     }
 
     @Test
-    fun pairingInProgressReportsConnectingAndNeverPromptsForInvitation() {
-        val pairingState = VoiceCommandState(hasSavedConnection = false, busyConnecting = true)
-        val connectPlan = VoiceCommandPlanner.plan(VoiceCommandAction.CONNECT, pairingState)
-        assertNull(connectPlan.effect)
-        assertTrue(connectPlan.outcome.performed)
-        assertEquals("MicDrop is already connecting.", connectPlan.outcome.message)
-        assertFalse(VoiceCommandPlanner.shouldPromptForInvitation(VoiceCommandAction.CONNECT, pairingState, connectPlan))
-
-        val resumePlan = VoiceCommandPlanner.plan(VoiceCommandAction.RESUME, pairingState)
-        assertNull(resumePlan.effect)
-        assertFalse(VoiceCommandPlanner.shouldPromptForInvitation(VoiceCommandAction.RESUME, pairingState, resumePlan))
-
-        val stopPlan = VoiceCommandPlanner.plan(VoiceCommandAction.STOP, pairingState)
-        assertEquals(VoiceCommandEffect.Stop, stopPlan.effect)
-        assertFalse(VoiceCommandPlanner.shouldPromptForInvitation(VoiceCommandAction.STOP, pairingState, stopPlan))
+    fun pairingInProgressReportsSetupAndNeverPromptsForInvitation() {
+        val states = listOf(
+            VoiceCommandState(hasSavedConnection = false, busyConnecting = true),
+            VoiceCommandState(hasSavedConnection = true, busyConnecting = true),
+            VoiceCommandState(session = pausedPlayback(), busyConnecting = true),
+            VoiceCommandState(microphone = liveDuplex(phase = SessionPhase.PAUSED), busyConnecting = true)
+        )
+        for (state in states) {
+            for (action in listOf(VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME)) {
+                val plan = VoiceCommandPlanner.plan(action, state)
+                assertNull(plan.effect)
+                assertFalse(plan.outcome.performed)
+                assertTrue(plan.outcome.message.contains("setup"))
+                assertFalse(VoiceCommandPlanner.shouldPromptForInvitation(action, state, plan))
+            }
+            val stopPlan = VoiceCommandPlanner.plan(VoiceCommandAction.STOP, state)
+            assertEquals(VoiceCommandEffect.Stop, stopPlan.effect)
+            assertFalse(VoiceCommandPlanner.shouldPromptForInvitation(VoiceCommandAction.STOP, state, stopPlan))
+        }
 
         val idleUnsaved = VoiceCommandState(hasSavedConnection = false, busyConnecting = false)
         val unsavedPlan = VoiceCommandPlanner.plan(VoiceCommandAction.CONNECT, idleUnsaved)
