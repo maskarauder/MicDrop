@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -124,6 +125,18 @@ func Directory() (string, error) {
 	return filepath.Join(base, "MicDrop"), nil
 }
 
+func validLogRetention(limit int) bool {
+	return limit >= 0 && limit <= 10000
+}
+
+func parseLogRetention(text string) (int, error) {
+	limit, err := strconv.Atoi(strings.TrimSpace(text))
+	if err != nil || !validLogRetention(limit) {
+		return 0, errors.New("enter a connection log limit from 0 to 10000; 0 keeps all")
+	}
+	return limit, nil
+}
+
 func (s Settings) Validate() error {
 	if s.Version != 1 {
 		return errors.New("unsupported desktop settings version; the existing file was not replaced")
@@ -131,7 +144,7 @@ func (s Settings) Validate() error {
 	if s.Port < 1 || s.Port > 65535 {
 		return errors.New("LAN port must be between 1 and 65535")
 	}
-	if s.LogRetention < 0 || s.LogRetention > 10000 {
+	if !validLogRetention(s.LogRetention) {
 		return errors.New("keep between 1 and 10000 connection logs, or use 0 to keep all")
 	}
 	for _, text := range []string{s.Interface, s.AddressHint, s.CaptureDevice, s.MicrophoneDevice} {

@@ -98,6 +98,19 @@ func TestMissingAudioSelectionNeverFallsBack(t *testing.T) {
 	}
 }
 
+func TestParseLogRetention(t *testing.T) {
+	for _, draft := range []string{"", " ", "-1", "10001", "1.5", "unlimited", "9999999999999999999999"} {
+		if _, err := parseLogRetention(draft); err == nil {
+			t.Errorf("accepted invalid log limit %q", draft)
+		}
+	}
+	for draft, want := range map[string]int{"0": 0, " 3 ": 3, "10000": 10000} {
+		if got, err := parseLogRetention(draft); err != nil || got != want {
+			t.Errorf("log limit %q: got %d, %v, want %d", draft, got, err, want)
+		}
+	}
+}
+
 func TestLegacyLoggingDefaultsAndRetentionValidation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "desktop-v1.json")

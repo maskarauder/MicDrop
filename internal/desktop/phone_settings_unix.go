@@ -247,10 +247,13 @@ func (u *desktopWindow) reloadPhoneSettings() {
 
 func (u *desktopWindow) loadPhoneSettings(device DeviceConnection) {
 	e := u.phoneEditor
+	// Returning from another phone must still wait for this edit's outcome.
+	e.awaiting = device.SettingsPending
 	e.snapshot = phonecontrol.CloneSnapshot(device.Settings)
 	e.session = device.Session
 	e.stale = false
 	e.errorMessage = ""
+	e.validationMessage = ""
 	uiSetText(idPhoneSettingsTitle, "Phone settings — "+device.Name+" · "+device.Key[:min(12, len(device.Key))])
 	groups := []string{"Live", "Audio", "Advanced"}
 	selection := 0
@@ -309,6 +312,9 @@ func (u *desktopWindow) selectedPhoneField() *phonecontrol.Field {
 }
 
 func (u *desktopWindow) phoneSettingSelected() {
+	if u.phoneEditor != nil {
+		u.phoneEditor.validationMessage = ""
+	}
 	field := u.selectedPhoneField()
 	if field == nil {
 		uiSetText(idPhoneFieldLabel, "No settings in this group.")
@@ -353,18 +359,8 @@ func (u *desktopWindow) phoneSettingSelected() {
 	u.updatePhoneEditor(u.controller.Snapshot())
 }
 
-func (u *desktopWindow) phoneEditorVisibility() {
-	field := u.selectedPhoneField()
-	for _, item := range []struct {
-		id   int
-		kind string
-	}{
-		{idPhoneFieldBool, "bool"},
-		{idPhoneFieldInt, "int"},
-		{idPhoneFieldChoice, "choice"},
-	} {
-		uiSetVisible(item.id, u.page == 4 && field != nil && field.Kind == item.kind)
-	}
+func (u *desktopWindow) showPhoneControl(id int, visible bool) {
+	uiSetVisible(id, visible)
 }
 
 func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
@@ -375,30 +371,16 @@ func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 	device, found := deviceByKey(state, e.key)
 	unavailable := phoneSettingsUnavailableMessage(device, found, time.Now())
 	available := unavailable == ""
+	u.updatePhoneFieldVisibility(available && e.session == device.Session && e.snapshot != nil)
 	if e.finishEdit(device) {
 		u.loadPhoneSettings(device)
 		return
 	}
-	if available && e.snapshot == nil && !e.awaiting {
+	if available && e.canLoadFirstReport(device) {
 		u.loadPhoneSettings(device)
 		return
 	}
-	stale := e.stale || device.Session == 0 || e.session != device.Session || e.snapshot == nil || device.Settings == nil || device.Settings.Revision != e.snapshot.Revision
-	message := "Only this setting is sent; mic consent and phone permissions stay on the phone."
-	switch {
-	case !available:
-		message = unavailable
-	case !device.Settings.Enabled:
-		message = "Enable ‘Allow computer to change phone settings’ on the phone to edit here."
-	case e.awaiting || device.SettingsPending:
-		message = "Waiting for the phone to confirm…"
-	case e.errorMessage != "":
-		message = e.errorMessage
-	case stale:
-		message = "Settings changed or unconfirmed. Reload before making another change."
-	case device.SettingsMessage != "" && device.settingsAcknowledged():
-		message = device.SettingsMessage
-	}
+	message, stale := e.statusMessage(device, available, unavailable)
 	uiSetText(idPhoneSettingsStatus, message)
 	editable := available && device.Settings.Enabled && !stale && !e.awaiting && !device.SettingsPending && !u.closing
 	uiEnabled(idPhoneFieldBool, editable)
@@ -428,7 +410,8 @@ func (u *desktopWindow) applyPhoneSetting() {
 	case "int":
 		number, err := strconv.Atoi(strings.TrimSpace(uiTextAt(idPhoneFieldInt)))
 		if err != nil || field.Minimum == nil || field.Maximum == nil || number < *field.Minimum || number > *field.Maximum {
-			uiSetText(idPhoneSettingsStatus, "Enter a whole number within the displayed range.")
+			e.validationMessage = "Enter a whole number within the displayed range."
+			u.updatePhoneEditor(state)
 			return
 		}
 		value, _ = json.Marshal(number)
@@ -442,7 +425,8 @@ func (u *desktopWindow) applyPhoneSetting() {
 		return
 	}
 	if bytes.Equal(bytes.TrimSpace(field.Value), value) {
-		uiSetText(idPhoneSettingsStatus, "This setting already has that value.")
+		e.validationMessage = "This setting already has that value."
+		u.updatePhoneEditor(state)
 		return
 	}
 	command := Command{
@@ -455,10 +439,12 @@ func (u *desktopWindow) applyPhoneSetting() {
 		},
 	}
 	if err := u.controller.Command(command); err != nil {
-		uiSetText(idPhoneSettingsStatus, err.Error())
+		e.validationMessage = err.Error()
+		u.updatePhoneEditor(state)
 		return
 	}
 	e.awaiting = true
 	e.errorMessage = ""
+	e.validationMessage = ""
 	u.updatePhoneEditor(u.controller.Snapshot())
 }
