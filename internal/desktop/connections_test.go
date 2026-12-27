@@ -172,6 +172,54 @@ func TestRemovingAPausedPhoneClearsItsStatus(t *testing.T) {
 	}
 }
 
+func TestNativeConnectingStateSuspendsOnlyThatPhonesEditor(t *testing.T) {
+	for _, state := range []string{"new", "connecting"} {
+		t.Run(state, func(t *testing.T) {
+			c, emit, _ := testController(t, nil)
+			emit(Event{Kind: "phones", Phones: []Phone{{Name: "Alpha", Key: "a"}, {Name: "Beta", Key: "b"}}})
+			for i, key := range []string{"a", "b"} {
+				id := uint64(i + 1)
+				emit(Event{Kind: "session_begin", Session: id, PhoneKey: key})
+				emit(Event{Kind: "session_status", Session: id, State: state})
+				if s := c.Snapshot(); s.Connections[i].State != "connecting" || len(c.Notices()) != 0 {
+					t.Fatal("initial setup looked like recovery")
+				}
+				emit(Event{Kind: "session_status", Session: id, State: "connected"})
+				emit(Event{Kind: "phone_state", Session: id, Connection: &DeviceConnection{
+					Key: key, UpdatedAt: time.Now(), Settings: controlSnapshot(),
+				}})
+				c.Notices()
+			}
+			// A poll can miss the disconnected state between connected and connecting.
+			for range 2 {
+				emit(Event{Kind: "session_status", Session: 1, State: state})
+			}
+			s := c.Snapshot()
+			if s.Connections[0].State != "reconnecting" || s.Connections[1].State != "connected" ||
+				s.SessionState != "connected" || s.PhoneKey != "b" || len(c.Notices()) != 0 {
+				t.Errorf("wrong recovery state: %s, %s, active %q", s.Connections[0].State, s.Connections[1].State, s.PhoneKey)
+			}
+			edit := &phonecontrol.Edit{BaseRevision: controlSnapshot().Revision,
+				Changes: map[string]json.RawMessage{"audio.fast_recovery": json.RawMessage("false")}}
+			if c.Command(Command{Action: "phone_settings", Session: 1, Value: "a", Settings: edit}) == nil {
+				t.Error("queued a new change during route setup")
+			}
+			if err := c.Command(Command{Action: "phone_settings", Session: 2, Value: "b", Settings: edit}); err != nil {
+				t.Fatal("other phone was blocked", err)
+			}
+			for range 2 {
+				emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			}
+			if notices := c.Notices(); len(notices) != 1 || notices[0].Title != "Connection restored" {
+				t.Fatalf("restoration notices: %v", notices)
+			}
+			if err := c.Command(Command{Action: "phone_settings", Session: 1, Value: "a", Settings: edit}); err != nil {
+				t.Fatal("edit after recovery", err)
+			}
+		})
+	}
+}
+
 func TestPhoneSettingsCommandRequiresFreshSelectedSessionAndCopiesPatch(t *testing.T) {
 	c, emit, input := testController(t, nil)
 	emit(Event{Kind: "phones", Phones: []Phone{{Name: "Pixel", Key: "pixel"}}})
