@@ -153,6 +153,34 @@ func checkPhoneDraftDuringReportGap(t *testing.T, uiDo func(func()), wait func(f
 	// The following Apply must still send the unsaved "false" value.
 }
 
+// A removal can finish after the user has returned to the device editor.
+func checkOpenPhoneRemoved(t *testing.T, uiDo func(func()), emit func(Event), otherKey string) {
+	t.Helper()
+	var closed, unselected, reselected bool
+	uiDo(func() {
+		u := activeWindow
+		triggerControlForTest(idPhoneSettingsBack, 0)
+		triggerControlForTest(idDeviceSettings, 0)
+		if u.page != 4 || u.phoneEditor == nil || u.phoneEditor.key == otherKey {
+			return
+		}
+		emit(Event{Kind: "phones", Phones: []Phone{{Key: otherKey, Name: "Second phone"}}})
+		u.tick()
+		closed = u.page == 2 && u.phoneEditor == nil && !controlVisibleForTest(idPhoneSettingsTitle)
+		// A later label change must not silently select the remaining phone either.
+		emit(Event{Kind: "session_begin", Session: 3, PhoneKey: otherKey})
+		u.tick()
+		unselected = u.selectedDeviceKey() == "" && !uiIsEnabled(idDeviceMute) &&
+			!uiIsEnabled(idDeviceDeafen) && !uiIsEnabled(idDeviceSettings)
+		uiListItems(idDeviceList, []string{"Second phone"}, 0)
+		triggerControlForTest(idDeviceList, 1)
+		reselected = u.selectedDeviceKey() == otherKey && uiIsEnabled(idDeviceMute) && uiIsEnabled(idDeviceDeafen)
+	})
+	if !closed || !unselected || !reselected {
+		t.Fatalf("phone removal: editor closed=%t controls cleared=%t explicit selection restored=%t", closed, unselected, reselected)
+	}
+}
+
 func TestSyncConfirmedDeviceAudioPersistsOnStopExitAndCrash(t *testing.T) {
 	phoneKey := strings.Repeat("d4", 32)
 	dir := t.TempDir()

@@ -22,15 +22,6 @@ func (u *desktopWindow) selectedDeviceKey() string {
 	return ""
 }
 
-func deviceByKey(state Snapshot, key string) (DeviceConnection, bool) {
-	for _, device := range state.Connections {
-		if device.Key == key {
-			return device, true
-		}
-	}
-	return DeviceConnection{}, false
-}
-
 func (u *desktopWindow) renderConnections(state Snapshot) {
 	u.saveDeviceAudio(state, u.closing)
 	selected := u.selectedDeviceKey()
@@ -56,21 +47,16 @@ func (u *desktopWindow) renderConnections(state Snapshot) {
 	}
 	if display.String() != u.deviceDisplay {
 		u.deviceDisplay = display.String()
+		selection := u.deviceSelection(state, selected)
 		u.deviceKeys = nil
 		var labels []string
-		selection := -1
-		if len(state.Connections) != 0 {
-			selection = 0
-		}
-		for i, device := range state.Connections {
+		for _, device := range state.Connections {
 			u.deviceKeys = append(u.deviceKeys, device.Key)
 			labels = append(labels, deviceRowLabel(device))
-			if selected == device.Key {
-				selection = i
-			}
 		}
 		uiListItems(idDeviceList, labels, selection)
 	}
+	u.closeRemovedPhoneEditor(state)
 	device, found := deviceByKey(state, u.selectedDeviceKey())
 	metrics := strings.ReplaceAll(u.deviceMetrics(device, found), "\r\n", "\n")
 	if uiTextAt(idDeviceMetrics) != metrics {
