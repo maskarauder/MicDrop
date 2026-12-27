@@ -9,43 +9,46 @@ class VoiceCommandHandoffTest {
     private val handoff = VoiceCommandHandoff { now }
     private val connect = VoiceCommandAction.CONNECT
     private val resume = VoiceCommandAction.RESUME
+    private val saved = VoiceCommandHandoff.Target.Saved(3L)
+    private val paused = VoiceCommandHandoff.Target.Paused(StreamMode.DUPLEX, "paused")
+    private val idle = OutputPermissionScope(null, null)
 
     @Test fun stopBeforeDeliveryCannotReopenTheSession() {
-        for (action in listOf(connect, resume)) {
-            val id = handoff.begin(action)
+        for (target in listOf(saved, paused)) {
+            val id = handoff.begin(target)
             assertTrue(handoff.stop())
-            assertNull(handoff.takeDeadline(id, action))
+            assertNull(handoff.take(id, target.action))
             assertFalse(handoff.stop())
         }
     }
 
     @Test fun delayedDeliveryConsumesOnlyTheRemainingTimeOnce() {
-        val id = handoff.begin(connect)
+        val id = handoff.begin(saved)
         now += 4_999
-        assertEquals(5_010L, handoff.takeDeadline(id, connect))
-        assertNull(handoff.takeDeadline(id, connect))
-        val expired = handoff.begin(resume)
+        assertEquals(5_010L, handoff.take(id, connect)?.deadline)
+        assertNull(handoff.take(id, connect))
+        val expired = handoff.begin(paused)
         now += 5_000
-        assertNull(handoff.takeDeadline(expired, resume))
+        assertNull(handoff.take(expired, resume))
     }
 
     @Test fun onlyTheCurrentLaunchAndActionMatchInTheIssuingProcess() {
-        val stale = handoff.begin(connect)
-        val current = handoff.begin(resume)
+        val stale = handoff.begin(saved)
+        val current = handoff.begin(paused)
         handoff.abandon(stale)
-        assertNull(handoff.takeDeadline(stale, connect))
-        assertNull(handoff.takeDeadline(current, connect))
-        assertNull(handoff.takeDeadline(null, resume))
-        assertNull(VoiceCommandHandoff { now }.takeDeadline(current, resume))
-        assertNotNull(handoff.takeDeadline(current, resume))
-        val failed = handoff.begin(connect)
+        assertNull(handoff.take(stale, connect))
+        assertNull(handoff.take(current, connect))
+        assertNull(handoff.take(null, resume))
+        assertNull(VoiceCommandHandoff { now }.take(current, resume))
+        assertNotNull(handoff.take(current, resume))
+        val failed = handoff.begin(saved)
         handoff.abandon(failed)
-        assertNull(handoff.takeDeadline(failed, connect))
+        assertNull(handoff.take(failed, connect))
     }
 
     @Test fun stopCancelsDeliveredCommandAndPermissionEvenWithAnOutstandingLaunch() {
-        val id = handoff.begin(connect)
-        var queued = handoff.takeDeadline(id, connect)
+        val id = handoff.begin(saved)
+        var queued = handoff.take(id, connect)
         var permission = true
         val cancelQueue = {
             val hadWork = queued != null
@@ -59,11 +62,11 @@ class VoiceCommandHandoffTest {
         }
         handoff.register(cancelQueue)
         handoff.register(cancelPermission)
-        val later = handoff.begin(resume)
+        val later = handoff.begin(paused)
         assertTrue(handoff.stop())
         assertNull(queued)
         assertFalse(permission)
-        assertNull(handoff.takeDeadline(later, resume))
+        assertNull(handoff.take(later, resume))
         assertFalse(handoff.stop())
         handoff.unregister(cancelPermission)
         permission = true
@@ -79,5 +82,38 @@ class VoiceCommandHandoffTest {
         assertEquals(VoiceCommandEffect.Stop, plan.effect)
         handoff.unregister(cancel)
         assertFalse(handoff.stop())
+    }
+
+    @Test fun stopOrExpiryWhileWaitingForBindingCannotRedirectResumeToConnect() {
+        val command = handoff.take(handoff.begin(paused), resume)!!
+        assertFalse(command.matches(VoiceCommandEffect.ConnectSaved, idle, 3L))
+        assertFalse(command.matches(VoiceCommandEffect.ResumeDuplex, OutputPermissionScope(StreamMode.DUPLEX, null), 3L))
+    }
+
+    @Test fun resumeOnlyAppliesToTheOriginalPauseAndMode() {
+        for (mode in listOf(StreamMode.PLAYBACK, StreamMode.DUPLEX)) {
+            val target = VoiceCommandHandoff.Target.Paused(mode, "original")
+            val command = handoff.take(handoff.begin(target), resume)!!
+            val effect = if (mode == StreamMode.PLAYBACK) VoiceCommandEffect.ResumePlayback else VoiceCommandEffect.ResumeDuplex
+            val other = if (mode == StreamMode.PLAYBACK) StreamMode.DUPLEX else StreamMode.PLAYBACK
+            assertTrue(command.matches(effect, OutputPermissionScope(mode, "original"), 3L))
+            assertFalse(command.matches(effect, OutputPermissionScope(mode, "replacement"), 3L))
+            assertFalse(command.matches(effect, OutputPermissionScope(other, "original"), 3L))
+            assertFalse(command.matches(VoiceCommandEffect.ConnectSaved, idle, 3L))
+        }
+    }
+
+    @Test fun savedConnectCannotFollowNewComputerOrPausedSession() {
+        val command = handoff.take(handoff.begin(saved), connect)!!
+        assertTrue(command.matches(VoiceCommandEffect.ConnectSaved, idle, 3L))
+        assertFalse(command.matches(VoiceCommandEffect.ConnectSaved, idle, 4L))
+        val scope = OutputPermissionScope(StreamMode.DUPLEX, "new")
+        assertFalse(command.matches(VoiceCommandEffect.ResumeDuplex, scope, 3L))
+    }
+
+    @Test fun launcherShortcutStillPlansAgainstTheCurrentSession() {
+        val command = VoiceCommandHandoff.Command(connect, 5_000L)
+        val scope = OutputPermissionScope(StreamMode.PLAYBACK, "new")
+        assertTrue(command.matches(VoiceCommandEffect.ResumePlayback, scope, 4L))
     }
 }

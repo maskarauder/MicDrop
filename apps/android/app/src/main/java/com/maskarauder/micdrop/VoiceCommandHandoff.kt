@@ -13,12 +13,34 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
         const val TIMEOUT_MS = 5_000L
     }
 
-    private data class Launch(val id: String, val action: VoiceCommandAction, val deadline: Long)
+    // Keep the selected target in this process. The intent only carries the action
+    // and the single-use handoff ID. A late Resume must never become a new Connect.
+    sealed class Target(val action: VoiceCommandAction) {
+        class Saved(val revision: Long) : Target(VoiceCommandAction.CONNECT)
+        class Paused(val mode: StreamMode, val token: String) : Target(VoiceCommandAction.RESUME)
+    }
+
+    class Command(val action: VoiceCommandAction, val deadline: Long, private val target: Target? = null) {
+        fun matches(effect: VoiceCommandEffect, scope: OutputPermissionScope, revision: Long): Boolean =
+            when (target) {
+                null -> true // Direct launcher shortcut, planned for the first time in the activity.
+                is Target.Saved -> effect == VoiceCommandEffect.ConnectSaved && target.revision == revision
+                is Target.Paused -> scope.mode == target.mode && scope.generation == target.token &&
+                    when (effect) {
+                        VoiceCommandEffect.ResumeDuplex -> target.mode == StreamMode.DUPLEX
+                        VoiceCommandEffect.ResumePlayback -> target.mode == StreamMode.PLAYBACK
+                        else -> false
+                    }
+            }
+    }
+
+    private class Launch(val id: String, val command: Command)
     private var pending: Launch? = null
     private val cancellations = mutableSetOf<() -> Boolean>()
 
-    fun begin(action: VoiceCommandAction): String {
-        val launch = Launch(UUID.randomUUID().toString(), action, now() + TIMEOUT_MS)
+    fun begin(target: Target): String {
+        val command = Command(target.action, now() + TIMEOUT_MS, target)
+        val launch = Launch(UUID.randomUUID().toString(), command)
         pending = launch
         return launch.id
     }
@@ -27,11 +49,11 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
         if (pending?.id == id) pending = null
     }
 
-    fun takeDeadline(id: String?, action: VoiceCommandAction): Long? {
+    fun take(id: String?, action: VoiceCommandAction): Command? {
         val launch = pending ?: return null
-        if (launch.id != id || launch.action != action) return null
+        if (launch.id != id || launch.command.action != action) return null
         pending = null
-        return launch.deadline.takeIf { now() < it }
+        return launch.command.takeIf { now() < it.deadline }
     }
 
     // Register from onCreate through onDestroy. Stop can arrive before onStart
@@ -40,7 +62,7 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
     fun unregister(cancel: () -> Boolean) { cancellations.remove(cancel) }
 
     fun stop(): Boolean {
-        var cancelled = pending?.let { now() < it.deadline } == true
+        var cancelled = pending?.let { now() < it.command.deadline } == true
         pending = null
         for (cancel in cancellations.toList()) {
             if (cancel()) cancelled = true

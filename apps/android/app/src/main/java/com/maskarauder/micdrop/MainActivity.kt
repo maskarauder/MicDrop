@@ -97,13 +97,12 @@ open class MainActivity : ComponentActivity() {
     private var discoveryView = DiscoveryView()
     private var pendingScan: ScanIntentResult? = null
     private var screenResumed = false
-    private var pendingVoiceCommand: VoiceCommandAction? = null
-    private var voiceCommandDeadline = 0L
+    private var pendingVoiceCommand: VoiceCommandHandoff.Command? = null
     private val cancelVoiceSetup: () -> Boolean = { cancelPendingSetup() }
     private val voiceCommandRunner = object : Runnable {
         override fun run() {
-            val action = pendingVoiceCommand ?: return
-            if (android.os.SystemClock.elapsedRealtime() >= voiceCommandDeadline) {
+            val command = pendingVoiceCommand ?: return
+            if (android.os.SystemClock.elapsedRealtime() >= command.deadline) {
                 pendingVoiceCommand = null
                 updateControls()
                 return
@@ -114,7 +113,7 @@ open class MainActivity : ComponentActivity() {
                 return
             }
             pendingVoiceCommand = null
-            executeVoiceCommand(action)
+            executeVoiceCommand(command)
         }
     }
     private val scanLauncher = registerForActivityResult(ScanContract()) { result ->
@@ -901,7 +900,7 @@ open class MainActivity : ComponentActivity() {
         super.onPostResume()
         screenResumed = true
         // Stop must win over results which became ready while a permission dialog was open.
-        if (pendingVoiceCommand == VoiceCommandAction.STOP) runVoiceStop()
+        if (pendingVoiceCommand?.action == VoiceCommandAction.STOP) runVoiceStop()
         consumeInputChoice()
         consumeOutputPermission()
         consumeScanResult()
@@ -922,13 +921,14 @@ open class MainActivity : ComponentActivity() {
             ?: incoming.getStringExtra(VoiceCommand.EXTRA_VOICE_FEATURE)
         setIntent(Intent(this, MainActivity::class.java))
         val parsed = VoiceCommandParser.parse(raw) ?: return
-        val deadline = if (incoming.hasExtra(VoiceCommandHandoff.EXTRA_ID)) {
-            VoiceSessionBridge.handoff.takeDeadline(incoming.getStringExtra(VoiceCommandHandoff.EXTRA_ID), parsed)
+        val command = if (incoming.hasExtra(VoiceCommandHandoff.EXTRA_ID)) {
+            VoiceSessionBridge.handoff.take(incoming.getStringExtra(VoiceCommandHandoff.EXTRA_ID), parsed)
                 ?: return
-        } else android.os.SystemClock.elapsedRealtime() + VoiceCommandHandoff.TIMEOUT_MS
+        } else {
+            VoiceCommandHandoff.Command(parsed, android.os.SystemClock.elapsedRealtime() + VoiceCommandHandoff.TIMEOUT_MS)
+        }
         handler.removeCallbacks(voiceCommandRunner)
-        pendingVoiceCommand = parsed
-        voiceCommandDeadline = deadline
+        pendingVoiceCommand = command
         if (screenResumed) {
             if (parsed == VoiceCommandAction.STOP) runVoiceStop()
             else {
@@ -939,8 +939,9 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun runVoiceStop() {
+        val command = pendingVoiceCommand ?: return
         pendingVoiceCommand = null
-        if (android.os.SystemClock.elapsedRealtime() >= voiceCommandDeadline) return
+        if (android.os.SystemClock.elapsedRealtime() >= command.deadline) return
         // Service registration can precede binding. Use the same Stop as AppFunctions
         // without waiting for both bindings or the saved-link read to finish.
         val outcome = VoiceSessionBridge.executeFromAppFunction(this, VoiceCommandAction.STOP)
@@ -948,7 +949,8 @@ open class MainActivity : ComponentActivity() {
         showVoiceFeedback(outcome.message)
     }
 
-    private fun executeVoiceCommand(action: VoiceCommandAction) {
+    private fun executeVoiceCommand(command: VoiceCommandHandoff.Command) {
+        val action = command.action
         updateControls()
         val busyConnecting = pendingConnect || pendingMicrophoneText != null ||
             pendingOutputPermission != null || pendingInputChoice != null || pairingConnect.pending
@@ -960,6 +962,10 @@ open class MainActivity : ComponentActivity() {
             busyConnecting = busyConnecting
         )
         val plan = VoiceCommandPlanner.plan(action, state)
+        if (plan.effect != null && !command.matches(plan.effect, outputPermissionScope(), savedConnections.revisionForVoice())) {
+            showVoiceFeedback("The MicDrop session or saved computer changed. Try again.")
+            return
+        }
         when (val effect = plan.effect) {
             null -> {
                 if (action in listOf(VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME) &&
@@ -1870,8 +1876,8 @@ open class MainActivity : ComponentActivity() {
         try {
             preferences = AppAudioSettings.load(this)
             val local = localProbe != null
-            val awaitingVoiceStart = pendingVoiceCommand == VoiceCommandAction.CONNECT ||
-                pendingVoiceCommand == VoiceCommandAction.RESUME
+            val awaitingVoiceStart = pendingVoiceCommand?.action == VoiceCommandAction.CONNECT ||
+                pendingVoiceCommand?.action == VoiceCommandAction.RESUME
             val setupPending = awaitingVoiceStart || pendingInputChoice != null || pendingMicrophoneText != null ||
                 pendingOutputPermission != null || pendingConnect || pairingConnect.pending
             val idle = !setupPending && !sessionView.busy && !microphoneView.ownsSession &&

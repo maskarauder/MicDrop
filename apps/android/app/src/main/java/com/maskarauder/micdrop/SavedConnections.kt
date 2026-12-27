@@ -41,6 +41,10 @@ internal class SavedConnections private constructor(context: Context) {
 
     fun isWorkingForVoice(): Boolean = view.working
 
+    // Completing the initial read preserves this revision. Pair, Forget or a
+    // different saved connection invalidate a foreground voice request.
+    fun revisionForVoice(): Long = revision
+
     fun connection(): String? {
         if (view.working) return null
         val saved = link ?: return null
