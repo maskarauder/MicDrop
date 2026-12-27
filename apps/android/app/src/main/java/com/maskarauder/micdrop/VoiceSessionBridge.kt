@@ -6,6 +6,7 @@ import android.content.Intent
 // Process-local main-thread registry so privileged Android AppFunctions can control
 // live PlaybackService and MicrophoneService instances without exported receivers.
 internal object VoiceSessionBridge {
+    val handoff = VoiceCommandHandoff { android.os.SystemClock.elapsedRealtime() }
     private var playbackService: PlaybackService? = null
     private var microphoneService: MicrophoneService? = null
 
@@ -26,10 +27,14 @@ internal object VoiceSessionBridge {
     }
 
     fun executeFromAppFunction(context: Context, action: VoiceCommandAction): VoiceCommandOutcome {
+        // Cancel setup before reading service state. A permission or pairing callback
+        // may be ready even when there is no service-owned session to stop yet.
+        val cancelledSetup = action == VoiceCommandAction.STOP && handoff.stop()
         val appContext = context.applicationContext ?: context
         val playback = playbackService
         val microphone = microphoneService
-        val session = playback?.currentViewForVoice() ?: restoredPausedSession(appContext)
+        val ticket = if (playback == null) PausedPlayback.ticket(appContext) else null
+        val session = playback?.currentViewForVoice() ?: restoredPausedSession(appContext, ticket)
         val micView = microphone?.currentViewForVoice() ?: MicrophoneView()
         val preferences = AppAudioSettings.load(appContext)
         val saved = SavedConnections.get(appContext)
@@ -42,19 +47,27 @@ internal object VoiceSessionBridge {
             microphone = micView,
             preferences = preferences,
             hasSavedConnection = hasSavedOrLoading,
-            busyConnecting = false
+            busyConnecting = cancelledSetup
         )
         val plan = VoiceCommandPlanner.plan(action, state)
         val effect = plan.effect ?: return plan.outcome
         return when (effect) {
-            VoiceCommandEffect.ConnectSaved -> launchForegroundCommand(appContext, VoiceCommandAction.CONNECT)
-            VoiceCommandEffect.ResumeDuplex -> launchForegroundCommand(appContext, VoiceCommandAction.RESUME)
+            VoiceCommandEffect.ConnectSaved -> launchForegroundCommand(
+                appContext, VoiceCommandHandoff.Target.Saved(saved.revisionForVoice())
+            )
+            VoiceCommandEffect.ResumeDuplex -> {
+                val token = microphone?.outputActionToken()
+                    ?: return VoiceCommandOutcome(false, "This MicDrop session is no longer available.")
+                launchForegroundCommand(appContext, VoiceCommandHandoff.Target.Paused(StreamMode.DUPLEX, token))
+            }
             VoiceCommandEffect.ResumePlayback -> {
                 if (playback != null) {
                     playback.resumeFromVoice()
                     plan.outcome
                 } else {
-                    launchForegroundCommand(appContext, VoiceCommandAction.RESUME)
+                    val token = ticket?.id
+                        ?: return VoiceCommandOutcome(false, "This MicDrop session is no longer available.")
+                    launchForegroundCommand(appContext, VoiceCommandHandoff.Target.Paused(StreamMode.PLAYBACK, token))
                 }
             }
             VoiceCommandEffect.PausePlayback -> {
@@ -69,7 +82,7 @@ internal object VoiceSessionBridge {
                 when {
                     micView.ownsSession && microphone != null -> microphone.stopFromActivity()
                     playback != null && session.retained -> playback.stopFromActivity()
-                    else -> PausedPlayback.clear(appContext)
+                    session.retained -> PausedPlayback.clear(appContext)
                 }
                 plan.outcome
             }
@@ -110,15 +123,18 @@ internal object VoiceSessionBridge {
         }
     }
 
-    private fun restoredPausedSession(context: Context): SessionView {
-        val ticket = PausedPlayback.ticket(context) ?: return SessionView()
+    private fun restoredPausedSession(context: Context, ticket: ResumeTicket?): SessionView {
+        if (ticket == null) return SessionView()
         val lifecycle = SessionLifecycle()
         ticket.restorePause(lifecycle, AppAudioSettings.output(context))
         return lifecycle.view.copy(outputEnabled = AppAudioSettings.load(context).outputEnabled)
     }
 
-    private fun launchForegroundCommand(context: Context, action: VoiceCommandAction): VoiceCommandOutcome {
+    private fun launchForegroundCommand(context: Context, target: VoiceCommandHandoff.Target): VoiceCommandOutcome {
+        val action = target.action
+        val id = handoff.begin(target)
         val intent = Intent(context, MainActivity::class.java)
+            .putExtra(VoiceCommandHandoff.EXTRA_ID, id)
             .setAction(VoiceCommand.ACTION_VOICE_COMMAND)
             .putExtra(VoiceCommand.EXTRA_VOICE_COMMAND, action.name)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -127,6 +143,7 @@ internal object VoiceSessionBridge {
             val label = if (action == VoiceCommandAction.RESUME) "Resuming MicDrop." else "Opening MicDrop to connect."
             VoiceCommandOutcome(true, label)
         } catch (_: RuntimeException) {
+            handoff.abandon(id)
             VoiceCommandOutcome(false, "Open MicDrop to connect.")
         }
     }
