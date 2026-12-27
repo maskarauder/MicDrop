@@ -42,23 +42,35 @@ internal data class StreamEnd(val reason: StopReason, val message: String, val d
     }
 }
 
+// A network hold can end before the microphone worker re-verifies capture.
+// A shared headset stays silent through that check. Independent playback can resume.
+internal data class AudioHolds(val microphone: Boolean, val output: Boolean) {
+    companion object {
+        fun from(sharedHold: Boolean, desiredMuted: Boolean, appliedMuted: Boolean?, headsetHeld: Boolean) =
+            AudioHolds(microphone = sharedHold || (!desiredMuted && appliedMuted == true),
+                output = sharedHold || headsetHeld)
+    }
+}
+
 internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val message: String = "Ready. Choose your output in Android’s media controls.",
     val diagnostics: String? = null, val destination: String = "", val failureId: String? = null,
     val outputEnabled: Boolean = true, val outputSelection: OutputSelection = OutputSelection(),
     val outputPause: OutputPause? = null, val networkStatus: String = "",
     val hostMuted: Boolean = false, val hostDeafened: Boolean = false,
-    val recoveryReleased: Boolean = false) {
+    val audioHolds: AudioHolds? = null) {
     val active: Boolean get() = phase in listOf(SessionPhase.CONNECTING, SessionPhase.PLAYING,
         SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.SWITCHING, SessionPhase.PAUSING, SessionPhase.STOPPING)
     val busy: Boolean get() = active || phase == SessionPhase.INTERRUPTED
     val retained: Boolean get() = busy || phase == SessionPhase.PAUSED
     val canSetOutput: Boolean get() = retained && phase != SessionPhase.STOPPING
-    // Both recovery paths silence the session automatically. A separate
-    // output-only route or focus hold can leave microphone capture live.
-    val recoveringAudio: Boolean get() = !recoveryReleased &&
-        (phase == SessionPhase.RECOVERING || phase == SessionPhase.ROUTE_RECOVERING)
-    val outputPaused: Boolean get() = outputEnabled && (outputPause != null || recoveringAudio ||
+    // The worker can open either gate before or after the queued phase update.
+    // Without a live snapshot, keep the recovery phase's conservative readout.
+    private val recovering get() = phase == SessionPhase.RECOVERING || phase == SessionPhase.ROUTE_RECOVERING
+    val microphoneHeld: Boolean get() = audioHolds?.microphone ?: recovering
+    private val outputHeld: Boolean get() = audioHolds?.output ?: recovering
+    val recoveringAudio: Boolean get() = recovering && microphoneHeld && outputHeld
+    val outputPaused: Boolean get() = outputEnabled && (outputPause != null || outputHeld ||
         phase == SessionPhase.PAUSING || phase == SessionPhase.PAUSED || phase == SessionPhase.INTERRUPTED)
     // Speaker fallback is a temporary hold, not a change to the user's audio
     // request. Only an explicit choice on a live default-output session may

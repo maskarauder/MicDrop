@@ -35,7 +35,7 @@ class MicrophoneViewTest {
 
     @Test fun restoredHeadsetClearsBothHoldsBeforeTheNextStatusPoll() {
         val recovering = SessionView(SessionPhase.ROUTE_RECOVERING)
-        val restored = MicrophoneView(recovering.copy(recoveryReleased = true),
+        val restored = MicrophoneView(recovering.copy(audioHolds = AudioHolds(false, false)),
             muted = false, mode = StreamMode.DUPLEX, input = MicrophoneSelection(MicrophoneKind.SCO))
         assertFalse(restored.session.outputPaused)
         assertFalse(restored.microphonePaused)
@@ -53,6 +53,34 @@ class MicrophoneViewTest {
             assertFalse(view.microphonePaused)
             assertEquals("Playback paused · sending built-in microphone", view.notificationText())
             assertEquals("Playback paused · microphone muted", view.copy(muted = true).notificationText())
+        }
+    }
+
+    @Test fun networkReleaseCanResumeListeningBeforeVerifiedMicrophoneOrHeadsetAudio() {
+        for (phase in listOf(SessionPhase.RECOVERING, SessionPhase.PLAYING)) {
+            for (muted in listOf(false, true)) for (headset in listOf(false, true)) {
+                // suspendNetworkAudio stopped capture. The healthy status poll
+                // can finish before the next worker pass applies the request.
+                val holds = AudioHolds.from(sharedHold = false, desiredMuted = muted,
+                    appliedMuted = true, headsetHeld = headset)
+                val view = MicrophoneView(SessionView(phase, audioHolds = holds), muted,
+                    mode = StreamMode.DUPLEX)
+                assertEquals(!muted, view.microphonePaused)
+                assertEquals(headset, view.session.outputPaused)
+                assertTrue(view.canSetMuted(!muted))
+                assertFalse(view.canResume)
+                val text = view.notificationText()
+                assertEquals(!headset, text.contains("Listening"))
+                assertTrue(text.contains(if (muted) "microphone muted" else "microphone paused"))
+                assertFalse(text.contains("sending"))
+
+                val verified = AudioHolds.from(sharedHold = false, desiredMuted = muted,
+                    appliedMuted = muted, headsetHeld = false)
+                val resumed = view.copy(session = view.session.copy(audioHolds = verified))
+                assertFalse(resumed.microphonePaused)
+                assertFalse(resumed.session.outputPaused)
+                assertEquals(!muted, resumed.notificationText().contains("sending"))
+            }
         }
     }
 

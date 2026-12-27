@@ -189,10 +189,16 @@ internal class StreamReceiver(
 
     fun start() = worker.start()
     fun microphoneMuteRequested(): Boolean = microphoneControl.desiredMuted
-    // The status poll may still be in flight after a verified route opens.
-    // Read the current holds when presenting a queued recovery callback.
-    fun audioRecoveryPending(): Boolean = networkHeld.get() || headsetRecovery.pending() ||
-        (microphoneReturn && !microphoneMuteRequested() && microphoneAppliedMuted != false)
+    // Network release can resume media playback before the next microphone
+    // control pass. Bluetooth duplex still needs its shared route verified,
+    // even if the user intends to keep the microphone muted.
+    fun audioHolds(): AudioHolds = synchronized(audioLock) {
+        AudioHolds.from(
+            sharedHold = networkHeld.get() || headsetRecovery.pending(),
+            desiredMuted = microphoneMuteRequested(), appliedMuted = microphoneAppliedMuted,
+            headsetHeld = mode.playback && microphoneSelection.kind.bluetooth && outputGate.muted,
+        )
+    }
 
     fun outputEnabled(): Boolean = synchronized(audioLock) { outputGate.enabled }
     fun outputSwitchPending(): Boolean = usesMediaOutput && synchronized(audioLock) { outputRoute.pending && outputRoute.selection.explicit }
@@ -1471,9 +1477,6 @@ internal class StreamReceiver(
                 }
             }
         }
-        // Publish outside audioLock; only a successful gate opening is first-capture
-        // evidence. Desired unmute during initial trickle/network hold is not.
-        if (captureEnabled) onMicrophoneCaptureEnabled()
         if (muted && mode.playback && microphoneSelection.kind.bluetooth) {
             if (!outputDiagnostics.matches(module, microphoneRouting) || !microphoneRouting.healthy()) {
                 inputRouteLost()
@@ -1492,6 +1495,9 @@ internal class StreamReceiver(
             previousApplied = microphoneAppliedMuted,
         )
         microphoneAppliedMuted = outcome.appliedMuted
+        // Publish outside audioLock after the view can see the verified open
+        // gate. Desired unmute during a network hold is not first-capture evidence.
+        if (captureEnabled) onMicrophoneCaptureEnabled()
         if (outcome.controlDirty) microphoneControl.retry()
         onMicrophoneSelection(microphoneRouting.currentSelection())
         onMicrophoneState(outcome.desiredMuted, outcome.pending || microphoneControl.dirty)

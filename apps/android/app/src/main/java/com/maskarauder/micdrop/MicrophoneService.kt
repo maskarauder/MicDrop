@@ -41,7 +41,7 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
         !changing && canSetMuted(!muted) && (!muted || (permissionGranted && phoneEnabledCapture))
 
     // A temporary hold changes the readout, never the mute preference or Resume action.
-    val microphonePaused: Boolean get() = mode.microphone && !muted && (canResume || session.recoveringAudio)
+    val microphonePaused: Boolean get() = mode.microphone && !muted && (canResume || session.microphoneHeld)
 
     fun notificationText(): String {
         val listening = mode.playback && session.outputEnabled
@@ -55,8 +55,13 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
             }
             session.phase == SessionPhase.PAUSING -> "Pausing listen & talk for phone audio"
             session.phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED) -> "Listen & talk paused · microphone stopped"
+            microphonePaused -> when {
+                !listening -> "Microphone paused"
+                session.outputPaused -> "Playback paused · microphone paused"
+                else -> "Listening · microphone paused"
+            }
             changing -> if (mode.playback) "Configuring playback and microphone" else "Configuring microphone return"
-            listening && session.outputPause != null -> "Playback paused · " +
+            listening && session.outputPaused -> "Playback paused · " +
                 (if (muted) "microphone muted" else "sending ${input.kind.label}")
             muted -> if (listening) "Listening · microphone muted" else "Silenced · microphone stopped"
             else -> if (listening) "Listening · sending ${input.kind.label}" else "Sending ${input.kind.label} to computer"
@@ -541,7 +546,10 @@ class MicrophoneService : Service() {
     }
     private fun currentView() = MicrophoneView(state.view.copy(outputEnabled = outputEnabled,
         outputSelection = outputSelection, outputPause = outputPause,
-        recoveryReleased = state.view.recoveringAudio && receiver?.audioRecoveryPending() == false),
+        audioHolds = when (state.view.phase) {
+            SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.PLAYING -> receiver?.audioHolds()
+            else -> null
+        }),
         muted, changing, mode, input)
     private fun publish() {
         lastView = currentView()
