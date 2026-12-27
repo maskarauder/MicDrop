@@ -27,7 +27,7 @@ func TestRevokeAllFreesCapacityPersistsAndBurnsOldEnrollment(t *testing.T) {
 		t.Fatal("could not request enrollment at capacity", err)
 	}
 	id := m.pending.ID
-	if err := m.Approve(id); err == nil || !strings.Contains(err.Error(), "revoke-all") {
+	if err := m.Approve(id); !errors.Is(err, ErrDeviceLimit) || !strings.Contains(err.Error(), "revoke-all") {
 		t.Fatal("limit accepted a new phone or did not explain bulk removal", err)
 	}
 	count, err := m.RevokeAll()
@@ -55,6 +55,44 @@ func TestRevokeAllFreesCapacityPersistsAndBurnsOldEnrollment(t *testing.T) {
 	approve(t, m, newPhone)
 	if !m.Allowed(keyOf(newPhone)) || len(m.Devices()) != 1 {
 		t.Fatal("fresh explicit approval could not reuse freed capacity")
+	}
+}
+
+func TestFullListRenewsKnownPhoneAndFreesOneSlotWithFreshInvitation(t *testing.T) {
+	storage := &memoryStore{}
+	m := testManager(t, storage)
+	known := testCertificate(t, true)
+	approve(t, m, known)
+	for range MaxDevices - 1 {
+		approve(t, m, testCertificate(t, true))
+	}
+	approve(t, m, known)
+	newPhone := testCertificate(t, true)
+	i, err := m.Open("192.168.1.2", 9844)
+	if err != nil || enrollment(t, m, newPhone, i.Secret).Code != 200 {
+		t.Fatal("request at capacity", err)
+	}
+	id := m.pending.ID
+	before := m.Devices()
+	if err := m.Approve(id); !errors.Is(err, ErrDeviceLimit) || m.Allowed(keyOf(newPhone)) {
+		t.Fatal("new identity approved at capacity", err)
+	}
+	removed := before[len(before)-1].Fingerprint
+	if err := m.Revoke(removed); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(m.Approve(id), ErrRequest) || enrollment(t, m, newPhone, i.Secret).Code != 410 {
+		t.Fatal("removing a phone must close the old invitation")
+	}
+	approve(t, m, newPhone)
+	m = testManager(t, storage)
+	if len(m.Devices()) != MaxDevices || !m.Allowed(keyOf(newPhone)) || m.Allowed(removed) {
+		t.Fatal("wrong saved approvals after freeing a slot")
+	}
+	for _, grant := range before[:len(before)-1] {
+		if !m.Allowed(grant.Fingerprint) {
+			t.Fatal("lost an unrelated approval")
+		}
 	}
 }
 

@@ -24,6 +24,7 @@ const MaxDevices = 16
 
 var ErrState = errors.New("pairing state unavailable; stop the host and check protected state")
 var ErrRequest = errors.New("no matching live pairing request")
+var ErrDeviceLimit = errors.New("device limit reached; use devices and revoke <full-phone-key>, or revoke-all to remove all phones")
 var pinPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var labelPattern = regexp.MustCompile(`^[A-Za-z0-9 ._()-]{1,64}$`)
 var secretPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
@@ -186,7 +187,7 @@ func (m *Manager) Approve(id string) error {
 	}
 	if !found {
 		if len(grants) >= MaxDevices {
-			return errors.New("device limit reached; use devices and revoke <full-phone-key>, or revoke-all to remove all phones")
+			return ErrDeviceLimit
 		}
 		grants = append(grants, grant)
 	}

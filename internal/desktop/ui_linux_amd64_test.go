@@ -280,6 +280,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 
 	phoneKey := strings.Repeat("1", 64)
 	otherKey := strings.Repeat("2", 64)
+	checkFullPhoneListControls(emit, wait, uiRead, uiEnabledAt, phoneKey)
 	emit(Event{Kind: "phones", Phones: []Phone{{Name: "Pixel 9 Pro (test)", Key: phoneKey}, {Name: "Second phone (test)", Key: otherKey}}})
 	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: phoneKey})
 	emit(Event{Kind: "session_status", Session: 1, State: "connected"})

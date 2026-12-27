@@ -1075,9 +1075,9 @@ func (u *desktopWindow) tick() {
 	for _, id := range []int{idPair, idRemove, idPhoneList} {
 		enabled(u.controls[id].handle, ready && !u.closing)
 	}
-	for _, id := range []int{idApprove, idReject} {
-		enabled(u.controls[id].handle, ready && state.Pending.ID != "" && !u.closing)
-	}
+	canDecide := ready && state.Pending.ID != "" && !u.closing
+	enabled(u.controls[idApprove].handle, canDecide && !state.needsPairingSlot())
+	enabled(u.controls[idReject].handle, canDecide)
 	enabled(u.controls[idCopy].handle, state.Link != "" && !u.closing)
 	if textAt(u.controls[idStatus].handle) != state.Status {
 		setText(u.controls[idStatus].handle, state.Status)
@@ -1117,10 +1117,7 @@ func (u *desktopWindow) tick() {
 			}
 		}
 	}
-	pending := "No pending approval."
-	if state.Pending.ID != "" {
-		pending = "Unverified name: " + state.Pending.Name + "\r\nRequest ID: " + state.Pending.ID + "\r\nPhone key: " + state.Pending.Key
-	}
+	pending := state.pendingText("\r\n")
 	if textAt(u.controls[idPending].handle) != pending {
 		setText(u.controls[idPending].handle, pending)
 	}

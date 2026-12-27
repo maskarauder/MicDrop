@@ -186,6 +186,8 @@ func TestWindowsDesktopControls(t *testing.T) {
 	wait(func() bool { return textAt(child(idExpiry)) != "Pairing is closed." })
 	phoneKey := strings.Repeat("1", 64)
 	otherKey := strings.Repeat("2", 64)
+	checkFullPhoneListControls(emit, wait, func(id int) string { return textAt(child(id)) },
+		func(id int) bool { return themeEnabled(child(id)) }, phoneKey)
 	emit(Event{Kind: "phones", Phones: []Phone{{Name: "Pixel 8 (test)", Key: phoneKey}, {Name: "Second phone (test)", Key: otherKey}}})
 	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: phoneKey})
 	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
