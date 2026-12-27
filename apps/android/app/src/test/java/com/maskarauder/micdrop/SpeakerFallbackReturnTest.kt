@@ -46,6 +46,55 @@ class SpeakerFallbackReturnTest {
         assertFalse(route.returnToDefault(route.ticket, true)) // One handoff, no repeated selection.
     }
 
+    @Test fun mediaPortsReturningWhilePausedAreDetectedBeforeSpeakerPlaybackResumes() {
+        for (before in listOf(listOf(phone), listOf(phone, bluetooth))) {
+            val selected = requireNotNull(temporary.refresh(before))
+            val after = before + bluetooth.copy(id = 50)
+            // PlaybackService refreshes the retained selection before handing
+            // it to a fresh worker. The first inventory must see the return.
+            val resumed = requireNotNull(selected.refresh(after))
+            val inventory = BluetoothMediaInventory(resumed.fallbackPorts)
+            inventory.update(after)
+            val route = OutputRouteChange(resumed)
+            val speaker = route.ticket
+            assertTrue(route.returnToDefault(speaker, inventory.available && inventory.generation > 0))
+            assertFalse(route.verified(speaker))
+            assertTrue(route.pending)
+            assertEquals(OutputSelection(), route.selection)
+            val policy = DefaultOutputPolicy(resumed)
+            policy.select(route.selection, protectSpeakerOnReturn = true)
+            policy.observe(listOf(OutputKind.PHONE))
+            assertEquals(OutputPause.BLUETOOTH, policy.pause)
+            policy.observe(listOf(OutputKind.BLUETOOTH))
+            assertFalse(policy.held)
+        }
+    }
+
+    @Test fun retainedFallbackIgnoresUnchangedPortsAndPreservesLaterReturnDetection() {
+        val before = listOf(phone, bluetooth, bluetooth.copy(id = 42))
+        val retained = requireNotNull(temporary.refresh(before))
+        for (after in listOf(before, listOf(phone, bluetooth), listOf(phone),
+                listOf(phone, bluetooth, bluetooth.copy(id = 53, sink = false)),
+                listOf(phone, bluetooth.copy(id = 53, type = AudioDeviceInfo.TYPE_BLUETOOTH_SCO)))) {
+            val resumed = requireNotNull(retained.refresh(after))
+            val inventory = BluetoothMediaInventory(resumed.fallbackPorts)
+            inventory.update(after)
+            assertEquals(0L, inventory.generation)
+            inventory.update(after + bluetooth.copy(id = 54))
+            assertEquals(1L, inventory.generation)
+        }
+        val pin = requireNotNull(OutputSelection.restored(OutputKind.PHONE).refresh(before))
+        assertNull(pin.fallbackPorts)
+        assertFalse(OutputRouteChange(pin).returnToDefault(0, true))
+    }
+
+    @Test fun temporaryInventoryIsNeverSavedAsAnOutputPreference() {
+        val selected = requireNotNull(temporary.refresh(listOf(phone, bluetooth)))
+        assertEquals(setOf(bluetooth.id to bluetooth.type), selected.fallbackPorts)
+        assertEquals(OutputKind.DEFAULT, selected.preferenceKind)
+        assertTrue(AudioDevicePreferences.outputFields(selected).values.all { it == null })
+    }
+
     @Test fun removingAnotherDeviceOrChangingNonBluetoothInventoryDoesNotCauseReturn() {
         val inventory = BluetoothMediaInventory()
         val second = bluetooth.copy(id = 41, address = "synthetic-other")

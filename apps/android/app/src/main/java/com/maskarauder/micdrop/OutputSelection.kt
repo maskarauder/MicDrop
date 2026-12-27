@@ -29,7 +29,8 @@ internal data class OutputDevice(val id: Int, val type: Int, val sink: Boolean, 
 // Port IDs are process-local. Stable Bluetooth address/profile can be saved
 // privately, but are never included in reports or exported options.
 internal data class OutputSelection(val kind: OutputKind = OutputKind.DEFAULT, val deviceId: Int = 0,
-    val deviceType: Int = 0, val address: String = "", val returnOnBluetooth: Boolean = false) {
+    val deviceType: Int = 0, val address: String = "", val returnOnBluetooth: Boolean = false,
+    val fallbackPorts: Set<Pair<Int, Int>>? = null) {
     val explicit get() = kind != OutputKind.DEFAULT
     val temporarySpeaker get() = kind == OutputKind.PHONE && returnOnBluetooth
     val preferenceKind get() = if (temporarySpeaker) OutputKind.DEFAULT else kind
@@ -60,7 +61,14 @@ internal data class OutputSelection(val kind: OutputKind = OutputKind.DEFAULT, v
     // suffixes, and the mere presence of another headset are insufficient.
     fun refresh(devices: List<OutputDevice>, revealAddress: Boolean = false): OutputSelection? {
         if (!explicit) return this
-        if (!kind.bluetooth) return takeIf { resolve(devices) != null }
+        if (!kind.bluetooth) {
+            if (resolve(devices) == null) return null
+            // Capture only local port IDs and types on the first temporary
+            // speaker choice. Refreshing for Play must preserve that comparison.
+            if (!temporarySpeaker || fallbackPorts != null) return this
+            return copy(fallbackPorts = devices.filter { it.sink && OutputKind.forType(it.type)?.bluetooth == true }
+                .map { it.id to it.type }.toSet())
+        }
         val profile = devices.filter { it.sink && it.type == deviceType && OutputKind.forType(it.type) == kind }
         val exact = profile.singleOrNull { it.id == deviceId }
         val stable = BluetoothAudioIdentity.stableAddress(address)

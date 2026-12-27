@@ -71,7 +71,7 @@ internal class StreamReceiver(
     private val usesMediaOutput get() = mode.usesMediaOutput(microphoneSelection.kind)
     private val defaultOutput = DefaultOutputPolicy(outputSelection, protectedDefaultSpeaker)
     private val outputRestarts = OutputRestartBudget()
-    private val outputDevices = OutputDeviceWatch(context) { removed -> outputDevicesChanged(removed) }
+    private val outputDevices = OutputDeviceWatch(context, outputSelection) { removed -> outputDevicesChanged(removed) }
     private val mediaRoutes = MediaOutputRoutes(context) { outputDevicesChanged(false) }
     private var predictedOutput = emptySet<OutputDevice>()
     private var defaultTargetMatches: Boolean? = null
@@ -401,8 +401,9 @@ internal class StreamReceiver(
             publishNetworkStatus()
             lanNetwork.start()
             if (usesMediaOutput) {
+                // Keep any Bluetooth return detected on restart. Only a fresh
+                // speaker request in setOutputSelection resets the baseline.
                 outputDevices.start()
-                synchronized(audioLock) { speakerBluetoothGeneration = outputDevices.bluetoothGeneration }
                 mediaRoutes.start()
             }
             val preferredInput = if (microphoneReturn) {
@@ -416,7 +417,9 @@ internal class StreamReceiver(
                 resume = resume,
                 mode = mode,
                 usesMediaOutput = usesMediaOutput,
-                outputSelection = outputSelection,
+                outputSelection = synchronized(audioLock) {
+                    if (bluetoothReturnedForSpeaker()) OutputSelection() else outputRoute.selection
+                },
                 expectedBluetoothRoute = runCatching {
                     val expected = environment.snapshot(PlaybackEnvironment.attributes()).expectedRoutes
                     expected?.any { it.startsWith("Bluetooth ") || it == "hearing aid" } ?: outputDevices.bluetoothAvailable
@@ -1053,11 +1056,14 @@ internal class StreamReceiver(
         updatePinnedOutput(module, connection)
     }
 
+    // A resumed temporary override may already be on its way back to media
+    // output. Apply the same post-call settle delay as an ordinary default route.
+    private fun bluetoothReturnedForSpeaker(): Boolean = outputRoute.selection.temporarySpeaker &&
+        outputDevices.bluetoothAvailable && outputDevices.bluetoothGeneration > speakerBluetoothGeneration
+
     private fun returnToDefaultOutput(module: JavaAudioDeviceModule) {
         val returned = synchronized(audioLock) {
-            val bluetoothReturned = outputDevices.bluetoothAvailable &&
-                outputDevices.bluetoothGeneration > speakerBluetoothGeneration
-            if (closed.get() || !outputRoute.returnToDefault(outputRoute.ticket, bluetoothReturned)) return
+            if (closed.get() || !outputRoute.returnToDefault(outputRoute.ticket, bluetoothReturnedForSpeaker())) return
             val selected = outputRoute.selection
             // Clearing the speaker pin is not permission for another speaker
             // fallback. Android's actual safe default must still be verified.

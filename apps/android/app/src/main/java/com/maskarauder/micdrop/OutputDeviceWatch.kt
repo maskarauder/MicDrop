@@ -11,12 +11,12 @@ import android.os.Looper
 // AudioTrack (whose routing listener can no longer report a replacement).
 // Ports stay local, and are used only to detect changes, never to choose a
 // Bluetooth device in place of Android's default media route.
-internal class OutputDeviceWatch(context: Context, private val changed: (Boolean) -> Unit) {
+internal class OutputDeviceWatch(context: Context, selection: OutputSelection, private val changed: (Boolean) -> Unit) {
     private val manager = context.getSystemService(AudioManager::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val lock = Any()
     private var ports = emptySet<OutputDevice>()
-    private val bluetooth = BluetoothMediaInventory()
+    private val bluetooth = BluetoothMediaInventory(selection.fallbackPorts)
     val bluetoothAvailable get() = bluetooth.available
     val bluetoothGeneration get() = bluetooth.generation
     private var registered = false
