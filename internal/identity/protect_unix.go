@@ -89,10 +89,13 @@ func verifyKeystoreDir(dir string) error {
 }
 
 func readMasterKey(path string) ([]byte, error) {
-	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
+	fd, err := openUnixNoFollow(path, syscall.O_RDONLY, 0)
 	if err != nil {
 		if errors.Is(err, syscall.ENOENT) {
 			return nil, os.ErrNotExist
+		}
+		if errors.Is(err, syscall.ELOOP) {
+			return nil, ErrInvalid
 		}
 		return nil, err
 	}

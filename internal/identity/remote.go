@@ -3,7 +3,6 @@ package identity
 import (
 	"bytes"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 )
@@ -55,21 +54,11 @@ func (s *Store) LoadRemote() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	path := filepath.Join(s.directory, RemoteFilename)
-	info, err := os.Lstat(path)
+	data, err := readIdentityFile(filepath.Join(s.directory, RemoteFilename), maxFileBytes)
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > maxFileBytes {
-		return nil, ErrInvalid
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, ErrUnavailable
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxFileBytes+1))
-	if err != nil || len(data) > maxFileBytes || !bytes.HasPrefix(data, remoteHeader) {
+	if !bytes.HasPrefix(data, remoteHeader) {
 		return nil, ErrInvalid
 	}
 	plain, err := p.unprotect(data[len(remoteHeader):])

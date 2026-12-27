@@ -39,27 +39,11 @@ func (s *Store) OpenPairing() (*PairingStore, error) {
 func (s *PairingStore) Close() error { return s.lock.Close() }
 
 func (s *PairingStore) Load() ([]byte, error) {
-	path := filepath.Join(s.directory, PairingFilename)
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, os.ErrNotExist
-	}
+	data, err := readIdentityFile(filepath.Join(s.directory, PairingFilename), maxFileBytes)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > maxFileBytes || info.Size() <= int64(len(pairingHeader)) {
-		return nil, ErrInvalid
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, ErrUnavailable
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxFileBytes+1))
-	if err != nil {
-		return nil, ErrUnavailable
-	}
-	if len(data) > maxFileBytes || !bytes.HasPrefix(data, pairingHeader) {
+	if len(data) <= len(pairingHeader) || !bytes.HasPrefix(data, pairingHeader) {
 		return nil, ErrInvalid
 	}
 	plain, err := s.protection.unprotect(data[len(pairingHeader):])
