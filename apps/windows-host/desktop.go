@@ -108,9 +108,18 @@ func (d *desktopStream) command(command desktop.Command, manager *pairing.Manage
 	case "revoke":
 		err = manager.Revoke(command.Value)
 		control.Revoke(command.Value) // Persistence failure also fails closed.
-		d.emit(desktop.Event{Kind: "pairing_closed", Message: "Phone removed. Pair it again to allow another connection."})
+		if err == nil {
+			d.emit(desktop.Event{Kind: "pairing_closed", Message: "Phone removed. Pair it again to allow another connection."})
+		}
 	default:
 		err = errors.New("unknown desktop operation")
+	}
+	// A grant write can fail during verification after file replacement.
+	// The manager has disabled all authorization and its old list may no
+	// longer describe the disk. Do not publish that list as a saved result.
+	if (command.Action == "approve" || command.Action == "revoke") && errors.Is(err, pairing.ErrState) {
+		d.emit(desktop.Event{Kind: "pairing_failed"})
+		return
 	}
 	if err != nil {
 		d.emit(desktop.Event{Kind: "message", Message: err.Error()})

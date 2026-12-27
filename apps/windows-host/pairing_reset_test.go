@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maskarauder/MicDrop/internal/desktop"
 	"github.com/maskarauder/MicDrop/internal/diagnostics"
 	"github.com/maskarauder/MicDrop/internal/identity"
 	"github.com/maskarauder/MicDrop/internal/pairing"
@@ -88,6 +89,34 @@ func resetTestOffer(host *session.Host, key string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	host.ServeHTTP(w, r)
 	return w
+}
+
+func TestDesktopRemovalOnlyConfirmsAfterSaving(t *testing.T) {
+	for _, fail := range []bool{true, false} {
+		key := strings.Repeat("b", 64)
+		store := &resetTestStore{data: resetTestState(strings.Repeat("a", 64), key), fail: fail}
+		manager := resetTestManager(t, store)
+		host, err := session.NewPairedHost(resetTestAuthority{manager}, func(time.Time, session.OfferOptions) (session.Resources, error) {
+			return session.Resources{Peer: &resetTestPeer{}}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer host.Close("test_complete")
+		var events []desktop.Event
+		ui := desktopStream{Emit: func(e desktop.Event) { events = append(events, e) }}
+		ui.command(desktop.Command{Action: "revoke", Value: key}, manager, host, "192.168.1.2", 9844, nil)
+		if fail {
+			if len(events) != 1 || events[0].Kind != "pairing_failed" {
+				t.Fatalf("failed save emitted a misleading result: %+v", events)
+			}
+		} else if len(events) != 2 || events[0].Kind != "pairing_closed" || events[1].Kind != "phones" || len(events[1].Phones) != 0 {
+			t.Error("saved removal did not close pairing and refresh the list")
+		}
+		if manager.Allowed(key) || resetTestManager(t, store).Allowed(key) != fail {
+			t.Fatal("unexpected live or saved state after removal")
+		}
+	}
 }
 
 func TestConsoleRevokeAllEndsActiveSessionAndFinalizesLog(t *testing.T) {

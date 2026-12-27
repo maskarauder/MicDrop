@@ -363,7 +363,10 @@ func (c *Controller) Start(settings Settings) error {
 		c.state.SessionState = ""
 		c.disconnectAll()
 		c.state.Revision++
-		if err != nil && !stopping {
+		if c.state.Failed {
+			c.state.Message = pairingSaveFailure
+			c.notice("MicDrop stopped", pairingSaveFailure, true)
+		} else if err != nil && !stopping {
 			c.state.Message = err.Error()
 			c.state.Failed = true
 			c.notice("MicDrop could not start or continue", "Open MicDrop for details. Your saved pairing is unchanged.", true)
@@ -378,6 +381,13 @@ func (c *Controller) Start(settings Settings) error {
 func (c *Controller) Stop() <-chan struct{} {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.stopLocked()
+}
+
+func (c *Controller) stopLocked() <-chan struct{} {
+	if c.state.Phase == "stopping" {
+		return c.done
+	}
 	if c.cancel != nil {
 		c.state.Phase = "stopping"
 		c.state.Status = "Stopping…"
@@ -499,9 +509,21 @@ func (c *Controller) Command(command Command) error {
 		return errors.New("a phone operation is still pending; try again shortly")
 	}
 }
+
+const pairingSaveFailure = "Could not verify saved phone approvals. Check pairing storage before restarting."
+
 func (c *Controller) publish(generation uint64, e Event) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// The manager can no longer authorize any phone. Retire the QR and
+	// stop every session. Preserve the warning even if Stop raced the save.
+	if e.Kind == "pairing_failed" && generation == c.generation && c.cancel != nil {
+		c.stopLocked()
+		c.state.Failed = true
+		c.state.Message = pairingSaveFailure
+		c.state.Revision++
+		return
+	}
 	if generation != c.generation || c.state.Phase == "stopping" || c.state.Phase == "stopped" {
 		return
 	}
