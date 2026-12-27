@@ -857,8 +857,8 @@ internal class StreamReceiver(
                     bufferRecovery.text() + (localOutputBaseline?.let {
                         "\nLast local output baseline (phone uptime ${it.capturedUptimeMs} ms):\n${it.text()}"
                     } ?: "")
-                lastDiagnostics = "$diagnostic\nApp audio output: ${if (outputEnabled()) "enabled" else "silenced"}" +
-                    (playbackPaused()?.let { "\n${it.detail}" } ?: "") + "\n${connectionSnapshot.text()}\n${signalingText()}\n${lanRecovery.text().replace("LAN media recovery", "Media recovery")}" +
+                lastDiagnostics = diagnostic +
+                    (playbackPaused()?.let { "\n${it.detail}" } ?: "") + "\n${connectionSnapshot.text()}\n${lanRecovery.text().replace("LAN media recovery", "Media recovery")}" +
                     (if (mode.playback) "\nApp output selection: " + (if (!usesMediaOutput) "selected headset microphone"
                         else synchronized(audioLock) { "${outputRoute.selection.kind.label} · ${if (outputRoute.recovering) "restoring selected output" else if (outputRoute.pending) "verifying" else if (outputRoute.selection.explicit) "verified" else "Android routing"}" }) else "") +
                     (if (usesMediaOutput && synchronized(audioLock) { outputRoute.selection.kind.bluetooth })
@@ -880,8 +880,9 @@ internal class StreamReceiver(
                     "\nTURN connection protocols are separate from the ICE candidate protocol shown in Media path."
                 if (invitation.remote != null) lastDiagnostics += "\nNetwork handoffs detected: $networkHandoffs · Default network: ${connectionSnapshot.runtime?.defaultNetwork ?: "unknown"}"
                 lastSignalingFailure?.let { lastDiagnostics += "\n$it" }
-                journal.snapshot(lastDiagnostics)
-                if (!closed.get()) { onDiagnostics(lastDiagnostics); onStatus(lastDiagnostics) }
+                val currentDiagnostics = copyReport(lastDiagnostics)
+                journal.snapshot(currentDiagnostics)
+                if (!closed.get()) { onDiagnostics(currentDiagnostics); onStatus(currentDiagnostics) }
                 nextRouteReportAt = android.os.SystemClock.elapsedRealtime() + 2000
                 workerWait.await {
                     synchronized(controlSignal) {
@@ -940,11 +941,7 @@ internal class StreamReceiver(
                 it.startsWith("Media recovery:") || it.startsWith("LAN media recovery:")
             }.joinToString("\n") + "\n" + TerminalLabels.mediaRecovery(offerReply, lanRecovery, android.os.SystemClock.elapsedRealtime())
             var terminalDelivery = TerminalLabels.delivery(offerReply, includeConnection)
-            finalSnapshot = finalSnapshot.lineSequence().filterNot {
-                it.startsWith("Signaling:") || it.startsWith("Signaling history:") ||
-                    it.startsWith("Cellular media candidates:") || it.startsWith("LAN signaling route:")
-            }.joinToString("\n")
-            fun terminalReport() = "$finalSnapshot\n${signalingText()}\n\nSession result: ${failure.get() ?: mode.endedMessage(reason)}\n" +
+            fun terminalReport() = "${copyReport(finalSnapshot)}\n\nSession result: ${failure.get() ?: mode.endedMessage(reason)}\n" +
                 (terminal?.text() ?: "Terminal connection diagnostics unavailable.") +
                 "\nWindows terminal diagnostics: $terminalDelivery"
             // Commit before native teardown. A fatal native exit cannot reach
@@ -1842,6 +1839,9 @@ internal class StreamReceiver(
             add = { c -> connection.addIceCandidate(IceCandidate(c.mid, c.index, c.candidate)) },
             remove = { c -> connection.removeIceCandidates(arrayOf(IceCandidate(c.mid, c.index, c.candidate))); true })
     }
+
+    private fun copyReport(snapshot: String) = streamReportText(snapshot, mode, outputEnabled(),
+        publishedHostMuted, publishedHostDeafened, signalingText(), hasAudioSnapshot = lastDiagnostics.isNotEmpty())
 
     private fun signalingText() = (if (invitation.remote == null) lanNetwork.text()
         else signalingRoute.text(invitation.remote.forceRelay)) + "\n" + connectionPreferences.text(connectionDeadlines)

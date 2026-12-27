@@ -20,12 +20,16 @@ public enum ReportText {
         public var bridgeFramesSubmitted: Int64
         /// `host.optBoolean("microphone_muted", true)`.
         public var microphoneMuted: Bool
+        /// Independent computer controls from the same status reply as the audio figures.
+        public var hostMuted: Bool
+        public var hostDeafened: Bool
 
         public init(
             sourceRateHz: Double? = nil, sourceChannels: Double? = nil, encoderChannels: Double? = nil,
             encoderPacketMsAtCreation: Double? = nil, bridgeMixRateHz: Double? = nil,
             bridgeMixChannels: Double? = nil, bridgeBufferFrames: Double? = nil,
-            bridgeFramesSubmitted: Int64 = 0, microphoneMuted: Bool = true
+            bridgeFramesSubmitted: Int64 = 0, microphoneMuted: Bool = true,
+            hostMuted: Bool = false, hostDeafened: Bool = false
         ) {
             self.sourceRateHz = sourceRateHz
             self.sourceChannels = sourceChannels
@@ -36,6 +40,47 @@ public enum ReportText {
             self.bridgeBufferFrames = bridgeBufferFrames
             self.bridgeFramesSubmitted = bridgeFramesSubmitted
             self.microphoneMuted = microphoneMuted
+            self.hostMuted = hostMuted
+            self.hostDeafened = hostDeafened
+        }
+
+        public init(status: HostStatus) {
+            self.init(
+                sourceRateHz: status.number("source_rate_hz"), sourceChannels: status.number("source_channels"),
+                encoderChannels: status.number("encoder_channels"),
+                encoderPacketMsAtCreation: status.number("encoder_packet_ms_at_creation"),
+                bridgeMixRateHz: status.number("bridge_mix_rate_hz"),
+                bridgeMixChannels: status.number("bridge_mix_channels"),
+                bridgeBufferFrames: status.number("bridge_buffer_frames"),
+                bridgeFramesSubmitted: status.bridgeFramesSubmitted, microphoneMuted: status.microphoneMuted,
+                hostMuted: status.hostMuted, hostDeafened: status.hostDeafened)
+        }
+    }
+
+    /// The local output request and the computer's independent controls can change between stats samples.
+    public struct AudioControls: Sendable {
+        fileprivate static let outputPrefix = "App audio output: "
+        fileprivate let output: String
+        fileprivate let notice: String?
+
+        public init(mode: StreamMode, outputEnabled: Bool, hostMuted: Bool, hostDeafened: Bool) {
+            output = Self.outputPrefix + (outputEnabled ? "enabled" : "silenced")
+            notice = ControlsDeriver.hostAudioNotice(
+                hostMuted: hostMuted, hostDeafened: hostDeafened,
+                playbackActive: mode.hasPlayback && outputEnabled, microphoneActive: mode.hasMicrophone)
+        }
+
+        fileprivate func refreshing(_ snapshot: String) -> String {
+            var lines = snapshot.components(separatedBy: "\n")
+            lines.removeAll { ControlsDeriver.HostAudioNotice(rawValue: $0) != nil }
+            if let index = lines.firstIndex(where: { $0.hasPrefix(Self.outputPrefix) }) {
+                lines[index] = output
+                if let notice { lines.insert(notice, at: index + 1) }
+            } else if let notice {
+                // A host status can arrive before the first stats sample. Keep the notice without inventing a sample.
+                lines.append(notice)
+            }
+            return lines.joined(separator: "\n")
         }
     }
 
@@ -313,7 +358,11 @@ public enum ReportText {
             }
         }
 
-        lines.append("App audio output: \(input.outputEnabled ? "enabled" : "silenced")")
+        let controls = AudioControls(
+            mode: input.mode, outputEnabled: input.outputEnabled,
+            hostMuted: input.host.hostMuted, hostDeafened: input.host.hostDeafened)
+        lines.append(controls.output)
+        if let notice = controls.notice { lines.append(notice) }
         if let detail = input.outputPauseDetail { lines.append(detail) }
         lines.append(input.connection.text())
         lines.append(input.signalingText)
@@ -356,7 +405,7 @@ public enum ReportText {
     public static func refreshedFinalSnapshot(
         _ last: String, headsetLines: [String]?, outputRecoveryText: String?,
         signalingFailureText: String?, requestFailuresText: String?, recoveryText: String,
-        recoveryRemainingMs: Int64, offerReply: OfferReply = .accepted
+        recoveryRemainingMs: Int64, offerReply: OfferReply = .accepted, audioControls: AudioControls? = nil
     ) -> String {
         func kept(_ text: String, dropping prefixes: [String]) -> String {
             text.components(separatedBy: "\n").filter { line in
@@ -366,7 +415,7 @@ public enum ReportText {
         func replacing(_ text: String, prefixes: [String], with fresh: String) -> String {
             kept(text, dropping: prefixes) + "\n" + fresh
         }
-        var result = last
+        var result = audioControls?.refreshing(last) ?? last
         if let headsetLines {
             result = replacing(
                 result, prefixes: ["Selected headset recovery:", "Selected headset identity:"],
