@@ -44,6 +44,8 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         private(set) var selections: [OutputSelection] = []
         var desiredMuted = false
         var headsetRecoveryPending = false
+        var networkHeld = false
+        var microphoneRecoveryPending = false
         /// Whether a reported output selection belongs to this worker (`matchesOutputSelection`).
         var outputSelectionMatches = false
         init(_ callbacks: SessionCallbacks) { self.callbacks = callbacks }
@@ -58,7 +60,9 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         }
         var microphoneMuteRequested: Bool { desiredMuted }
         func matchesOutputSelection(_ s: OutputSelection) -> Bool { outputSelectionMatches }
-        func matchesOutputState(pause: OutputPause?, protectedSpeaker: Bool) -> Bool { false }
+        func matchesOutputState(pause: OutputPause?, protectedSpeaker: Bool) -> Bool {
+            pause == nil && !protectedSpeaker
+        }
         func mediaOutputBecomingNoisy() -> Bool { false }
         func outputSwitchPending() -> Bool { false }
         func expireBackgroundSetup() {}
@@ -256,6 +260,39 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         XCTAssertEqual(controller.nowPlayingDetail, Self.silenced)
         controller.stop()
         receiver.callbacks.onEnded(StreamEnd(reason: .user, message: "Stopped."))
+    }
+
+    @MainActor
+    func testNetworkHoldCanOutlastThePhaseAndMicrophoneVerificationCanOutlastTheHold() throws {
+        for port in [Self.usb, Self.headset] {
+            let made = Made()
+            let controller = try makeController(made)
+            let receiver = try connectPlaying(controller, made, mode: .duplex, port: port)
+            receiver.callbacks.onOutputState(nil, false)
+            receiver.networkHeld = true
+            receiver.microphoneRecoveryPending = true
+            for phase in [SessionPhase.recovering, .playing] {
+                receiver.callbacks.onPhase(phase)
+                let held = ControlsDeriver.derive(ControlsInput(mic: controller.view))
+                XCTAssertEqual(held.quickListenLabel, "Listen · Paused")
+                XCTAssertEqual(held.quickMicLabel, "Mic · Paused")
+                XCTAssertFalse(controller.nowPlayingDetail.contains("sending"))
+            }
+            receiver.networkHeld = false
+            receiver.callbacks.onPhase(.playing)
+            let verifying = ControlsDeriver.derive(ControlsInput(mic: controller.view))
+            XCTAssertEqual(verifying.quickListenActive, port == Self.usb)
+            XCTAssertFalse(verifying.quickMicActive)
+            XCTAssertFalse(controller.nowPlayingDetail.contains("sending"))
+            receiver.microphoneRecoveryPending = false
+            receiver.callbacks.onMicrophoneCaptureEnabled()
+            let live = ControlsDeriver.derive(ControlsInput(mic: controller.view))
+            XCTAssertTrue(live.quickListenActive)
+            XCTAssertTrue(live.quickMicActive)
+            XCTAssertTrue(controller.nowPlayingDetail.contains("sending"))
+            controller.stop()
+            receiver.callbacks.onEnded(StreamEnd(reason: .user, message: "Stopped."))
+        }
     }
 
     @MainActor

@@ -164,6 +164,7 @@ extension SessionController {
         withAudioLock {
             guard !isClosed else { return }
             outputController.verifyOutputGate()
+            microphoneRecoveryFlag.value = false
         }
     }
 
@@ -216,6 +217,10 @@ extension SessionController {
         func onPhase(_ p: SessionPhase) { owner?.emitPhase(p) }
         func onStatus(_ s: String) { owner?.emitStatus(s) }
         func onMicrophoneState(_ muted: Bool, pending: Bool) {
+            // An acknowledged Mute finishes verification without opening the capture gate.
+            if muted && !pending, let owner, !owner.networkHeld, !owner.headsetRecoveryPending {
+                owner.microphoneRecoveryFlag.value = false
+            }
             owner?.emitMicrophoneState(muted: muted, pending: pending)
         }
         func onMicrophoneSelection(_ s: MicrophoneSelection) { owner?.emitMicrophoneSelection(s) }
@@ -271,6 +276,9 @@ extension SessionController {
         /// Actual retained muted capture for Now Playing (`SessionCallbacks.onMicrophoneCaptureRetained`).
         func onCaptureRetainedWhileMuted(_ retained: Bool) { owner?.emitMicrophoneCaptureRetained(retained) }
 
-        func onCaptureEnabled() { owner?.emitMicrophoneCaptureEnabled() }
+        func onCaptureEnabled() {
+            owner?.microphoneRecoveryFlag.value = false
+            owner?.emitMicrophoneCaptureEnabled()
+        }
     }
 }

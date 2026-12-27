@@ -80,6 +80,31 @@ final class PausedStatusTests: XCTestCase {
         XCTAssertEqual(held.micToggleLabel, Strings.enableMicrophone)
     }
 
+    func testNetworkHoldFollowsTheWorkerAndKeepsTheUsersChoices() {
+        for phase in [SessionPhase.recovering, .playing] {
+            var session = PresentationFixtures.session(phase)
+            session.networkHeld = true
+            let playback = PresentationFixtures.derive { $0.session = session }
+            XCTAssertEqual(playback.quickListenLabel, "Listen · Paused")
+            XCTAssertTrue(playback.outputChecked)
+            XCTAssertFalse(playback.quickListenActive)
+            XCTAssertNotEqual(MediaPresentation.nowPlayingStatus(session, automatic: false, queued: false), "Live")
+            var mic = MicrophoneView(session: session, muted: true, mode: .duplex)
+            let silenced = PresentationFixtures.derive { $0.mic = mic }
+            XCTAssertEqual(silenced.quickListenLabel, "Listen · Paused")
+            XCTAssertEqual(silenced.quickMicLabel, "Mic · Muted")
+            mic.session.networkHeld = false
+            mic.microphoneRecoveryPending = true
+            mic.muted = false
+            let verifying = PresentationFixtures.derive { $0.mic = mic }
+            XCTAssertEqual(verifying.quickListenLabel, "Listen · On")
+            XCTAssertEqual(verifying.quickMicLabel, "Mic · Paused")
+            mic.microphoneRecoveryPending = false
+            let live = PresentationFixtures.derive { $0.mic = mic }
+            XCTAssertEqual(live.quickMicLabel, "Mic · On")
+        }
+    }
+
     func testHeadsetRecoveryShowsTheHoldWithoutOverridingMuteOrOfferingManualResume() {
         var input = PresentationFixtures.idle()
         input.mic = PresentationFixtures.mic(.routeRecovering, mode: .duplex, input: PresentationFixtures.scoInput)

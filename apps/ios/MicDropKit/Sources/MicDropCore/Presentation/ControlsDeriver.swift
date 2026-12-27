@@ -35,8 +35,7 @@ public enum ControlsDeriver {
 
         // MARK: Audio output
         r.outputChecked = mode.map { $0.hasPlayback && current.outputEnabled } ?? prefs.outputEnabled
-        let headsetHeld = modeMicrophone && mic.headsetRecoveryPending
-        let showsPause = modePlayback && r.outputChecked && (current.outputPaused || headsetHeld)
+        let showsPause = r.outputChecked && modePlayback && (modeMicrophone ? mic.playbackHeld : current.outputPaused)
         r.outputToggleLabel = showsPause ? Strings.enableAudioPaused : Strings.enableAudio
         r.outputStateText =
             !r.outputChecked ? Strings.audioSilenced : (showsPause ? Strings.audioPaused : Strings.audioOn)
@@ -134,7 +133,7 @@ public enum ControlsDeriver {
 
         // MARK: Microphone
         // A headset hold resumes automatically. An output-only hold still allows capture.
-        let microphonePaused = mic.canResume || headsetHeld
+        let microphonePaused = mic.canResume || (modeMicrophone && mic.microphoneHeld)
         r.micToggleLabel = microphonePaused ? Strings.enableMicrophoneOnResume : Strings.enableMicrophone
         if modeMicrophone {
             r.micChecked = !mic.muted
@@ -148,8 +147,10 @@ public enum ControlsDeriver {
         }
         if let mode, !mode.hasMicrophone {
             r.micToggleHelp = Strings.microphoneUnavailable
-        } else if headsetHeld {
+        } else if modeMicrophone && mic.headsetRecoveryPending {
             r.micToggleHelp = Strings.microphoneHeadsetRecoveryHelp
+        } else if modeMicrophone && mic.microphoneHeld {
+            r.micToggleHelp = Strings.microphoneNetworkRecoveryHelp
         } else if mic.canResume {
             r.micToggleHelp = Strings.microphonePausedHelp
         } else if mic.ownsSession && mic.changing {

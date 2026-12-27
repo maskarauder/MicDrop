@@ -1049,6 +1049,7 @@ final class PlaybackSessionController {
         shown.outputEnabled = outputEnabled
         shown.outputSelection = outputSelection
         shown.outputPause = outputPause
+        shown.networkHeld = receiver?.networkHeld == true
         shown.bluetoothRecoveryMs = bluetoothRecoveryMs
         shown.diagnostics = dependencies.controlLog.diagnostics(appendingTo: lifecycle.view.diagnostics)
         return shown

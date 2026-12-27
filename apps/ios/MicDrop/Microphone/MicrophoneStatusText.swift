@@ -50,10 +50,13 @@ enum MicrophoneStatusText {
         default:
             break
         }
-        if view.headsetRecoveryPending {
+        if view.microphoneHeld {
             let microphone = view.muted ? "microphone muted" : "microphone paused"
-            return playback && session.outputEnabled
-                ? "Playback paused · \(microphone)" : "Restoring selected headset · \(microphone)"
+            if playback && session.outputEnabled {
+                return view.playbackHeld ? "Playback paused · \(microphone)" : "Listening · \(microphone)"
+            }
+            return view.headsetRecoveryPending
+                ? "Restoring selected headset · \(microphone)" : "Recovering connection · \(microphone)"
         }
         if view.changing {
             return playback ? "Configuring playback and microphone" : "Configuring microphone return"
