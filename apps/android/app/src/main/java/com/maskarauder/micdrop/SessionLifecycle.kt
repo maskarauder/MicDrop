@@ -47,7 +47,8 @@ internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val diagnostics: String? = null, val destination: String = "", val failureId: String? = null,
     val outputEnabled: Boolean = true, val outputSelection: OutputSelection = OutputSelection(),
     val outputPause: OutputPause? = null, val networkStatus: String = "",
-    val hostMuted: Boolean = false, val hostDeafened: Boolean = false) {
+    val hostMuted: Boolean = false, val hostDeafened: Boolean = false,
+    val recoveryReleased: Boolean = false) {
     val active: Boolean get() = phase in listOf(SessionPhase.CONNECTING, SessionPhase.PLAYING,
         SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.SWITCHING, SessionPhase.PAUSING, SessionPhase.STOPPING)
     val busy: Boolean get() = active || phase == SessionPhase.INTERRUPTED
@@ -55,7 +56,8 @@ internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val canSetOutput: Boolean get() = retained && phase != SessionPhase.STOPPING
     // Both recovery paths silence the session automatically. A separate
     // output-only route or focus hold can leave microphone capture live.
-    val recoveringAudio: Boolean get() = phase == SessionPhase.RECOVERING || phase == SessionPhase.ROUTE_RECOVERING
+    val recoveringAudio: Boolean get() = !recoveryReleased &&
+        (phase == SessionPhase.RECOVERING || phase == SessionPhase.ROUTE_RECOVERING)
     val outputPaused: Boolean get() = outputEnabled && (outputPause != null || recoveringAudio ||
         phase == SessionPhase.PAUSING || phase == SessionPhase.PAUSED || phase == SessionPhase.INTERRUPTED)
     // Speaker fallback is a temporary hold, not a change to the user's audio

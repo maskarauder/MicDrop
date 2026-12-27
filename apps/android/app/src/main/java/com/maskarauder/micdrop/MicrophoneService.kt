@@ -540,7 +540,9 @@ class MicrophoneService : Service() {
         publish(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
     }
     private fun currentView() = MicrophoneView(state.view.copy(outputEnabled = outputEnabled,
-        outputSelection = outputSelection, outputPause = outputPause), muted, changing, mode, input)
+        outputSelection = outputSelection, outputPause = outputPause,
+        recoveryReleased = state.view.recoveringAudio && receiver?.audioRecoveryPending() == false),
+        muted, changing, mode, input)
     private fun publish() {
         lastView = currentView()
         observers.toList().forEach { it(lastView) }

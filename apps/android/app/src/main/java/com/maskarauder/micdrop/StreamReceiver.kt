@@ -189,6 +189,10 @@ internal class StreamReceiver(
 
     fun start() = worker.start()
     fun microphoneMuteRequested(): Boolean = microphoneControl.desiredMuted
+    // The status poll may still be in flight after a verified route opens.
+    // Read the current holds when presenting a queued recovery callback.
+    fun audioRecoveryPending(): Boolean = networkHeld.get() || headsetRecovery.pending() ||
+        (microphoneReturn && !microphoneMuteRequested() && microphoneAppliedMuted != false)
 
     fun outputEnabled(): Boolean = synchronized(audioLock) { outputGate.enabled }
     fun outputSwitchPending(): Boolean = usesMediaOutput && synchronized(audioLock) { outputRoute.pending && outputRoute.selection.explicit }

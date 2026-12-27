@@ -33,6 +33,18 @@ class MicrophoneViewTest {
         }
     }
 
+    @Test fun restoredHeadsetClearsBothHoldsBeforeTheNextStatusPoll() {
+        val recovering = SessionView(SessionPhase.ROUTE_RECOVERING)
+        val restored = MicrophoneView(recovering.copy(recoveryReleased = true),
+            muted = false, mode = StreamMode.DUPLEX, input = MicrophoneSelection(MicrophoneKind.SCO))
+        assertFalse(restored.session.outputPaused)
+        assertFalse(restored.microphonePaused)
+        assertEquals("Listening · sending Bluetooth SCO microphone", restored.notificationText())
+        assertFalse(restored.canResume)
+        assertEquals("Listening · microphone muted", restored.copy(muted = true).notificationText())
+        assertTrue(restored.copy(session = recovering).microphonePaused)
+    }
+
     @Test fun outputOnlyHoldLeavesMicrophoneStatusIndependent() {
         for (hold in listOf(OutputPause.FOCUS, OutputPause.SELECTED_BLUETOOTH)) {
             val view = MicrophoneView(SessionView(SessionPhase.PLAYING, outputPause = hold),

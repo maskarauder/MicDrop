@@ -1756,7 +1756,7 @@ open class MainActivity : ComponentActivity() {
             volume.isEnabled = (mode?.playback ?: true) && current.phase != SessionPhase.STOPPING
             updateVolume()
 
-            // Only a full duplex pause stops capture. An output-only hold can leave the mic live.
+            // Only retained duplex pauses offer Resume. Recovery resumes on its own.
             val duplexPaused = microphoneView.canResume
             microphoneEnabled.setText(if (duplexPaused) R.string.enable_microphone_on_resume else R.string.enable_microphone)
             microphoneEnabled.isChecked = when {
