@@ -68,6 +68,7 @@ struct MicrophoneSectionView: View {
             .disabled(!render.noiseEnabled)
             // 8. Processing help.
             HelpText(render.processingHelp)
+            SetupGuideView(topic: .microphone)
         }
     }
 }

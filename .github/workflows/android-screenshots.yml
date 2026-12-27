@@ -6,6 +6,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'apps/shared/setup/**'
       - '.github/workflows/android-screenshots.yml'
       - '.github/gradle/**'
       - 'apps/android/app/src/main/res/**'
@@ -13,6 +14,7 @@ on:
       - 'apps/android/app/src/main/java/com/maskarauder/micdrop/MainActivity.kt'
       - 'apps/android/app/src/main/java/com/maskarauder/micdrop/MainUiState.kt'
       - 'apps/android/app/src/main/java/com/maskarauder/micdrop/SettingsSection.kt'
+      - 'apps/android/app/src/main/java/com/maskarauder/micdrop/SetupGuide.kt'
       - 'apps/android/app/src/main/java/com/maskarauder/micdrop/ConnectionSettingsDialog.kt'
       - 'apps/android/app/src/main/java/com/maskarauder/micdrop/OutputSelection.kt'
       - 'apps/android/app/src/main/java/com/maskarauder/micdrop/MicrophoneSelection.kt'

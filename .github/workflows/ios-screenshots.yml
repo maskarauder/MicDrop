@@ -15,6 +15,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'apps/shared/setup/**'
       - '.github/workflows/ios-screenshots.yml'
       - 'apps/ios/MicDrop/App/**'
       - 'apps/ios/MicDrop/UI/**'
@@ -31,6 +32,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'apps/shared/setup/**'
       - '.github/workflows/ios-screenshots.yml'
       - 'apps/ios/MicDrop/App/**'
       - 'apps/ios/MicDrop/UI/**'

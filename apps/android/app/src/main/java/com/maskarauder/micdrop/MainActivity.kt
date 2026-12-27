@@ -517,12 +517,14 @@ open class MainActivity : ComponentActivity() {
             PausedPlayback.clear(this@MainActivity)
             savedConnections.forget()
         }.also { styleDestructiveButton(it) }
+        val guides = SetupGuideSelection(this)
         connectionSection.body.apply {
             addView(savedView)
             addView(help(R.string.connection_help))
             addView(desktopAppLink)
             addView(scanButton, stackedButtonParams(top = dp(6)))
             addView(scanStatusView)
+            addSetupGuide(guides, microphone = false)
             addView(discoveryButton, stackedButtonParams(top = dp(8)))
             addView(discoveryStatusView)
             addView(discoveryList)
@@ -598,6 +600,7 @@ open class MainActivity : ComponentActivity() {
             addView(microphoneInputButton, stackedButtonParams(top = dp(4)))
             addView(microphoneInputHelp); addView(leStereoPlayback)
             addView(echoCancellation); addView(noiseReduction); addView(processingHelp)
+            addSetupGuide(guides, microphone = true)
         }
 
         adaptiveJitterHold = CheckBox(this).apply {
@@ -740,8 +743,8 @@ open class MainActivity : ComponentActivity() {
         view.setCompoundDrawablesRelative(icon, null, null, null)
         view.compoundDrawablePadding = dp(8)
     }
-    private fun linkButton(labelRes: Int, action: () -> Unit): TextView = TextView(this).apply {
-        setText(labelRes)
+    private fun linkButton(labelRes: Int? = null, action: (TextView) -> Unit): TextView = TextView(this).apply {
+        if (labelRes != null) setText(labelRes)
         textSize = 14f
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         setTextColor(getColor(R.color.accent))
@@ -754,7 +757,33 @@ open class MainActivity : ComponentActivity() {
         if (theme.resolveAttribute(android.R.attr.selectableItemBackground, selectable, true)) {
             setBackgroundResource(selectable.resourceId)
         }
-        setOnClickListener { action() }
+        setOnClickListener { action(this) }
+    }
+    // Keep the main action bar (especially Stop) reachable while reading the guide.
+    private fun LinearLayout.addSetupGuide(selection: SetupGuideSelection, microphone: Boolean) {
+        val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        if (selection.current() == null) return
+        val toggle = linkButton { label ->
+            val open = body.visibility == View.GONE
+            body.visibility = if (open) View.VISIBLE else View.GONE
+            label.stateDescription = getString(if (open) R.string.section_expanded else R.string.section_collapsed)
+        }.apply {
+            minHeight = dp(48)
+            stateDescription = getString(R.string.section_collapsed)
+        }
+        val picker = linkButton { showDialog(selection.picker()) }.apply { minHeight = dp(48) }
+        val instructions = help()
+        body.addView(picker)
+        body.addView(instructions)
+        addView(toggle)
+        addView(body)
+        selection.bind { guide ->
+            toggle.text = "${if (microphone) guide.micTitle else guide.listenTitle} · ${guide.languages}"
+            picker.text = "${guide.languages} · ${guide.name}"
+            instructions.text = if (microphone) guide.mic else guide.listen
+            val locale = java.util.Locale.forLanguageTag(guide.id)
+            for (view in listOf(toggle, picker, instructions)) view.textLocale = locale
+        }
     }
     private fun showDialog(dialog: AlertDialog) {
         if (isFinishing || isDestroyed) return

@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'apps/shared/setup/**'
       - 'apps/ios/**'
       - 'third_party/**'
       - 'tools/*ios*'
@@ -22,6 +23,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'apps/shared/setup/**'
       - 'apps/ios/**'
       - 'third_party/**'
       - 'tools/*ios*'

@@ -82,6 +82,7 @@ android {
   }
   sourceSets.getByName("main").assets.srcDir("../../../.deps/webrtc/android/assets")
   sourceSets.getByName("main").assets.srcDir("../../../third_party/qr-assets")
+  sourceSets.getByName("main").assets.srcDir("../../shared/setup")
   sourceSets.getByName("main").assets.srcDir("../../../third_party/remote-assets")
   sourceSets.getByName("test").resources.srcDir("../../../internal/identity/testdata")
   sourceSets.getByName("test").resources.srcDir("../../../apps/windows-host/testdata")

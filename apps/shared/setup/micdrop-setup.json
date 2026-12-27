@@ -1,0 +1,142 @@
+[
+  {
+    "id": "en",
+    "name": "English",
+    "languages": "Languages",
+    "automatic": "Use phone language",
+    "listenTitle": "Listen on your phone",
+    "micTitle": "Set up a PC microphone",
+    "listen": [
+      "1. Install the free MicDrop desktop app on your Windows 11 x64 PC. Join the same home network on your phone. The PC can use Ethernet.",
+      "2. In Audio on the PC, select the output you hear. In Connection, select your home network, save and click Start host. Open Phones → Pair a phone.",
+      "3. Turn on Play desktop audio and leave Send microphone off. Tap Scan pairing QR, scan the code and tap Connect. Approve on the PC only if both request IDs match.",
+      "4. Start at low volume and play something on the PC. No sound? Check the selected output and whether the PC shows the phone as deafened. For up to four phones, generate a fresh code for each. Headphones help if the sound arrives at different times."
+    ],
+    "mic": [
+      "Listening needs no cable. To send your voice to a Windows app, install a virtual audio cable separately. Use headphones to prevent feedback.",
+      "With the host stopped, in Audio set the microphone destination to the cable’s playback device (CABLE Input for VB-CABLE). Save and click Start host.",
+      "In your chat or recording app, select the other end (CABLE Output) as the microphone. Leave input monitoring off.",
+      "On your paired phone, tap Stop if connected. Turn on Send microphone, tap Reconnect and allow microphone access when prompted. Check the meter in your chat app. Stop ends the stream. The PC mixes all active phone microphones."
+    ]
+  },
+  {
+    "id": "es-AR",
+    "name": "Español (Argentina)",
+    "languages": "Idiomas",
+    "automatic": "Usar el idioma del celu",
+    "listenTitle": "Escuchá tu compu en el celu",
+    "micTitle": "Usá el celu como micrófono",
+    "listen": [
+      "1. Instalá la aplicación de escritorio gratuita de MicDrop en tu compu con Windows 11 x64. Conectá el celu al wifi de tu casa. La compu puede estar en la misma red por cable.",
+      "2. En la compu, abrí Audio y elegí la salida que estás usando. En Connection, elegí la red de tu casa, guardá los cambios y hacé clic en Start host. Abrí Phones → Pair a phone.",
+      "3. En el celu, activá Play desktop audio y dejá Send microphone apagado. Tocá Scan pairing QR, escaneá el código y tocá Connect. Aprobá la solicitud en la compu solo si los dos identificadores coinciden.",
+      "4. Bajá el volumen del celu y poné algo en la compu. ¿No se escucha? Revisá la salida de audio y fijate si la compu bloqueó el sonido del celu. Podés sumar hasta cuatro celus en total. Generá un QR nuevo para cada uno y usen auriculares porque puede haber diferencias de tiempo."
+    ],
+    "mic": [
+      "Para escuchar la compu no necesitás ningún cable. Si querés usar el micrófono en una aplicación de Windows, instalá un cable de audio virtual por separado. Usá auriculares para evitar acoples.",
+      "Con el host detenido, abrí Audio en la compu y elegí la salida del cable como destino del micrófono (CABLE Input si usás VB-CABLE). Guardá y hacé clic en Start host.",
+      "En la aplicación donde vas a hablar o grabar, elegí el otro extremo (CABLE Output) como micrófono. Dejá desactivado el monitoreo de la entrada.",
+      "Si ya estás conectado, tocá Stop en el celu. Activá Send microphone, tocá Reconnect y dale permiso para usar el micrófono cuando te lo pida. Fijate si se mueve el medidor de la aplicación en la compu. Para cortar la transmisión, tocá Stop. La compu mezcla los micrófonos activos de todos los celus."
+    ]
+  },
+  {
+    "id": "es-419",
+    "name": "Español (Latinoamérica)",
+    "languages": "Idiomas",
+    "automatic": "Usar el idioma del teléfono",
+    "listenTitle": "Escucha tu PC en el celular",
+    "micTitle": "Usa tu celular como micrófono",
+    "listen": [
+      "1. Instala la aplicación de escritorio gratuita de MicDrop en tu PC con Windows 11 x64. Conecta tu celular a la misma red de casa. La PC puede conectarse por cable.",
+      "2. En Audio, elige la salida que estás usando en la PC. En Connection, selecciona tu red, guarda los cambios y haz clic en Start host. Abre Phones → Pair a phone.",
+      "3. En el celular, activa Play desktop audio y deja Send microphone desactivado. Toca Scan pairing QR, escanea el código y toca Connect. Aprueba la solicitud en la PC solo si ambos identificadores coinciden.",
+      "4. Baja el volumen y reproduce algo en la PC. Si no escuchas nada, revisa la salida de audio y si la PC bloqueó el sonido del celular. Puedes conectar hasta cuatro celulares con un código nuevo para cada uno. Usen audífonos porque el audio puede llegar en distintos momentos."
+    ],
+    "mic": [
+      "Para escuchar no necesitas ningún cable. Para usar el micrófono en una aplicación de Windows, instala un cable de audio virtual por separado. Usa audífonos para evitar el eco.",
+      "Con el host detenido, en Audio elige la salida del cable como destino del micrófono (CABLE Input si usas VB-CABLE). Guarda los cambios y haz clic en Start host.",
+      "En tu aplicación de chat o grabación, selecciona el otro extremo (CABLE Output) como micrófono. Desactiva el monitoreo de entrada.",
+      "En tu celular vinculado, toca Stop si estás conectado. Activa Send microphone, toca Reconnect y permite el acceso al micrófono cuando se solicite. Revisa el medidor en la aplicación de la PC. Stop termina la transmisión. La PC mezcla todos los micrófonos activos de los celulares."
+    ]
+  },
+  {
+    "id": "es-ES",
+    "name": "Español (España)",
+    "languages": "Idiomas",
+    "automatic": "Usar el idioma del móvil",
+    "listenTitle": "Escucha el PC en el móvil",
+    "micTitle": "Usa el móvil como micrófono",
+    "listen": [
+      "1. Instala la aplicación de escritorio gratuita de MicDrop en tu PC con Windows 11 x64. Conecta el móvil a la misma red de casa. El PC puede ir por cable.",
+      "2. En Audio, elige la salida que utilizas en el PC. En Connection, selecciona tu red, guarda los cambios y pulsa Start host. Abre Phones → Pair a phone.",
+      "3. Activa Play desktop audio y deja Send microphone desactivado. Pulsa Scan pairing QR, escanea el código y pulsa Connect. Aprueba la solicitud en el PC solo si los dos identificadores coinciden.",
+      "4. Baja el volumen y reproduce algo en el PC. Si no oyes nada, comprueba la salida de audio y si el PC ha bloqueado el sonido del móvil. Puedes conectar hasta cuatro móviles. Genera un código nuevo para cada uno y usad auriculares por si el sonido llega con distinto retardo."
+    ],
+    "mic": [
+      "Para escuchar no hace falta un cable. Para hablar desde una aplicación de Windows, instala un cable de audio virtual por separado. Utiliza auriculares para evitar acoples.",
+      "Con el servidor parado, en Audio elige la salida del cable como destino del micrófono (CABLE Input si usas VB-CABLE). Guarda los cambios y pulsa Start host.",
+      "En la aplicación de chat o grabación, elige el otro extremo (CABLE Output) como micrófono. Desactiva la monitorización de la entrada.",
+      "En el móvil vinculado, pulsa Stop si estás conectado. Activa Send microphone, pulsa Reconnect y permite el acceso al micrófono cuando se te pida. Comprueba el medidor en la aplicación del PC. Stop finaliza la transmisión. El PC mezcla los micrófonos activos de todos los móviles."
+    ]
+  },
+  {
+    "id": "pt-BR",
+    "name": "Português (Brasil)",
+    "languages": "Idiomas",
+    "automatic": "Usar o idioma do celular",
+    "listenTitle": "Ouça o PC no celular",
+    "micTitle": "Use o celular como microfone",
+    "listen": [
+      "1. Instale o aplicativo gratuito do MicDrop no PC com Windows 11 x64. Conecte o celular à mesma rede doméstica. O PC pode estar conectado por cabo.",
+      "2. No PC, em Audio, escolha a saída de som que você usa. Em Connection, selecione sua rede, salve e clique em Start host. Abra Phones → Pair a phone.",
+      "3. No celular, ative Play desktop audio e deixe Send microphone desativado. Toque em Scan pairing QR, leia o código e toque em Connect. Só aprove a solicitação no PC se os dois identificadores forem iguais.",
+      "4. Abaixe o volume e reproduza algo no PC. Sem som? Confira a saída de áudio e veja se o PC bloqueou o som do celular. Conecte até quatro celulares, cada um com um código novo. Usem fones de ouvido porque o som pode chegar em momentos diferentes."
+    ],
+    "mic": [
+      "Para ouvir o PC, você não precisa de cabo. Para falar em um aplicativo do Windows, instale um cabo de áudio virtual à parte. Use fones de ouvido para evitar microfonia.",
+      "Com o servidor parado, em Audio, escolha a saída do cabo como destino do microfone (CABLE Input se usar o VB-CABLE). Salve e clique em Start host.",
+      "No aplicativo de conversa ou gravação, escolha a outra ponta (CABLE Output) como microfone. Desative o monitoramento da entrada.",
+      "No celular pareado, toque em Stop se estiver conectado. Ative Send microphone, toque em Reconnect e permita o acesso ao microfone quando solicitado. Confira o medidor do aplicativo no PC. Stop encerra a transmissão. O PC combina o áudio dos microfones ativos de todos os celulares."
+    ]
+  },
+  {
+    "id": "de",
+    "name": "Deutsch",
+    "languages": "Sprachen",
+    "automatic": "Gerätesprache verwenden",
+    "listenTitle": "PC-Ton auf dem Handy hören",
+    "micTitle": "Handy als PC-Mikrofon nutzen",
+    "listen": [
+      "1. Installiere die kostenlose Desktop-App von MicDrop auf deinem PC mit Windows 11 x64. Verbinde das Handy mit demselben Heimnetz. Der PC kann per Netzwerkkabel verbunden sein.",
+      "2. Wähle am PC unter Audio die gerade genutzte Tonausgabe. Wähle unter Connection dein Heimnetz, speichere die Einstellungen und klicke auf Start host. Öffne Phones → Pair a phone.",
+      "3. Schalte Play desktop audio ein und lass Send microphone ausgeschaltet. Tippe auf Scan pairing QR, scanne den Code und tippe auf Connect. Bestätige die Anfrage am PC nur, wenn beide Kennungen übereinstimmen.",
+      "4. Stelle die Lautstärke niedrig ein und spiele etwas am PC ab. Kein Ton? Prüfe die Ausgabe und ob der PC den Ton für das Handy gesperrt hat. Für bis zu vier Handys brauchst du jeweils einen neuen Code. Verwendet Kopfhörer, da der Ton unterschiedlich spät ankommen kann."
+    ],
+    "mic": [
+      "Zum Zuhören ist kein Kabel nötig. Um in einer Windows-App zu sprechen, installiere separat ein virtuelles Audiokabel. Mit Kopfhörern vermeidest du Rückkopplungen.",
+      "Wähle bei gestopptem Host unter Audio das Wiedergabegerät des Kabels als Ziel für das Mikrofon (bei VB-CABLE ist das CABLE Input). Speichere und klicke auf Start host.",
+      "Wähle in deiner Chat- oder Aufnahme-App das andere Ende (CABLE Output) als Mikrofon. Schalte das Mithören des Eingangs aus.",
+      "Tippe auf dem gekoppelten Handy bei bestehender Verbindung auf Stop. Schalte Send microphone ein, tippe auf Reconnect und erlaube bei Nachfrage den Mikrofonzugriff. Prüfe die Pegelanzeige in der PC-App. Stop beendet die Übertragung. Der PC mischt alle aktiven Handymikrofone."
+    ]
+  },
+  {
+    "id": "ja",
+    "name": "日本語",
+    "languages": "言語",
+    "automatic": "端末の言語を使う",
+    "listenTitle": "PCの音をスマホで聴く",
+    "micTitle": "スマホをPCのマイクにする",
+    "listen": [
+      "1. Windows 11 x64のPCに無料のMicDropデスクトップアプリをインストールします。スマホをPCと同じ家庭内ネットワークに接続します。PCは有線LANでも使えます。",
+      "2. PCの「Audio」で今使っている出力先を選びます。「Connection」で自宅のネットワークを選んで保存し、「Start host」をクリックします。「Phones」→「Pair a phone」を開きます。",
+      "3. スマホで「Play desktop audio」をオンにし、「Send microphone」はオフのままにします。「Scan pairing QR」でコードを読み取り、「Connect」をタップします。両方の端末に表示されたリクエストIDが一致した場合だけ、PCで承認します。",
+      "4. 音量を下げてからPCで音を再生します。聴こえない場合は、出力先とPC側でスマホへの音声が止められていないかを確認してください。スマホは最大4台まで接続できます。1台ずつ新しいコードを発行します。端末ごとに遅延が異なるので、イヤホンの使用をおすすめします。"
+    ],
+    "mic": [
+      "聴くだけならケーブルは不要です。Windowsアプリで話すには、仮想オーディオケーブルを別途インストールします。ハウリングを防ぐためにイヤホンをお使いください。",
+      "ホストを停止し、「Audio」でマイク音声の送信先にケーブルの再生デバイス（VB-CABLEの場合は「CABLE Input」）を選びます。保存して「Start host」をクリックします。",
+      "通話や録音に使うアプリでは、反対側の「CABLE Output」をマイクに選びます。入力のモニタリングはオフにします。",
+      "ペアリング済みのスマホが接続中なら「Stop」をタップします。「Send microphone」をオンにし、「Reconnect」をタップして、マイクへのアクセスを求められたら許可します。PCのアプリで入力レベルを確認します。「Stop」で送信が終了します。複数のスマホのマイク音声はPCで1つにまとめられます。"
+    ]
+  }
+]
