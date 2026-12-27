@@ -17,26 +17,23 @@ import (
 var sessionLogName = regexp.MustCompile(`^micdrop-([0-9]{8}T[0-9]{6}Z)-[0-9]+\.jsonl$`)
 var openLogs = struct {
 	sync.Mutex
-	paths map[string]time.Time
-}{paths: make(map[string]time.Time)}
+	paths map[string]bool
+}{paths: make(map[string]bool)}
 
-func trackLog(path string, started time.Time) {
+func trackLog(path string, active bool) {
 	openLogs.Lock()
 	defer openLogs.Unlock()
-	openLogs.paths[path] = started
+	if active {
+		openLogs.paths[path] = true
+	} else {
+		delete(openLogs.paths, path)
+	}
 }
 
-func untrackLog(path string) {
+func logIsOpen(path string) bool {
 	openLogs.Lock()
 	defer openLogs.Unlock()
-	delete(openLogs.paths, path)
-}
-
-func openLogStart(path string) (time.Time, bool) {
-	openLogs.Lock()
-	defer openLogs.Unlock()
-	started, ok := openLogs.paths[path]
-	return started, ok
+	return openLogs.paths[path]
 }
 
 // Retention has one worker and coalesces requests. Directory scans/deletes never
@@ -157,12 +154,12 @@ func pruneLogs(ctx context.Context, directory string, keep int) error {
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		started, active := openLogStart(path)
-		if !active {
-			started, info = sessionLogStart(path)
-			if info == nil {
-				continue
-			}
+		// Registration protects an open file. Only a complete header
+		// should displace a readable log if the first write fails.
+		active := logIsOpen(path)
+		started, info := sessionLogStart(path)
+		if info == nil {
+			continue
 		}
 		// Several phones can connect in the same filename second. A longer
 		// call writes later, so modification time is only a last resort.
@@ -186,7 +183,7 @@ func pruneLogs(ctx context.Context, directory string, keep int) error {
 			return err
 		}
 		file := logs[i]
-		if _, open := openLogStart(file.path); open || file.active {
+		if logIsOpen(file.path) || file.active {
 			continue // Active sessions may temporarily exceed the limit.
 		}
 		info, err := os.Lstat(file.path)

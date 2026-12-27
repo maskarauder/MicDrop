@@ -100,6 +100,43 @@ func TestRetentionUsesConnectionOrderWithinOneSecond(t *testing.T) {
 	}
 }
 
+func TestRetentionWaitsForCompleteActiveLogHeader(t *testing.T) {
+	dir := t.TempDir()
+	start := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
+	old, previous, err := CreateInDirectory(dir, DesktopCapture, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close("test"); err != nil {
+		t.Fatal(err)
+	}
+	// The async writer registers before its first write. A full disk can
+	// leave that write empty or partial for the rest of the session.
+	path := filepath.Join(dir, "micdrop-20261025T120001Z-123.jsonl")
+	trackLog(path, true)
+	defer trackLog(path, false)
+	header := `{"type":"session_start","details":{"schema_version":1}}`
+	for _, record := range []string{"", header[:12], header, header + "\n"} {
+		if err := os.WriteFile(path, []byte(record), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := pruneLogs(context.Background(), dir, 1); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal("lost active log", err)
+		}
+		_, err := os.Stat(previous)
+		if record == header+"\n" {
+			if !os.IsNotExist(err) {
+				t.Fatalf("complete log should count toward retention: %v", err)
+			}
+		} else if err != nil {
+			t.Fatalf("lost last readable log with %d bytes written: %v", len(record), err)
+		}
+	}
+}
+
 func TestRetentionLegacyLogDates(t *testing.T) {
 	dir := t.TempDir()
 	// An old writer may have emitted its header in a different second.

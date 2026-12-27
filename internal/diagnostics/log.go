@@ -80,7 +80,7 @@ func startFile(file *os.File, source Source, now time.Time) (*Log, string, error
 		_ = file.Close()
 		return nil, "", err
 	}
-	trackLog(abs, now.UTC())
+	trackLog(abs, true)
 	l := newLog(file, maxLogBytes, now)
 	revision, modified := "unavailable", false
 	if info, ok := debug.ReadBuildInfo(); ok {
@@ -215,7 +215,7 @@ func (l *Log) write(writer io.WriteCloser, limit int) {
 	defer close(l.done)
 	if file, ok := writer.(*os.File); ok {
 		path, _ := filepath.Abs(file.Name())
-		defer untrackLog(path)
+		defer trackLog(path, false)
 		if err := protectActiveLog(file); err != nil {
 			// Never publish a recognizable header after lock contention.
 			l.mu.Lock()
