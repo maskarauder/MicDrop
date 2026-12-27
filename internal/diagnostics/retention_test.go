@@ -63,6 +63,76 @@ func TestRetentionKeepsNewestConnectionsAndProtectsActiveAndUnrelatedFiles(t *te
 	}
 }
 
+func TestRetentionUsesConnectionOrderWithinOneSecond(t *testing.T) {
+	for _, active := range []bool{false, true} {
+		dir := t.TempDir()
+		start := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
+		old, oldPath, err := CreateInDirectory(dir, DesktopCapture, start.Add(100*time.Millisecond))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = old.Close("test") })
+		recent, recentPath, err := CreateInDirectory(dir, PhoneMicrophone, start.Add(900*time.Millisecond))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := recent.Close("test"); err != nil {
+			t.Fatal(err)
+		}
+		if !active {
+			if err := old.Close("test"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// The older connection kept writing after the newer one ended.
+		if err := os.Chtimes(recentPath, start, start); err != nil {
+			t.Fatal(err)
+		}
+		if err := pruneLogs(context.Background(), dir, 1); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(recentPath); err != nil {
+			t.Errorf("newer log disappeared (older still active = %t): %v", active, err)
+		}
+		if _, err := os.Stat(oldPath); (active && err != nil) || (!active && !os.IsNotExist(err)) {
+			t.Errorf("old log retention (active = %t): %v", active, err)
+		}
+	}
+}
+
+func TestRetentionLegacyLogDates(t *testing.T) {
+	dir := t.TempDir()
+	// An old writer may have emitted its header in a different second.
+	// Don't let it displace a newer connection. Keep schema-1 logs without
+	// timestamps eligible for pruning, without treating other files as logs.
+	paths := []string{
+		"micdrop-20261025T120000Z-800.jsonl",
+		"micdrop-20261025T120001Z-700.jsonl",
+		"micdrop-20261025T120002Z-600.jsonl",
+		"micdrop-20261025T115959Z-500.jsonl",
+	}
+	headers := []string{
+		`{"type":"session_start","details":{"schema_version":1}}`,
+		`{"type":"session_start","host_time":"2026-10-25T12:00:03Z","details":{"schema_version":1}}`,
+		`{"type":"session_start","host_time":"2026-10-25T12:00:02.5Z","details":{"schema_version":1}}`,
+		`{"type":"session_start","details":{"schema_version":2}}`,
+	}
+	for i := range paths {
+		paths[i] = filepath.Join(dir, paths[i])
+		if err := os.WriteFile(paths[i], []byte(headers[i]+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := pruneLogs(context.Background(), dir, 1); err != nil {
+		t.Fatal(err)
+	}
+	for i, path := range paths {
+		if _, err := os.Stat(path); (i < 2 && !os.IsNotExist(err)) || (i >= 2 && err != nil) {
+			t.Errorf("incorrect retention for log %d: %v", i, err)
+		}
+	}
+}
+
 func TestRetentionUnlimitedAndCancellationDoNotDelete(t *testing.T) {
 	dir := t.TempDir()
 	log, path, err := CreateInDirectory(dir, DesktopCapture, time.Now())

@@ -17,23 +17,26 @@ import (
 var sessionLogName = regexp.MustCompile(`^micdrop-([0-9]{8}T[0-9]{6}Z)-[0-9]+\.jsonl$`)
 var openLogs = struct {
 	sync.Mutex
-	paths map[string]bool
-}{paths: make(map[string]bool)}
+	paths map[string]time.Time
+}{paths: make(map[string]time.Time)}
 
-func trackLog(path string, active bool) {
+func trackLog(path string, started time.Time) {
 	openLogs.Lock()
 	defer openLogs.Unlock()
-	if active {
-		openLogs.paths[path] = true
-	} else {
-		delete(openLogs.paths, path)
-	}
+	openLogs.paths[path] = started
 }
 
-func logIsOpen(path string) bool {
+func untrackLog(path string) {
 	openLogs.Lock()
 	defer openLogs.Unlock()
-	return openLogs.paths[path]
+	delete(openLogs.paths, path)
+}
+
+func openLogStart(path string) (time.Time, bool) {
+	openLogs.Lock()
+	defer openLogs.Unlock()
+	started, ok := openLogs.paths[path]
+	return started, ok
 }
 
 // Retention has one worker and coalesces requests. Directory scans/deletes never
@@ -85,23 +88,32 @@ func (r *Retention) Wait() {
 	}
 }
 
-func isSessionLog(path string) bool {
+func sessionLogStart(path string) (time.Time, bool) {
+	if started, open := openLogStart(path); open {
+		// The asynchronous writer may not have emitted the header yet.
+		return started, true
+	}
 	file, err := os.Open(path)
 	if err != nil {
-		return false
+		return time.Time{}, false
 	}
 	defer file.Close()
 	line, err := bufio.NewReader(io.LimitReader(file, 16384)).ReadBytes('\n')
 	if err != nil {
-		return false
+		return time.Time{}, false
 	}
 	var header struct {
-		Type    string `json:"type"`
-		Details struct {
+		Type     string `json:"type"`
+		HostTime string `json:"host_time"`
+		Details  struct {
 			Schema int `json:"schema_version"`
 		} `json:"details"`
 	}
-	return json.Unmarshal(line, &header) == nil && header.Type == "session_start" && header.Details.Schema == 1
+	if json.Unmarshal(line, &header) != nil || header.Type != "session_start" || header.Details.Schema != 1 {
+		return time.Time{}, false
+	}
+	started, _ := time.Parse(time.RFC3339Nano, header.HostTime)
+	return started, true
 }
 
 func pruneLogs(ctx context.Context, directory string, keep int) error {
@@ -139,8 +151,17 @@ func pruneLogs(ctx context.Context, directory string, keep int) error {
 		}
 		path := filepath.Join(directory, entry.Name())
 		info, err := os.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() || (!logIsOpen(path) && !isSessionLog(path)) {
+		if err != nil || !info.Mode().IsRegular() {
 			continue
+		}
+		started, ok := sessionLogStart(path)
+		if !ok {
+			continue
+		}
+		// Several phones can connect in the same filename second. A longer
+		// call writes later, so modification time is only a last resort.
+		if started.Truncate(time.Second).Equal(date) {
+			date = started
 		}
 		logs = append(logs, candidate{path, info, date})
 	}
@@ -159,7 +180,7 @@ func pruneLogs(ctx context.Context, directory string, keep int) error {
 			return err
 		}
 		file := logs[i]
-		if logIsOpen(file.path) {
+		if _, open := openLogStart(file.path); open {
 			continue // Active sessions may temporarily exceed the limit.
 		}
 		info, err := os.Lstat(file.path)
