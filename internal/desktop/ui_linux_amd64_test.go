@@ -524,7 +524,25 @@ func TestLinuxDesktopControls(t *testing.T) {
 			t.Fatalf("unconfirmed DeviceAudio saved prematurely: %+v, want %+v", got, lastSavedAudio)
 		}
 		audio := *cmd.Audio
-		emit(Event{Kind: "device_audio", PhoneKey: cmd.Value, RequestID: cmd.RequestID, Audio: &audio})
+		result := Event{Kind: "device_audio", PhoneKey: cmd.Value, RequestID: cmd.RequestID, Audio: &audio}
+		if wantMuted && !wantDeafened {
+			// The host applied Mute, but the settings directory became unwritable.
+			// Use a regular file as the directory, which also fails under root.
+			var warning string
+			uiDo(func() {
+				activeWindow.directory = filepath.Join(directory, "desktop-v1.json")
+				emit(result)
+				activeWindow.tick()
+				activeWindow.tick()
+				warning = uiTextAt(idDeviceMetrics)
+				activeWindow.directory = directory
+			})
+			if !strings.Contains(warning, "not saved") || uiRead(idDeviceMute) != "Unmute" {
+				t.Fatalf("missing live mute or save warning: button=%q metrics=%q", uiRead(idDeviceMute), warning)
+			}
+		} else {
+			emit(result)
+		}
 		wantMuteLabel, wantDeafenLabel := "Mute", "Deafen"
 		if wantMuted {
 			wantMuteLabel = "Unmute"
@@ -533,7 +551,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 			wantDeafenLabel = "Undeafen"
 		}
 		wait(func() bool {
-			if uiRead(idDeviceMute) != wantMuteLabel || uiRead(idDeviceDeafen) != wantDeafenLabel {
+			if uiRead(idDeviceMute) != wantMuteLabel || uiRead(idDeviceDeafen) != wantDeafenLabel || strings.Contains(uiRead(idDeviceMetrics), "not saved") {
 				return false
 			}
 			saved, err := LoadSettings(directory)

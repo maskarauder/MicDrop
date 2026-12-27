@@ -135,6 +135,7 @@ type desktopWindow struct {
 	phoneDisplay               string
 	deviceKeys                 []string
 	deviceDisplay              string
+	audioRetry                 time.Time
 	phoneEditor                *phoneSettingsEditor
 	phoneFieldsVisible         bool
 	currentLink                string

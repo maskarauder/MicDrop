@@ -34,8 +34,7 @@ func (u *desktopWindow) renderConnections(state Snapshot) {
 	if u.controls[idDeviceList].handle == 0 {
 		return
 	}
-	u.pruneSavedDeviceAudio(state)
-	u.syncConfirmedDeviceAudio(state)
+	u.saveDeviceAudio(state, u.closing)
 	selected := u.selectedDeviceKey()
 	var display strings.Builder
 	connected, paused := 0, 0
@@ -74,10 +73,7 @@ func (u *desktopWindow) renderConnections(state Snapshot) {
 		}
 	}
 	device, found := deviceByKey(state, u.selectedDeviceKey())
-	metrics := "Select a phone to view its connection."
-	if found {
-		metrics = connectionMetricsLabel(device, time.Now())
-	}
+	metrics := u.deviceMetrics(device, found)
 	if textAt(u.controls[idDeviceMetrics].handle) != metrics {
 		setText(u.controls[idDeviceMetrics].handle, metrics)
 	}
@@ -171,64 +167,6 @@ func (u *desktopWindow) clearSavedDeviceAudio(key string) {
 		return
 	}
 	u.settings = next
-}
-
-func (u *desktopWindow) pruneSavedDeviceAudio(state Snapshot) {
-	if !state.PhonesLoaded || len(u.settings.DeviceAudio) == 0 {
-		return
-	}
-	allowed := make(map[string]bool, len(state.Phones))
-	for _, phone := range state.Phones {
-		allowed[phone.Key] = true
-	}
-	var stale []string
-	for key := range u.settings.DeviceAudio {
-		if !allowed[key] {
-			stale = append(stale, key)
-		}
-	}
-	if len(stale) == 0 {
-		return
-	}
-	next := u.settings.Clone()
-	for _, key := range stale {
-		next.SetDeviceAudio(key, DeviceAudioState{})
-	}
-	if err := SaveSettings(u.directory, next); err == nil {
-		u.settings = next
-	}
-}
-
-func (u *desktopWindow) syncConfirmedDeviceAudio(state Snapshot) {
-	if state.Phase == "starting" || !state.PhonesLoaded {
-		return
-	}
-	allowed := make(map[string]bool, len(state.Phones))
-	for _, phone := range state.Phones {
-		allowed[phone.Key] = true
-	}
-	var next Settings
-	changed := false
-	for _, device := range state.Connections {
-		if !allowed[device.Key] || device.HostAudioPending {
-			continue
-		}
-		actual := DeviceAudioState{Muted: device.HostMuted, Deafened: device.HostDeafened}
-		if u.settings.DeviceAudio[device.Key] == actual {
-			continue
-		}
-		if !changed {
-			next = u.settings.Clone()
-			changed = true
-		}
-		next.SetDeviceAudio(device.Key, actual)
-	}
-	if !changed {
-		return
-	}
-	if err := SaveSettings(u.directory, next); err == nil {
-		u.settings = next
-	}
 }
 
 func (u *desktopWindow) openPhoneSettings() {
