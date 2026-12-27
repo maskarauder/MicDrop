@@ -131,6 +131,14 @@ final class RendezvousPipelineTests: XCTestCase {
     }
 
     func testUpgradeAndReadyCanArriveInOneRead() throws {
+        try checkUpgradeWithBufferedReady(subprotocol: "micdrop-tls-v1", accepted: true)
+    }
+
+    func testRejectedUpgradeAbortsBeforeBufferedReady() throws {
+        try checkUpgradeWithBufferedReady(subprotocol: "other", accepted: false)
+    }
+
+    private func checkUpgradeWithBufferedReady(subprotocol: String, accepted: Bool) throws {
         let channel = EmbeddedChannel()
         let latch = TerminalErrorLatch(tunnelled: true)
         let closer = TransportCloser()
@@ -154,14 +162,22 @@ final class RendezvousPipelineTests: XCTestCase {
         let accept = Data(hash).base64EncodedString()
         var response = channel.allocator.buffer(capacity: 256)
         response.writeString(
-            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: upgrade\r\nSec-WebSocket-Accept: \(accept)\r\nSec-WebSocket-Protocol: micdrop-tls-v1\r\n\r\n"
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: upgrade\r\nSec-WebSocket-Accept: \(accept)\r\nSec-WebSocket-Protocol: \(subprotocol)\r\n\r\n"
         )
         response.writeBytes([UInt8(0x81), UInt8(RendezvousFrameAdapter.ready.count)] + RendezvousFrameAdapter.ready)
         try channel.writeInbound(response)
         // HTTP decoder removal and buffered-byte replay run on the next event-loop turn.
         channel.embeddedEventLoop.run()
-        XCTAssertEqual(adapter.state, .open)
-        XCTAssertTrue(latch.readySeen)
+        if accepted {
+            XCTAssertEqual(adapter.state, .open)
+            XCTAssertTrue(latch.readySeen)
+            XCTAssertFalse(closer.aborted)
+        } else {
+            XCTAssertNotEqual(adapter.state, .open)
+            XCTAssertFalse(latch.readySeen)
+            XCTAssertTrue(closer.aborted)
+            XCTAssertEqual(latch.outer as? ControlIOError, ControlIOError(.invalidRendezvousStream))
+        }
     }
 
     func testUpgradeRejectsSubprotocolAmbiguityAndExtensions() {

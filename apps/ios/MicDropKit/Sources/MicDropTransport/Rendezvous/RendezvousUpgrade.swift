@@ -65,10 +65,13 @@ public enum RendezvousUpgrade {
         let request = RendezvousUpgradeRequest(
             route: route, latch: latch, closer: closer, classifyTransportError: classifyTransportError)
         try pipeline.addHandler(limiter)
+        // The upgrader takes a Sendable callback, but these mutable objects belong to this channel's loop.
+        let upgradeState = NIOLoopBound((adapter, latch, closer), eventLoop: channel.eventLoop)
         let upgrader = NIOWebSocketClientUpgrader(
             maxFrameSize: maxFrameSize, automaticErrorHandling: false,
             upgradePipelineHandler: { channel, head in
                 channel.eventLoop.makeCompletedFuture {
+                    let (adapter, latch, closer) = upgradeState.value
                     do {
                         guard acceptsResponse(head) else { throw ControlIOError(.invalidRendezvousStream) }
                         onUpgraded()

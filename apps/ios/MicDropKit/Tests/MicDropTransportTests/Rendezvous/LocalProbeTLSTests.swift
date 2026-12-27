@@ -80,12 +80,12 @@ final class LocalProbeTLSTests: XCTestCase {
             _ = try? server.finish()
         }
         let recorder = PayloadRecorder()
-        try server.pipeline.addHandlers([
+        try server.pipeline.syncOperations.addHandlers([
             serverCloser, NIOSSLServerHandler(context: NIOSSLContext(configuration: configuration)), recorder,
-        ]).wait()
+        ])
         let tls = try setup.makeHandler()
         var reachable: Bool?
-        try client.pipeline.addHandlers([
+        try client.pipeline.syncOperations.addHandlers([
             closer, tls,
             LocalProbe.ProbeHandler(
                 verify: { setup.verifyAfterHandshake(peerCertificate: tls.peerCertificate, now: Date()) == nil },
@@ -93,7 +93,7 @@ final class LocalProbeTLSTests: XCTestCase {
                     if reachable == nil { reachable = value }
                     closer.abort()
                 }),
-        ]).wait()
+        ])
         let socket = try SocketAddress(ipAddress: "127.0.0.1", port: 8443)
         server.connect(to: socket, promise: nil)
         client.connect(to: socket, promise: nil)
