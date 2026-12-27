@@ -1,5 +1,7 @@
 # How to share PC audio with two, three or four phones over Wi-Fi
 
+**English** · [Español (Argentina)](es-AR/COMPARTIR_AUDIO.md)
+
 Two people want to hear the same PC through their own headphones. One has an
 iPhone, the other has an Android phone. Connect each headset to its owner's phone
 and use [MicDrop](https://maskarauder.com/micdrop/) to stream the same Windows 11

@@ -9,6 +9,8 @@ Listening needs the free desktop app and a phone app. The store apps are
 one-time purchases. Microphone return needs a [virtual audio cable](docs/VIRTUAL_AUDIO_CABLE.md).
 Linux x64 and Apple Silicon macOS 14.2+ desktop and CLI hosts are experimental.
 
+[Guía para compartir el audio de tu compu en varios celus · Español (Argentina)](docs/es-AR/COMPARTIR_AUDIO.md)
+
 **[Official Website](https://maskarauder.com/micdrop/)** · **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)** · **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)** · **[Latest Releases](https://github.com/maskarauder/MicDrop/releases)** · **[Setup & Audio Guides](https://maskarauder.com/guides/)** · **[Audio Tools](https://maskarauder.com/tools/)** · **[Privacy Policy](https://maskarauder.com/micdrop/privacy/)**
 
 **Current release (`v0.1.7`):** Windows 11, Android ([Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)),
