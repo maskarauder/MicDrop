@@ -153,10 +153,10 @@ func newDispatcherHarness(t *testing.T, peerA, peerB *dispatcherTestPeer) *dispa
 		next:    map[string]*dispatcherTestPeer{keyA: peerA, keyB: peerB},
 	}
 
-	var nextID atomic.Uint64
 	factory := func(_ time.Time, offer session.OfferOptions) (session.Resources, error) {
-		id := nextID.Add(1)
-		h.ui.emit(desktopSessionBegin(id, offer))
+		begun := desktopSessionBegin(offer)
+		h.ui.emit(begun)
+		id := begun.Session
 		h.mu.Lock()
 		peer := h.next[offer.ClientKey]
 		if peer == nil {

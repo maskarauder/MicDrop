@@ -68,9 +68,42 @@ func TestDesktopRowCarriesTheOffersSettingsCapability(t *testing.T) {
 	}
 }
 
-func TestDesktopSettingsKeepTheHostCommandIDAcrossDelayedStatus(t *testing.T) {
-	h := newDispatcherHarness(t, newDispatcherTestPeer(), nil)
-	defer h.stop()
+// The editor can stay open across Stop and Start. The same phone can send
+// the same settings revision to both listeners, so only the session ID
+// distinguishes a draft left over from the earlier connection.
+func TestDesktopSettingsDoNotCrossHostRestarts(t *testing.T) {
+	first := newDispatcherHarness(t, newDispatcherTestPeer(), nil)
+	t.Cleanup(first.stop)
+	settings, _ := connectWithPhoneSettings(t, first)
+	old := first.host.PhoneStatus().Session
+	first.stop()
+
+	second := newDispatcherHarness(t, newDispatcherTestPeer(), nil)
+	defer second.stop()
+	_, poll := connectWithPhoneSettings(t, second)
+	second.triggerCheck(nil)
+	current := second.waitRow(second.keyA, func(row desktop.DeviceConnection) bool { return row.Settings != nil }).Session
+	command := desktop.Command{Action: "phone_settings", Value: second.keyA, Session: old, Settings: &phonecontrol.Edit{
+		BaseRevision: settings.Revision, Changes: map[string]json.RawMessage{"audio.fast_recovery": json.RawMessage("false")},
+	}}
+	if err := second.controller.Command(command); err == nil {
+		t.Fatalf("accepted a previous host's edit: old session %d, current session %d", old, current)
+	}
+	if _, err := second.host.QueuePhoneSettings(second.keyA, old, *command.Settings); err == nil {
+		t.Fatal("host queued a draft from its predecessor")
+	}
+	command.Session = current
+	if err := second.controller.Command(command); err != nil {
+		t.Fatalf("freshly reloaded edit rejected: %v", err)
+	}
+	queued := second.waitRow(second.keyA, func(row desktop.DeviceConnection) bool { return row.SettingsCommandID != "" })
+	if update := poll(); update == nil || update.ID != queued.SettingsCommandID {
+		t.Fatal("freshly reloaded edit did not reach the new session")
+	}
+}
+
+func connectWithPhoneSettings(t *testing.T, h *dispatcherHarness) (*phonecontrol.Snapshot, func() *phonecontrol.Update) {
+	t.Helper()
 	r := httptest.NewRequest("POST", "https://paired.test/offer", strings.NewReader(testDuplexOfferBody))
 	r.Header.Set("X-Test-Key", h.keyA)
 	r.Header.Set(phonecontrol.Header, "1")
@@ -101,6 +134,13 @@ func TestDesktopSettingsKeepTheHostCommandIDAcrossDelayedStatus(t *testing.T) {
 		return reply.Update
 	}
 	poll()
+	return settings, poll
+}
+
+func TestDesktopSettingsKeepTheHostCommandIDAcrossDelayedStatus(t *testing.T) {
+	h := newDispatcherHarness(t, newDispatcherTestPeer(), nil)
+	defer h.stop()
+	settings, poll := connectWithPhoneSettings(t, h)
 	old := desktopPhoneState(h.host.PhoneStatus(), nil)
 	h.ui.emit(desktop.Event{Kind: "session_status", Session: old.Session, State: "connected"})
 	delayed := desktop.Event{Kind: "phone_state", Session: old.Session, Connection: &old}
@@ -142,7 +182,7 @@ func TestSessionBeginForwardsOnlyTheHostsResumeLabel(t *testing.T) {
 	} {
 		var begun desktop.Event
 		host, err := session.NewPairedHost(resetTestAuthority{manager}, func(_ time.Time, offer session.OfferOptions) (session.Resources, error) {
-			begun = desktopSessionBegin(7, offer)
+			begun = desktopSessionBegin(offer)
 			return session.Resources{Peer: &resetTestPeer{}}, nil
 		})
 		if err != nil {
@@ -159,7 +199,7 @@ func TestSessionBeginForwardsOnlyTheHostsResumeLabel(t *testing.T) {
 		w := httptest.NewRecorder()
 		host.ServeHTTP(w, r)
 		host.Close("test_complete")
-		if w.Code != 200 || begun.Kind != "session_begin" || begun.Session != 7 || begun.PhoneKey != key ||
+		if w.Code != 200 || begun.Kind != "session_begin" || begun.Session == 0 || begun.PhoneKey != key ||
 			begun.Resuming != (tc.resume == "1") || begun.ResumeReason != tc.want {
 			t.Fatal(tc, w.Code, w.Body.String(), begun)
 		}
@@ -178,9 +218,10 @@ func TestDesktopSaysWhyASessionCouldNotStart(t *testing.T) {
 	ended, answered := make(chan struct{}), make(chan int, 1)
 	controller := desktop.NewController(desktop.Backend{Run: func(ctx context.Context, _ desktop.Settings, _ <-chan desktop.Command, emit func(desktop.Event)) error {
 		host, err := session.NewPairedHost(resetTestAuthority{manager}, func(_ time.Time, offer session.OfferOptions) (session.Resources, error) {
-			emit(desktopSessionBegin(7, offer))
-			return session.Resources{ID: 7, End: func(reason string, _ error, _ *rtc.Status) {
-				for _, event := range desktopSessionEnd(7, reason, cause) {
+			begun := desktopSessionBegin(offer)
+			emit(begun)
+			return session.Resources{ID: begun.Session, End: func(reason string, _ error, _ *rtc.Status) {
+				for _, event := range desktopSessionEnd(begun.Session, reason, cause) {
 					emit(event)
 				}
 				close(ended)

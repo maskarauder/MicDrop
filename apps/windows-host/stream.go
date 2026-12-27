@@ -210,11 +210,11 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 			retention.Wait()
 		}()
 	}
-	var desktopSession atomic.Uint64
 	makeFactory := func(microphone, duplex bool) session.Factory {
 		return func(started time.Time, offer session.OfferOptions) (session.Resources, error) {
-			sessionID := desktopSession.Add(1)
-			ui.emit(desktopSessionBegin(sessionID, offer))
+			begun := desktopSessionBegin(offer)
+			ui.emit(begun)
+			sessionID := begun.Session
 			source := diagnostics.DesktopCapture
 			if duplex {
 				source = diagnostics.DuplexCapture
