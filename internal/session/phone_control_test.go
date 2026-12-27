@@ -154,6 +154,45 @@ func TestStaleDesktopCommandCannotReachSamePhoneSuccessor(t *testing.T) {
 	waitSession(t, current)
 }
 
+func TestPhoneSettingsDuringMediaRecovery(t *testing.T) {
+	h, _, _ := phoneControlHost(t, nil)
+	token, current := phoneControlClaim(t, h, "phone", true)
+	peer := current.resources.Peer.(*cyclePeer)
+	value := settingsSnapshot()
+	post := func(state string) *phonecontrol.Update {
+		t.Helper()
+		peer.status.State = state
+		w := microphoneCall(h, "phone", "/status", token, settingsBody(value))
+		var reply struct {
+			Command *phonecontrol.Update `json:"phone_control_command"`
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &reply) != nil {
+			t.Fatal("status", w.Code)
+		}
+		return reply.Command
+	}
+	queue := func() (string, error) {
+		return h.QueuePhoneSettings("phone", current.resources.ID, settingsEdit(value))
+	}
+	post("connected")
+	post("disconnected")
+	if _, err := queue(); err == nil || !strings.Contains(err.Error(), "reconnect") {
+		t.Fatalf("new edit during recovery: %v", err)
+	}
+	post("connected")
+	id, err := queue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if update := post("disconnected"); update == nil || update.ID != id {
+		t.Fatal("interruption lost an already queued edit")
+	}
+	value.Ack = &phonecontrol.Ack{ID: id, Status: "applied", Message: "Saved."}
+	if post("connected") != nil || h.PhoneStatus().Pending {
+		t.Fatal("recovered phone could not confirm its pending edit")
+	}
+}
+
 func TestPhoneHeartbeatCannotRefreshSettingsAfterInterruption(t *testing.T) {
 	h, now, _ := phoneControlHost(t, nil)
 	token, _ := phoneControlClaim(t, h, "phone", true)

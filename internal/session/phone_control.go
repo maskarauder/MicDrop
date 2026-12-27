@@ -125,5 +125,10 @@ func (h *Host) QueuePhoneSettings(client string, sessionID uint64, edit phonecon
 	if !s.phoneControl || !s.answered || s.stopped || s.heartbeatExpired(now) || s.recoveryElapsed(now) {
 		return "", errors.New("phone settings are unavailable; connect an updated phone app")
 	}
+	// The command worker can run before the desktop sees the interruption.
+	// Keep pending edits, but wait for checkMedia to confirm the new route.
+	if !s.disconnectedAt.IsZero() {
+		return "", errors.New("wait for the phone to reconnect before changing its settings")
+	}
 	return s.phoneSettings.Queue(edit, now)
 }

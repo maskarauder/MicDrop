@@ -68,6 +68,54 @@ func TestDesktopRowCarriesTheOffersSettingsCapability(t *testing.T) {
 	}
 }
 
+func TestDesktopWaitsForTheCurrentMediaRouteBeforeRestoring(t *testing.T) {
+	h := newDispatcherHarness(t, newDispatcherTestPeer(), nil)
+	defer h.stop()
+	settings, _ := connectWithPhoneSettings(t, h)
+	phone := h.host.PhoneStatus()
+	row := desktopPhoneState(phone, nil)
+	h.ui.emit(desktop.Event{Kind: "phone_state", Session: phone.Session, PhoneKey: phone.Client, Connection: &row})
+	show := func(status rtc.Status, wantState, notice string) {
+		t.Helper()
+		h.ui.emit(desktopSessionStatus(session.SessionStatus{Client: phone.Client, Session: phone.Session, Status: status}))
+		got, _ := h.row(phone.Client)
+		notices := h.controller.Notices()
+		if got.State != wantState || (notice == "" && len(notices) != 0) ||
+			(notice != "" && (len(notices) != 1 || notices[0].Title != notice)) {
+			t.Fatalf("got state %q, notices %v, want %q, %q", got.State, notices, wantState, notice)
+		}
+	}
+	status := rtc.Status{State: "connected", ContinuousICE: &rtc.ContinuousStatus{}}
+	show(status, "connected", "Phone connected")
+	show(rtc.Status{State: "disconnected"}, "reconnecting", "")
+	status.ICERestarts, status.RecoveryPending = 1, true
+	show(status, "reconnecting", "")
+	status.RecoveryPending = false // The old selected pair still looks connected.
+	show(status, "reconnecting", "")
+	edit := desktop.Command{Action: "phone_settings", Session: phone.Session, Value: phone.Client,
+		Settings: &phonecontrol.Edit{BaseRevision: settings.Revision, Changes: map[string]json.RawMessage{"audio.fast_recovery": json.RawMessage("false")}}}
+	if h.controller.Command(edit) == nil {
+		t.Fatal("settings became editable before the new route was ready")
+	}
+	status.ICEGenerationCurrent = true
+	show(status, "connected", "Connection restored")
+	show(status, "connected", "")
+	if err := h.controller.Command(edit); err != nil {
+		t.Fatalf("settings stayed unavailable after recovery: %v", err)
+	}
+}
+
+func TestDesktopRestartWithoutContinuousICEWaitsOnlyForAnswer(t *testing.T) {
+	entry := session.SessionStatus{Status: rtc.Status{State: "connected", ICERestarts: 1, RecoveryPending: true}}
+	if got := desktopSessionStatus(entry).State; got != "checking" {
+		t.Fatalf("pending restart shown as %q", got)
+	}
+	entry.Status.RecoveryPending = false
+	if got := desktopSessionStatus(entry).State; got != "connected" {
+		t.Fatalf("legacy restart required an unavailable generation flag: %q", got)
+	}
+}
+
 // The editor can stay open across Stop and Start. The same phone can send
 // the same settings revision to both listeners, so only the session ID
 // distinguishes a draft left over from the earlier connection.
