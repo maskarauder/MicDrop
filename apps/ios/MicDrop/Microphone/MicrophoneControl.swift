@@ -388,8 +388,15 @@ final class MicrophoneControl: @unchecked Sendable {
             hooks.appliedMuted = true
         }
         if hooks.closed || remaining() == 0 { return }
-        let requested = hooks.desiredMuted
-        if restorationReportedMute != requested {
+        // A quick Unmute then Mute still needs a completion to clear the pending UI while the
+        // headset is unavailable. Claim the tap under the same lock as requestMicrophoneMute.
+        let requested: Bool? = hooks.withAudioLock {
+            let desired = hooks.desiredMuted
+            guard restorationReportedMute != desired || hooks.controlDirty else { return nil }
+            hooks.controlDirty = false
+            return desired
+        }
+        if let requested {
             restorationReportedMute = requested
             hooks.onMicrophoneState(requested, pending: false)
         }
@@ -515,6 +522,9 @@ final class MicrophoneControl: @unchecked Sendable {
             keptOpenForBackground = capture.captureActive
         } else {
             capture.pause()
+            // The same headset episode may resume after its last reselection. It must restart the
+            // gated probe before verifying the input, even if the route UID never changed.
+            restorationRecording = false
             keptOpenForBackground = false
         }
         let desired: Bool = hooks.withAudioLock {
