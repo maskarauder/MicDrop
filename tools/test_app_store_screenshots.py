@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 from pathlib import Path
+import re
 import struct
 import sys
 import tempfile
@@ -85,6 +86,21 @@ def _synthetic_scene_rgba(width, height, variant, *, translucent_top=False):
 
 
 class AppStoreScreenshotsTest(unittest.TestCase):
+    def test_workflow_covers_route_labels_on_push_and_pull_request(self):
+        workflow = Path(__file__).resolve().parent.parent / ".github/workflows/ios-screenshots.yml"
+        text = workflow.read_text(encoding="utf-8")
+        blocks = re.findall(r"^    paths:\n((?:      - '[^']+'\n)+)", text, re.MULTILINE)
+        self.assertEqual(len(blocks), 2)
+        expected = {
+            "apps/ios/MicDropKit/Sources/MicDropCore/Output/OutputKind.swift",
+            "apps/ios/MicDropKit/Sources/MicDropCore/Microphone/MicrophoneKind.swift",
+            "internal/version/version.properties",
+        }
+        for block in blocks:
+            paths = set(re.findall(r"^      - '([^']+)'$", block, re.MULTILINE))
+            self.assertFalse(expected - paths, f"Missing screenshot paths: {expected - paths}")
+            self.assertNotIn("apps/ios/**", paths)
+
     def test_decode_all_five_filters_with_ancillary_chunks_and_normalize_rgb(self):
         w, h = 240, 480
         rgba = _synthetic_scene_rgba(w, h, 0, translucent_top=True)
