@@ -49,6 +49,97 @@ final class EndedStatusTests: XCTestCase {
         XCTAssertEqual(ControlsDeriver.derive(input).statusText, input.idleMessage)
     }
 
+    func testSingleLineMicAndDuplexStopsFollowTheButtonAndKeepTheReport() {
+        let cases: [(StreamMode, String, Bool)] = [
+            (.microphone, StreamMode.microphone.endedMessage(.focus), false),
+            (.duplex, StreamMode.duplex.endedMessage(.service), false),
+            (.duplex, StreamMode.duplex.endedMessage(.output), false),
+            (.microphone, StreamMode.microphone.endedMessage(.failure), true),
+            (.duplex, SessionLifecycle.Messages.duplexPauseExpired, false),
+            (.duplex, SessionLifecycle.Messages.duplexResumeFailed, true),
+            (.duplex, "Connection lost. Tap Connect after Windows finishes the session.", true),
+            (
+                .microphone,
+                "The selected input could not reconnect. Check permission and the media output, then tap Connect.", true
+            ),
+        ]
+        for (mode, message, failed) in cases {
+            let original = message + receipt
+            let view = end(original, failed: failed)
+            var input = PresentationFixtures.idle {
+                $0.saved = PresentationFixtures.pairedSaved
+                $0.prefs = AudioPreferences(microphoneEnabled: true)
+                $0.mic = MicrophoneView(session: view, muted: true, mode: mode)
+                $0.showingMicrophone = true
+            }
+            let screen = ControlsDeriver.derive(input)
+            XCTAssertTrue(screen.connectEnabled)
+            XCTAssertEqual(screen.connectLabel, Strings.reconnect)
+            XCTAssertEqual(screen.statusText, message.replacingOccurrences(of: " Connect", with: " Reconnect"))
+            XCTAssertEqual(screen.diagnosticsText, original)
+
+            input.microphoneAvailable = false
+            let disabled = ControlsDeriver.derive(input)
+            XCTAssertFalse(disabled.connectEnabled)
+            XCTAssertEqual(disabled.statusText, message)
+            input.entered = "micdrop://pair/v1/example"
+            let fresh = ControlsDeriver.derive(input)
+            XCTAssertEqual(fresh.connectLabel, Strings.connect)
+            XCTAssertEqual(fresh.statusText, message)
+        }
+    }
+
+    func testPermissionAndStartFailuresFollowTheEnabledActionButFreshPairingKeepsConnect() {
+        for message in [MicrophonePermissions.deniedText, Strings.connectStartFailed] {
+            var input = PresentationFixtures.idle {
+                $0.saved = PresentationFixtures.pairedSaved
+                $0.idleMessage = message
+                $0.settingsLinkSuggested = message == MicrophonePermissions.deniedText
+            }
+            let screen = ControlsDeriver.derive(input)
+            XCTAssertTrue(screen.connectEnabled)
+            XCTAssertEqual(screen.connectLabel, Strings.reconnect)
+            XCTAssertEqual(screen.statusText, message.replacingOccurrences(of: " Connect", with: " Reconnect"))
+            XCTAssertEqual(screen.diagnosticsText, message)
+            XCTAssertEqual(screen.openSettingsVisible, input.settingsLinkSuggested)
+
+            var paused = input
+            paused.session = PresentationFixtures.session(.paused, message: SessionLifecycle.Messages.paused)
+            let retained = ControlsDeriver.derive(paused)
+            XCTAssertEqual(retained.connectLabel, Strings.reconnect)
+            XCTAssertTrue(retained.statusText.hasSuffix(screen.statusText))
+            XCTAssertEqual(retained.diagnosticsText, message)
+
+            input.playbackAvailable = false
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
+            input.playbackAvailable = true
+            input.entered = "micdrop://pair/v1/example"
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
+            input.entered = ""
+            input.idleMessage = Strings.invalidInvitation
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, Strings.invalidInvitation)
+        }
+    }
+
+    func testRetryFormattingLeavesOtherInstructionsAlone() {
+        for message in [
+            "Connect headphones before retrying.", "Open Connect settings.", "Stopped.", "Tap Connect settings.",
+            "Tap Connect when ready. Check the cable first.", "Open Connections.", "Tap Reconnect when ready.",
+        ] {
+            let screen = PresentationFixtures.derive {
+                $0.saved = PresentationFixtures.pairedSaved
+                $0.session = end(message)
+            }
+            XCTAssertEqual(screen.statusText, message)
+        }
+        let named = PresentationFixtures.derive {
+            $0.saved = PresentationFixtures.pairedSaved
+            $0.session = end("Studio Connect disappeared. Choose an available input and tap Connect again.")
+        }
+        XCTAssertEqual(
+            named.statusText, "Studio Connect disappeared. Choose an available input and tap Reconnect again.")
+    }
+
     func testIdentityUpgradeKeepsTheFreshInvitationAction() {
         let upgrade = ConnectionFailure.describe(.pairing, SignalingTLSFailure(.windows, .keyUpdate))
         let screen = PresentationFixtures.derive {

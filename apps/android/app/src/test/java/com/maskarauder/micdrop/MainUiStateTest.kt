@@ -101,6 +101,51 @@ class MainUiStateTest {
         assertEquals(described, view.message)
     }
 
+    @Test fun stoppedMicrophoneAndExpiredDuplexNameTheEnabledRetryWithoutChangingTheReceipt() {
+        val messages = listOf(
+            StreamMode.MICROPHONE.endedMessage(StopReason.FOCUS) to false,
+            StreamMode.DUPLEX.endedMessage(StopReason.SERVICE) to false,
+            StreamMode.DUPLEX.endedMessage(StopReason.OUTPUT) to false,
+            StreamMode.MICROPHONE.endedMessage(StopReason.FAILURE) to true,
+            "Listen & talk pause ended after 5 minutes. Tap Connect to start again." to false,
+            "Connection lost. Tap Connect after Windows finishes the session." to true,
+            "Choose an available input and tap Connect again." to true,
+            "The selected input could not reconnect. Check permission and the media output, then tap Connect." to true,
+        )
+        for ((message, failed) in messages) {
+            val session = SessionLifecycle()
+            val original = message + "\nWindows acknowledged Stop."
+            assertTrue(session.begin("attempt", "host"))
+            assertTrue(session.finish("attempt", original, failed))
+            val view = session.view
+            assertEquals(message.replace(" Connect", " Reconnect"), endedStatus(view, reconnectOffered = true))
+            assertEquals(message, endedStatus(view, reconnectOffered = false))
+            assertEquals(original, view.message)
+        }
+    }
+
+    @Test fun retryFormattingLeavesOtherInstructionsAlone() {
+        val messages = listOf(
+            "Connect headphones before retrying.", "Open Connect settings.", "Stopped.", "Tap Connect settings.",
+            "Tap Connect when ready. Check the cable first.", "Open Connections.", "Tap Reconnect when ready.",
+        )
+        for (message in messages) {
+            val view = SessionView(SessionPhase.ENDED, message, failureId = "attempt")
+            assertEquals(message, endedStatus(view, reconnectOffered = true))
+        }
+        val named = SessionView(SessionPhase.ENDED, "Studio Connect disappeared. Choose an available input and tap Connect again.")
+        assertEquals("Studio Connect disappeared. Choose an available input and tap Reconnect again.",
+            endedStatus(named, reconnectOffered = true))
+    }
+
+    @Test fun playbackStartFailureNamesTheEnabledActionAndLeavesPairingInstructionsAlone() {
+        assertEquals("Android could not start playback. Keep MicDrop open and try Reconnect again.",
+            idleStatus(PLAYBACK_START_FAILED, reconnectOffered = true))
+        assertEquals(PLAYBACK_START_FAILED, idleStatus(PLAYBACK_START_FAILED, reconnectOffered = false))
+        val pairing = "Paste the complete pairing or connection link from the desktop app, then tap Connect."
+        assertEquals(pairing, idleStatus(pairing, reconnectOffered = true))
+    }
+
     @Test fun identityUpgradeKeepsTheFreshInvitationAction() {
         val upgrade = ConnectionFailure.describe(ConnectionStage.PAIRING, PairingKeyUpgradeRequired())
         val view = SessionView(SessionPhase.ENDED, upgrade, failureId = "call")

@@ -1524,8 +1524,9 @@ open class MainActivity : ComponentActivity() {
             latestDiagnostics = null; copyButton.isEnabled = false
             playback?.connectFromActivity(text, preferences.fastRecovery, localBaseline, reconnect, preferences.outputEnabled, selectedOutput, preferences.adaptiveJitterHold)
         } catch (_: RuntimeException) {
-            pendingConnect = false; updateControls()
-            showConnectionFailure("Android could not start playback. Keep MicDrop open and try Connect again.")
+            pendingConnect = false
+            showConnectionFailure(PLAYBACK_START_FAILED)
+            updateControls()
         }
     }
 
@@ -2326,6 +2327,7 @@ open class MainActivity : ComponentActivity() {
             failed = current.failureId != null,
         ))
         val message = current.message.takeUnless { it.contains(" snapshot:") }
+        val idleNotice = idleMessage?.let { idleStatus(it, reconnectOffered) }
         statusView.text = when {
             local -> getString(R.string.local_output_status)
             pendingMicrophoneText != null -> "Allow microphone access to continue, or Stop to cancel."
@@ -2337,9 +2339,9 @@ open class MainActivity : ComponentActivity() {
                     playbackActive = mode.playback && current.outputEnabled,
                     microphoneActive = mode.microphone).takeIf { current.active },
                 current.outputPause?.takeIf { mode.playback && current.outputEnabled }?.detail,
-                idleMessage ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let { pausedStatus(it, reconnectOffered) })
+                idleNotice ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let { pausedStatus(it, reconnectOffered) })
                 .filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
-            idleMessage != null -> idleMessage
+            idleNotice != null -> idleNotice
             current.phase == SessionPhase.ENDED -> endedStatus(current, reconnectOffered)
             savedState.available -> savedState.message.lineSequence().firstOrNull().orEmpty()
             else -> getString(R.string.status_not_paired)
