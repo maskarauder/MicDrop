@@ -192,12 +192,20 @@ func (x *ICEExchange) SetRemote(sdp string) error {
 	if err != nil {
 		return err
 	}
+	bytes := 0
 	for _, c := range candidates {
 		if !c.Valid(sections, x.RelayOnly) {
 			return errors.New("invalid ICE answer")
 		}
+		bytes += len(c.Candidate)
 	}
+	if len(candidates) > MaxICECandidates || bytes > MaxICEBytes {
+		return errors.New("invalid ICE answer")
+	}
+	// Trickle answers may already carry gathered candidates. Keep them in the
+	// remote set so later status batches replay rather than bypass the bound.
 	x.RemoteSections = sections
+	x.Remote = candidates
 	return nil
 }
 
