@@ -30,7 +30,17 @@ internal enum class StopReason(val wire: String, val message: String) {
     }
 }
 
-internal data class StreamEnd(val reason: StopReason, val message: String, val diagnostics: String? = null)
+// StreamReceiver appends any Windows confirmation after the first line.
+private fun String.withStopHeadline(headline: String) = replaceBefore('\n', headline, missingDelimiterValue = headline)
+
+internal data class StreamEnd(val reason: StopReason, val message: String, val diagnostics: String? = null) {
+    // A worker failure can win the close race before the service sees its
+    // callback. Otherwise use the requested stop and keep the worker's receipt.
+    fun withRequestedStop(stop: StreamEnd?): StreamEnd {
+        if (stop == null || reason == StopReason.FAILURE) return this
+        return copy(reason = stop.reason, message = message.withStopHeadline(stop.message))
+    }
+}
 
 internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val message: String = "Ready. Choose your output in Android’s media controls.",
@@ -69,6 +79,7 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
         private set
     var playAfterPause = false
         private set
+    private var stopDuringPause: StopReason? = null
     fun begin(id: String, destination: String): Boolean {
         if (view.active) return false
         resumeOnFocus = false; focusReturned = false; playAfterPause = false
@@ -92,8 +103,9 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
         view = view.copy(phase = SessionPhase.SWITCHING, message = "Changing microphone. Finishing the current stream before reconnecting…")
         return true
     }
-    fun stopping(id: String): Boolean {
+    fun stopping(id: String, reason: StopReason? = null): Boolean {
         if (token != id || !view.retained || view.phase == SessionPhase.STOPPING) return false
+        stopDuringPause = reason.takeIf { view.phase == SessionPhase.PAUSING }
         resumeOnFocus = false; focusReturned = false; playAfterPause = false
         view = view.copy(phase = SessionPhase.STOPPING, message = "Stopping locally and notifying your computer…")
         return true
@@ -104,7 +116,12 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
         if (view.phase == SessionPhase.PAUSING && !failed) {
             view = view.copy(phase = if (resumeOnFocus) SessionPhase.INTERRUPTED else SessionPhase.PAUSED, message = message)
         } else {
-            view = view.copy(phase = SessionPhase.ENDED, message = message, failureId = if (failed) id else null)
+            // Playback may already have sent Pause to Windows. A later Stop
+            // revokes Play, but keep the worker's confirmation or failure.
+            val headline = stopDuringPause?.message
+            stopDuringPause = null
+            val result = if (failed || headline == null) message else message.withStopHeadline(headline)
+            view = view.copy(phase = SessionPhase.ENDED, message = result, failureId = if (failed) id else null)
             token = null; resumeOnFocus = false; focusReturned = false; playAfterPause = false
         }
         return true

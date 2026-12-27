@@ -19,10 +19,11 @@ final class SessionWorkerWaitTests: XCTestCase {
     /// `runAsync` whose operation registers `handle` and waits for `reply`.
     private static func exchange(
         _ waits: SessionWorkerWait, timeoutMs: Int?, stopping: Bool = false, handle: ControlRequestHandle,
-        reply: PendingReply
+        reply: PendingReply, registered: DispatchSemaphore? = nil
     ) throws -> ControlResponse {
         let response: ControlResponse = try waits.runAsync(timeoutMs: timeoutMs, stopping: stopping) { register in
             register(handle)
+            registered?.signal()
             return try await reply.wait()
         }
         return response
@@ -404,10 +405,14 @@ final class SessionWorkerWaitTests: XCTestCase {
     func testStopCancelsTheRegisteredRequestAndThrowsSessionStopped() {
         let reply = PendingReply()
         let handle = ControlRequestHandle { reply.finish(.failure(ControlIOError(.transportClosed))) }
+        let registered = DispatchSemaphore(value: 0)
         let owner = Worker { worker in
-            _ = try SessionWorkerWaitTests.exchange(worker.waits, timeoutMs: 60_000, handle: handle, reply: reply)
+            _ = try SessionWorkerWaitTests.exchange(
+                worker.waits, timeoutMs: 60_000, handle: handle, reply: reply, registered: registered)
         }
         owner.start()
+        // The worker may already be waiting before the detached task has even started.
+        XCTAssertEqual(registered.wait(timeout: .now() + 5), .success)
         XCTAssertTrue(ControlTestSupport.eventually { owner.waits.isWaiting })
         owner.stop()
         XCTAssertTrue(owner.finish())
@@ -416,11 +421,13 @@ final class SessionWorkerWaitTests: XCTestCase {
     }
 
     func testAHandleRegisteredAfterStopIsCancelledImmediately() {
+        let started = DispatchSemaphore(value: 0)
         let gate = DispatchSemaphore(value: 0)
         let registered = DispatchSemaphore(value: 0)
         let late = ControlRequestHandle {}
         let owner = Worker { worker in
             let _: Int = try worker.waits.runAsync(timeoutMs: 60_000) { register in
+                started.signal()
                 SessionWorkerWaitTests.block(on: gate)
                 register(late)
                 registered.signal()
@@ -428,6 +435,7 @@ final class SessionWorkerWaitTests: XCTestCase {
             }
         }
         owner.start()
+        XCTAssertEqual(started.wait(timeout: .now() + 5), .success)
         XCTAssertTrue(ControlTestSupport.eventually { owner.waits.isWaiting })
         owner.stop()
         XCTAssertTrue(owner.finish())
@@ -452,14 +460,16 @@ final class SessionWorkerWaitTests: XCTestCase {
     func testStoppingRequestsIgnoreStopAndSkipCheckpoints() {
         let reply = PendingReply()
         let handle = ControlRequestHandle { reply.finish(.failure(SessionStopped())) }
+        let registered = DispatchSemaphore(value: 0)
         let result = Locked<String?>(nil)
         let owner = Worker { worker in
             worker.closed.value = true  // cleanup runs after `closed` is set
             let response = try SessionWorkerWaitTests.exchange(
-                worker.waits, timeoutMs: 5_000, stopping: true, handle: handle, reply: reply)
+                worker.waits, timeoutMs: 5_000, stopping: true, handle: handle, reply: reply, registered: registered)
             result.value = String(decoding: response.body, as: UTF8.self)
         }
         owner.start()
+        XCTAssertEqual(registered.wait(timeout: .now() + 5), .success)
         XCTAssertTrue(ControlTestSupport.eventually { owner.waits.isWaiting })
         for _ in 0..<5 { owner.waits.cancel() }
         XCTAssertFalse(handle.isCancelled, "a stopping request is never cancelled by Stop")

@@ -61,6 +61,32 @@ class SessionLifecycleTest {
         assertFalse(session.view.retained)
     }
 
+    @Test fun duplexStopPreservesTheWorkerReceiptAndAFailureThatWonTheCloseRace() {
+        val requested = StreamEnd(StopReason.USER, StopReason.USER.message)
+        val receipt = "\nWindows acknowledged Stop."
+        for (reason in listOf(StopReason.FOCUS_TRANSIENT, StopReason.PAUSE, StopReason.FAILURE)) {
+            val session = SessionLifecycle()
+            session.begin("call", "host")
+            session.update("call", SessionPhase.PLAYING)
+            if (reason == StopReason.PAUSE) assertTrue(session.switchRoute("call"))
+            else assertTrue(session.pause("call", automatic = true, duplex = true))
+            assertTrue(session.stopping("call"))
+
+            val failed = reason == StopReason.FAILURE
+            val headline = if (failed) "Audio route failed." else StreamMode.DUPLEX.endedMessage(reason)
+            val worker = StreamEnd(reason, headline + receipt, "worker report")
+            val result = worker.withRequestedStop(requested)
+            assertEquals(if (failed) reason else StopReason.USER, result.reason)
+            assertTrue(session.finish("call", result.message, result.reason == StopReason.FAILURE, result.diagnostics))
+            assertEquals((if (failed) headline else requested.message) + receipt, session.view.message)
+            assertEquals(if (failed) "call" else null, session.view.failureId)
+            assertEquals("worker report", session.view.diagnostics)
+            assertEquals(SessionPhase.ENDED, session.view.phase)
+            assertFalse(session.view.retained)
+            assertFalse(session.focusGained())
+        }
+    }
+
     @Test fun permanentLossOrFailureCannotAutomaticallyRestartDuplexAfterTemporaryLoss() {
         val session = SessionLifecycle()
         session.begin("duplex", "host")
@@ -246,6 +272,42 @@ class SessionLifecycleTest {
             assertEquals(SessionPhase.ENDED, session.view.phase)
             assertNull(session.token)
         }
+    }
+
+    @Test fun stopDuringPauseKeepsTheWorkersConfirmationWithoutOfferingPlay() {
+        for (pause in listOf(StopReason.PAUSE, StopReason.FOCUS_TRANSIENT, StopReason.FOCUS_PERMANENT)) {
+            for (confirmation in listOf("", "\nWindows acknowledged Stop.", "\nStopped locally. Windows Stop was not confirmed.")) {
+                val session = SessionLifecycle()
+                session.begin("live", "host")
+                session.update("live", SessionPhase.PLAYING)
+                assertTrue(session.pause("live", automatic = pause == StopReason.FOCUS_TRANSIENT))
+                assertTrue(session.stopping("live", StopReason.USER))
+                assertFalse(session.stopping("live", StopReason.OUTPUT))
+
+                // The receiver closed for Pause before the later Stop arrived.
+                val message = StreamMode.PLAYBACK.endedMessage(pause) + confirmation
+                assertTrue(session.finish("live", message, diagnostics = "worker report"))
+                assertEquals(SessionPhase.ENDED, session.view.phase)
+                assertEquals(StopReason.USER.message + confirmation, session.view.message)
+                assertEquals("worker report", session.view.diagnostics)
+                assertFalse(session.view.retained)
+                assertNull(session.token)
+            }
+        }
+    }
+
+    @Test fun stopDuringPauseCannotMaskAWorkerFailureOrAffectTheNextSession() {
+        val session = SessionLifecycle()
+        session.begin("old", "host")
+        session.pause("old", automatic = true)
+        assertTrue(session.stopping("old", StopReason.USER))
+        assertTrue(session.finish("old", "Connection failed.", failed = true))
+        assertEquals("Connection failed.", session.view.message)
+        assertEquals("old", session.view.failureId)
+
+        session.begin("new", "host")
+        assertTrue(session.finish("new", StopReason.OUTPUT.message))
+        assertEquals(StopReason.OUTPUT.message, session.view.message)
     }
 
     @Test fun restoredPausedStateStaysSilentAndOldActionsCannotStopNewPlayback() {
