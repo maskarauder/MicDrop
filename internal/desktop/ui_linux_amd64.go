@@ -138,7 +138,7 @@ type desktopWindow struct {
 	audioRetry                 time.Time
 	phoneEditor                *phoneSettingsEditor
 	phoneFieldsVisible         bool
-	currentLink                string
+	pairing                    pairingView
 	qr                         [][]bool
 	lastRevision               uint64
 	statusTone                 int
@@ -1022,8 +1022,7 @@ func (u *desktopWindow) tick() {
 	if uiTextAt(idPending) != pending {
 		uiSetText(idPending, pending)
 	}
-	if state.Link != u.currentLink {
-		u.currentLink = state.Link
+	if state.Link != u.pairing.link {
 		u.qr = nil
 		if state.Link != "" {
 			code, err := qrcode.New(state.Link, qrcode.Low)
@@ -1038,6 +1037,7 @@ func (u *desktopWindow) tick() {
 		}
 	}
 
+	u.pairing = pairingView{link: state.Link, pending: state.Pending}
 	expiry := "Pairing is closed."
 	if state.Link != "" {
 		expiry = "Private · expires in " + strconv.Itoa(max(0, int(time.Until(state.Expires).Seconds()))) + " seconds"
@@ -1194,10 +1194,10 @@ func (u *desktopWindow) action(id int) {
 	case idPair:
 		u.showErr(u.controller.Command(Command{Action: "pair"}))
 	case idApprove, idReject:
-		pending := state.Pending
-		if pending.ID == "" {
-			return
+		if !u.pairing.canDecide(state) {
+			break // Refresh the displayed request before accepting a new click.
 		}
+		pending := state.Pending
 		action := "reject"
 		if id == idApprove {
 			if !u.askConfirm("Approve this phone only if its request ID matches:\n\n" + pending.ID + "\n\nUnverified name: " + pending.Name + "\nPhone key: " + pending.Key) {
@@ -1227,7 +1227,7 @@ func (u *desktopWindow) action(id int) {
 			}
 		}
 	case idCopy:
-		if state.Link != "" {
+		if u.pairing.canCopy(state) {
 			cs := C.CString(state.Link)
 			ok := C.md_ui_copy_clipboard(cs)
 			C.free(unsafe.Pointer(cs))
