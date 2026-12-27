@@ -44,6 +44,9 @@ targets:
         # INFOPLIST_FILE names it; it must not be copied as a resource.
         excludes:
           - Info.plist
+      - path: ../shared/setup/micdrop-setup.json
+        createIntermediateGroups: false
+        buildPhase: resources
       # MicDrop's own MPL-2.0 notice and license (D048), shown first under Open-source notices.
       - path: ../../NOTICE
         buildPhase: resources

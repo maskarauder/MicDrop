@@ -63,6 +63,7 @@ struct ConnectionSectionView: View {
             if model.scanSettingsVisible {
                 SettingsLinkButton { model.openSettingsTapped() }
             }
+            SetupGuideView(topic: .listen)
             // 4. Local network discovery: button, status (+ Settings link while Local Network is blocked), rows.
             Button {
                 model.findTapped()

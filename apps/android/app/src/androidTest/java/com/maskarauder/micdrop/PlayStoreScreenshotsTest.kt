@@ -116,6 +116,19 @@ class PlayStoreScreenshotsTest {
     }
 
     @Test
+    fun setupGuideIsBundledWithBothTopics() {
+        val guides = SetupGuide.load(InstrumentationRegistry.getInstrumentation().targetContext.assets)
+        val ids = listOf("en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja")
+        for (id in ids) {
+            val guide = guides.single { it.id == id }
+            assertTrue(guide.listen.contains("Scan pairing QR"))
+            assertTrue(guide.listen.contains("Send microphone"))
+            assertTrue(guide.mic.indexOf("CABLE Input") in 0 until guide.mic.indexOf("CABLE Output"))
+        }
+        assertTrue(guides.single { it.id == "es-AR" }.listen.contains("Tocá"))
+    }
+
+    @Test
     fun capturePlayStoreScreenshots() {
         val args = InstrumentationRegistry.getArguments()
         if (args.getString("micdropScreenshots") != "true") return
