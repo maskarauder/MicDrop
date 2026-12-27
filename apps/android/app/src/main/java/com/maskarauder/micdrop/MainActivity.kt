@@ -102,7 +102,7 @@ open class MainActivity : ComponentActivity() {
     private val voiceCommandRunner = object : Runnable {
         override fun run() {
             val command = pendingVoiceCommand ?: return
-            if (android.os.SystemClock.elapsedRealtime() >= command.deadline) {
+            if (command.expired()) {
                 pendingVoiceCommand = null
                 updateControls()
                 return
@@ -925,7 +925,7 @@ open class MainActivity : ComponentActivity() {
             VoiceSessionBridge.handoff.take(incoming.getStringExtra(VoiceCommandHandoff.EXTRA_ID), parsed)
                 ?: return
         } else {
-            VoiceCommandHandoff.Command(parsed, android.os.SystemClock.elapsedRealtime() + VoiceCommandHandoff.TIMEOUT_MS)
+            VoiceSessionBridge.handoff.shortcut(parsed)
         }
         handler.removeCallbacks(voiceCommandRunner)
         pendingVoiceCommand = command
@@ -941,7 +941,7 @@ open class MainActivity : ComponentActivity() {
     private fun runVoiceStop() {
         val command = pendingVoiceCommand ?: return
         pendingVoiceCommand = null
-        if (android.os.SystemClock.elapsedRealtime() >= command.deadline) return
+        if (command.expired()) return
         // Service registration can precede binding. Use the same Stop as AppFunctions
         // without waiting for both bindings or the saved-link read to finish.
         val outcome = VoiceSessionBridge.executeFromAppFunction(this, VoiceCommandAction.STOP)
@@ -963,7 +963,7 @@ open class MainActivity : ComponentActivity() {
         )
         val plan = VoiceCommandPlanner.plan(action, state)
         if (plan.effect != null && !command.matches(plan.effect, outputPermissionScope(), savedConnections.revisionForVoice())) {
-            showVoiceFeedback("The MicDrop session or saved computer changed. Try again.")
+            if (!command.expired()) showVoiceFeedback("The MicDrop session or saved computer changed. Try again.")
             return
         }
         when (val effect = plan.effect) {
@@ -982,6 +982,7 @@ open class MainActivity : ComponentActivity() {
                     showVoiceFeedback("No paired computer is saved yet. Open MicDrop and pair with your computer first.")
                     return
                 }
+                if (command.expired()) return
                 connect(saved, true)
                 showVoiceFeedback(idleMessage ?: plan.outcome.message)
             }
@@ -994,6 +995,7 @@ open class MainActivity : ComponentActivity() {
                     requestOutputConsent(PendingOutputPermission(selectedOutput, outputPermissionScope(), OutputPermissionAction.RESUME_DUPLEX))) {
                     return
                 }
+                if (command.expired()) return
                 microphone?.resumeFromActivity()
                 showVoiceFeedback(plan.outcome.message)
             }

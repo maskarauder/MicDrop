@@ -32,6 +32,18 @@ class VoiceCommandHandoffTest {
         assertNull(handoff.take(expired, resume))
     }
 
+    @Test fun refreshCanExhaustTheLastMillisecondAfterDelivery() {
+        val start = handoff.take(handoff.begin(saved), connect)!!
+        val restart = handoff.take(handoff.begin(paused), resume)!!
+        val scope = OutputPermissionScope(StreamMode.DUPLEX, "paused")
+        now += 4_999
+        assertTrue(start.matches(VoiceCommandEffect.ConnectSaved, idle, 3L))
+        assertTrue(restart.matches(VoiceCommandEffect.ResumeDuplex, scope, 3L))
+        now++
+        assertFalse(start.matches(VoiceCommandEffect.ConnectSaved, idle, 3L))
+        assertFalse(restart.matches(VoiceCommandEffect.ResumeDuplex, scope, 3L))
+    }
+
     @Test fun onlyTheCurrentLaunchAndActionMatchInTheIssuingProcess() {
         val stale = handoff.begin(saved)
         val current = handoff.begin(paused)
@@ -112,8 +124,10 @@ class VoiceCommandHandoffTest {
     }
 
     @Test fun launcherShortcutStillPlansAgainstTheCurrentSession() {
-        val command = VoiceCommandHandoff.Command(connect, 5_000L)
+        val command = handoff.shortcut(connect)
         val scope = OutputPermissionScope(StreamMode.PLAYBACK, "new")
         assertTrue(command.matches(VoiceCommandEffect.ResumePlayback, scope, 4L))
+        now += VoiceCommandHandoff.TIMEOUT_MS
+        assertFalse(command.matches(VoiceCommandEffect.ResumePlayback, scope, 4L))
     }
 }
