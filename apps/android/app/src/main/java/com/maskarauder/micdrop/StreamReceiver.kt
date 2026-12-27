@@ -202,6 +202,9 @@ internal class StreamReceiver(
     }
 
     fun outputEnabled(): Boolean = synchronized(audioLock) { outputGate.enabled }
+    fun protectSpeakerOnResume(): Boolean = synchronized(audioLock) {
+        usesMediaOutput && defaultOutput.protectSpeakerOnResume
+    }
     fun outputSwitchPending(): Boolean = usesMediaOutput && synchronized(audioLock) { outputRoute.pending && outputRoute.selection.explicit }
     private fun selectedOutputRecovering(): Boolean = synchronized(audioLock) { outputRoute.recovering }
     fun matchesOutputSelection(selection: OutputSelection): Boolean = synchronized(audioLock) {

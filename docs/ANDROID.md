@@ -35,6 +35,11 @@ resuming, so its status reads accordingly without a second connected notice (see
 the [Windows desktop guide](WINDOWS_DESKTOP.md#host-ownership-and-settings)). Live media-output changes and microphone replacement have different
 route/reconnect behavior; observe the reported effective route before testing.
 
+When using Android's default output, try unplugging headphones while paused
+and while changing between a USB and built-in microphone in Listen & Talk.
+Check that audio stays off the phone speaker until you explicitly choose it.
+Reconnecting headphones should restore playback while preserving microphone mute.
+
 Bluetooth media and communication routes have different limits. Classic headset
 microphone use commonly switches playback to voice quality. LE Audio, hearing
 aids, wired and USB routes require device-specific testing; an available picker

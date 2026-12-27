@@ -4,8 +4,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 
-// Only metadata identifying the encrypted saved link. Media3 owns every media
-// notification, including pause and System UI playback resumption.
+// Private resumption metadata only. The speaker hold needs no route, device
+// name or address. Media3 owns notifications and System UI playback resumption.
 internal object PausedPlayback {
     const val CHANNEL = "playback"
     const val NOTIFICATION = 1
@@ -19,12 +19,14 @@ internal object PausedPlayback {
             digest,
             prefs.getBoolean("fast", true),
             prefs.getBoolean("adaptive_jitter_hold", false),
+            prefs.getBoolean("protect_default_speaker", false),
         )
     }
     fun save(context: Context, ticket: ResumeTicket) {
         prefs(context).edit().putString("id", ticket.id).putString("digest", ticket.digest)
             .putBoolean("fast", ticket.fast)
-            .putBoolean("adaptive_jitter_hold", ticket.adaptiveJitterHold).apply()
+            .putBoolean("adaptive_jitter_hold", ticket.adaptiveJitterHold)
+            .putBoolean("protect_default_speaker", ticket.protectDefaultSpeaker).apply()
     }
     fun clear(context: Context) { prefs(context).edit().clear().apply() }
     fun open(context: Context): PendingIntent = PendingIntent.getActivity(context, 0,

@@ -456,6 +456,11 @@ loss leaves manual Play; Android does not promise a later gain when the other ap
 stops. Process death may skip cleanup; the host watchdog remains the fallback.
 The service is not restarted automatically. Android's media resumption can load
 the encrypted saved link on explicit Play; metadata queries never start audio.
+On Android, a saved playback pause also remembers whether to hold the built-in
+speaker when following Android's default output. If headphones were removed
+while paused, restoring the media card keeps that hold for Play and same-link
+Reconnect. Reattach an output or choose the speaker explicitly. The ticket
+stores one flag for this decision and no route names, addresses or port IDs.
 Force-stop does not automatically resume.
 
 Android labels each resume for the host as follows. `manual`: Play from
