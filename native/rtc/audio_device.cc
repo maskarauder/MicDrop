@@ -50,6 +50,11 @@ int32_t AudioDevice::StopRecording() {
   if (producer_.joinable()) producer_.join();
   return 0;
 }
+void AudioDevice::SetDesktopMuted(bool muted) {
+  std::lock_guard lock(producer_mutex_);
+  if (!muted && DesktopMuted() && capture_hub_) capture_hub_->ResumeAfterDeafen(this);
+  desktop_muted_.store(muted, std::memory_order_release);
+}
 void AudioDevice::Send(const int16_t* samples) {
   auto* transport = transport_.load(std::memory_order_acquire);
   if (!recording_.load(std::memory_order_acquire) || !authorized_.load(std::memory_order_acquire) || !transport) return;

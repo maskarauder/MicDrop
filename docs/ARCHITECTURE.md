@@ -18,7 +18,10 @@ Linux, and macOS 14.2+ CoreAudio Process Taps (`CATapDescription` + private
 aggregate device + IOProc) on macOS — capture the selected desktop output
 endpoint once per normalized endpoint via a reference-counted `CaptureHub` and
 fan stereo PCM out to up to 4 concurrent paired phones (or substitute silence
-independently when a peer is deafened via `mdr_desktop_mute`). Android uses the
+independently when a peer is deafened via `mdr_desktop_mute`). On a late join
+or Undeafen, only that phone receives silence until the whole 10 ms block and
+any filter history come from capture callbacks after the change. Other phones
+keep the uninterrupted shared stream. Android uses the
 matching WebRTC AAR and media-configured AudioTrack playback; iPhone uses the
 matching WebRTC XCFramework with `AVAudioSession` routing and background
 lifecycle management. Optional phone microphone capture sends audio back to an

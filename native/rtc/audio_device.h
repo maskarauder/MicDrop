@@ -38,7 +38,7 @@ class AudioDevice : public webrtc::AudioDeviceModule,
   bool BridgeFailed() const { return bridge_failed_; }
   bool SetMicrophoneMuted(bool muted);
   bool MicrophoneMuted() const { return (return_gate_.load() & 1) == 0; }
-  void SetDesktopMuted(bool muted) { desktop_muted_.store(muted, std::memory_order_release); }
+  void SetDesktopMuted(bool muted);
   bool DesktopMuted() const { return desktop_muted_.load(std::memory_order_acquire); }
   uint64_t BridgeFrames() const { return bridge_frames_; }
   uint64_t BridgeNonzeroFrames() const { return bridge_nonzero_frames_; }
