@@ -199,6 +199,44 @@ final class PlaybackSessionControllerTests: XCTestCase {
         }
     }
 
+    /// The paused card also offers Reconnect in the app. It starts a fresh transport without a resume hint,
+    /// but reconnecting to that same saved computer must honor the unplug just like media Play.
+    @MainActor
+    func testPausedUnplugProtectsDefaultOutputOnSameComputerReconnectOnly() throws {
+        enum Action: CaseIterable { case reconnect, chooseSpeaker, stopFirst, newConnect, differentComputer }
+        for action in Action.allCases {
+            let made = Made()
+            let controller = try connectedController(made)
+            pauseAndEnd(controller, try playing(made))
+            controller.outputDeviceUnavailable()
+            var link = try Self.pairedLink()
+            switch action {
+            case .chooseSpeaker: XCTAssertTrue(controller.setOutputSelection(.restored(.phone)))
+            case .stopFirst: controller.stop()
+            case .differentComputer:
+                link = try ConnectionLink.paired(
+                    host: "192.168.1.3", port: 8443, hostKey: String(repeating: "ef", count: 32),
+                    clientKey: String(repeating: "cd", count: 32)
+                ).pairedRecord()
+            case .reconnect, .newConnect: break
+            }
+            controller.connect(
+                text: link, fastRecovery: true, baseline: nil, reconnect: action != .newConnect,
+                outputEnabled: true, outputSelection: controller.view.outputSelection)
+            XCTAssertEqual(made.configurations.count, 2, "\(action)")
+            let next = try XCTUnwrap(made.configurations.last)
+            XCTAssertNil(next.resume)
+            XCTAssertTrue(next.initiallyOutputEnabled)
+            XCTAssertEqual(next.outputSelection.kind, action == .chooseSpeaker ? .phone : .default)
+            let policy = DefaultOutputPolicy(next.outputSelection, protectedSpeaker: next.protectedDefaultSpeaker)
+            policy.observe([.phone])
+            XCTAssertEqual(policy.held, action == .reconnect, "\(action)")
+            policy.observe([.wired])
+            XCTAssertFalse(policy.held)
+            controller.stop()
+        }
+    }
+
     /// A global route event cannot establish loss of a paused session's selected device.
     @MainActor
     func testUnplugWhilePausedPreservesAnExplicitOutputAndThePlayTicket() throws {
