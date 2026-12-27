@@ -84,8 +84,7 @@ internal class AppPhoneControl(private val context: Context, private val binding
     private val salt = UUID.randomUUID().toString()
     private var inputs = emptyMap<String, MicrophoneSelection>()
     private var outputs = emptyMap<String, OutputSelection>()
-    private var lastSnapshotKey = ""
-    private var lastSnapshotAt = 0L
+    private val delivery = PhoneSnapshotDelivery()
 
     private fun <T> onMain(action: () -> T): T? {
         if (closed()) return null
@@ -95,19 +94,9 @@ internal class AppPhoneControl(private val context: Context, private val binding
         catch (_: Exception) { task.cancel(false); null }
     }
 
-    fun snapshot(): Map<String, Any>? = onMain {
-        val value = current()
-        val key = value.revision + (session.acknowledgment?.id ?: "")
-        val now = android.os.SystemClock.elapsedRealtime()
-        // Full preference/route descriptors need not accompany every media
-        // heartbeat. Changes are immediate; periodic refresh stays well inside
-        // Windows' 15-second settings freshness/command deadline.
-        if (key == lastSnapshotKey && now - lastSnapshotAt < 5000) null
-        else {
-            lastSnapshotKey = key; lastSnapshotAt = now
-            value.fields(session.acknowledgment)
-        }
-    }
+    fun snapshot(): Map<String, Any>? = delivery.accept(onMain {
+        delivery.prepare(current(), session.acknowledgment, android.os.SystemClock.elapsedRealtime())
+    })
 
     fun receive(command: JSONObject) {
         if (command.toString().toByteArray(Charsets.UTF_8).size > 64 * 1024) return
@@ -117,7 +106,7 @@ internal class AppPhoneControl(private val context: Context, private val binding
         val parsed = runCatching { values(command) }.getOrNull() ?: return
         onMain {
             if (binding.current() != null) session.receive(parsed, ::current, ::apply)
-            lastSnapshotKey = "" // A repeated command retries its acknowledgment promptly.
+            delivery.commandReceived() // A repeated command retries its acknowledgment promptly.
             binding.changed()
         }
     }

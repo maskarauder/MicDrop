@@ -39,6 +39,30 @@ internal data class PhoneControlAck(val id: String, val status: String, val mess
     fun fields() = mapOf("id" to id, "status" to status, "message" to message)
 }
 
+// The main thread can finish a read after the receiver has timed out. Only
+// a result that reached the receiver counts toward the five-second refresh.
+internal class PhoneSnapshotDelivery {
+    class Stamp(val key: String, val at: Long, val command: Long)
+    class Prepared(val stamp: Stamp, val fields: Map<String, Any>)
+    @Volatile private var delivered: Stamp? = null
+    private var command = 0L // Main thread only, including repeated commands.
+
+    fun commandReceived() { command++ }
+
+    fun prepare(value: PhoneSettingsSnapshot, ack: PhoneControlAck?, now: Long): Prepared? {
+        val key = value.revision + (ack?.id ?: "")
+        val previous = delivered
+        if (previous != null && previous.command == command && previous.key == key && now - previous.at < 5000) return null
+        return Prepared(Stamp(key, now, command), value.fields(ack))
+    }
+
+    fun accept(result: Prepared?): Map<String, Any>? {
+        if (result == null) return null
+        delivered = result.stamp
+        return result.fields
+    }
+}
+
 // Owned by one receiver and used only on Android's main thread. Never executes
 // arbitrary keys, performs I/O, changes consent, or starts a microphone/session.
 internal class PhoneControlSession {
