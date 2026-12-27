@@ -62,6 +62,31 @@ final class VoiceCommandPlannerTests: XCTestCase {
         XCTAssertEqual(VoiceCommandPlanner.plan(.resume, state: state).effect, .resumeDuplex)
     }
 
+    func testConnectAndResumeReportTheCurrentTransitionWithoutStartingAudio() {
+        let responses: [(SessionPhase, String)] = [
+            (.connecting, "MicDrop is already connecting."),
+            (.switching, "MicDrop is changing audio devices."),
+            (.recovering, "MicDrop is restoring the connection."),
+            (.routeRecovering, "MicDrop is restoring the audio device."),
+            (.playing, "MicDrop is already connected."),
+        ]
+        for (phase, message) in responses {
+            let states = [
+                VoiceCommandState(session: SessionView(phase: phase)),
+                VoiceCommandState(microphone: liveDuplex(phase: phase)),
+                VoiceCommandState(microphone: liveMicOnly(phase: phase)),
+            ]
+            for state in states {
+                for action in [VoiceCommandAction.connect, .resume] {
+                    let plan = VoiceCommandPlanner.plan(action, state: state)
+                    XCTAssertNil(plan.effect)
+                    XCTAssertTrue(plan.outcome.performed)
+                    XCTAssertEqual(plan.outcome.message, message)
+                }
+            }
+        }
+    }
+
     func testConnectWhileAlreadyPlayingIsNoOp() {
         let state = VoiceCommandState(session: playingPlayback(), hasSavedConnection: true)
         let plan = VoiceCommandPlanner.plan(.connect, state: state)
