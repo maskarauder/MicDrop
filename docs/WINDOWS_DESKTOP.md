@@ -32,6 +32,12 @@ session.
    link is private and goes to the Windows clipboard only when **Copy pairing
    link** is explicitly clicked.
 
+The host can remember 16 phones. When the list is full, you can still approve
+the same phone key again or reject a new request. To make room, select a
+phone you no longer use under **Phones**, verify its key and choose **Remove
+phone**. This stops that phone's stream and closes the current invitation.
+Choose **Pair a phone** and scan the new code. The other approvals stay in place.
+
 The UI is native Win32, with dark slate (`#202831`) and gold (`#D4AC45`) accents,
 standard Windows control behavior/application icon and a text wordmark. Buttons,
 device lists and option controls use flat slate surfaces with black text, including

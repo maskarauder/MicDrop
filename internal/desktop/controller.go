@@ -503,6 +503,9 @@ func (c *Controller) Command(command Command) error {
 		if command.Value == "" || c.state.Pending.ID != command.Value || !time.Now().Before(c.state.Expires) {
 			return errors.New("that pairing request is no longer current")
 		}
+		if command.Action == "approve" && c.state.needsPairingSlot() {
+			return errors.New(PairingListFull)
+		}
 	case "revoke":
 		found := false
 		for _, p := range c.state.Phones {
@@ -675,8 +678,12 @@ func (c *Controller) publish(generation uint64, e Event) {
 		c.state.Expires = e.Expires
 		c.state.hostGuidance(invitationPrompt)
 	case "pending":
-		c.notice(approvalTitle, "Open MicDrop and compare the request ID shown on your phone.", false)
 		c.state.Pending = e.Pending
+		if c.state.needsPairingSlot() {
+			c.notice(approvalTitle, "The paired phone list is full. Open MicDrop to review it.", false)
+		} else {
+			c.notice(approvalTitle, "Open MicDrop and compare the request ID shown on your phone.", false)
+		}
 	case "pairing_closed":
 		c.closeInvitationLocked()
 		c.state.hostGuidance(e.Message)

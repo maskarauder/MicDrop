@@ -931,9 +931,9 @@ func (u *desktopWindow) tick() {
 	for _, id := range []int{idPair, idRemove, idPhoneList} {
 		uiEnabled(id, ready && !u.closing)
 	}
-	for _, id := range []int{idApprove, idReject} {
-		uiEnabled(id, ready && state.Pending.ID != "" && !u.closing)
-	}
+	canDecide := ready && state.Pending.ID != "" && !u.closing
+	uiEnabled(idApprove, canDecide && !state.needsPairingSlot())
+	uiEnabled(idReject, canDecide)
 	uiEnabled(idCopy, state.Link != "" && !u.closing)
 
 	if uiTextAt(idStatus) != state.Status {
@@ -979,10 +979,7 @@ func (u *desktopWindow) tick() {
 		}
 	}
 
-	pending := "No pending approval."
-	if state.Pending.ID != "" {
-		pending = "Unverified name: " + state.Pending.Name + "\nRequest ID: " + state.Pending.ID + "\nPhone key: " + state.Pending.Key
-	}
+	pending := state.pendingText("\n")
 	if uiTextAt(idPending) != pending {
 		uiSetText(idPending, pending)
 	}
