@@ -155,6 +155,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 	reason := "host_stopped"
 	now := time.Now()
 	var manager *pairing.Manager
+	var pendingChanged chan struct{}
 	var config *tls.Config
 	var fingerprint, secret string
 	var err error
@@ -162,8 +163,14 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 		var closer io.Closer
 		var pending func(pairing.Pending)
 		if ui != nil {
-			pending = func(p pairing.Pending) {
-				ui.emit(desktop.Event{Kind: "pending", Pending: desktop.Pending{ID: p.ID, Name: p.Label, Key: p.Fingerprint}})
+			// HTTP callbacks can arrive out of order. Wake the command loop
+			// without blocking the phone or queuing obsolete request IDs.
+			pendingChanged = make(chan struct{}, 1)
+			pending = func(pairing.Pending) {
+				select {
+				case pendingChanged <- struct{}{}:
+				default:
+				}
 			}
 		}
 		manager, config, closer, err = openPairedStream(ip, *stateDirectory, stdout, pending)
@@ -488,6 +495,11 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 	defer ticker.Stop()
 	for {
 		select {
+		case <-pendingChanged:
+			// Read and publish on the same loop as pair, approve and reject.
+			if p, ok := manager.Pending(); ok {
+				ui.emit(desktop.Event{Kind: "pending", Pending: desktop.Pending{ID: p.ID, Name: p.Label, Key: p.Fingerprint}})
+			}
 		case command, ok := <-desktopCommands:
 			if !ok {
 				desktopCommands = nil

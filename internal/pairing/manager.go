@@ -143,6 +143,18 @@ func (m *Manager) Devices() []Grant {
 	defer m.mu.Unlock()
 	return append([]Grant(nil), m.state.Grants...)
 }
+
+// Pending returns the request for the current live invitation. A notification
+// can arrive after another invitation opened or the request was resolved.
+func (m *Manager) Pending() (Pending, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.pending == nil || !m.live() {
+		return Pending{}, false
+	}
+	return *m.pending, true
+}
+
 func (m *Manager) save(grants []Grant) error {
 	next := state{1, m.state.Host, grants}
 	b, err := json.Marshal(next)
