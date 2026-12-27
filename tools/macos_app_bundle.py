@@ -428,17 +428,26 @@ def check_app_zip(
         items = archive.infolist()
         if not items:
             raise ValueError("macOS app archive is empty")
+        seen_paths = set()
         for item in items:
-            name = item.filename
+            # ZipInfo normalizes backslashes on Windows. Validate the name as
+            # stored before using the normalized filename for bundle lookups.
+            name = item.orig_filename
             parts = PurePosixPath(name).parts
             if (
-                name.startswith("/")
+                name != item.filename
+                or name.startswith("/")
                 or ".." in parts
                 or "\\" in name
                 or not parts
                 or parts[0] != "MicDrop.app"
             ):
                 raise ValueError(f"Archive entry is unsafe: {name}")
+            # PurePosixPath also normalizes repeated separators and '.' components.
+            # Reject aliases before extraction can overwrite a previously checked entry.
+            if parts in seen_paths:
+                raise ValueError(f"Archive contains a duplicate path: {name}")
+            seen_paths.add(parts)
             mode = (item.external_attr >> 16) & 0o170000
             if mode == stat.S_IFLNK:
                 raise ValueError(f"Archive contains a symbolic link: {name}")
