@@ -939,10 +939,14 @@ final class MicrophoneSessionControllerTests: XCTestCase {
             let worker = try connectPlaying(controller, made, mode: .duplex)
             controller.handleInterruption(began: true, shouldResume: false)
             if lossFirst { controller.handleInterruption(began: false, shouldResume: false) }
-            worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+            let suffix = ReportText.StopConfirmation.retryOnConnect.suffix
+            worker.callbacks.onEnded(
+                StreamEnd(reason: .focusTransient, message: StopReason.focusTransient.message + suffix))
             if !lossFirst { controller.handleInterruption(began: false, shouldResume: false) }
             XCTAssertEqual(controller.view.session.phase, .paused)
-            XCTAssertEqual(controller.view.session.message, SessionLifecycle.Messages.duplexPaused(automatic: false))
+            let expected = SessionLifecycle.Messages.duplexPaused(automatic: false) + suffix
+            XCTAssertEqual(controller.view.session.message, expected)
+            XCTAssertTrue(ControlsDeriver.derive(ControlsInput(mic: controller.view)).statusText.hasSuffix(expected))
             XCTAssertTrue(controller.view.canResume)
             XCTAssertFalse(controller.view.muted)
             XCTAssertEqual(made.configurations.count, 1)

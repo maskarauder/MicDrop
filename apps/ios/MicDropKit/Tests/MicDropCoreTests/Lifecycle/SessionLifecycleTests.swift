@@ -480,6 +480,23 @@ final class SessionLifecycleTests: XCTestCase {
         XCTAssertTrue(automatic.view.busy)
     }
 
+    func testOnlyTheCompletedInterruptionCarriesStopFeedback() {
+        let suffix = ReportText.StopConfirmation.acknowledged.suffix
+        var session = lifecycle(in: .playing)
+        session.update("s", message: "Live\nUnrelated status")
+        session.pause("s", automatic: true)
+        XCTAssertEqual(session.view.message, SessionLifecycle.Messages.automaticPause)
+        session.finish("s", message: session.view.message + suffix)
+        session.pause("s", automatic: true)
+        XCTAssertEqual(session.view.message, SessionLifecycle.Messages.automaticPause + suffix)
+        session.pause("s", automatic: false)
+        XCTAssertEqual(session.view.message, SessionLifecycle.Messages.paused + suffix)
+        XCTAssertTrue(session.begin("next", destination: destination))
+        XCTAssertEqual(session.view.message, SessionLifecycle.Messages.connecting)
+        session.pause("next", automatic: false)
+        XCTAssertEqual(session.view.message, SessionLifecycle.Messages.paused)
+    }
+
     func testFailureIdMarksOnlyFailedEnds() {
         var session = SessionLifecycle()
         session.begin("a", destination: destination)

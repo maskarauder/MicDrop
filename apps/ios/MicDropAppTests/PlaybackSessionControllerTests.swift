@@ -478,6 +478,35 @@ final class PlaybackSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testPausedCardKeepsUnconfirmedStopWhenFocusChangesAfterCleanup() throws {
+        enum Transition: CaseIterable { case keepPaused, permanentLoss, deadline }
+        for transition in Transition.allCases {
+            let made = Made()
+            let controller = try connectedController(made)
+            let worker = try playing(made)
+            let suffix = ReportText.StopConfirmation.watchdog.suffix
+            controller.interruptionBegan()
+            worker.callbacks.onEnded(
+                StreamEnd(reason: .focusTransient, message: StopReason.focusTransient.message + suffix))
+            XCTAssertEqual(controller.view.phase, .interrupted)
+            XCTAssertTrue(controller.view.message.hasSuffix(suffix))
+            switch transition {
+            case .keepPaused: controller.pause()
+            case .permanentLoss: controller.interruptionEnded(shouldResume: false)
+            case .deadline:
+                made.clock.advance(PlaybackSessionController.interruptionWindowMs)
+                XCTAssertTrue(controller.expireInterruptionIfNeeded())
+            }
+            XCTAssertEqual(controller.view.phase, .paused)
+            XCTAssertEqual(controller.view.message, SessionLifecycle.Messages.paused + suffix, "\(transition)")
+            let card = ControlsDeriver.derive(ControlsInput(session: controller.view))
+            XCTAssertTrue(card.statusText.hasSuffix(suffix))
+            XCTAssertEqual(made.configurations.count, 1)
+            controller.stop()
+        }
+    }
+
+    @MainActor
     func testExpiredFocusWindowDoesNotDiscardAnExplicitPlayQueuedDuringCleanup() throws {
         let made = Made()
         let controller = try connectedController(made)
