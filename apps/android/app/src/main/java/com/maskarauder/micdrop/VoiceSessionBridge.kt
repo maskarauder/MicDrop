@@ -29,7 +29,7 @@ internal object VoiceSessionBridge {
     fun executeFromAppFunction(context: Context, action: VoiceCommandAction): VoiceCommandOutcome {
         // Cancel setup before reading service state. A permission or pairing callback
         // may be ready even when there is no service-owned session to stop yet.
-        val cancelledSetup = action == VoiceCommandAction.STOP && handoff.stop()
+        var cancelledSetup = action == VoiceCommandAction.STOP && handoff.stop()
         val appContext = context.applicationContext ?: context
         val playback = playbackService
         val microphone = microphoneService
@@ -38,16 +38,21 @@ internal object VoiceSessionBridge {
         val micView = microphone?.currentViewForVoice() ?: MicrophoneView()
         val preferences = AppAudioSettings.load(appContext)
         val saved = SavedConnections.get(appContext)
+        val pairing = saved.isPairingForVoice()
+        if (action == VoiceCommandAction.STOP && pairing) {
+            saved.cancelPairing()
+            cancelledSetup = true
+        }
         // If SavedConnections is still finishing its cold-start disk/keystore load, allow
         // foreground handoff so MainActivity waits for load completion before connecting.
-        val hasSavedOrLoading = saved.connection() != null || saved.isWorkingForVoice()
+        val hasSavedOrLoading = saved.connection() != null || (saved.isWorkingForVoice() && !pairing)
 
         val state = VoiceCommandState(
             session = session,
             microphone = micView,
             preferences = preferences,
             hasSavedConnection = hasSavedOrLoading,
-            busyConnecting = cancelledSetup
+            busyConnecting = cancelledSetup || (action != VoiceCommandAction.STOP && pairing)
         )
         val plan = VoiceCommandPlanner.plan(action, state)
         val effect = plan.effect ?: return plan.outcome

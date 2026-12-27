@@ -953,7 +953,8 @@ open class MainActivity : ComponentActivity() {
         val action = command.action
         updateControls()
         val busyConnecting = pendingConnect || pendingMicrophoneText != null ||
-            pendingOutputPermission != null || pendingInputChoice != null || pairingConnect.pending
+            pendingOutputPermission != null || pendingInputChoice != null || pairingConnect.pending ||
+            savedState.pairing
         val state = VoiceCommandState(
             session = sessionView,
             microphone = microphoneView,
@@ -968,14 +969,17 @@ open class MainActivity : ComponentActivity() {
         }
         when (val effect = plan.effect) {
             null -> {
-                if (action in listOf(VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME) &&
-                    savedConnections.connection() == null && !sessionView.retained && !microphoneView.ownsSession) {
+                if (VoiceCommandPlanner.shouldPromptForInvitation(action, state, plan)) {
                     connectionSection.expand(true)
                     invitationInput.error = getString(R.string.invitation_required)
                 }
                 showVoiceFeedback(plan.outcome.message)
             }
             VoiceCommandEffect.ConnectSaved -> {
+                if (savedState.working) {
+                    showVoiceFeedback("MicDrop is busy. Try again in a moment.")
+                    return
+                }
                 val saved = savedConnections.connection() ?: run {
                     connectionSection.expand(true)
                     invitationInput.error = getString(R.string.invitation_required)

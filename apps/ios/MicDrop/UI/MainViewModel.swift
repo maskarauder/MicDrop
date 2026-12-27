@@ -305,8 +305,11 @@ final class MainViewModel {
     /// Whether the main scene is active in the foreground.
     var isScreenResumed: Bool { screenResumed }
 
-    /// Whether a connect, microphone permission request, or pairing approval is in flight.
-    var isConnectPending: Bool { pendingConnect || pendingMicrophoneText != nil || pairingIntent.pending }
+    /// Whether a connect, microphone permission/input choice, or pairing approval is in flight.
+    var isConnectPending: Bool {
+        pendingConnect || pendingMicrophoneText != nil || pendingInputChoice != nil || pairingIntent.pending
+            || savedView.pairing
+    }
 
     /// Starts a foreground connection to the saved computer, returning a failure description if rejected immediately.
     func connectSavedForVoice() -> String? {
@@ -315,6 +318,12 @@ final class MainViewModel {
             microphone.resume()
             derive()
             return nil
+        }
+        if savedView.pairing {
+            return "MicDrop is already connecting."
+        }
+        guard !connectBlocked else {
+            return "MicDrop is busy. Try again in a moment."
         }
         guard let text = saved.connection() else {
             expand(.connection)

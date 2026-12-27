@@ -90,6 +90,17 @@ internal object VoiceCommandPlanner {
         VoiceCommandAction.UNDEAFEN -> planUndeafen(state)
     }
 
+    // Only expand the invitation prompt when Connect/Resume truly has no saved computer
+    // and no pairing or setup flow is already in flight.
+    fun shouldPromptForInvitation(
+        action: VoiceCommandAction,
+        state: VoiceCommandState,
+        plan: VoiceCommandPlan
+    ): Boolean = plan.effect == null &&
+        action in listOf(VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME) &&
+        !state.hasSavedConnection && !state.busyConnecting &&
+        !state.session.retained && !state.microphone.ownsSession
+
     private fun planConnect(state: VoiceCommandState, isResume: Boolean): VoiceCommandPlan {
         if (state.microphone.canResume) {
             return VoiceCommandPlan(
