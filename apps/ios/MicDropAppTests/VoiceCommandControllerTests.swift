@@ -13,6 +13,7 @@ final class VoiceCommandControllerTests: XCTestCase {
         var microphone = MicrophoneView()
         var preferences = AudioPreferences()
         var savedLink: String? = "micdrop-pair://saved"
+        var savedRevision: Int64? = 1
         var connectPending = false
         var screenResumed = true
         var connectFailure: String?
@@ -41,6 +42,7 @@ final class VoiceCommandControllerTests: XCTestCase {
                         return self.savedLink
                     },
                     savedConnection: { self.savedLink },
+                    voiceStartRevision: { self.savedRevision },
                     sessionToken: { self.sessionToken },
                     isConnectPending: { self.connectPending },
                     isScreenResumed: {
@@ -170,6 +172,47 @@ final class VoiceCommandControllerTests: XCTestCase {
                 harness.duringLoad = { [weak harness] in
                     harness?.session = SessionView()
                     harness?.microphone = MicrophoneView()
+                }
+                let outcome = await harness.makeController().perform(action)
+                XCTAssertFalse(outcome.performed)
+                XCTAssertFalse(harness.actions.contains("connectSaved"))
+            }
+        }
+    }
+
+    func testVoiceStartDuringAddressChangeRequiresAFreshCommand() async {
+        for action in [VoiceCommandAction.connect, .resume] {
+            let harness = Harness()
+            harness.savedRevision = nil
+            harness.savedLink = nil
+            harness.duringLoad = { [weak harness] in harness?.savedLink = "micdrop-pair://restored" }
+            let controller = harness.makeController()
+            let pending = await controller.perform(action)
+            XCTAssertFalse(pending.performed)
+            XCTAssertFalse(harness.actions.contains("awaitSaved"))
+            XCTAssertFalse(harness.actions.contains("connectSaved"))
+
+            harness.savedRevision = 2
+            harness.savedLink = "micdrop-pair://restored"
+            let fresh = await controller.perform(action)
+            XCTAssertTrue(fresh.performed)
+            XCTAssertEqual(harness.actions.filter { $0 == "connectSaved" }.count, 1)
+        }
+    }
+
+    func testVoiceStartCannotFollowAWriteDuringLookupOrActivation() async {
+        for action in [VoiceCommandAction.connect, .resume] {
+            for duringLookup in [true, false] {
+                let harness = Harness()
+                if duringLookup {
+                    harness.savedLink = nil
+                    harness.duringLoad = { [weak harness] in
+                        harness?.savedRevision = 2
+                        harness?.savedLink = "micdrop-pair://other"
+                    }
+                } else {
+                    // A failed write restores exactly the same link at a new revision.
+                    harness.onScreenCheck = { [weak harness] in harness?.savedRevision = 2 }
                 }
                 let outcome = await harness.makeController().perform(action)
                 XCTAssertFalse(outcome.performed)
