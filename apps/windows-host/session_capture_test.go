@@ -70,3 +70,58 @@ func TestSessionCaptureOnlyRequiresDefaultForLoopback(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionCaptureRejoinAfterDeviceRemoval(t *testing.T) {
+	settings := desktop.Settings{CaptureDevice: "speakers", MicrophoneDevice: "cable"}
+	speakers := desktop.AudioDevice{ID: "speakers"}
+	cable := desktop.AudioDevice{ID: "cable"}
+	other := desktop.AudioDevice{ID: "other", Default: true}
+	inventory := []desktop.AudioDevice{speakers, cable, other}
+	list := func() ([]desktop.AudioDevice, error) { return inventory, nil }
+	if err := desktop.ValidateDevices(settings, inventory); err != nil {
+		t.Fatal(err)
+	}
+	for _, removed := range []desktop.AudioDevice{speakers, cable} {
+		inventory = []desktop.AudioDevice{other}
+		if removed == speakers {
+			inventory = append(inventory, cable)
+		} else {
+			inventory = append(inventory, speakers)
+		}
+		if desktop.ValidateDevices(settings, inventory) == nil {
+			t.Fatalf("host startup accepted missing %s", removed.ID)
+		}
+		for _, ui := range []*desktopStream{nil, {}} {
+			for _, tc := range []struct {
+				source  diagnostics.Source
+				wantErr bool
+			}{
+				{diagnostics.DesktopCapture, removed == speakers},
+				{diagnostics.DuplexCapture, true},
+				{diagnostics.PhoneMicrophone, ui != nil && removed == cable},
+				{diagnostics.StereoProbe, false},
+				{diagnostics.DuplexProbe, ui != nil && removed == cable},
+			} {
+				got, err := sessionCaptureDevice(tc.source, settings, ui, list)
+				if (err != nil) != tc.wantErr || (err == nil && got != settings.CaptureDevice) {
+					t.Errorf("removed %s, desktop=%t source=%d: got %q, %v, want error=%t without fallback", removed.ID, ui != nil, tc.source, got, err, tc.wantErr)
+				}
+			}
+		}
+	}
+}
+
+func TestSessionCapturePreservesFeedbackGuardAcrossPhones(t *testing.T) {
+	list := func() ([]desktop.AudioDevice, error) {
+		return []desktop.AudioDevice{{ID: "cable", Default: true}}, nil
+	}
+	for _, capture := range []string{"", "cable"} {
+		settings := desktop.Settings{CaptureDevice: capture, MicrophoneDevice: "cable"}
+		for _, source := range []diagnostics.Source{diagnostics.DesktopCapture, diagnostics.DuplexCapture,
+			diagnostics.PhoneMicrophone, diagnostics.StereoProbe, diagnostics.DuplexProbe} {
+			if _, err := sessionCaptureDevice(source, settings, &desktopStream{}, list); err == nil {
+				t.Errorf("same endpoint accepted for selection=%q source=%d", capture, source)
+			}
+		}
+	}
+}

@@ -85,7 +85,10 @@ Refresh network and Start; refresh a phone invitation if its saved address needs
 updating. The listener does not migrate automatically while running.
 
 Saved explicit audio endpoints are retained when absent and reported unavailable.
-There is no fallback to another output or cable. The desktop path also checks
+There is no fallback to another output or cable. The desktop app checks both
+selections at startup. If a device disappears while the host is running, a
+phone can still connect for playback alone without the cable or for microphone
+return alone without the selected desktop output. The desktop path also checks
 for capture/return using the same endpoint, including the current default, before
 session creation. If you switch the default from speakers to headphones while
 one phone is listening, that phone stays on the speakers. New playback and

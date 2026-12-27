@@ -291,14 +291,18 @@ type AudioDevice struct {
 }
 
 func ValidateDevices(s Settings, devices []AudioDevice) error {
-	_, err := resolveDevices(s, devices)
+	_, err := resolveDevices(s, devices, true, true)
 	return err
 }
 
-// ResolveCaptureDevice pins a new loopback session to the output validated in
-// this inventory. A listener can wait without a default, but capture cannot.
-func ResolveCaptureDevice(s Settings, devices []AudioDevice) (string, error) {
-	id, err := resolveDevices(s, devices)
+// ResolveSessionCapture requires only the endpoints this offer will open.
+// Other phones may still use either endpoint, so always check for feedback
+// against both selections, including the current default.
+func ResolveSessionCapture(s Settings, devices []AudioDevice, loopback, microphoneReturn bool) (string, error) {
+	id, err := resolveDevices(s, devices, loopback, microphoneReturn)
+	if !loopback {
+		return s.CaptureDevice, err
+	}
 	if err != nil {
 		return "", err
 	}
@@ -308,9 +312,15 @@ func ResolveCaptureDevice(s Settings, devices []AudioDevice) (string, error) {
 	return id, nil
 }
 
-func resolveDevices(s Settings, devices []AudioDevice) (string, error) {
-	for _, selection := range []struct{ id, name string }{{s.CaptureDevice, "desktop audio output"}, {s.MicrophoneDevice, "microphone return destination"}} {
-		if selection.id == "" {
+func resolveDevices(s Settings, devices []AudioDevice, loopback, microphoneReturn bool) (string, error) {
+	for _, selection := range []struct {
+		id, name string
+		required bool
+	}{
+		{s.CaptureDevice, "desktop audio output", loopback},
+		{s.MicrophoneDevice, "microphone return destination", microphoneReturn},
+	} {
+		if !selection.required || selection.id == "" {
 			continue
 		}
 		found := false
