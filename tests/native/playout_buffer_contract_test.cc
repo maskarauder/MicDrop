@@ -23,6 +23,15 @@ int main() {
   for (size_t i = 1; i < 9601; ++i) ok = ok && out[i] == 0;
   // A new revision must not expose the pre-mute sample, even for a short read.
   ok = ok && buffer.Fill(out.data() + 1, 1, 5, pull) && block == 13 && out[1] == 1300 / 32768.0f;
+  // Restart with the same unmuted gate, partway through a decoder block.
+  buffer.Reset();
+  ok = ok && buffer.Fill(out.data() + 1, 120, 5, pull) && block == 14 &&
+      out[1] == 1400 / 32768.0f && out[240] == -1400 / 32768.0f;
+  // While muted, a restart still needs a fresh pull to drain the decoder.
+  ok = ok && buffer.Fill(out.data() + 1, 120, 6, pull) && block == 15;
+  buffer.Reset();
+  ok = ok && buffer.Fill(out.data() + 1, 120, 6, pull) && block == 16;
+  for (size_t i = 1; i <= 240; ++i) ok = ok && out[i] == 0;
   const auto before = block;
   ok = ok && !buffer.Fill(nullptr, 1, 5, pull) && !buffer.Fill(out.data() + 1, 0, 5, pull) &&
       !buffer.Fill(out.data() + 1, 4801, 5, pull) && block == before;

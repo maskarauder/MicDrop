@@ -31,10 +31,11 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
         SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.PAUSED, SessionPhase.INTERRUPTED)
     val canResume: Boolean get() = mode == StreamMode.DUPLEX &&
         session.phase in listOf(SessionPhase.PAUSING, SessionPhase.PAUSED, SessionPhase.INTERRUPTED)
-    fun canSetMuted(value: Boolean): Boolean = mode.microphone && value != muted &&
-        ((!changing && session.phase in listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING)) ||
-            (value && session.phase in listOf(SessionPhase.CONNECTING, SessionPhase.ROUTE_RECOVERING, SessionPhase.SWITCHING)) ||
-            (canResume && (!changing || value)))
+    // A local Mute can cancel Unmute even while a network hold or host reply
+    // delays capture. Unmute must still wait for a pending Mute to finish.
+    fun canSetMuted(value: Boolean): Boolean = mode.microphone && value != muted && (!changing || value) &&
+        (canResume || session.phase in listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING) ||
+            (value && session.phase in listOf(SessionPhase.CONNECTING, SessionPhase.SWITCHING)))
     // Windows may unmute only capture this phone enabled in the session, while
     // permission is granted. It never grants permission or starts first capture.
     fun offersPhoneControlMute(permissionGranted: Boolean, phoneEnabledCapture: Boolean): Boolean =

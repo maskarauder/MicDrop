@@ -18,6 +18,8 @@ public struct SessionLifecycle: Equatable, Sendable {
     public private(set) var focusReturned = false
     /// A Play arrived during PAUSING; reconnect once the previous worker has ended.
     public private(set) var playAfterPause = false
+    /// A worker already closing for Pause will still return its original reason after a later Stop.
+    private var stopDuringPause: StopReason?
 
     public init(initial: SessionView = SessionView()) {
         view = initial
@@ -75,9 +77,10 @@ public struct SessionLifecycle: Equatable, Sendable {
     /// Enters STOPPING from any retained phase (`SessionLifecycle.kt:83-88`); cancels automatic resume and
     /// queued Play.
     @discardableResult
-    public mutating func stopping(_ id: String) -> Bool {
+    public mutating func stopping(_ id: String, reason: StopReason? = nil) -> Bool {
         guard token == id, view.retained, view.phase != .stopping else { return false }
         clearIntent()
+        if view.phase == .pausing { stopDuringPause = reason }
         view.phase = .stopping
         view.message = Messages.stopping
         return true
@@ -101,8 +104,13 @@ public struct SessionLifecycle: Equatable, Sendable {
             view.message = message
         } else {
             view.phase = .ended
-            view.message = message
-            view.failureId = failed ? id : nil
+            if let stopDuringPause, !failed {
+                view.message = stopDuringPause.message + Self.confirmationSuffix(message)
+            } else {
+                view.message = message
+            }
+            // A reset can supersede a worker already closing successfully for Pause.
+            view.failureId = failed || stopDuringPause == .failure ? id : nil
             token = nil
             clearIntent()
         }
@@ -182,6 +190,7 @@ public struct SessionLifecycle: Equatable, Sendable {
     }
 
     private mutating func clearIntent() {
+        stopDuringPause = nil
         resumeOnFocus = false
         focusReturned = false
         playAfterPause = false

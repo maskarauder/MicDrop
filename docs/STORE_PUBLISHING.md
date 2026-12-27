@@ -59,7 +59,7 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are configured in `release-signing`:
 
 - **App Icon (`512 × 512` 32-bit PNG):** `apps/android/play-store/icon-512.png`
 - **Feature Graphic (`1024 × 500` 24-bit PNG):** `apps/android/play-store/feature-graphic-1024x500.png`
-- **Phone Screenshots (`1080 × 1920` PNG):** `apps/android/play-store/screenshots/01-connection-setup.png`..`04-diagnostics-local-test.png` (captured/verified by `.github/workflows/android-screenshots.yml` and `tools/play_store_screenshots.py`, artifact `android-play-screenshots`)
+- **Phone Screenshots (`1080 × 1920` PNG):** `apps/android/play-store/screenshots/01-connection-setup.png`..`04-diagnostics-local-test.png` (captured/verified by `.github/workflows/android-screenshots.yml` on Android UI/screenshot/Gradle PRs or `workflow_dispatch`, and `tools/play_store_screenshots.py`, artifact `android-play-screenshots`)
 - **Category:** `Music & Audio` (or `Tools`)
 - **App Name (29 / 30 chars):**
   ```text
@@ -124,7 +124,7 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are configured in `release-signing`:
 
 To upload `com.maskarauder.micdrop` to **App Store Connect / TestFlight**, trigger `iPhone app` via `workflow_dispatch` **from `main`** (`Use workflow from: Branch: main` / `--ref main`) with `upload_testflight = true`. Dispatches with `upload_testflight = true` from any other ref fail immediately before signing. After the `ios` job verifies the signed IPA, a dedicated `publish-testflight` job pauses for required reviewer approval in the `store-publish` GitHub Environment (`APPLE_API_PRIVATE_KEY_BASE64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`), re-verifies the transferred IPA SHA-256 and signature, and uploads it via `xcrun altool`. A signed TestFlight build can be attached directly to an iOS App Store version in App Store Connect without rebuilding (see `internal/version/version.properties` for the current build metadata).
 
-`ios-screenshots.yml` (`iPhone App Store screenshots`) automatically boots iOS Simulators on `xcode-27` (with a clean `9:41` status bar, full Wi-Fi/signal/battery, dark mode, and Debug-only deterministic scenes), captures 4 real UI screenshots (`01-connection-setup.png`, `02-connected-audio-output.png`, `03-microphone-controls.png`, `04-diagnostics-local-test.png`), converts them to strict alpha-free 24-bit RGB PNGs (`color_type=2`), validates dimensions and UI rendering via `tools/app_store_screenshots.py`, and uploads them as the **`ios-app-store-screenshots`** GitHub Actions artifact:
+`ios-screenshots.yml` (`iPhone App Store screenshots`) runs automatically on iOS UI, presentation, screenshot, and version changes (as well as on demand via `workflow_dispatch`), booting iOS Simulators on `xcode-27` (with a clean `9:41` status bar, full Wi-Fi/signal/battery, dark mode, and Debug-only deterministic scenes), capturing 4 real UI screenshots (`01-connection-setup.png`, `02-connected-audio-output.png`, `03-microphone-controls.png`, `04-diagnostics-local-test.png`), converting them to strict alpha-free 24-bit RGB PNGs (`color_type=2`), validating dimensions and UI rendering via `tools/app_store_screenshots.py`, and uploading them as the **`ios-app-store-screenshots`** GitHub Actions artifact:
 - `iphone-6.3/*.png` (`1206 × 2622`, iPhone with Dynamic Island — medium display, required by App Store Connect)
 - `iphone-6.9/*.png` (`1320 × 2868`, iPhone with Dynamic Island — large display, optional / legacy 6.9" slot)
 

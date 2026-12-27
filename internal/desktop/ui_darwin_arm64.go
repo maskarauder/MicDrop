@@ -676,12 +676,8 @@ func (u *desktopWindow) preferences() (Settings, error) {
 	return s, s.Validate()
 }
 
-func (u *desktopWindow) save() error {
-	s, err := u.preferences()
-	if err != nil {
-		return err
-	}
-	if err = SaveSettings(u.directory, s); err != nil {
+func (u *desktopWindow) commitPreferences(s Settings) error {
+	if err := SaveSettings(u.directory, s); err != nil {
 		return err
 	}
 	u.settings = s
@@ -1142,16 +1138,7 @@ func (u *desktopWindow) action(id int) {
 				uiCheck(idStartup, false)
 				return
 			}
-			if err := u.save(); err != nil {
-				u.showErr(err)
-				uiCheck(idStartup, false)
-				return
-			}
-			networks, err := Networks()
-			if err == nil {
-				_, err = ResolveNetwork(u.settings, networks)
-			}
-			if err != nil {
+			if err := u.saveForStartup(); err != nil {
 				u.showErr(err)
 				uiCheck(idStartup, false)
 				return

@@ -145,10 +145,45 @@ class MicrophoneViewTest {
                 val view = MicrophoneView(SessionView(phase), muted)
                 assertFalse(view.canSetMuted(muted))
                 assertTrue(view.canSetMuted(!muted))
-                assertFalse(view.copy(changing = true).canSetMuted(muted))
-                assertFalse(view.copy(changing = true).canSetMuted(!muted))
+                val pending = view.copy(changing = true)
+                assertFalse(pending.canSetMuted(muted))
+                assertFalse(pending.canSetMuted(false)) // A pending Mute still blocks Unmute.
             }
         }
+    }
+
+    @Test fun localMuteCanCancelUnmuteAcrossNetworkRecoveryBeforeCaptureOpens() {
+        for (mode in listOf(StreamMode.MICROPHONE, StreamMode.DUPLEX)) {
+            for (phase in listOf(SessionPhase.RECOVERING, SessionPhase.PLAYING)) {
+                val control = MicrophoneMuteControl(initiallyMuted = true)
+                val held = MicrophoneView(SessionView(SessionPhase.RECOVERING), muted = true, mode = mode)
+                assertTrue(held.canSetMuted(false))
+                control.request(false)
+
+                // A healthy status can publish PLAYING before the worker applies Unmute.
+                if (phase == SessionPhase.PLAYING) control.retry()
+                val pending = held.copy(session = SessionView(phase), muted = false, changing = true)
+                assertFalse(pending.offersPhoneControlMute(permissionGranted = true, phoneEnabledCapture = true))
+                assertTrue("$mode $phase", pending.canSetMuted(true))
+                control.request(true)
+                assertFalse(pending.copy(muted = true).canSetMuted(false))
+
+                if (phase == SessionPhase.RECOVERING) control.retry()
+                assertEquals(true, control.beginApply(appliedMuted = true))
+                assertNull(control.beginApply(appliedMuted = true))
+            }
+        }
+    }
+
+    @Test fun previousNotificationCanStillMuteItsReplacementDuringInitialRecovery() {
+        val pending = MicrophoneView(SessionView(SessionPhase.RECOVERING), muted = false, changing = true)
+        fun allowed(origin: String, mute: Boolean) =
+            RouteActionScope.accepts("new", origin, "old", pending.session.phase, safetyOnly = mute) &&
+                pending.canSetMuted(mute)
+        assertTrue(allowed("old", true))
+        assertTrue(allowed("new", true))
+        assertFalse(allowed("unrelated", true))
+        assertFalse(allowed("old", false))
     }
 
     @Test fun setupStopAndInactiveStatesRejectMuteActions() {

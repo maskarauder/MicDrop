@@ -29,6 +29,27 @@ func runStream(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	return runStreamControlled(ctx, args, stdout, stderr, nil)
 }
 
+// flag.Int treats a leading zero as octal. A padded decimal count such as
+// 010 would silently prune two more logs than the desktop setting does.
+func streamNumberFlag(flags *flag.FlagSet, name string, value int, usage string) *int {
+	flags.Func(name, usage, func(raw string) error {
+		digits := raw
+		if len(digits) > 0 && (digits[0] == '+' || digits[0] == '-') {
+			digits = digits[1:]
+		}
+		base := 0 // Keep explicit prefixes and unpadded numbers such as 9_844.
+		if len(digits) > 1 && digits[0] == '0' && (digits[1] == '_' || (digits[1] >= '0' && digits[1] <= '9')) {
+			base = 10
+		}
+		n, err := strconv.ParseInt(raw, base, strconv.IntSize)
+		if err == nil {
+			value = int(n)
+		}
+		return err
+	})
+	return &value
+}
+
 // Resolve the default before the native registry looks up a shared capture.
 // Keep the saved selection unchanged so the next offer gets a fresh snapshot.
 func sessionCaptureDevice(source diagnostics.Source, settings desktop.Settings, ui *desktopStream, list func() ([]desktop.AudioDevice, error)) (string, error) {
@@ -53,12 +74,12 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 	flags := flag.NewFlagSet("stream", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	host := flags.String("host", "", "this computer's private LAN IPv4 address")
-	port := flags.Int("port", 9844, "LAN HTTPS control port")
+	port := streamNumberFlag(flags, "port", 9844, "LAN HTTPS control port (1–65535, default 9844, leading zeros are decimal)")
 	device := flags.String("device", "", "output ID from devices (defaults to the current output at each session start)")
 	microphoneDevice := flags.String("microphone-device", "", "explicit cable render endpoint for paired microphone/duplex sessions; use bridge-devices")
 	probe := flags.Bool("probe", false, "send a quiet 440 Hz left / 660 Hz right stereo probe instead of desktop output")
 	logDirectory := flags.String("log-dir", "diagnostics-private", "directory for one unique combined JSONL log per session")
-	logRetention := flags.Int("log-retention", 0, "keep the most recent X connection logs (0 keeps all; maximum 10000)")
+	logRetention := streamNumberFlag(flags, "log-retention", 0, "keep the most recent connection logs (0 keeps all by default, maximum 10000, leading zeros are decimal)")
 	legacyLog := flags.String("log", "", "removed; use --log-dir for per-session logs")
 	lifetime := flags.Duration("invitation-ttl", 12*time.Hour, "connection link lifetime (1m to 23h); restart host to reset")
 	noLog := flags.Bool("no-log", false, "disable automatic combined diagnostics")
@@ -210,11 +231,11 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 			retention.Wait()
 		}()
 	}
-	var desktopSession atomic.Uint64
 	makeFactory := func(microphone, duplex bool) session.Factory {
 		return func(started time.Time, offer session.OfferOptions) (session.Resources, error) {
-			sessionID := desktopSession.Add(1)
-			ui.emit(desktopSessionBegin(sessionID, offer))
+			begun := desktopSessionBegin(offer)
+			ui.emit(begun)
+			sessionID := begun.Session
 			source := diagnostics.DesktopCapture
 			if duplex {
 				source = diagnostics.DuplexCapture
