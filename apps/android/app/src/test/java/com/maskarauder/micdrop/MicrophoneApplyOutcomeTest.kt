@@ -41,6 +41,35 @@ class MicrophoneApplyOutcomeTest {
         assertNull(control.beginApply(appliedMuted = false))
     }
 
+    @Test fun cancellingUnmuteBetweenHeadsetProbesReenablesUnmuteWhileStillRecovering() {
+        val control = MicrophoneMuteControl(initiallyMuted = true)
+        val recovering = MicrophoneView(SessionView(SessionPhase.ROUTE_RECOVERING), muted = true,
+            mode = StreamMode.DUPLEX)
+        assertEquals(true, control.takeRecoveryReport())
+        assertNull(control.takeRecoveryReport())
+
+        assertTrue(recovering.canSetMuted(false))
+        control.request(false)
+        assertTrue(recovering.copy(muted = false, changing = true).canSetMuted(true))
+        control.request(true)
+        val pending = recovering.copy(changing = true)
+        assertFalse(pending.canSetMuted(false))
+
+        // The UI needs an acknowledgement even though the last report was muted.
+        val report = requireNotNull(control.takeRecoveryReport())
+        assertTrue(report)
+        assertTrue(pending.copy(muted = report, changing = false).canSetMuted(false))
+        assertNull(control.takeRecoveryReport())
+        assertTrue(control.dirty)
+        control.request(false)
+        assertEquals(false, control.takeRecoveryReport())
+        assertNull(control.takeRecoveryReport())
+
+        control.restored()
+        assertFalse(control.dirty)
+        assertEquals(false, control.takeRecoveryReport()) // New headset loss, same preference.
+    }
+
     @Test fun networkRetryAndVerifiedHeadsetRestoreReconcileTheCurrentPreference() {
         val control = MicrophoneMuteControl(initiallyMuted = false)
         control.retry()

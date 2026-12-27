@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"github.com/maskarauder/MicDrop/internal/identity"
-	"github.com/maskarauder/MicDrop/internal/rendezvous"
 	"io"
 	"os"
+
+	"github.com/maskarauder/MicDrop/internal/identity"
+	"github.com/maskarauder/MicDrop/internal/rendezvous"
 )
 
 func remoteStore(directory string) (*identity.Store, error) {
@@ -35,19 +36,30 @@ func loadRemote(directory string) (rendezvous.RemoteConfig, error) {
 }
 func runRemote(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || (args[0] != "import" && args[0] != "status" && args[0] != "forget") {
-		fmt.Fprintln(stderr, "Usage: remote import --config <private JSON> [--state-dir <absolute path>] | remote status | remote forget")
+		fmt.Fprintf(stderr, "Usage: %s remote import --config <private JSON> | status | forget [--state-dir <absolute directory>]\n", hostCommand())
 		return 2
 	}
-	f := flag.NewFlagSet("remote", flag.ContinueOnError)
+	f := flag.NewFlagSet("remote "+args[0], flag.ContinueOnError)
 	f.SetOutput(stderr)
-	directory := f.String("state-dir", "", "absolute protected identity directory")
-	path := f.String("config", "", "private Windows remote configuration JSON")
-	if f.Parse(args[1:]) != nil || f.NArg() != 0 || (args[0] == "import") != (*path != "") {
+	directory := stateDirectoryFlag(f, "absolute protected identity directory")
+	var path string
+	if args[0] == "import" {
+		f.StringVar(&path, "config", "", "private host configuration JSON file")
+	}
+	if f.Parse(args[1:]) != nil {
+		return 2
+	}
+	if args[0] == "import" && path == "" {
+		fmt.Fprintln(stderr, "remote import requires --config <private JSON file>")
+		return 2
+	}
+	if f.NArg() != 0 {
+		fmt.Fprintf(stderr, "remote %s accepts flags only\n", args[0])
 		return 2
 	}
 	s, err := remoteStore(*directory)
 	if err != nil {
-		fmt.Fprintln(stderr, "Cannot open Windows protected state.")
+		fmt.Fprintln(stderr, "Cannot open protected host state.")
 		return 1
 	}
 	if args[0] == "status" {
@@ -61,7 +73,7 @@ func runRemote(args []string, stdout, stderr io.Writer) int {
 	}
 	var c rendezvous.RemoteConfig
 	if args[0] == "import" {
-		file, e := os.Open(*path)
+		file, e := os.Open(path)
 		if e != nil {
 			fmt.Fprintln(stderr, "Cannot open configuration file.")
 			return 1
@@ -79,7 +91,7 @@ func runRemote(args []string, stdout, stderr io.Writer) int {
 	}
 	lock, err := s.OpenPairing()
 	if err != nil {
-		fmt.Fprintln(stderr, "Stop the Windows listener before changing remote settings.")
+		fmt.Fprintln(stderr, "Stop the host before changing remote settings.")
 		return 1
 	}
 	defer lock.Close()

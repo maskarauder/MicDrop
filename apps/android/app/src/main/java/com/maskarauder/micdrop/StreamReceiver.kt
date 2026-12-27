@@ -119,7 +119,6 @@ internal class StreamReceiver(
     private var restorationInputId: Int? = null
     private var restorationRecording = false
     @Volatile private var restorationPlayoutStopped = false
-    private var restorationReportedMute: Boolean? = null
     private val controlSignal = Object()
     private val lanNetwork = LanNetwork(context, invitation.host) { synchronized(controlSignal) { controlSignal.notifyAll() } }
     private val signalingRoute = SignalingRoute(invitation.remote != null, connectionPreferences.initialOrder, connectionPreferences.recoveryOrder)
@@ -1542,7 +1541,6 @@ internal class StreamReceiver(
             microphoneCaptureRetained = false
             connection.setAudioRecording(false)
             restorationRecording = false; restorationInputId = null; restorationHostMuted = false
-            restorationReportedMute = null
             restoringEpisode = ticket.episode
         }
         if (closed.get()) return
@@ -1559,11 +1557,8 @@ internal class StreamReceiver(
         if (closed.get() || remaining() == 0L) return
         // Present the user's requested mute, not the temporary sample gate.
         // Mute remains available even while a previous Unmute is pending.
-        val requestedMute = microphoneMuteRequested()
-        if (restorationReportedMute != requestedMute) {
-            restorationReportedMute = requestedMute
-            onMicrophoneState(requestedMute, false)
-        }
+        synchronized(audioLock) { microphoneControl.takeRecoveryReport() }
+            ?.let { onMicrophoneState(it, false) }
         val endpointAvailable = microphoneRouting.recoveryEndpointAvailable()
         headsetRecovery.observe(microphoneRouting.recoveryCheck())
         val reselect = headsetRecovery.reselectionDue(android.os.SystemClock.elapsedRealtime(), endpointAvailable)

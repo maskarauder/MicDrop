@@ -2699,6 +2699,11 @@ int md_ui_open_url(const char* url) {
   return ok ? 1 : 0;
 }
 
+int md_ui_control_visible_for_test(int id) {
+  MdControlEntry* e = mdFindEntry(id);
+  return e != NULL && e->outer != NULL && gGtk.gtk_widget_get_visible(e->outer);
+}
+
 int md_ui_check_bounds(int id, int* out_x, int* out_y, int* out_w, int* out_h, int* win_w, int* win_h) {
   MdControlEntry* e = mdFindEntry(id);
   if (e == NULL || !gApp.initialized || gApp.fixed == NULL) {
