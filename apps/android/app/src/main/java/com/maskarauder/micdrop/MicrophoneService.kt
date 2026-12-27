@@ -172,7 +172,8 @@ class MicrophoneService : Service() {
         if (requestedMode.playback && !requestedInput.kind.bluetooth)
             outputSelection = OutputDevices.refresh(this, outputSelection) ?: throw IllegalStateException("Output selection unavailable")
         val id = UUID.randomUUID().toString()
-        check(state.begin(id, "Computer: ${invitation.host}:${invitation.port}"))
+        check(state.begin(id, "Computer: ${invitation.host}:${invitation.port}",
+            resumingDuplex = requestedMode == StreamMode.DUPLEX && resume != null))
         mode = requestedMode
         input = requestedInput
         retainedLink = text; resumable = false
@@ -487,7 +488,7 @@ class MicrophoneService : Service() {
         if (expirePauseIfNeeded()) return START_NOT_STICKY
         val id = state.token
         val requested = intent?.getStringExtra("generation")
-        if (RouteActionScope.accepts(id, requested, inputSwitchActionOrigin, state.view.phase,
+        if (RouteActionScope.accepts(state, requested, inputSwitchActionOrigin,
                 intent?.action in listOf(ACTION_STOP, ACTION_MUTE))) {
             when (intent?.action) {
                 ACTION_STOP -> stopFromActivity()
