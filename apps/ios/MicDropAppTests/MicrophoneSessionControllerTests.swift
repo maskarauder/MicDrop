@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import MediaPlayer
 import MicDropCore
@@ -72,6 +73,8 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         var receivers: [Receiver] = []
         /// Every worker configuration, in Connect order.
         var configurations: [SessionConfiguration] = []
+        /// Deliver a route change while the next audio activation is pending.
+        var beforeActivationCompletes: (@MainActor () -> Void)?
         /// Background tasks currently begun through the lease backend.
         var leases = 0
         /// `reloadKeepAlive` calls (one per new connection).
@@ -111,7 +114,10 @@ final class MicrophoneSessionControllerTests: XCTestCase {
                 refreshOutput: { selection, _ in selection },
                 loadPreferences: { store.load() },
                 updatePreferences: { change in _ = store.update(change) },
-                activateAudio: { _, completion in completion(.success) },
+                activateAudio: { _, completion in
+                    made.beforeActivationCompletes?()
+                    completion(.success)
+                },
                 deactivateAudio: {},
                 makeReceiver: { configuration, callbacks in
                     let receiver = Receiver(callbacks)
@@ -869,6 +875,59 @@ final class MicrophoneSessionControllerTests: XCTestCase {
             XCTAssertEqual(controller.view.session.diagnostics, "worker report")
             XCTAssertFalse(controller.view.canResume)
             XCTAssertEqual(made.configurations.count, 1)
+        }
+    }
+
+    /// A call can outlast the duplex worker. Losing wired headphones then must still protect the
+    /// next worker from playing desktop audio on the built-in speaker.
+    @MainActor
+    func testDuplexHeadphoneLossBetweenWorkersProtectsTheSpeakerOnResume() throws {
+        enum Loss: CaseIterable { case none, interrupted, paused, reactivating, speakerChosenAfterLoss }
+        let input = AudioPortDescriptor(uid: "mic", type: MicrophoneKind.PortType.builtInMic, isInput: true)
+        let unplug = AudioSessionEventMonitor.Event.routeChanged(
+            .init(
+                reasonRawValue: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
+                previousOutputs: [RouteOutput(portType: RouteOutput.PortType.headphones, uid: "wired")],
+                currentOutputs: [RouteOutput(portType: RouteOutput.PortType.builtInSpeaker, uid: "speaker")],
+                previousInputs: [input], currentInputs: [input]))
+        for loss in Loss.allCases {
+            let made = Made()
+            let clock = Clock()
+            let controller = try makeController(made, clock: clock)
+            let coordinator = try makeCoordinator(
+                microphone: controller, clock: clock, store: try XCTUnwrap(made.store))
+            let worker = try connectPlaying(controller, made, mode: .duplex, port: input)
+            coordinator.handle(.interruptionBegan(.default))
+            worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+            XCTAssertEqual(controller.view.session.phase, .interrupted)
+            if loss == .paused { coordinator.handle(.interruptionEnded(shouldResume: false)) }
+            switch loss {
+            case .none: break
+            case .reactivating:
+                made.beforeActivationCompletes = { [weak coordinator] in coordinator?.handle(unplug) }
+            case .interrupted, .paused, .speakerChosenAfterLoss:
+                coordinator.handle(unplug)
+                if loss == .speakerChosenAfterLoss { XCTAssertTrue(controller.setOutputSelection(.restored(.phone))) }
+            }
+            XCTAssertEqual(made.configurations.count, 1)
+            if loss == .paused {
+                controller.resume()
+            } else {
+                coordinator.handle(.interruptionEnded(shouldResume: true))
+            }
+            XCTAssertEqual(made.configurations.count, 2)
+            let resumed = try XCTUnwrap(made.configurations.last)
+            XCTAssertEqual(resumed.resume, loss == .paused ? .manual : .focusRegain)
+            XCTAssertTrue(resumed.initiallyOutputEnabled)
+            XCTAssertEqual(resumed.outputSelection.kind, loss == .speakerChosenAfterLoss ? .phone : .default)
+            let policy = DefaultOutputPolicy(resumed.outputSelection, protectedSpeaker: resumed.protectedDefaultSpeaker)
+            policy.observe([.phone])
+            let shouldHold = loss != .none && loss != .speakerChosenAfterLoss
+            XCTAssertEqual(resumed.protectedDefaultSpeaker, shouldHold, "\(loss)")
+            XCTAssertEqual(policy.held, shouldHold, "\(loss)")
+            policy.observe([.wired])
+            XCTAssertFalse(policy.held)
+            controller.stop()
         }
     }
 

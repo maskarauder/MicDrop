@@ -61,8 +61,6 @@ final class MicrophoneSessionController {
     private var resumable = false
     private var pauseWindow = DuplexPauseWindow()
     @ObservationIgnored private var pauseExpiryTimer: Task<Void, Never>?
-    /// Route `.oldDeviceUnavailable` handled only between transport start and release.
-    private var noisyArmed = false
     /// The arbiter activated the plan for this controller.
     private var audioActive = false
     /// Token of a connection waiting for `activateAudio`'s completion.
@@ -266,7 +264,7 @@ final class MicrophoneSessionController {
         }
     }
 
-    /// Receiver creation (`:156-240` after focus): `noisyArmed = duplex && !input.isBluetooth`;
+    /// Receiver creation (`:156-240` after focus):
     /// `outputPause = usesMediaOutput ? (followsDefaultMedia ? .route : nil) : nil` (focus pause never on
     /// iOS); `SessionConfiguration(link:, linkText: retainedLink, mode:, reconnect: true, fastRecovery:,
     /// baseline: nil, initiallyOutputEnabled: outputEnabled, outputSelection:, protectedDefaultSpeaker:,
@@ -282,7 +280,6 @@ final class MicrophoneSessionController {
         }
         pendingLink = nil
         pendingPlan = nil
-        noisyArmed = mode == .duplex && !input.isBluetooth
         outputPause = usesMediaOutput && followsDefaultMedia ? .route : nil
         let configuration = SessionConfiguration(
             link: link, linkText: text, mode: mode, reconnect: true, fastRecovery: fastRecovery,
@@ -789,24 +786,13 @@ final class MicrophoneSessionController {
         }
     }
 
-    /// Route change `.oldDeviceUnavailable` with a non-built-in previous output (Android `ACTION_AUDIO_BECOMING_NOISY`,
-    /// `:83-97`), only while `noisyArmed`:
-    /// 1. `receiver.mediaOutputBecomingNoisy()` → handled; 2. following the default media route →
-    /// `protectedDefaultSpeaker = true`, call it anyway; 3. media-output duplex → ignore; 4. duplex not
-    /// SWITCHING and not CONNECTING for an input switch → `stop(.output)`.
+    /// An external output was unplugged. The live worker gates playout and verifies its route.
+    /// A retained duplex session can outlive that worker during an interruption or activation.
+    /// Keep speaker protection for its next default route even when no worker can handle the event.
     func outputDeviceUnavailable() {
-        guard noisyArmed else { return }
+        guard lifecycle.view.canSetOutput, usesMediaOutput else { return }
         if receiver?.mediaOutputBecomingNoisy() == true { return }
-        if followsDefaultMedia {
-            protectedDefaultSpeaker = true
-            receiver?.mediaOutputBecomingNoisy()
-            return
-        }
-        if usesMediaOutput { return }
-        let phase = lifecycle.view.phase
-        if mode == .duplex && phase != .switching && !(phase == .connecting && inputSwitchActionOrigin != nil) {
-            stop(.output)
-        }
+        if followsDefaultMedia { protectedDefaultSpeaker = true }
     }
 
     /// The engine reports a live capture failure synchronously. During setup the engine may not
@@ -969,9 +955,8 @@ final class MicrophoneSessionController {
         inputChangeTimer = nil
     }
 
-    /// `releaseTransport()`: noisy disarmed; deactivate the arbiter if this controller activated it.
+    /// Deactivate the arbiter if this controller activated it.
     private func releaseTransport() {
-        noisyArmed = false
         if audioActive {
             dependencies.deactivateAudio()
             audioActive = false
