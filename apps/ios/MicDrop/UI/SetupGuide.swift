@@ -22,8 +22,10 @@ struct SetupGuide: Decodable, Identifiable {
     }()
 
     static func language(_ identifier: String) -> String {
-        let language = Locale.Language(identifier: identifier)
-        switch language.languageCode?.identifier {
+        // Use the requested script. Locale.Language infers one even when it was omitted.
+        let language = Locale.Language.Components(identifier: identifier)
+        let code = language.languageCode?.identifier ?? ""
+        switch code {
         case "es":
             switch language.region?.identifier {
             case "AR": return "es-AR"
@@ -31,8 +33,14 @@ struct SetupGuide: Decodable, Identifiable {
             default: return "es-419"
             }
         case "pt": return "pt-BR"
-        case "de": return "de"
-        case "ja": return "ja"
+        case "zh", "yue":
+            let script = language.script?.identifier
+            let region = language.region?.identifier
+            if script == "Hans" || (script == nil && code == "yue" && region == "CN") { return "zh-Hans" }
+            if region == "HK" || code == "yue" { return "zh-Hant-HK" }
+            if script == "Hant" || region == "TW" || region == "MO" { return "zh-Hant" }
+            return "zh-Hans"
+        case "de", "ja", "hi", "bn", "ta", "te", "ko": return code
         default: return "en"
         }
     }

@@ -13,6 +13,7 @@ import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -118,7 +119,11 @@ class PlayStoreScreenshotsTest {
     @Test
     fun setupGuideIsBundledWithBothTopics() {
         val guides = SetupGuide.load(InstrumentationRegistry.getInstrumentation().targetContext.assets)
-        val ids = listOf("en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja")
+        val ids = listOf(
+            "en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja",
+            "zh-Hans", "zh-Hant", "zh-Hant-HK", "hi", "bn", "ta", "te", "ko",
+        )
+        assertEquals(ids.sorted(), guides.map { it.id }.sorted())
         for (id in ids) {
             val guide = guides.single { it.id == id }
             for (control in listOf("Desktop audio source", "LAN adapter", "Save settings", "Scan pairing QR",

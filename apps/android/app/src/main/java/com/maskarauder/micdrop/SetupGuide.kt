@@ -30,7 +30,14 @@ internal data class SetupGuide(
                 else -> "es-419"
             }
             "pt" -> "pt-BR"
-            "de", "ja" -> locale.language
+            "zh", "yue" -> when {
+                locale.script == "Hans" ||
+                    (locale.script.isEmpty() && locale.language == "yue" && locale.country == "CN") -> "zh-Hans"
+                locale.country == "HK" || locale.language == "yue" -> "zh-Hant-HK"
+                locale.script == "Hant" || locale.country == "TW" || locale.country == "MO" -> "zh-Hant"
+                else -> "zh-Hans"
+            }
+            "de", "ja", "hi", "bn", "ta", "te", "ko" -> locale.language
             else -> "en"
         }
 
