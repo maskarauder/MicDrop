@@ -514,6 +514,16 @@ test runs), the diagnostics text, **Open-source notices**, and **Privacy
 policy**. Automated SwiftPM and iOS simulator checks run in CI; broader physical
 iPhone hardware validation remains tracked in the [roadmap](ROADMAP.md).
 
+The iPhone app also exposes Siri and Apple Shortcuts commands via iOS 17+
+`AppIntents` (`MicDropAppShortcuts`), requiring no Siri entitlement or
+provisioning-profile changes: **Connect / Start**, **Stop / Disconnect**,
+**Pause** (listen-only playback), **Resume**, **Mute**, **Unmute**,
+**Deafen** (silences desktop audio and mutes the microphone), and
+**Undeafen** (restores both). **Stop**, **Pause**, **Mute**, and **Deafen**
+run in the background without opening MicDrop; **Connect**, **Resume**,
+**Unmute**, and **Undeafen** open MicDrop in the foreground so iOS audio
+session activation and microphone consent run cleanly.
+
 The portable Swift package `apps/ios/MicDropKit` (protocol, identity and TLS transport) builds and
 tests on Linux. With Docker Desktop on Windows, from the repository root:
 

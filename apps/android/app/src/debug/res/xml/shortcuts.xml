@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <capability android:name="actions.intent.OPEN_APP_FEATURE">
+    <intent
+      android:action="com.maskarauder.micdrop.VOICE_COMMAND"
+      android:targetClass="com.maskarauder.micdrop.MainActivity"
+      android:targetPackage="com.maskarauder.micdrop.dev">
+      <parameter
+        android:key="com.maskarauder.micdrop.extra.VOICE_FEATURE"
+        android:name="feature" />
+    </intent>
+  </capability>
+
+  <shortcut
+    android:enabled="true"
+    android:icon="@drawable/ic_shortcut_connect"
+    android:shortcutId="shortcut_connect"
+    android:shortcutLongLabel="@string/shortcut_connect_long"
+    android:shortcutShortLabel="@string/shortcut_connect_short">
+    <intent
+      android:action="com.maskarauder.micdrop.VOICE_COMMAND"
+      android:targetClass="com.maskarauder.micdrop.MainActivity"
+      android:targetPackage="com.maskarauder.micdrop.dev">
+      <extra
+        android:name="com.maskarauder.micdrop.extra.VOICE_COMMAND"
+        android:value="connect" />
+    </intent>
+    <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+      <parameter-binding
+        android:key="feature"
+        android:value="@array/voice_shortcut_connect_synonyms" />
+    </capability-binding>
+  </shortcut>
+
+  <shortcut
+    android:enabled="true"
+    android:icon="@drawable/ic_shortcut_stop"
+    android:shortcutId="shortcut_stop"
+    android:shortcutLongLabel="@string/shortcut_stop_long"
+    android:shortcutShortLabel="@string/shortcut_stop_short">
+    <intent
+      android:action="com.maskarauder.micdrop.VOICE_COMMAND"
+      android:targetClass="com.maskarauder.micdrop.MainActivity"
+      android:targetPackage="com.maskarauder.micdrop.dev">
+      <extra
+        android:name="com.maskarauder.micdrop.extra.VOICE_COMMAND"
+        android:value="stop" />
+    </intent>
+    <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+      <parameter-binding
+        android:key="feature"
+        android:value="@array/voice_shortcut_stop_synonyms" />
+    </capability-binding>
+  </shortcut>
+
+  <shortcut
+    android:enabled="true"
+    android:icon="@drawable/ic_shortcut_mute"
+    android:shortcutId="shortcut_mute"
+    android:shortcutLongLabel="@string/shortcut_mute_long"
+    android:shortcutShortLabel="@string/shortcut_mute_short">
+    <intent
+      android:action="com.maskarauder.micdrop.VOICE_COMMAND"
+      android:targetClass="com.maskarauder.micdrop.MainActivity"
+      android:targetPackage="com.maskarauder.micdrop.dev">
+      <extra
+        android:name="com.maskarauder.micdrop.extra.VOICE_COMMAND"
+        android:value="mute" />
+    </intent>
+    <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+      <parameter-binding
+        android:key="feature"
+        android:value="@array/voice_shortcut_mute_synonyms" />
+    </capability-binding>
+  </shortcut>
+
+  <shortcut
+    android:enabled="true"
+    android:icon="@drawable/ic_shortcut_deafen"
+    android:shortcutId="shortcut_deafen"
+    android:shortcutLongLabel="@string/shortcut_deafen_long"
+    android:shortcutShortLabel="@string/shortcut_deafen_short">
+    <intent
+      android:action="com.maskarauder.micdrop.VOICE_COMMAND"
+      android:targetClass="com.maskarauder.micdrop.MainActivity"
+      android:targetPackage="com.maskarauder.micdrop.dev">
+      <extra
+        android:name="com.maskarauder.micdrop.extra.VOICE_COMMAND"
+        android:value="deafen" />
+    </intent>
+    <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+      <parameter-binding
+        android:key="feature"
+        android:value="@array/voice_shortcut_deafen_synonyms" />
+    </capability-binding>
+  </shortcut>
+</shortcuts>

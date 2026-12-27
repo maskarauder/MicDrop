@@ -39,6 +39,8 @@ internal class SavedConnections private constructor(context: Context) {
     fun observe(observer: (SavedConnectionView) -> Unit) { observers.add(observer); observer(view) }
     fun removeObserver(observer: (SavedConnectionView) -> Unit) { observers.remove(observer) }
 
+    fun isWorkingForVoice(): Boolean = view.working
+
     fun connection(): String? {
         if (view.working) return null
         val saved = link ?: return null

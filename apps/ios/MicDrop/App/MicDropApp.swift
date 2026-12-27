@@ -28,10 +28,10 @@ struct MicDropApp: App {
             if let launch = ScreenshotLaunch.current {
                 launchMode = .screenshot(ScreenshotEnvironment(launch: launch))
             } else {
-                launchMode = .live(AppEnvironment())
+                launchMode = .live(AppEnvironment.ensureLive())
             }
         #else
-            environment = AppEnvironment()
+            environment = AppEnvironment.ensureLive()
         #endif
     }
 
@@ -71,6 +71,16 @@ private struct AppRootView: View {
 /// Process-lifetime object graph (`AppEnvironment`).
 @MainActor
 final class AppEnvironment {
+    private static var liveInstance: AppEnvironment?
+
+    /// Returns the shared live environment, creating it once if a background App Intent launches the process.
+    static func ensureLive() -> AppEnvironment {
+        if let existing = liveInstance { return existing }
+        let created = AppEnvironment()
+        liveInstance = created
+        return created
+    }
+
     let arbiter: AudioSessionArbiter
     let controlLog: ControlEventLog
     let outputs: OutputChoices
@@ -80,6 +90,7 @@ final class AppEnvironment {
     let coordinator: SessionCoordinator
     let lifecycle: AppLifecycle
     let mainViewModel: MainViewModel
+    let voiceCommands: VoiceCommandController
 
     init() {
         AppLifecycle.prepareProcess()
@@ -153,11 +164,14 @@ final class AppEnvironment {
         self.microphone = microphone
         self.coordinator = coordinator
         self.lifecycle = lifecycle
-        self.mainViewModel = MainViewModel(
+        let mainViewModel = MainViewModel(
             dependencies: .live(
                 playback: playback, microphone: microphone,
                 outputs: outputs, inputs: inventory,
                 arbiter: arbiter))
+        self.mainViewModel = mainViewModel
+        self.voiceCommands = VoiceCommandController.live(
+            playback: playback, microphone: microphone, mainViewModel: mainViewModel)
     }
 
     /// Per-session worker collaborators, built at Connect for the session's link.

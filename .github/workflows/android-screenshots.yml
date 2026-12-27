@@ -67,7 +67,7 @@ jobs:
           # Includes the system image for the emulator step below (same API level, target and
           # arch). That step would otherwise download it itself, without a retry.
           bash tools/ci_sdkmanager_install.sh \
-            "platforms;android-36" "build-tools;35.0.0" \
+            "platforms;android-37" "build-tools;35.0.0" \
             "ndk;27.0.12077973" "platform-tools" "emulator" \
             "system-images;android-35;google_apis;x86_64"
       - name: Fetch verified Android WebRTC

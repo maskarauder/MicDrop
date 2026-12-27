@@ -81,6 +81,11 @@ class PlaybackService : MediaLibraryService() {
     internal fun outputActionToken(): String? = sessionState.token.takeIf {
         !destroyed && sessionState.view.retained && sessionState.view.phase != SessionPhase.STOPPING
     }
+    internal fun currentViewForVoice(): SessionView {
+        expireInterruptionIfNeeded()
+        return shownView()
+    }
+    internal fun resumeFromVoice() = playFromMediaControls()
     internal fun stopFromActivity() { sessionState.token?.let { stopSession(it, StopReason.USER) } }
     internal fun pauseFromActivity() {
         if (expireInterruptionIfNeeded()) return
@@ -117,6 +122,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        VoiceSessionBridge.registerPlayback(this)
         audio = getSystemService(AudioManager::class.java)
         outputEnabled = AppAudioSettings.load(this).outputEnabled
         if (!outputSelection.explicit) outputSelection = AppAudioSettings.output(this)
@@ -564,6 +570,7 @@ class PlaybackService : MediaLibraryService() {
         if (!sessionState.view.busy) super.onTaskRemoved(rootIntent)
     }
     override fun onDestroy() {
+        VoiceSessionBridge.unregisterPlayback(this)
         destroyed = true
         localBinder.service = null
         if (sessionState.view.busy) sessionState.token?.let { id ->

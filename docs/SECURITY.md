@@ -170,6 +170,16 @@ replayed into later sessions. See [phone control](PHONE_CONTROL_V1.md).
 
 Provide an always-accessible mute/stop control during an active microphone session. Mute stops new microphone content before encoding/transmission and clears pending unsent microphone data. Already delivered audio cannot be recalled; flush pending receiver playout on receipt of the mute state where practical. Show mute state separately from network activity, since transport keepalives may continue.
 
+Voice commands (iPhone Siri App Intents, Android 16+ AppFunctions, and Android
+`shortcuts.xml` launcher shortcuts) preserve these boundaries: iPhone App
+Intents are system-mediated and bring MicDrop to the foreground for Connect,
+Resume, Unmute, and Undeafen; Android AppFunctions are restricted to privileged
+system agents via `android.permission.BIND_APP_FUNCTION_SERVICE`; and Android
+shortcut intents accept only a closed allowlist of fixed command names (never
+pairing invitations, URLs, or host addresses), executing only after
+`MainActivity` is visibly resumed in the foreground through the same permission
+and saved-pairing checks as manual controls.
+
 ## Stored data and diagnostics
 
 Do not record or retain audio by default, on endpoints or servers. Pairing material, tokens, raw SDP/ICE details, and private network addresses must not enter ordinary logs.

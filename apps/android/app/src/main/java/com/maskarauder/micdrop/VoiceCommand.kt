@@ -1,0 +1,366 @@
+package com.maskarauder.micdrop
+
+import java.util.Locale
+
+internal enum class VoiceCommandAction {
+    CONNECT,
+    STOP,
+    PAUSE,
+    RESUME,
+    MUTE,
+    UNMUTE,
+    DEAFEN,
+    UNDEAFEN
+}
+
+internal data class VoiceCommandOutcome(val performed: Boolean, val message: String)
+
+internal data class VoiceCommandState(
+    val session: SessionView = SessionView(),
+    val microphone: MicrophoneView = MicrophoneView(),
+    val preferences: AudioPreferences = AudioPreferences(),
+    val hasSavedConnection: Boolean = false,
+    val busyConnecting: Boolean = false
+)
+
+internal sealed interface VoiceCommandEffect {
+    data object ConnectSaved : VoiceCommandEffect
+    data object ResumePlayback : VoiceCommandEffect
+    data object ResumeDuplex : VoiceCommandEffect
+    data object PausePlayback : VoiceCommandEffect
+    data object Stop : VoiceCommandEffect
+    data class SetMicrophoneMuted(val muted: Boolean) : VoiceCommandEffect
+    data class SetOutputEnabled(val enabled: Boolean) : VoiceCommandEffect
+    data class SetDeafened(val outputEnabled: Boolean, val microphoneMuted: Boolean?) : VoiceCommandEffect
+    data class UpdatePreferences(val outputEnabled: Boolean?, val microphoneEnabled: Boolean?) : VoiceCommandEffect
+}
+
+internal data class VoiceCommandPlan(val effect: VoiceCommandEffect?, val outcome: VoiceCommandOutcome)
+
+internal object VoiceCommand {
+    const val ACTION_VOICE_COMMAND = "com.maskarauder.micdrop.VOICE_COMMAND"
+    const val EXTRA_VOICE_COMMAND = "com.maskarauder.micdrop.extra.VOICE_COMMAND"
+    const val EXTRA_VOICE_FEATURE = "com.maskarauder.micdrop.extra.VOICE_FEATURE"
+}
+
+// Strict allowlist parser for shortcuts.xml and Assistant OPEN_APP_FEATURE parameters.
+// Never accepts invitation links, host addresses, or arbitrary mode/setting payloads.
+internal object VoiceCommandParser {
+    private const val MAX_LENGTH = 64
+    private val whitespace = Regex("\\s+")
+    private val punctuation = Regex("[^a-z0-9 ]")
+
+    fun parse(raw: String?): VoiceCommandAction? {
+        if (raw.isNullOrBlank() || raw.length > MAX_LENGTH) return null
+        val normalized = raw
+            .lowercase(Locale.US)
+            .replace(punctuation, " ")
+            .replace(whitespace, " ")
+            .trim()
+        return when (normalized) {
+            "connect", "start", "connect micdrop", "start micdrop",
+            "connect mic drop", "start mic drop" -> VoiceCommandAction.CONNECT
+            "stop", "disconnect", "stop micdrop", "disconnect micdrop",
+            "stop mic drop", "disconnect mic drop" -> VoiceCommandAction.STOP
+            "pause", "pause playback", "pause micdrop", "pause mic drop" -> VoiceCommandAction.PAUSE
+            "resume", "resume playback", "resume micdrop", "resume mic drop" -> VoiceCommandAction.RESUME
+            "mute", "mute mic", "mute microphone", "mute micdrop", "mute mic drop",
+            "mute microphone in micdrop" -> VoiceCommandAction.MUTE
+            "unmute", "unmute mic", "unmute microphone", "unmute micdrop", "unmute mic drop",
+            "unmute microphone in micdrop" -> VoiceCommandAction.UNMUTE
+            "deafen", "deafen micdrop", "deafen mic drop" -> VoiceCommandAction.DEAFEN
+            "undeafen", "undeafen micdrop", "undeafen mic drop" -> VoiceCommandAction.UNDEAFEN
+            else -> null
+        }
+    }
+}
+
+// Pure planner shared by Android AppFunctions and foreground shortcut execution.
+// Mirrors iOS VoiceCommandPlanner: Deafen/Undeafen follow Discord semantics (both desktop
+// audio and microphone), and Pause stays listen-only.
+internal object VoiceCommandPlanner {
+    fun plan(action: VoiceCommandAction, state: VoiceCommandState): VoiceCommandPlan = when (action) {
+        VoiceCommandAction.CONNECT -> planConnect(state, isResume = false)
+        VoiceCommandAction.RESUME -> planConnect(state, isResume = true)
+        VoiceCommandAction.PAUSE -> planPause(state)
+        VoiceCommandAction.STOP -> planStop(state)
+        VoiceCommandAction.MUTE -> planMute(state)
+        VoiceCommandAction.UNMUTE -> planUnmute(state)
+        VoiceCommandAction.DEAFEN -> planDeafen(state)
+        VoiceCommandAction.UNDEAFEN -> planUndeafen(state)
+    }
+
+    private fun planConnect(state: VoiceCommandState, isResume: Boolean): VoiceCommandPlan {
+        if (state.microphone.canResume) {
+            return VoiceCommandPlan(
+                VoiceCommandEffect.ResumeDuplex,
+                VoiceCommandOutcome(true, "Resuming MicDrop.")
+            )
+        }
+        if (!state.microphone.ownsSession && state.session.retained &&
+            state.session.phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED, SessionPhase.PAUSING)
+        ) {
+            return VoiceCommandPlan(
+                VoiceCommandEffect.ResumePlayback,
+                VoiceCommandOutcome(true, "Resuming MicDrop.")
+            )
+        }
+        val activePhase = if (state.microphone.ownsSession) state.microphone.session.phase else state.session.phase
+        if (state.microphone.ownsSession || state.session.busy || state.busyConnecting) {
+            if (activePhase == SessionPhase.STOPPING) {
+                return VoiceCommandPlan(
+                    null,
+                    VoiceCommandOutcome(false, "MicDrop is stopping. Try again in a moment.")
+                )
+            }
+            if (!isResume && (activePhase in listOf(SessionPhase.CONNECTING, SessionPhase.SWITCHING) || state.busyConnecting)) {
+                return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop is already connecting."))
+            }
+            return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop is already connected."))
+        }
+        if (!state.hasSavedConnection) {
+            return VoiceCommandPlan(
+                null,
+                VoiceCommandOutcome(false, "No paired computer is saved yet. Open MicDrop and pair with your computer first.")
+            )
+        }
+        return VoiceCommandPlan(VoiceCommandEffect.ConnectSaved, VoiceCommandOutcome(true, "Connecting MicDrop."))
+    }
+
+    private fun planPause(state: VoiceCommandState): VoiceCommandPlan {
+        if (state.microphone.ownsSession) {
+            return VoiceCommandPlan(
+                null,
+                VoiceCommandOutcome(false, "Pause is only available in listen-only mode. Say Mute, Deafen, or Stop MicDrop instead.")
+            )
+        }
+        if (!state.session.retained) {
+            return VoiceCommandPlan(null, VoiceCommandOutcome(false, "MicDrop is not connected."))
+        }
+        if (state.session.phase == SessionPhase.PAUSED) {
+            return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop is already paused."))
+        }
+        if (state.session.phase == SessionPhase.STOPPING) {
+            return VoiceCommandPlan(null, VoiceCommandOutcome(false, "MicDrop is stopping."))
+        }
+        return VoiceCommandPlan(VoiceCommandEffect.PausePlayback, VoiceCommandOutcome(true, "Paused MicDrop."))
+    }
+
+    private fun planStop(state: VoiceCommandState): VoiceCommandPlan {
+        if (state.microphone.ownsSession || state.session.retained || state.busyConnecting) {
+            val activePhase = if (state.microphone.ownsSession) state.microphone.session.phase else state.session.phase
+            if (activePhase == SessionPhase.STOPPING) {
+                return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop is already stopping."))
+            }
+            return VoiceCommandPlan(VoiceCommandEffect.Stop, VoiceCommandOutcome(true, "Stopped MicDrop."))
+        }
+        return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop is already stopped."))
+    }
+
+    private fun planMute(state: VoiceCommandState): VoiceCommandPlan {
+        if (state.microphone.ownsSession) {
+            if (state.microphone.muted) {
+                return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop microphone is already muted."))
+            }
+            if (state.microphone.canSetMuted(true)) {
+                return VoiceCommandPlan(
+                    VoiceCommandEffect.SetMicrophoneMuted(true),
+                    VoiceCommandOutcome(true, "Muted MicDrop microphone.")
+                )
+            }
+            return VoiceCommandPlan(null, VoiceCommandOutcome(false, "MicDrop microphone cannot be muted right now."))
+        }
+        if (state.session.retained) {
+            return VoiceCommandPlan(
+                null,
+                VoiceCommandOutcome(true, "MicDrop is in listen-only mode, so your microphone is already off.")
+            )
+        }
+        if (!state.preferences.microphoneEnabled) {
+            return VoiceCommandPlan(
+                null,
+                VoiceCommandOutcome(true, "MicDrop microphone is already muted for the next connection.")
+            )
+        }
+        return VoiceCommandPlan(
+            VoiceCommandEffect.UpdatePreferences(outputEnabled = null, microphoneEnabled = false),
+            VoiceCommandOutcome(true, "Muted MicDrop microphone for the next connection.")
+        )
+    }
+
+    private fun planUnmute(state: VoiceCommandState): VoiceCommandPlan {
+        if (state.microphone.ownsSession) {
+            if (!state.microphone.muted) {
+                return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop microphone is already unmuted."))
+            }
+            if (state.microphone.canSetMuted(false)) {
+                return VoiceCommandPlan(
+                    VoiceCommandEffect.SetMicrophoneMuted(false),
+                    VoiceCommandOutcome(true, "Unmuted MicDrop microphone.")
+                )
+            }
+            return VoiceCommandPlan(null, VoiceCommandOutcome(false, "MicDrop microphone cannot be unmuted right now."))
+        }
+        if (state.session.retained) {
+            return VoiceCommandPlan(
+                null,
+                VoiceCommandOutcome(
+                    false,
+                    "This session started without a microphone. Stop MicDrop, unmute, and connect again to talk."
+                )
+            )
+        }
+        if (state.preferences.microphoneEnabled) {
+            return VoiceCommandPlan(
+                null,
+                VoiceCommandOutcome(true, "Send microphone is already enabled for the next connection.")
+            )
+        }
+        return VoiceCommandPlan(
+            VoiceCommandEffect.UpdatePreferences(outputEnabled = null, microphoneEnabled = true),
+            VoiceCommandOutcome(true, "Enabled MicDrop microphone for the next connection.")
+        )
+    }
+
+    private fun planDeafen(state: VoiceCommandState): VoiceCommandPlan {
+        if (state.microphone.ownsSession) {
+            if (state.microphone.mode == StreamMode.DUPLEX) {
+                val canOutput = state.microphone.session.canSetOutput
+                val needsOutputOff = state.microphone.session.outputEnabled
+                val needsMicMute = !state.microphone.muted
+                if (!needsOutputOff && !needsMicMute) {
+                    return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop is already deafened."))
+                }
+                val muteArg = if (needsMicMute && state.microphone.canSetMuted(true)) true else null
+                if (canOutput && (needsOutputOff || muteArg != null)) {
+                    val partial = needsMicMute && muteArg == null
+                    val message = if (partial) {
+                        "Silenced desktop audio, but microphone could not be muted right now."
+                    } else {
+                        "Deafened MicDrop. Desktop audio is silenced and your microphone is muted."
+                    }
+                    return VoiceCommandPlan(
+                        VoiceCommandEffect.SetDeafened(outputEnabled = false, microphoneMuted = muteArg),
+                        VoiceCommandOutcome(!partial, message)
+                    )
+                }
+                if (muteArg != null) {
+                    return VoiceCommandPlan(
+                        VoiceCommandEffect.SetMicrophoneMuted(muteArg),
+                        VoiceCommandOutcome(true, "Muted MicDrop microphone.")
+                    )
+                }
+                return VoiceCommandPlan(null, VoiceCommandOutcome(false, "MicDrop cannot be deafened right now."))
+            }
+            if (state.microphone.muted) {
+                return VoiceCommandPlan(
+                    null,
+                    VoiceCommandOutcome(true, "MicDrop microphone is already muted. Desktop audio is off in this session.")
+                )
+            }
+            if (state.microphone.canSetMuted(true)) {
+                return VoiceCommandPlan(
+                    VoiceCommandEffect.SetMicrophoneMuted(true),
+                    VoiceCommandOutcome(true, "Muted MicDrop microphone. Desktop audio is off in this session.")
+                )
+            }
+            return VoiceCommandPlan(null, VoiceCommandOutcome(false, "MicDrop microphone cannot be muted right now."))
+        }
+        if (state.session.retained) {
+            if (!state.session.outputEnabled) {
+                return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop is already deafened."))
+            }
+            if (state.session.canSetOutput) {
+                return VoiceCommandPlan(
+                    VoiceCommandEffect.SetOutputEnabled(false),
+                    VoiceCommandOutcome(true, "Deafened MicDrop. Desktop audio is silenced.")
+                )
+            }
+            return VoiceCommandPlan(null, VoiceCommandOutcome(false, "MicDrop cannot be deafened right now."))
+        }
+        if (!state.preferences.outputEnabled && !state.preferences.microphoneEnabled) {
+            return VoiceCommandPlan(
+                null,
+                VoiceCommandOutcome(true, "MicDrop is already deafened for the next connection.")
+            )
+        }
+        return VoiceCommandPlan(
+            VoiceCommandEffect.UpdatePreferences(outputEnabled = false, microphoneEnabled = false),
+            VoiceCommandOutcome(true, "Deafened MicDrop for the next connection.")
+        )
+    }
+
+    private fun planUndeafen(state: VoiceCommandState): VoiceCommandPlan {
+        if (state.microphone.ownsSession) {
+            if (state.microphone.mode == StreamMode.DUPLEX) {
+                val canOutput = state.microphone.session.canSetOutput
+                val needsOutputOn = !state.microphone.session.outputEnabled
+                val needsMicUnmute = state.microphone.muted
+                if (!needsOutputOn && !needsMicUnmute) {
+                    return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop is already undeafened."))
+                }
+                val muteArg = if (needsMicUnmute && state.microphone.canSetMuted(false)) false else null
+                if (canOutput && (needsOutputOn || muteArg != null)) {
+                    val partial = needsMicUnmute && muteArg == null
+                    val message = if (partial) {
+                        "Restored desktop audio, but microphone is still updating. Try Unmute in a moment."
+                    } else {
+                        "Undeafened MicDrop. Desktop audio and your microphone are active."
+                    }
+                    return VoiceCommandPlan(
+                        VoiceCommandEffect.SetDeafened(outputEnabled = true, microphoneMuted = muteArg),
+                        VoiceCommandOutcome(!partial, message)
+                    )
+                }
+                if (muteArg != null) {
+                    return VoiceCommandPlan(
+                        VoiceCommandEffect.SetMicrophoneMuted(muteArg),
+                        VoiceCommandOutcome(true, "Undeafened MicDrop. Desktop audio and your microphone are active.")
+                    )
+                }
+                return VoiceCommandPlan(null, VoiceCommandOutcome(false, "MicDrop cannot be undeafened right now."))
+            }
+            if (!state.microphone.muted) {
+                return VoiceCommandPlan(
+                    null,
+                    VoiceCommandOutcome(
+                        true,
+                        "MicDrop microphone is already unmuted. Reconnect with Play desktop audio enabled to hear computer audio."
+                    )
+                )
+            }
+            if (state.microphone.canSetMuted(false)) {
+                return VoiceCommandPlan(
+                    VoiceCommandEffect.SetMicrophoneMuted(false),
+                    VoiceCommandOutcome(
+                        true,
+                        "Unmuted MicDrop microphone. Reconnect with Play desktop audio enabled to hear computer audio."
+                    )
+                )
+            }
+            return VoiceCommandPlan(null, VoiceCommandOutcome(false, "MicDrop microphone cannot be unmuted right now."))
+        }
+        if (state.session.retained) {
+            if (state.session.outputEnabled) {
+                return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop desktop audio is already active."))
+            }
+            if (state.session.canSetOutput) {
+                return VoiceCommandPlan(
+                    VoiceCommandEffect.SetOutputEnabled(true),
+                    VoiceCommandOutcome(true, "Undeafened MicDrop. Desktop audio is active.")
+                )
+            }
+            return VoiceCommandPlan(null, VoiceCommandOutcome(false, "MicDrop cannot be undeafened right now."))
+        }
+        if (state.preferences.outputEnabled && state.preferences.microphoneEnabled) {
+            return VoiceCommandPlan(
+                null,
+                VoiceCommandOutcome(true, "Desktop audio and microphone are already enabled for the next connection.")
+            )
+        }
+        return VoiceCommandPlan(
+            VoiceCommandEffect.UpdatePreferences(outputEnabled = true, microphoneEnabled = true),
+            VoiceCommandOutcome(true, "Undeafened MicDrop. Desktop audio and microphone are enabled for the next connection.")
+        )
+    }
+}
