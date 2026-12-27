@@ -50,6 +50,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
         var store: AudioPreferencesStore?
         var denyBackgroundStart = false
         var duringLookup: (@MainActor () -> Void)?
+        var duringActivation: (@MainActor () -> Void)?
         var expireLease: (@MainActor () -> Void)?
         let clock = Clock()
         /// The provider refresh accepts the iPhone speaker pin only while this is true (the playback plan's
@@ -110,6 +111,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
             }, rememberLink: { _ in },
             makeLease: { name, onExpire in BackgroundExecutionLease(name: name, backend: lease, onExpire: onExpire) },
             prepareAudio: { plan, completion in
+                made.duringActivation?()
                 if made.denyBackgroundStart {
                     completion(.failure(.init(kind: .backgroundStart, code: nil)))
                     return
@@ -150,6 +152,69 @@ final class PlaybackSessionControllerTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         }
         XCTAssertTrue(condition(), "timed out", file: file, line: line)
+    }
+
+    /// A paused card has no active audio session. Losing wired headphones during the pause,
+    /// the saved-link lookup or activation must still hold playback on the built-in speaker.
+    @MainActor
+    func testUnplugWhilePausedOrResumingProtectsDefaultPlayback() throws {
+        enum Loss: CaseIterable { case none, paused, afterFocusLoss, lookup, activating, speakerChosenAfterLoss }
+        for loss in Loss.allCases {
+            let made = Made()
+            let controller = try connectedController(made)
+            let worker = try playing(made)
+            if loss == .afterFocusLoss {
+                controller.interruptionBegan()
+                worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                controller.interruptionEnded(shouldResume: false)
+            } else {
+                pauseAndEnd(controller, worker)
+            }
+            XCTAssertEqual(controller.view.phase, .paused)
+            switch loss {
+            case .none: break
+            case .lookup:
+                made.duringLookup = { [weak controller] in controller?.outputDeviceUnavailable() }
+            case .activating:
+                made.duringActivation = { [weak controller] in controller?.outputDeviceUnavailable() }
+            case .paused, .afterFocusLoss, .speakerChosenAfterLoss:
+                controller.outputDeviceUnavailable()
+                if loss == .speakerChosenAfterLoss { XCTAssertTrue(controller.setOutputSelection(.restored(.phone))) }
+            }
+            XCTAssertEqual(made.configurations.count, 1)
+            controller.playFromMediaControls()
+            waitUntil { made.configurations.count == 2 }
+            let resumed = try XCTUnwrap(made.configurations.last)
+            XCTAssertEqual(resumed.resume, .manual)
+            XCTAssertTrue(resumed.initiallyOutputEnabled)
+            XCTAssertEqual(resumed.outputSelection.kind, loss == .speakerChosenAfterLoss ? .phone : .default)
+            let shouldHold = loss != .none && loss != .speakerChosenAfterLoss
+            XCTAssertEqual(resumed.protectedDefaultSpeaker, shouldHold, "\(loss)")
+            let policy = DefaultOutputPolicy(resumed.outputSelection, protectedSpeaker: resumed.protectedDefaultSpeaker)
+            policy.observe([.phone])
+            XCTAssertEqual(policy.held, shouldHold, "\(loss)")
+            policy.observe([.wired])
+            XCTAssertFalse(policy.held)
+            controller.stop()
+        }
+    }
+
+    /// A global route event cannot establish loss of a paused session's selected device.
+    @MainActor
+    func testUnplugWhilePausedPreservesAnExplicitOutputAndThePlayTicket() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        let worker = try playing(made)
+        XCTAssertTrue(controller.setOutputSelection(Self.pin))
+        pauseAndEnd(controller, worker)
+        controller.outputDeviceUnavailable()
+        XCTAssertEqual(controller.view.phase, .paused)
+        made.duringActivation = { [weak controller] in controller?.outputDeviceUnavailable() }
+        controller.playFromMediaControls()
+        waitUntil { made.configurations.count == 2 }
+        XCTAssertEqual(made.configurations.last?.outputSelection, Self.pin)
+        XCTAssertEqual(made.configurations.last?.protectedDefaultSpeaker, false)
+        controller.stop()
     }
 
     // MARK: - Resume hint

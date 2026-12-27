@@ -182,7 +182,7 @@ final class PlaybackSessionController {
     /// The effective Bluetooth route recovery window of the latest configured session (pause text).
     @ObservationIgnored private var bluetoothRecoveryMs: Int64?
     @ObservationIgnored private var protectedDefaultSpeaker = false
-    /// Route `.oldDeviceUnavailable` is handled only between `startTransport` and `releaseTransport`.
+    /// Only a transport can act on a disconnected pin. Default speaker protection lasts through Pause.
     @ObservationIgnored private var noisyArmed = false
     /// The arbiter activation of this controller (`audioActive`).
     @ObservationIgnored private var activation: AudioSessionArbiter.Activation?
@@ -435,20 +435,19 @@ final class PlaybackSessionController {
         pauseSession(id, automatic: false, reason: .focusPermanent)
     }
 
-    /// Noisy route change, decision order 1-4: receiver verifies media output → `media_output_checking`; default
-    /// routing while retained → protect the default speaker for the next session, `default_output_waiting`; PHONE →
-    /// ignore; else unless an output switch is pending → `output_disconnected` + `stopSession(.output)`. Only while
-    /// `noisyArmed`.
+    /// A live receiver verifies its route. On default output, remember an unplug even between workers
+    /// (paused card, saved-link lookup or audio activation) so Play cannot fall through to the speaker.
+    /// Keep disconnection handling for explicit pins scoped to the transport.
     func outputDeviceUnavailable() {
         _ = expireInterruptionIfNeeded()
-        guard !terminating, noisyArmed else { return }
+        let followsDefault = !outputSelection.explicit && lifecycle.view.retained
+        guard !terminating, noisyArmed || followsDefault else { return }
         if receiver?.mediaOutputBecomingNoisy() == true {
             record(ControlEventLog.Event.mediaOutputChecking)
             return
         }
-        if !outputSelection.explicit && lifecycle.view.retained {
+        if followsDefault {
             protectedDefaultSpeaker = true
-            receiver?.mediaOutputBecomingNoisy()
             record(ControlEventLog.Event.defaultOutputWaiting)
             return
         }
