@@ -121,6 +121,10 @@ int32_t AudioDevice::StopPlayout() {
     BridgeRegistry::Default().Detach(mixer, this);
   }
   if (playout_.joinable()) playout_.join();
+  // No mixer or headless thread can pull from this device after detach/join.
+  // Keep the user's mute choice, but discard the old samples and acknowledgement.
+  playout_buffer_.Reset();
+  applied_gate_.store(UINT64_MAX, std::memory_order_release);
   return 0;
 }
 
