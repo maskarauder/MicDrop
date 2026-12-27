@@ -159,6 +159,12 @@ exercises the installed DLL through Go, generates/discards an offer, and verifie
 that PCM has not started before authorization. It does not open an audio endpoint.
 `stream` uses a reusable connection link valid for this host run; remove `--probe` to capture desktop audio.
 Use `--device` for an explicit output and `--port` for a different control port.
+Both `--port` and `--log-retention` read digit strings as decimal, including
+leading zeros. For example, `--port 08080 --log-retention 010` uses port 8080
+and keeps the ten newest connection logs. The default port is 9844.
+The default retention of 0 keeps all logs. For another base, use an explicit
+`0x` (hexadecimal), `0o` (octal), or `0b` (binary) prefix.
+
 An authenticated connection creates a combined host and phone log in
 `diagnostics-private`; the console prints its path at initialization and completion.
 Stop finalizes that log and releases media while Windows keeps accepting new
