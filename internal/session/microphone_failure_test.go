@@ -12,7 +12,7 @@ import (
 )
 
 func TestEarlyMicrophoneFailuresKeepTerminalStatusAndListener(t *testing.T) {
-	for _, trigger := range []string{"control", "status", "watchdog"} {
+	for _, trigger := range []string{"control", "status", "watchdog", "async_watchdog"} {
 		t.Run(trigger, func(t *testing.T) {
 			h, p, _ := microphoneHost(t)
 			l, path, err := diagnostics.CreateInDirectory(t.TempDir(), diagnostics.PhoneMicrophone, time.Now())
@@ -51,7 +51,16 @@ func TestEarlyMicrophoneFailuresKeepTerminalStatusAndListener(t *testing.T) {
 					t.Fatal("status failure hidden")
 				}
 			case "watchdog":
-				h.Check()
+				if status, err := h.Check(); err != nil || status == nil || !status.BridgeFailed {
+					t.Fatal("synchronous check lost the terminal snapshot")
+				}
+			case "async_watchdog":
+				if err := h.StartChecks(false, func(SessionStatus, *PhoneStatus) {
+					t.Error("delivered a terminal bridge failure as a live status")
+				}); err != nil {
+					t.Fatal(err)
+				}
+				h.checks.Wait()
 			}
 			waitSession(t, current)
 			if status := <-terminal; status == nil || status.BridgeErrorHRESULT != -2147024809 ||

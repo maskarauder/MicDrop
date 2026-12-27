@@ -578,7 +578,7 @@ func (h *Host) Check() (*rtc.Status, error) {
 	return &status, nil
 }
 
-func (h *Host) checkOne(cur *managedSession, includePhone bool) (*SessionStatus, *PhoneStatus) {
+func (h *Host) checkOne(cur *managedSession) (*SessionStatus, error) {
 	if h.authority != nil && !h.authority.Allowed(cur.client) {
 		h.finish(cur, "device_revoked")
 		return nil, nil
@@ -596,14 +596,9 @@ func (h *Host) checkOne(cur *managedSession, includePhone bool) (*SessionStatus,
 		h.finish(cur, cur.server.EndReason())
 	}
 	if status == nil {
-		return nil, nil
+		return nil, err
 	}
-	entry := &SessionStatus{Client: cur.client, Session: cur.resources.ID, Status: *status}
-	var phone *PhoneStatus
-	if includePhone {
-		phone = h.phoneStatusFor(cur)
-	}
-	return entry, phone
+	return &SessionStatus{Client: cur.client, Session: cur.resources.ID, Status: *status}, err
 }
 
 // StartChecks runs at most one watchdog check and one status callback per
@@ -635,10 +630,17 @@ func (h *Host) StartChecks(includePhone bool, onResult func(SessionStatus, *Phon
 	for _, current := range toCheck {
 		go func(cur *managedSession) {
 			defer h.checks.Done()
-			entry, phone := h.checkOne(cur, includePhone)
+			entry, err := h.checkOne(cur)
+			// A terminal snapshot can still report ICE connected. Keep it for
+			// diagnostics and CheckAll, but never send it as a live update.
+			live := err == nil && entry != nil
+			var phone *PhoneStatus
+			if live && includePhone {
+				phone = h.phoneStatusFor(cur)
+			}
 			// Reserve delivery before allowing another check. A slow consumer
 			// must not accumulate goroutines or receive samples out of order.
-			deliver := entry != nil && onResult != nil && cur.delivering.CompareAndSwap(false, true)
+			deliver := live && onResult != nil && cur.delivering.CompareAndSwap(false, true)
 			cur.checking.Store(false)
 			if deliver {
 				defer cur.delivering.Store(false)
@@ -683,7 +685,7 @@ func (h *Host) CheckAll() ([]SessionStatus, error) {
 		go func(idx int, cur *managedSession) {
 			defer wg.Done()
 			defer cur.checking.Store(false)
-			entry, _ := h.checkOne(cur, false)
+			entry, _ := h.checkOne(cur)
 			slots[idx] = entry
 		}(i, current)
 	}
