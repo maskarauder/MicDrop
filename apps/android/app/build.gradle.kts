@@ -16,7 +16,7 @@ require(micdropVersionCode in 1..2100000000)
 android {
   namespace = "com.maskarauder.micdrop"
   compileSdk = 37
-  buildToolsVersion = "35.0.0"
+  buildToolsVersion = "36.0.0"
   ndkVersion = "27.0.12077973"
   buildFeatures { buildConfig = true }
 

@@ -31,8 +31,9 @@ Windows, Linux, and macOS.
 | Gradle | 9.9.4, wrapper with distribution SHA-256 verification |
 | Android Gradle plugin | 9.5.3 (with built-in Kotlin support) |
 | Kotlin plugin | 2.5.0 (via `kotlin-gradle-plugin` override for AGP built-in Kotlin) |
-| Android compile / target SDK | 36 |
-| Android Build Tools | 35.0.0 |
+| Android app compile / target SDK | 37 (`platforms;android-37.0`) / 36 |
+| Android pairing-check compile / target SDK | 36 (`platforms;android-36`) / 36 |
+| Android Build Tools | 36.0.0 |
 | Android NDK | 27.0.12077973, for packaging prebuilt native libraries |
 | iPhone | iOS 17.0+, arm64 iPhone (`com.maskarauder.micdrop`); App Store / TestFlight distribution IPA (`Apple Distribution`) and unsigned sideload IPA |
 | Xcode | 27+ on GitHub-hosted `xcode-27` (iOS 27+ SDK for iPhone builds); 26.6 (17F113) on `macos-26` for the macOS desktop host |
