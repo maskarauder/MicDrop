@@ -61,10 +61,8 @@ func sessionCaptureDevice(source diagnostics.Source, settings desktop.Settings, 
 	if err != nil {
 		return "", err
 	}
-	if loopback {
-		return desktop.ResolveCaptureDevice(settings, devices)
-	}
-	return settings.CaptureDevice, desktop.ValidateDevices(settings, devices)
+	microphoneReturn := source == diagnostics.PhoneMicrophone || source == diagnostics.DuplexCapture || source == diagnostics.DuplexProbe
+	return desktop.ResolveSessionCapture(settings, devices, loopback, microphoneReturn)
 }
 
 func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.Writer, ui *desktopStream) int {
