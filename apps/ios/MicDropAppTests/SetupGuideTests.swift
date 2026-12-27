@@ -24,6 +24,8 @@ final class SetupGuideTests: XCTestCase {
         let manual = SetupGuide.selected("es-AR", preferred: "en-US")
         XCTAssertEqual(manual?.name, "Español (Argentina)")
         XCTAssertTrue(manual?.listen.joined().contains("Tocá") == true)
+        XCTAssertTrue(manual?.listen.joined().contains("Revisá") == true)
+        XCTAssertTrue(manual?.mic.joined().contains("Hablá") == true)
         XCTAssertEqual(SetupGuide.selected("", preferred: "es-MX")?.id, "es-419")
         XCTAssertEqual(SetupGuide.selected("unknown", preferred: "ja-JP")?.id, "ja")
     }
@@ -33,9 +35,19 @@ final class SetupGuideTests: XCTestCase {
             let matches = SetupGuide.guides.filter { $0.id == code }
             XCTAssertEqual(matches.count, 1)
             let entry = try XCTUnwrap(matches.first)
-            XCTAssertTrue(entry.listen.joined().contains("Scan pairing QR"))
-            XCTAssertTrue(entry.listen.joined().contains("Send microphone"))
+            let listen = entry.listen.joined()
             let mic = entry.mic.joined()
+            for control in [
+                "Desktop audio source", "LAN adapter", "Save settings", "Scan pairing QR",
+                "Send microphone", "Approve", "Undeafen",
+            ] {
+                XCTAssertTrue(listen.contains(control), "\(code) listening guide omits \(control)")
+            }
+            for control in ["Stop host", "Phone microphone destination", "Save settings", "Reconnect", "Unmute"] {
+                XCTAssertTrue(mic.contains(control), "\(code) microphone guide omits \(control)")
+            }
+            XCTAssertFalse(listen.contains("Unmute"))
+            XCTAssertFalse(mic.contains("Undeafen"))
             let input = try XCTUnwrap(mic.range(of: "CABLE Input"))
             let output = try XCTUnwrap(mic.range(of: "CABLE Output"))
             XCTAssertLessThan(input.lowerBound, output.lowerBound)

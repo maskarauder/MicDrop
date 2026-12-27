@@ -121,11 +121,19 @@ class PlayStoreScreenshotsTest {
         val ids = listOf("en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja")
         for (id in ids) {
             val guide = guides.single { it.id == id }
-            assertTrue(guide.listen.contains("Scan pairing QR"))
-            assertTrue(guide.listen.contains("Send microphone"))
+            for (control in listOf("Desktop audio source", "LAN adapter", "Save settings", "Scan pairing QR",
+                "Send microphone", "Approve", "Undeafen")) {
+                assertTrue("$id listening guide omits $control", guide.listen.contains(control))
+            }
+            for (control in listOf("Stop host", "Phone microphone destination", "Save settings", "Reconnect", "Unmute")) {
+                assertTrue("$id microphone guide omits $control", guide.mic.contains(control))
+            }
+            assertTrue("$id mixes up the two controls", "Unmute" !in guide.listen && "Undeafen" !in guide.mic)
             assertTrue(guide.mic.indexOf("CABLE Input") in 0 until guide.mic.indexOf("CABLE Output"))
         }
-        assertTrue(guides.single { it.id == "es-AR" }.listen.contains("Tocá"))
+        val argentina = guides.single { it.id == "es-AR" }
+        assertTrue(argentina.listen.contains("Tocá") && argentina.listen.contains("Revisá"))
+        assertTrue(argentina.mic.contains("Hablá"))
     }
 
     @Test
