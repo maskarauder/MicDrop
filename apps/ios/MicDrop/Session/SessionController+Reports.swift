@@ -78,7 +78,6 @@ extension SessionController {
         routes: RouteSelectionSnapshot, connection: ConnectionSnapshot, tlsTrust: TurnTLSTrustSnapshot,
         capturedAt: String
     ) -> String {
-        let host = exchange.host
         let outputLines = outputController.selectionLines()
         let selectionPrefix = "App output selection: "
         let selection = outputLines.first { $0.hasPrefix(selectionPrefix) }.map {
@@ -91,15 +90,7 @@ extension SessionController {
                 state: peerStateStorage.value,
                 mediaOutput: outputController.mediaOutputLabel(),
                 deliveryText: delivery?.text ?? ReportDelivery.notNegotiatedText,
-                host: ReportText.HostFigures(
-                    sourceRateHz: host.number("source_rate_hz"), sourceChannels: host.number("source_channels"),
-                    encoderChannels: host.number("encoder_channels"),
-                    encoderPacketMsAtCreation: host.number("encoder_packet_ms_at_creation"),
-                    bridgeMixRateHz: host.number("bridge_mix_rate_hz"),
-                    bridgeMixChannels: host.number("bridge_mix_channels"),
-                    bridgeBufferFrames: host.number("bridge_buffer_frames"),
-                    bridgeFramesSubmitted: host.bridgeFramesSubmitted,
-                    microphoneMuted: host.microphoneMuted),
+                host: ReportText.HostFigures(status: exchange.host),
                 snapshot: snapshot, connection: connection, signalingText: signalingText(),
                 lanRecoveryText: lanRecovery.text(), routeSelectionText: routes.text(),
                 phoneTurnText: snapshot.transport.turnText(), hostTurnText: hostTransport.turnText(),
@@ -145,7 +136,7 @@ extension SessionController {
         return route + "\n" + configuration.connectionPreferences.text(deadlines: connectionDeadlines) + "\n" + audio
     }
 
-    /// `finalSnapshot` (`StreamReceiver.kt:838-863`): `lastDiagnostics` with refreshed headset lines (Bluetooth
+    /// `finalSnapshot` (`StreamReceiver.kt:838-863`): `lastDiagnostics` with current audio controls, headset lines (Bluetooth
     /// microphone), output recovery lines (media output), the last secure-signaling failure line, the recent request
     /// failures and the worker's current recovery state, even when setup or a failed heartbeat left no newer periodic
     /// snapshot.
@@ -155,7 +146,10 @@ extension SessionController {
             outputRecoveryText: usesMediaOutput ? outputController.recoveryText() : nil,
             signalingFailureText: lastSignalingFailureStorage.value,
             requestFailuresText: signalingRequestFailures.text, recoveryText: lanRecovery.text(),
-            recoveryRemainingMs: lanRecovery.remaining(nowMs()), offerReply: offerReply)
+            recoveryRemainingMs: lanRecovery.remaining(nowMs()), offerReply: offerReply,
+            audioControls: .init(
+                mode: mode, outputEnabled: outputEnabled(), hostMuted: publishedHostMuted,
+                hostDeafened: publishedHostDeafened))
     }
 
     /// Terminal copy report (`StreamReceiver.kt:864-866`): the final snapshot, then the current signaling text and

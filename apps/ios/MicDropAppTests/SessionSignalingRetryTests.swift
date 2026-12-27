@@ -396,6 +396,36 @@ final class SessionSignalingRetryTests: XCTestCase {
         XCTAssertTrue(held.timeouts.value.isEmpty)
     }
 
+    func testStopBetweenHostStatusAndNextStatsRefreshesCopyReportControls() throws {
+        let fake = Transport { _ in throw ControlIOError(.transportClosed) }
+        let controller = try session(local: fake, remote: fake, mode: .duplex)
+        controller.peerStateStorage.value = "Connected"
+        controller.iceConnectedFlag.value = true
+        let response: ControlJSON = ["state": .string("connected"), "host_deafened": .bool(true)]
+        let exchange = SessionController.StatusExchange(
+            response: response, host: HostStatus(response), uploaded: nil,
+            sentReport: false, sentTrickle: false, sentContinuous: false)
+        XCTAssertEqual(try controller.processHostStatus(exchange, attemptedAt: controller.nowMs()), .proceed)
+        controller.lastDiagnostics = controller.periodicDiagnosticsText(
+            exchange, snapshot: controller.metrics.update([:]),
+            routes: RouteSelectionSnapshot(local: false, remote: false, generation: 0, switches: 0),
+            connection: controller.evidence.connection(runtime: nil, uptimeMs: 1_000),
+            tlsTrust: controller.turnTLSTrust.snapshot(), capturedAt: "2026-10-25T00:00:00Z")
+        XCTAssertTrue(controller.lastDiagnostics.contains("Deafened by computer"))
+
+        controller.setOutputEnabled(false)
+        let changed: ControlJSON = ["state": .string("connected"), "host_muted": .bool(true)]
+        let next = SessionController.StatusExchange(
+            response: changed, host: HostStatus(changed), uploaded: nil,
+            sentReport: false, sentTrickle: false, sentContinuous: false)
+        XCTAssertEqual(try controller.processHostStatus(next, attemptedAt: controller.nowMs()), .proceed)
+        controller.close(.user)
+        controller.finalSnapshot = controller.refreshedFinalSnapshot()
+        let lines = controller.terminalReport().components(separatedBy: "\n")
+        XCTAssertEqual(lines.filter { $0.hasSuffix("by computer") }, ["Muted by computer"])
+        XCTAssertEqual(lines.filter { $0.hasPrefix("App audio output:") }, ["App audio output: silenced"])
+    }
+
     func testTerminalReportAfterSetupFailureCarriesSignalingDeadlinesAndRequestFailures() throws {
         let clock = Clock()
         let local = Transport { _ in

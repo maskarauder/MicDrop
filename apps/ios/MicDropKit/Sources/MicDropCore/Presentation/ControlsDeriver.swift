@@ -382,15 +382,22 @@ public enum ControlsDeriver {
         return .ready
     }
 
+    /// Exact status lines shared with the copy report, including when replacing a previous notice at Stop.
+    enum HostAudioNotice: String {
+        case muted = "Muted by computer"
+        case deafened = "Deafened by computer"
+        case both = "Muted and deafened by computer"
+    }
+
     /// Status line describing independent host-side mute/deafen for active directions (`MainUiState.kt`).
     public static func hostAudioNotice(
         hostMuted: Bool, hostDeafened: Bool, playbackActive: Bool, microphoneActive: Bool
     ) -> String? {
         let muted = hostMuted && microphoneActive
         let deafened = hostDeafened && playbackActive
-        if muted && deafened { return "Muted and deafened by computer" }
-        if muted { return "Muted by computer" }
-        if deafened { return "Deafened by computer" }
+        if muted && deafened { return HostAudioNotice.both.rawValue }
+        if muted { return HostAudioNotice.muted.rawValue }
+        if deafened { return HostAudioNotice.deafened.rawValue }
         return nil
     }
 
