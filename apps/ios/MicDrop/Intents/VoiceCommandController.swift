@@ -113,6 +113,13 @@ final class VoiceCommandController {
         let cancelled = VoiceCommandOutcome(performed: false, message: "MicDrop command cancelled.")
         var savedLink: String?
         if action == .connect || action == .resume {
+            // Pairing cancellation can restore an older link. Stopping and idle also share a nil token.
+            // Decide requests that are already blocked before a lookup can turn either state into idle.
+            let initial = snapshot()
+            if initial.busyConnecting || initial.session.retained || initial.microphone.ownsSession {
+                let current = VoiceCommandPlanner.plan(action, state: initial)
+                guard current.effect != nil else { return current.outcome }
+            }
             savedLink = await dependencies.awaitSavedConnection()
             dependencies.expireDeadlines()
             guard !Task.isCancelled, generation == commandGeneration, token == dependencies.sessionToken() else {

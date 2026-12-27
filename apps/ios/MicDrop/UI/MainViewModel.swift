@@ -306,7 +306,10 @@ final class MainViewModel {
     var isScreenResumed: Bool { screenResumed }
 
     /// Whether a connect, microphone permission request, or pairing approval is in flight.
-    var isConnectPending: Bool { pendingConnect || pendingMicrophoneText != nil || pairingIntent.pending }
+    var isConnectPending: Bool {
+        // Cancel clears the auto-connect intent before the store finishes settling the pairing.
+        pendingConnect || pendingMicrophoneText != nil || pairingIntent.pending || savedView.pairing
+    }
 
     /// Starts a foreground connection to the saved computer, returning a failure description if rejected immediately.
     func connectSavedForVoice() -> String? {

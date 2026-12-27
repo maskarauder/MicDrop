@@ -140,6 +140,74 @@ final class VoiceCommandControllerTests: XCTestCase {
         XCTAssertFalse(harness.actions.contains("connectSaved"))
     }
 
+    func testPendingSetupCannotFallBackToThePreviousComputerAfterCancellation() async {
+        for action in [VoiceCommandAction.connect, .resume] {
+            let harness = Harness()
+            harness.connectPending = true
+            harness.savedLink = nil
+            harness.duringLoad = { [weak harness] in
+                harness?.connectPending = false
+                harness?.savedLink = "micdrop-pair://previous"
+            }
+            let outcome = await harness.makeController().perform(action)
+            XCTAssertFalse(outcome.performed)
+            XCTAssertFalse(harness.actions.contains("awaitSaved"))
+            XCTAssertFalse(harness.actions.contains("connectSaved"))
+        }
+    }
+
+    func testStoppingSessionCannotTurnIntoIdleConnectDuringLookup() async {
+        for action in [VoiceCommandAction.connect, .resume] {
+            for duplex in [false, true] {
+                let harness = Harness()
+                // Both stopping and idle have a nil output action token.
+                let stopping = SessionView(phase: .stopping)
+                if duplex {
+                    harness.microphone = MicrophoneView(session: stopping, mode: .duplex)
+                } else {
+                    harness.session = stopping
+                }
+                harness.duringLoad = { [weak harness] in
+                    harness?.session = SessionView()
+                    harness?.microphone = MicrophoneView()
+                }
+                let outcome = await harness.makeController().perform(action)
+                XCTAssertFalse(outcome.performed)
+                XCTAssertFalse(harness.actions.contains("connectSaved"))
+            }
+        }
+    }
+
+    func testIdleConnectCanStillLoadTheFirstSavedComputer() async {
+        let harness = Harness()
+        harness.savedLink = nil
+        harness.duringLoad = { [weak harness] in harness?.savedLink = "micdrop-pair://saved" }
+        let outcome = await harness.makeController().perform(.connect)
+        XCTAssertTrue(outcome.performed)
+        XCTAssertEqual(harness.actions.filter { $0 == "connectSaved" }.count, 1)
+    }
+
+    func testNewSetupDuringActivationCannotResumePausedPlayback() async {
+        let harness = Harness()
+        harness.session = SessionView(phase: .paused)
+        harness.sessionToken = "paused"
+        harness.onScreenCheck = { [weak harness] in harness?.connectPending = true }
+        let outcome = await harness.makeController().perform(.resume)
+        XCTAssertFalse(outcome.performed)
+        XCTAssertFalse(harness.actions.contains("resumePlayback"))
+    }
+
+    func testStopStillCancelsPendingSetupWithoutWaitingForTheSavedLink() async {
+        let harness = Harness()
+        harness.connectPending = true
+        harness.savedLink = nil
+        harness.screenResumed = false
+        let outcome = await harness.makeController().perform(.stop)
+        XCTAssertTrue(outcome.performed)
+        XCTAssertTrue(harness.actions.contains("stop"))
+        XCTAssertFalse(harness.actions.contains("awaitSaved"))
+    }
+
     func testCancelledUnmuteCannotChangeALiveMicrophone() async {
         let harness = Harness()
         harness.microphone = MicrophoneView(
