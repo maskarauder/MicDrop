@@ -270,6 +270,151 @@ func TestConnectionTimeoutsValidatedBeforeHostAllocatesResources(t *testing.T) {
 	}
 }
 
+// A request can arrive in time but hold the session lock inside the native
+// peer until the watchdog deadline has passed. Advance a fake clock there.
+type deadlinePeer struct {
+	*restartPeer
+	finish func(string)
+}
+
+func (p *deadlinePeer) Offer() (string, error) {
+	p.finish("offer")
+	return p.restartPeer.Offer()
+}
+
+func (p *deadlinePeer) Status() (rtc.Status, error) {
+	p.finish("status")
+	return p.restartPeer.Status()
+}
+
+func (p *deadlinePeer) Answer(sdp string) error {
+	p.finish("answer")
+	return p.restartPeer.Answer(sdp)
+}
+
+func (p *deadlinePeer) RestartOffer() (string, error) {
+	p.finish("restart")
+	return p.restartPeer.RestartOffer()
+}
+
+func TestDeadlinesAfterNativeWork(t *testing.T) {
+	t.Run("offer", func(t *testing.T) {
+		for _, late := range []bool{false, true} {
+			now := time.Now()
+			p := &deadlinePeer{&restartPeer{}, func(string) {
+				now = now.Add(90 * time.Second)
+				if late {
+					now = now.Add(time.Millisecond)
+				}
+			}}
+			s := New(p, reusableToken, now)
+			s.version = 3
+			s.now = func() time.Time { return now }
+			w := timedOffer(s, reusableToken, 90000, 90000)
+			if late {
+				if w.Code != http.StatusGone || s.EndReason() != "pairing_timeout" || s.activeSession.Load() != nil {
+					t.Fatalf("late offer got %d, reason %q", w.Code, s.EndReason())
+				}
+			} else if w.Code != http.StatusOK || s.stopped {
+				t.Fatalf("timely offer got %d, reason %q", w.Code, s.EndReason())
+			}
+		}
+	})
+	for _, tc := range []struct {
+		path, operation, reason string
+	}{
+		{"answer", "answer", "pairing_timeout"},
+		{"status", "status", "receiver_timeout"},
+		{"report", "status", "receiver_timeout"},
+		{"watchdog", "status", "receiver_timeout"},
+		{"recover-offer", "status", "receiver_timeout"},
+		{"recover-offer", "restart", "receiver_timeout"},
+		{"recover-offer", "restart", "audio_session_lost"},
+		{"recover-answer", "answer", "audio_session_lost"},
+		{"recover-answer", "answer", "receiver_timeout"},
+	} {
+		t.Run(tc.path+"/"+tc.operation+"/"+tc.reason, func(t *testing.T) {
+			for _, late := range []bool{false, true} {
+				s, p, now, token := timedSession(t)
+				body := `{"version":3,"sdp":"answer"}`
+				deadline := now.Add(s.setupLimit())
+				if tc.path != "answer" {
+					if call(s, "/answer", token, body).Code != http.StatusOK {
+						t.Fatal("initial answer")
+					}
+					deadline = now.Add(s.heartbeatLimit())
+					body = ""
+				}
+				if strings.HasPrefix(tc.path, "recover-") {
+					// A later interruption puts the independent heartbeat first.
+					if tc.reason == "receiver_timeout" {
+						*now = now.Add(10 * time.Second)
+					} else {
+						deadline = now.Add(s.recoveryLimit())
+					}
+					s.disconnectedAt = *now
+					p.status.State = "disconnected"
+					body = firstRestart
+					if tc.path == "recover-answer" {
+						if call(s, "/recover-offer", token, firstRestart).Code != http.StatusOK {
+							t.Fatal("restart offer")
+						}
+						body = restartAnswer
+					}
+				}
+				// Heartbeat and setup include the boundary. Recovery ends at it.
+				finish := deadline
+				if tc.reason == "audio_session_lost" {
+					finish = finish.Add(-time.Millisecond)
+				}
+				if late {
+					finish = finish.Add(time.Millisecond)
+				}
+				*now = deadline.Add(-time.Second)
+				s.peer = &deadlinePeer{p, func(operation string) {
+					if operation == tc.operation {
+						*now = finish
+					}
+				}}
+				last, recovery := s.lastSeen, s.recovery
+				code := http.StatusOK
+				switch tc.path {
+				case "watchdog":
+					_, err := s.Check()
+					if (err != nil) != late {
+						t.Fatalf("late=%v, watchdog error=%v", late, err)
+					}
+				case "report":
+					code = postReport(s, token, strings.Replace(androidReport, `"version":1`, `"version":3`, 1)).Code
+				default:
+					code = call(s, "/"+tc.path, token, body).Code
+				}
+				if !now.Equal(finish) {
+					t.Fatal("did not reach the delayed peer operation")
+				}
+				if !late {
+					if code != http.StatusOK || s.stopped {
+						t.Fatalf("timely operation got %d, reason %q", code, s.EndReason())
+					}
+					switch tc.path {
+					case "answer", "status", "report", "recover-answer":
+						if !s.lastSeen.Equal(finish) {
+							t.Fatal("timely completion did not renew the heartbeat")
+						}
+					}
+					continue
+				}
+				if (tc.path != "watchdog" && code != http.StatusGone) || s.EndReason() != tc.reason {
+					t.Fatalf("late operation got %d, reason %q", code, s.EndReason())
+				}
+				if !s.lastSeen.Equal(last) || s.lastReport != 0 || s.recovery != recovery || (tc.path == "answer" && s.answered) {
+					t.Fatal("late completion committed session state")
+				}
+			}
+		})
+	}
+}
+
 func TestCustomMediaDeadlineSurvivesThirtySecondsAndCannotBeReset(t *testing.T) {
 	s, p, now, token := timedSession(t)
 	if call(s, "/answer", token, `{"version":3,"sdp":"answer"}`).Code != 200 {

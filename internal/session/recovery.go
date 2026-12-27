@@ -65,7 +65,7 @@ func (s *Server) recoverOffer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid recovery request", 400)
 		return
 	}
-	if s.sessionExpired(w) || s.recoveryExpired(w) {
+	if s.sessionExpired(w, s.now()) || s.recoveryExpired(w) {
 		return
 	}
 	if request.Generation == s.recovery.generation {
@@ -83,7 +83,7 @@ func (s *Server) recoverOffer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Statistics unavailable", 500)
 		return
 	}
-	if s.checkMedia(status) != nil {
+	if s.checkMedia(status, s.now()) != nil {
 		http.Error(w, "Audio session ended", 410)
 		return
 	}
@@ -119,7 +119,11 @@ func (s *Server) recoverOffer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Recovery ICE unavailable", 500)
 		return
 	}
-	s.recovery = iceRecovery{generation: request.Generation, offer: offer, pending: true, lastStarted: s.now()}
+	now := s.now()
+	if s.sessionExpired(w, now) || s.recoveryExpired(w) {
+		return
+	}
+	s.recovery = iceRecovery{generation: request.Generation, offer: offer, pending: true, lastStarted: now}
 	respond(w, map[string]any{"version": 3, "generation": request.Generation, "sdp": offer})
 }
 func (s *Server) recoverAnswer(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +144,7 @@ func (s *Server) recoverAnswer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid recovery answer", 400)
 		return
 	}
-	if s.sessionExpired(w) || s.recoveryExpired(w) {
+	if s.sessionExpired(w, s.now()) || s.recoveryExpired(w) {
 		return
 	}
 	digest := sha256.Sum256([]byte(request.SDP))
@@ -168,9 +172,13 @@ func (s *Server) recoverAnswer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Recovery answer rejected", 400)
 		return
 	}
+	now := s.now()
+	if s.sessionExpired(w, now) || s.recoveryExpired(w) {
+		return
+	}
 	s.recovery.pending = false
 	s.recovery.answer = digest
-	s.lastSeen = s.now()
+	s.lastSeen = now
 	// The cable stays muted. The phone re-verifies its selected route and applies
 	// the latest user mute through the ordinary acknowledged microphone control.
 	respond(w, map[string]any{"ok": true, "generation": request.Generation})
