@@ -216,6 +216,14 @@ func (l *Log) write(writer io.WriteCloser, limit int) {
 	if file, ok := writer.(*os.File); ok {
 		path, _ := filepath.Abs(file.Name())
 		defer untrackLog(path)
+		if err := protectActiveLog(file); err != nil {
+			// Never publish a recognizable header after lock contention.
+			l.mu.Lock()
+			l.state = "unavailable"
+			l.mu.Unlock()
+			_ = file.Close()
+			return
+		}
 	}
 	failed := false
 	setState := func(state string) { l.mu.Lock(); l.state = state; l.mu.Unlock() }

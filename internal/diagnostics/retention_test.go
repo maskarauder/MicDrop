@@ -133,6 +133,54 @@ func TestRetentionLegacyLogDates(t *testing.T) {
 	}
 }
 
+// Swap the older file after the directory scan, at the next cancellation
+// check. No sleeps or simultaneous filesystem operations are needed.
+type retentionScanContext struct {
+	context.Context
+	checks  int
+	replace func()
+}
+
+func (c *retentionScanContext) Err() error {
+	c.checks++
+	if c.checks == 3 {
+		c.replace()
+	}
+	return c.Context.Err()
+}
+
+func TestRetentionProtectsReplacementAfterScan(t *testing.T) {
+	dir := t.TempDir()
+	var oldest string
+	for i := range 2 {
+		log, path, err := CreateInDirectory(dir, DesktopCapture, time.Now().Add(time.Duration(i)*time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := log.Close("test"); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			oldest = path
+		}
+	}
+	const other = "saved by another application"
+	ctx := &retentionScanContext{Context: context.Background(), replace: func() {
+		if err := os.Rename(oldest, oldest+".bak"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(oldest, []byte(other), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	if err := pruneLogs(ctx, dir, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(oldest); err != nil || string(got) != other {
+		t.Fatal("replacement file lost", err)
+	}
+}
+
 func TestRetentionUnlimitedAndCancellationDoNotDelete(t *testing.T) {
 	dir := t.TempDir()
 	log, path, err := CreateInDirectory(dir, DesktopCapture, time.Now())

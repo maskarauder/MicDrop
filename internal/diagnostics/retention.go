@@ -88,19 +88,21 @@ func (r *Retention) Wait() {
 	}
 }
 
-func sessionLogStart(path string) (time.Time, bool) {
-	if started, open := openLogStart(path); open {
-		// The asynchronous writer may not have emitted the header yet.
-		return started, true
-	}
+// Read the identity and header from the same handle. On Windows an Lstat
+// result may defer its identity lookup until the path has been replaced.
+func sessionLogStart(path string) (time.Time, os.FileInfo) {
 	file, err := os.Open(path)
 	if err != nil {
-		return time.Time{}, false
+		return time.Time{}, nil
 	}
 	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return time.Time{}, nil
+	}
 	line, err := bufio.NewReader(io.LimitReader(file, 16384)).ReadBytes('\n')
 	if err != nil {
-		return time.Time{}, false
+		return time.Time{}, nil
 	}
 	var header struct {
 		Type     string `json:"type"`
@@ -110,10 +112,10 @@ func sessionLogStart(path string) (time.Time, bool) {
 		} `json:"details"`
 	}
 	if json.Unmarshal(line, &header) != nil || header.Type != "session_start" || header.Details.Schema != 1 {
-		return time.Time{}, false
+		return time.Time{}, nil
 	}
 	started, _ := time.Parse(time.RFC3339Nano, header.HostTime)
-	return started, true
+	return started, info
 }
 
 func pruneLogs(ctx context.Context, directory string, keep int) error {
@@ -132,9 +134,10 @@ func pruneLogs(ctx context.Context, directory string, keep int) error {
 		return err
 	}
 	type candidate struct {
-		path string
-		info os.FileInfo
-		date time.Time
+		path   string
+		info   os.FileInfo
+		date   time.Time
+		active bool
 	}
 	var logs []candidate
 	for _, entry := range entries {
@@ -154,16 +157,19 @@ func pruneLogs(ctx context.Context, directory string, keep int) error {
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		started, ok := sessionLogStart(path)
-		if !ok {
-			continue
+		started, active := openLogStart(path)
+		if !active {
+			started, info = sessionLogStart(path)
+			if info == nil {
+				continue
+			}
 		}
 		// Several phones can connect in the same filename second. A longer
 		// call writes later, so modification time is only a last resort.
 		if started.Truncate(time.Second).Equal(date) {
 			date = started
 		}
-		logs = append(logs, candidate{path, info, date})
+		logs = append(logs, candidate{path, info, date, active})
 	}
 	sort.Slice(logs, func(i, j int) bool {
 		if !logs[i].date.Equal(logs[j].date) {
@@ -180,14 +186,15 @@ func pruneLogs(ctx context.Context, directory string, keep int) error {
 			return err
 		}
 		file := logs[i]
-		if _, open := openLogStart(file.path); open {
+		if _, open := openLogStart(file.path); open || file.active {
 			continue // Active sessions may temporarily exceed the limit.
 		}
 		info, err := os.Lstat(file.path)
-		if err != nil || !info.Mode().IsRegular() || !os.SameFile(file.info, info) {
+		if err != nil || !info.Mode().IsRegular() || !os.SameFile(file.info, info) ||
+			info.Size() != file.info.Size() || !info.ModTime().Equal(file.info.ModTime()) {
 			continue
 		}
-		if err := os.Remove(file.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := removeInactiveLog(file.path, file.info); err != nil && !errors.Is(err, os.ErrNotExist) {
 			failure = err // On Windows, an open log in another host is protected too.
 		}
 	}

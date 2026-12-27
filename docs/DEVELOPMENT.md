@@ -163,7 +163,11 @@ Both `--port` and `--log-retention` read digit strings as decimal, including
 leading zeros. For example, `--port 08080 --log-retention 010` uses port 8080
 and keeps the ten newest connection logs. If several phones connect within
 one second, retention uses the recorded start times to order their logs.
-An older active log can remain until the session ends. The default port is 9844.
+An older active log can remain until the session ends. On Linux and macOS,
+hosts sharing a directory use advisory file locks. Use separate directories
+if an older host that lacks these locks is also running. If the filesystem
+does not support locking, recording can continue but cleanup may warn and
+leave extra files. The default port is 9844.
 The default retention of 0 keeps all logs. For another base, use an explicit
 `0x` (hexadecimal), `0o` (octal), or `0b` (binary) prefix.
 
