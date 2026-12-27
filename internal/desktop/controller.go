@@ -706,16 +706,20 @@ func (c *Controller) publish(generation uint64, e Event) {
 		delete(c.sessions, e.Session)
 		c.state.Message = sessionEnding(e.Message)
 		endState := "disconnected"
+		// Another pause can beat the first status poll of an explicit resume.
+		// Keep that phone's existing interaction, but never suppress the first
+		// connection notice for a phone that only reached initial setup.
+		continuing := sess.key != "" && (sess.connected || sess.resuming)
 		switch e.Message {
 		case "receiver_pause":
-			if sess.connected && sess.key != "" {
+			if continuing {
 				c.paused[sess.key] = true
 			}
 			endState = "paused"
 			// The phone has two ways back, and their names differ between phones.
 			c.state.Message = "Paused on the phone. Resume playback there."
 		case "receiver_focus_lost", "receiver_focus_lost_transient", "receiver_focus_lost_permanent":
-			if sess.connected && sess.key != "" {
+			if continuing {
 				c.paused[sess.key] = true
 			}
 			endState = "interrupted"

@@ -295,6 +295,34 @@ func TestPauseResumeHintDoesNotHideFreshOrDifferentPhoneConnections(t *testing.T
 	}
 }
 
+func TestPauseAgainBeforeFirstResumeStatusStaysQuiet(t *testing.T) {
+	for _, reason := range []string{"receiver_pause", "receiver_focus_lost", "receiver_focus_lost_transient", "receiver_focus_lost_permanent"} {
+		t.Run(reason, func(t *testing.T) {
+			c, emit, _ := testController(t, nil)
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			emit(Event{Kind: "session_begin", Session: 2, PhoneKey: "b"})
+			emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+			c.Notices()
+			emit(Event{Kind: "session_end", Session: 1, Message: "receiver_pause"})
+			emit(Event{Kind: "session_begin", Session: 3, PhoneKey: "a", Resuming: true})
+			// A pauses again before the next host poll. B never stopped playing.
+			emit(Event{Kind: "session_end", Session: 3, Message: reason})
+			emit(Event{Kind: "session_begin", Session: 4, PhoneKey: "a", Resuming: true})
+			emit(Event{Kind: "session_status", Session: 4, State: "connected"})
+			if notices := c.Notices(); len(notices) != 0 {
+				t.Errorf("a resumed interaction was announced again: %+v", notices)
+			}
+			emit(Event{Kind: "session_end", Session: 4, Message: "receiver_stop"})
+			emit(Event{Kind: "session_begin", Session: 5, PhoneKey: "a"})
+			emit(Event{Kind: "session_status", Session: 5, State: "connected"})
+			if notices := c.Notices(); len(notices) != 1 || notices[0].Title != "Phone connected" {
+				t.Fatalf("fresh connection notice missing: %+v", notices)
+			}
+		})
+	}
+}
+
 func TestResumeIsQuietOnlyOnceAndHostRestartClearsPause(t *testing.T) {
 	for _, resume := range resumeReasons {
 		t.Run(resume.reason, func(t *testing.T) {
