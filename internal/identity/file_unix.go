@@ -29,7 +29,7 @@ func verifyIdentityDir(dir string) error {
 		return ErrUnavailable
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o077 != 0 || !ok || int(st.Uid) != os.Geteuid() {
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o022 != 0 || !ok || int(st.Uid) != os.Geteuid() {
 		return ErrInvalid
 	}
 	return nil

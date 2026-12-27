@@ -73,7 +73,7 @@ def _build_signed_aab(
                 b"com.maskarauder.micdrop.Foo -> a.a:\n",
             )
         if app_functions_xml is not None:
-            bundle.writestr("base/assets/micdrop_app_functions.xml", app_functions_xml)
+            bundle.writestr("base/root/assets/micdrop_app_functions.xml", app_functions_xml)
     env = os.environ.copy()
     env["TEST_STOREPASS"] = store_password
     subprocess.run(

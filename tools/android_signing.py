@@ -372,11 +372,21 @@ def verify_aab(aab_path, expected_sha256=None):
                 "(BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map)"
             )
 
-        app_functions_entry = "base/assets/micdrop_app_functions.xml"
-        if app_functions_entry not in names or bundle.getinfo(app_functions_entry).file_size == 0:
+        app_functions_entry = next(
+            (
+                candidate
+                for candidate in (
+                    "base/assets/micdrop_app_functions.xml",
+                    "base/root/assets/micdrop_app_functions.xml",
+                )
+                if candidate in names and bundle.getinfo(candidate).file_size > 0
+            ),
+            None,
+        )
+        if app_functions_entry is None:
             raise ValueError(
                 "Release AAB is missing Android 16+ AppFunctions metadata "
-                "(base/assets/micdrop_app_functions.xml)"
+                "(base/assets/micdrop_app_functions.xml or base/root/assets/micdrop_app_functions.xml)"
             )
         app_functions_xml = bundle.read(app_functions_entry)
         try:
