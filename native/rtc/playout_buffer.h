@@ -11,6 +11,13 @@ namespace micdrop {
 // discards the partial block so old speech cannot survive mute/unmute.
 class PlayoutBuffer {
  public:
+  // A stopped output can restart with the very same gate revision. Its
+  // first callback must fetch fresh audio even if the old block was partial.
+  void Reset() {
+    samples_.fill(0);
+    position_ = 480;
+  }
+
   template<typename Pull> bool Fill(float* out, uint32_t frames, uint64_t gate, Pull&& pull) {
     if (!out || !frames || frames > 4800) return false;
     if (gate != revision_) { revision_ = gate; position_ = 480; }
