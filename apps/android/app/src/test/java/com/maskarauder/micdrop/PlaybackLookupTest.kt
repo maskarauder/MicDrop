@@ -16,6 +16,46 @@ class PlaybackLookupTest {
         lookup.start(executor, { future }) { results.add(it) }
     }
 
+    @Test fun secondMediaToggleCancelsPlayBeforeOrAfterTheLinkLoads() {
+        for (alreadyLoaded in listOf(false, true)) {
+            val session = SessionLifecycle().apply { restorePause("saved") }
+            val paused = MediaPresentation(true, false, false, false)
+            var card = paused
+            lateinit var control: PlaybackLookup
+            control = PlaybackLookup {
+                card = MediaPresentation.of(session.view.phase, session.resumeOnFocus, control.playQueued(session))
+            }
+            val attempts = mutableListOf<String?>()
+            val first = SettableFuture.create<String>()
+            fun toggle(link: SettableFuture<String>) {
+                // Two separate media button presses. Media3 dispatches from playWhenReady.
+                if (card.playWhenReady) control.clear()
+                else control.start(executor, { link }) { text ->
+                    attempts.add(text)
+                    if (text != null) session.begin("next", "host")
+                }
+            }
+            toggle(first)
+            if (alreadyLoaded) first.set("stale")
+            assertEquals(MediaPresentation(true, true, true, false), card)
+            toggle(first)
+            assertEquals(paused, card)
+            assertEquals("saved", session.token)
+            assertEquals(SessionPhase.PAUSED, session.view.phase)
+            if (!alreadyLoaded) first.set("stale")
+            queue.removeFirst().run()
+            assertTrue(attempts.isEmpty())
+
+            val retry = SettableFuture.create<String>()
+            toggle(retry)
+            retry.set("retry")
+            queue.removeFirst().run()
+            assertEquals(listOf("retry"), attempts)
+            assertEquals(SessionPhase.CONNECTING, session.view.phase)
+            assertFalse(control.playQueued(session))
+        }
+    }
+
     @Test fun pauseWinsEvenWhenTheSavedConnectionAlreadyLoaded() {
         val first = play()
         first.set("old")
