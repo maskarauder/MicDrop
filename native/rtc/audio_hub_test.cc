@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "audio_hub.h"
+#include "../platform/windows/capture_timing.h"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -78,6 +80,40 @@ int TestEndpointIdentity() {
 #else
   if (micdrop::SameEndpointId("Output", "output")) return 2;
 #endif
+  return 0;
+}
+
+// Four 2.5 ms slices fill exactly one output block. A missing timestamp
+// must preserve its partial audio, while a measured jump must discard it.
+int TestCaptureContinuity() {
+  for (bool real_gap : {false, true}) {
+    FakeCaptureClient client;
+    auto feed = [real_gap](const char*, mdw_cancel*, const std::atomic<bool>&, void* ctx,
+                           mdw_format_sink format, mdw_packet_sink packet, mdw_error*) {
+      mdw_report report{};
+      report.sample_rate = 48000;
+      report.channels = 2;
+      report.channel_mask = 3;
+      if (format(ctx, &report) != 0) return 1;
+      micdrop::pcm::Positions positions;
+      std::array<float, 240> stereo{};
+      for (uint32_t i = 0; i < 4; ++i) {
+        stereo.fill(0.125f * static_cast<float>(i + 1));
+        const double start = 120.0 * i + (real_gap && i >= 2 ? 120.0 : 0.0);
+        const auto flags = micdrop::pcm::sample_time_flags(
+            report, positions, real_gap || i != 1, start, i, 120);
+        ++report.packets;
+        if (packet(ctx, stereo.data(), 120, flags) != 0) return 1;
+      }
+      return 2;
+    };
+    micdrop::CaptureHub hub("synthetic", feed, [] {});
+    if (hub.Attach(&client) != micdrop::HubAttachResult::kAttached || !hub.Start()) return 1;
+    hub.StopAndJoin();
+    if (client.fail_calls != 0 || client.format_calls != 1) return 2;
+    if (client.sample_calls != (real_gap ? 0 : 1)) return 3;
+    if (!real_gap && client.last_left != 4096) return 4;
+  }
   return 0;
 }
 
@@ -352,6 +388,10 @@ int main() {
   }
   if (int rc = TestEndpointIdentity(); rc != 0) {
     std::printf("TestEndpointIdentity failed: %d\n", rc);
+    return 1;
+  }
+  if (int rc = TestCaptureContinuity(); rc != 0) {
+    std::printf("TestCaptureContinuity failed: %d\n", rc);
     return 1;
   }
   if (int rc = TestCaptureHub(); rc != 0) {
