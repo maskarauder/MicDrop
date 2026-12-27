@@ -90,27 +90,11 @@ func decode(plain []byte) (*Identity, error) {
 }
 
 func (s *Store) Load() (*Identity, error) {
-	path := filepath.Join(s.directory, Filename)
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, os.ErrNotExist
-	}
+	encrypted, err := readIdentityFile(filepath.Join(s.directory, Filename), maxFileBytes)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > maxFileBytes || info.Size() <= int64(len(fileHeader)) {
-		return nil, ErrInvalid
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, ErrUnavailable
-	}
-	defer file.Close()
-	encrypted, err := io.ReadAll(io.LimitReader(file, maxFileBytes+1))
-	if err != nil {
-		return nil, ErrUnavailable
-	}
-	if len(encrypted) > maxFileBytes || !bytes.HasPrefix(encrypted, fileHeader) {
+	if len(encrypted) <= len(fileHeader) || !bytes.HasPrefix(encrypted, fileHeader) {
 		return nil, ErrInvalid
 	}
 	plain, err := s.protection.unprotect(encrypted[len(fileHeader):])

@@ -12,12 +12,12 @@ import (
 )
 
 func lockPairing(path string) (io.Closer, error) {
-	fd, err := syscall.Open(path, syscall.O_RDWR|syscall.O_CREAT|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0o600)
+	fd, err := openUnixNoFollow(path, syscall.O_RDWR|syscall.O_CREAT, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	var st syscall.Stat_t
-	if err := syscall.Fstat(fd, &st); err != nil || (st.Mode&syscall.S_IFMT) != syscall.S_IFREG || int(st.Uid) != os.Geteuid() {
+	if err := syscall.Fstat(fd, &st); err != nil || (st.Mode&syscall.S_IFMT) != syscall.S_IFREG || (st.Mode&0o077) != 0 || int(st.Uid) != os.Geteuid() {
 		_ = syscall.Close(fd)
 		return nil, errors.New("invalid pairing lock file")
 	}
