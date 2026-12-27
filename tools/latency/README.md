@@ -118,8 +118,11 @@ when rejections occur; do not lower `--min-correlation` just to obtain a number.
 
 Exit codes: 0 = usable/generation succeeded; 1 = report written but needs review;
 2 = invalid input or I/O failure. Output JSON is never overwritten. Inputs are
-bounded to five minutes, 2–8 channels, and 8–192 kHz. Sample-grid resolution is
-reported separately from physical uncertainty. No user recording is uploaded.
+bounded to five minutes, 2–8 channels, and 8–192 kHz. The analyzer checks the
+last declared PCM frame even when the final search window ends earlier. Missing
+audio or a partial frame is invalid. Metadata after the audio chunk is allowed.
+Sample-grid resolution is reported separately from physical uncertainty.
+No user recording is uploaded.
 
 ## Validation and limits
 
