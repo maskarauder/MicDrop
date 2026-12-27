@@ -17,7 +17,9 @@ final class VoiceCommandController {
         var loadPreferences: () -> AudioPreferences
         var updatePreferences: ((AudioPreferences) -> AudioPreferences) -> Void
         var awaitSavedConnection: () async -> String?
-        var hasSavedConnection: () -> Bool
+        var savedConnection: () -> String?
+        var voiceStartRevision: () -> Int64?
+        var sessionToken: () -> String?
         var isConnectPending: () -> Bool
         var isScreenResumed: () -> Bool
         var connectSaved: () -> String?
@@ -31,9 +33,11 @@ final class VoiceCommandController {
         var refreshUI: () -> Void
         var foregroundWaitDeadlineNs: UInt64 = 1_500_000_000
         var pollIntervalNs: UInt64 = 50_000_000
+        var now: () -> ContinuousClock.Instant = { .now }
     }
 
     private let dependencies: Dependencies
+    private var commandGeneration: UInt64 = 0
 
     init(dependencies: Dependencies) {
         self.dependencies = dependencies
@@ -63,9 +67,9 @@ final class VoiceCommandController {
                 awaitSavedConnection: {
                     try? await savedStore.awaitLoaded(timeout: .seconds(5))
                 },
-                hasSavedConnection: {
-                    savedStore.connection() != nil
-                },
+                savedConnection: { savedStore.connection() },
+                voiceStartRevision: { savedStore.voiceStartRevision },
+                sessionToken: { microphone.outputActionToken() ?? playback.outputActionToken() },
                 isConnectPending: {
                     mainViewModel.isConnectPending
                 },
@@ -103,29 +107,70 @@ final class VoiceCommandController {
 
     /// Runs `action` against the current app state and returns the spoken confirmation.
     func perform(_ action: VoiceCommandAction) async -> VoiceCommandOutcome {
+        // A newer request (even Stop while idle) supersedes a request suspended in either wait.
+        commandGeneration &+= 1
+        let generation = commandGeneration
         dependencies.expireDeadlines()
+        let token = dependencies.sessionToken()
+        let cancelled = VoiceCommandOutcome(performed: false, message: "MicDrop command cancelled.")
+        var savedLink: String?
+        var savedRevision: Int64?
         if action == .connect || action == .resume {
-            _ = await dependencies.awaitSavedConnection()
-            dependencies.expireDeadlines()
-        }
-        let state = snapshot()
-        let plan = VoiceCommandPlanner.plan(action, state: state)
-        guard let effect = plan.effect else {
-            return plan.outcome
-        }
-        if needsForegroundWait(effect, state: state) {
-            let active = await waitUntilScreenResumed()
-            dependencies.expireDeadlines()
-            if !active && effect == .connectSaved {
-                return VoiceCommandOutcome(
-                    performed: false,
-                    message: "Open MicDrop to finish connecting.")
+            // Pairing cancellation can restore an older link. Stopping and idle also share a nil token.
+            // Decide requests that are already blocked before a lookup can turn either state into idle.
+            let initial = snapshot()
+            if initial.busyConnecting || initial.session.retained || initial.microphone.ownsSession {
+                let current = VoiceCommandPlanner.plan(action, state: initial)
+                guard current.effect != nil else { return current.outcome }
+            } else {
+                // An idle start may wait for the initial read, but never for a pending write
+                // that can select a new computer or restore the previous one.
+                guard let revision = dependencies.voiceStartRevision() else {
+                    return VoiceCommandOutcome(
+                        performed: false, message: "MicDrop setup is in progress. Try again in a moment.")
+                }
+                savedRevision = revision
             }
+            savedLink = await dependencies.awaitSavedConnection()
+            dependencies.expireDeadlines()
+            guard !Task.isCancelled, generation == commandGeneration, token == dependencies.sessionToken() else {
+                return cancelled
+            }
+        }
+
+        let plan = VoiceCommandPlanner.plan(action, state: snapshot())
+        guard let effect = plan.effect else { return plan.outcome }
+        // The same foreground action can affect a live session or preferences for the next one.
+        let foregroundDeadline: ContinuousClock.Instant?
+        let inactive = VoiceCommandOutcome(performed: false, message: "Open MicDrop and try again.")
+        switch action {
+        case .connect, .resume, .unmute, .undeafen:
+            let deadline = dependencies.now() + .nanoseconds(dependencies.foregroundWaitDeadlineNs)
+            foregroundDeadline = deadline
+            let active = await waitUntilScreenResumed(generation: generation, deadline: deadline)
+            dependencies.expireDeadlines()
+            guard !Task.isCancelled, generation == commandGeneration, token == dependencies.sessionToken() else {
+                return cancelled
+            }
+            guard active, dependencies.isScreenResumed() else { return inactive }
+        case .stop, .pause, .mute, .deafen:
+            foregroundDeadline = nil
         }
         let refreshedState = snapshot()
         let refreshedPlan = VoiceCommandPlanner.plan(action, state: refreshedState)
         guard let finalEffect = refreshedPlan.effect else {
             return refreshedPlan.outcome
+        }
+        // Never redirect an old request to a different session, saved computer or idle preferences.
+        guard finalEffect == effect else { return cancelled }
+        if finalEffect == .connectSaved {
+            guard let savedRevision, savedRevision == dependencies.voiceStartRevision(),
+                let savedLink, savedLink == dependencies.savedConnection()
+            else { return cancelled }
+        }
+        if let foregroundDeadline {
+            guard !Task.isCancelled else { return cancelled }
+            guard dependencies.now() < foregroundDeadline else { return inactive }
         }
         switch finalEffect {
         case .connectSaved:
@@ -184,33 +229,20 @@ final class VoiceCommandController {
             session: dependencies.sessionView(),
             microphone: dependencies.microphoneView(),
             preferences: dependencies.loadPreferences(),
-            hasSavedConnection: dependencies.hasSavedConnection(),
+            hasSavedConnection: dependencies.savedConnection() != nil,
             busyConnecting: dependencies.isConnectPending())
     }
 
-    private func needsForegroundWait(_ effect: VoiceCommandEffect, state: VoiceCommandState) -> Bool {
-        switch effect {
-        case .connectSaved, .resumeDuplex, .resumePlayback:
-            return true
-        case .setMicrophoneMuted(let muted):
-            return !muted
-        case .setDeafened(_, let microphoneMuted):
-            return microphoneMuted == false
-        case .pausePlayback, .stop, .setOutputEnabled, .updatePreferences:
-            return false
+    private func waitUntilScreenResumed(generation: UInt64, deadline: ContinuousClock.Instant) async -> Bool {
+        let poll = Duration.nanoseconds(max(dependencies.pollIntervalNs, 1_000_000))
+        while !Task.isCancelled && generation == commandGeneration {
+            // A suspended app or a busy main actor can wake much later than the requested sleep.
+            let active = dependencies.isScreenResumed()
+            let remaining = deadline - dependencies.now()
+            guard remaining > .zero else { return false }
+            if active { return true }
+            try? await Task.sleep(for: min(poll, remaining))
         }
-    }
-
-    private func waitUntilScreenResumed() async -> Bool {
-        if dependencies.isScreenResumed() { return true }
-        let poll = max(dependencies.pollIntervalNs, 1_000_000)
-        var elapsed: UInt64 = 0
-        while elapsed < dependencies.foregroundWaitDeadlineNs {
-            if Task.isCancelled { return false }
-            try? await Task.sleep(nanoseconds: poll)
-            elapsed += poll
-            if dependencies.isScreenResumed() { return true }
-        }
-        return dependencies.isScreenResumed()
+        return false
     }
 }

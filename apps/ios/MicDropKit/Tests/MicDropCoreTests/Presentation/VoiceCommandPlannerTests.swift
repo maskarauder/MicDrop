@@ -83,6 +83,23 @@ final class VoiceCommandPlannerTests: XCTestCase {
         XCTAssertFalse(plan.outcome.performed)
     }
 
+    func testPendingSetupTakesPrecedenceOverSavedAndPausedConnections() {
+        let states = [
+            VoiceCommandState(hasSavedConnection: true, busyConnecting: true),
+            VoiceCommandState(session: pausedPlayback(), busyConnecting: true),
+            VoiceCommandState(microphone: liveDuplex(phase: .paused), busyConnecting: true),
+        ]
+        for state in states {
+            for action in [VoiceCommandAction.connect, .resume] {
+                let plan = VoiceCommandPlanner.plan(action, state: state)
+                XCTAssertNil(plan.effect)
+                XCTAssertFalse(plan.outcome.performed)
+                XCTAssertTrue(plan.outcome.message.contains("setup"))
+            }
+            XCTAssertEqual(VoiceCommandPlanner.plan(.stop, state: state).effect, .stop)
+        }
+    }
+
     // MARK: - Pause & Stop
 
     func testPausePlayingPlaybackPauses() {

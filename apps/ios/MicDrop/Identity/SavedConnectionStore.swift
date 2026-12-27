@@ -36,6 +36,7 @@ public final class SavedConnectionStore {
     @ObservationIgnored private var link: String?
     /// Monotonic operation counter (`SavedConnections.kt:32`).
     @ObservationIgnored private var revision: Int64 = 0
+    @ObservationIgnored private var initialReadRevision: Int64 = 0
     @ObservationIgnored private var pairingAttempt: PairingAttempt?
     @ObservationIgnored private var pairingTask: Task<Void, Never>?
     /// Insertion-ordered observers (Android `mutableSetOf` is a LinkedHashSet).
@@ -139,6 +140,11 @@ public final class SavedConnectionStore {
     }
 
     // MARK: Queries
+
+    /// Only the startup read can finish without changing the intended target of a voice start.
+    var voiceStartRevision: Int64? {
+        view.working && revision != initialReadRevision ? nil : revision
+    }
 
     /// `connection()` (`SavedConnections.kt:41-48`): the saved link for Connect/Reconnect/resume, or nil when working,
     /// absent or expired. An expired v2 link first publishes its expired saved view.
@@ -339,6 +345,7 @@ public final class SavedConnectionStore {
     /// Startup load (`SavedConnections.kt:93-117`).
     private func load() {
         revision += 1
+        initialReadRevision = revision
         let operation = revision
         let vault = self.vault
         Task {

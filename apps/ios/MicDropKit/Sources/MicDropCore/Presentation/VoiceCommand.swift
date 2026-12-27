@@ -130,6 +130,12 @@ public enum VoiceCommandPlanner {
     }
 
     private static func planConnect(_ state: VoiceCommandState, isResume: Bool) -> VoiceCommandPlan {
+        if state.busyConnecting {
+            return VoiceCommandPlan(
+                effect: nil,
+                outcome: VoiceCommandOutcome(
+                    performed: false, message: "MicDrop setup is in progress. Try again in a moment."))
+        }
         if state.microphone.canResume {
             return VoiceCommandPlan(
                 effect: .resumeDuplex,
@@ -143,14 +149,14 @@ public enum VoiceCommandPlanner {
                 outcome: VoiceCommandOutcome(performed: true, message: "Resuming MicDrop."))
         }
         let activePhase = state.microphone.ownsSession ? state.microphone.session.phase : state.session.phase
-        if state.microphone.ownsSession || state.session.busy || state.busyConnecting {
+        if state.microphone.ownsSession || state.session.busy {
             if activePhase == .stopping {
                 return VoiceCommandPlan(
                     effect: nil,
                     outcome: VoiceCommandOutcome(
                         performed: false, message: "MicDrop is stopping. Try again in a moment."))
             }
-            if !isResume && (activePhase == .connecting || activePhase == .switching || state.busyConnecting) {
+            if !isResume && (activePhase == .connecting || activePhase == .switching) {
                 return VoiceCommandPlan(
                     effect: nil,
                     outcome: VoiceCommandOutcome(performed: true, message: "MicDrop is already connecting."))

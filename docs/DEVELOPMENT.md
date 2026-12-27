@@ -533,6 +533,12 @@ run in the background without opening MicDrop; **Connect**, **Resume**,
 **Unmute**, and **Undeafen** open MicDrop in the foreground so iOS audio
 session activation and microphone consent run cleanly.
 
+When idle, **Connect** and **Resume** can wait for the first saved connection
+to load. If pairing, changing the address or forgetting the computer is
+underway, ask again after it finishes. A change to the saved computer during
+startup cancels the earlier request, even if the previous address is restored.
+**Stop** also cancels a voice request waiting for the app to open.
+
 The portable Swift package `apps/ios/MicDropKit` (protocol, identity and TLS transport) builds and
 tests on Linux. With Docker Desktop on Windows, from the repository root:
 
