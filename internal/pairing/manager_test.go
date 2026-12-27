@@ -156,7 +156,7 @@ func TestEnrollmentExpiryRejectionAndPersistenceFailure(t *testing.T) {
 	enrollment(t, m, a, i.Secret)
 	id := m.pending.ID
 	now = time.Unix(i.ExpiresAt, 0)
-	if _, ok := m.Pending(); ok || m.Approve(id) == nil || enrollment(t, m, a, i.Secret).Code != 410 {
+	if _, ok := m.Pending(); ok || m.Approve(id) == nil || !errors.Is(m.Reject(id), ErrRequest) || enrollment(t, m, a, i.Secret).Code != 410 {
 		t.Fatal("expiry boundary accepted")
 	}
 	i, _ = m.Open("192.168.1.2", 9844)
@@ -169,11 +169,12 @@ func TestEnrollmentExpiryRejectionAndPersistenceFailure(t *testing.T) {
 	}
 	i, _ = m.Open("192.168.1.2", 9844)
 	enrollment(t, m, a, i.Secret)
+	brokenID := m.pending.ID
 	storage.fail = true
-	if m.Approve(m.pending.ID) == nil || m.Allowed(keyOf(a)) || storage.data != nil {
+	if m.Approve(brokenID) == nil || m.Allowed(keyOf(a)) || storage.data != nil {
 		t.Fatal("failed persistence granted playback")
 	}
-	if _, ok := m.Pending(); ok || enrollment(t, m, a, i.Secret).Code != 503 {
+	if _, ok := m.Pending(); ok || !errors.Is(m.Reject(brokenID), ErrRequest) || enrollment(t, m, a, i.Secret).Code != 503 {
 		t.Fatal("failed store did not close authorization")
 	}
 }
