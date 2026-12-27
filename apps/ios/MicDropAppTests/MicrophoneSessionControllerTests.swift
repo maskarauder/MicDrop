@@ -329,6 +329,36 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         controller.stop()
     }
 
+    @MainActor
+    func testLocalMuteSupersedesAnUnconfirmedUnmuteAndItsLateCallback() throws {
+        for phase in [SessionPhase.playing, .recovering] {
+            let made = Made()
+            let controller = try makeController(made)
+            let receiver = try connectPlaying(controller, made, mode: .duplex)
+            let binding = try Self.binding(made)
+            let store = try XCTUnwrap(made.store)
+            controller.setMuted(true)
+            receiver.callbacks.onMicrophoneState(true, false)
+            controller.setMuted(false)
+            receiver.callbacks.onPhase(phase)
+            XCTAssertTrue(controller.view.changing)
+            XCTAssertNil(binding.current()?.microphoneMuted)
+
+            controller.setMuted(true)
+            XCTAssertEqual(receiver.muteRequests, [true, false, true])
+            XCTAssertFalse(store.load().microphoneEnabled)
+            receiver.callbacks.onMicrophoneState(false, false)
+            XCTAssertTrue(controller.view.muted)
+            XCTAssertTrue(controller.view.changing, "the stale Unmute cannot acknowledge Mute")
+            XCTAssertThrowsError(try binding.apply(PhoneLiveSettings(microphoneMuted: false)))
+            receiver.callbacks.onMicrophoneState(true, false)
+            XCTAssertTrue(controller.view.muted)
+            XCTAssertFalse(controller.view.changing)
+            controller.stop()
+            receiver.callbacks.onEnded(StreamEnd(reason: .user, message: "Stopped."))
+        }
+    }
+
     /// Windows Mute and Unmute go through `setMuted` (its guard, the worker's gated flow) and "Play desktop audio"
     /// through `setOutputEnabled`; a field the session does not advertise now is refused with no state change. Only
     /// a Windows Mute is saved (`microphoneEnabled = false`); an unmute and the output change end with the session.
