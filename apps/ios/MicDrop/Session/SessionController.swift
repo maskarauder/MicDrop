@@ -85,6 +85,9 @@ final class SessionController: StreamReceiving, @unchecked Sendable {
     let lastSignalingFailureStorage = Guarded<String?>(nil)
     /// Kotlin `networkHeld`.
     let networkHeldFlag = Guarded(false)
+    /// Presentation only. A recovered link still needs the microphone control to verify capture
+    /// and (for a Bluetooth duplex session) the coupled output before reporting live audio.
+    let microphoneRecoveryFlag = Guarded(false)
 
     // MARK: - Media engine (published under audioLock)
 
@@ -322,6 +325,7 @@ final class SessionController: StreamReceiving, @unchecked Sendable {
     var isClosed: Bool { closedFlag.value }
     var stage: ConnectionStage { stageStorage.value }
     var networkHeld: Bool { networkHeldFlag.value }
+    var microphoneRecoveryPending: Bool { microphoneRecoveryFlag.value }
     /// `/stop` timeout: 5000 ms remote / 2000 ms LAN (`StreamReceiver.kt:829`).
     var stopTimeoutMs: Int { configuration.connectionPreferences[isRemote ? .remoteStop : .lanStop] }
     /// Advanced "Keep microphone active while muted in background", read live (`SessionDependencies`).

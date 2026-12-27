@@ -19,6 +19,8 @@ public struct SessionView: Equatable, Sendable {
     public var outputEnabled: Bool
     public var outputSelection: OutputSelection
     public var outputPause: OutputPause?
+    /// Transport audio can remain held through a healthy heartbeat, independently of the route.
+    public var networkHeld = false
     /// Remote-mode network line (`"Network: Wi-Fi"`, …), else `""`.
     public var networkStatus: String
     /// Independent host-side mute/deafen flags reported on `/status`.
@@ -79,7 +81,8 @@ public struct SessionView: Equatable, Sendable {
     /// A session pause silences playback even with a healthy route. Keep the user's output choice
     /// and any separate route hold intact for resume.
     public var outputPaused: Bool {
-        outputEnabled && (outputPause != nil || phase == .pausing || phase == .paused || phase == .interrupted)
+        outputEnabled
+            && (networkHeld || outputPause != nil || phase == .pausing || phase == .paused || phase == .interrupted)
     }
 
     /// The user-visible `outputPause` text (status card, output help, Now Playing): `OutputPause.detail`, with this

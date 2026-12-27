@@ -46,10 +46,12 @@ public struct MediaPresentation: Equatable, Sendable {
     }
 
     /// `of(view.phase, …)` plus `LiveMediaPlayer.kt:25-26`: an active session whose enabled output is
-    /// held (`outputPause != nil`) also reports buffering. Buffering is not gated by `visible`.
+    /// held by the route or network also reports buffering. Buffering is not gated by `visible`.
     public static func of(view: SessionView, automatic: Bool, queued: Bool) -> MediaPresentation {
         var presentation = of(view.phase, automatic: automatic, queued: queued)
-        if view.outputEnabled && view.outputPause != nil && view.active { presentation.buffering = true }
+        if view.outputEnabled && (view.outputPause != nil || view.networkHeld) && view.active {
+            presentation.buffering = true
+        }
         return presentation
     }
 

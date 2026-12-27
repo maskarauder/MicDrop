@@ -12,6 +12,13 @@ public struct MicrophoneView: Equatable, Sendable {
     public var changing: Bool
     public var mode: StreamMode
     public var input: MicrophoneSelection
+    /// Both gates are held for the selected headset. The route phase can outlast this
+    /// hold until the next heartbeat, and also covers media-only output recovery.
+    public var headsetRecoveryPending = false
+    /// Post-network microphone verification may finish after playback resumes on a media output.
+    public var microphoneRecoveryPending = false
+    public var microphoneHeld: Bool { session.networkHeld || headsetRecoveryPending || microphoneRecoveryPending }
+    public var playbackHeld: Bool { session.outputPaused || (input.isBluetooth && microphoneHeld) }
 
     public init(
         session: SessionView, muted: Bool = true, changing: Bool = false,

@@ -32,6 +32,13 @@ protocol StreamReceiving: AnyObject {
     /// The user's desired microphone mute (`StreamReceiver.microphoneMuteRequested`).
     var microphoneMuteRequested: Bool { get }
 
+    /// A lost Bluetooth microphone holds capture and any coupled headset playback.
+    var headsetRecoveryPending: Bool { get }
+
+    /// Network audio is gated, or a released network hold is still waiting for microphone verification.
+    var networkHeld: Bool { get }
+    var microphoneRecoveryPending: Bool { get }
+
     /// `!closed && outputRoute.selection == s` (`StreamReceiver.kt:166-168`).
     func matchesOutputSelection(_ s: OutputSelection) -> Bool
 
@@ -63,6 +70,11 @@ protocol StreamReceiving: AnyObject {
 }
 
 extension StreamReceiving {
+    /// Receivers without headset recovery have no coupled hold.
+    var headsetRecoveryPending: Bool { false }
+    var networkHeld: Bool { false }
+    var microphoneRecoveryPending: Bool { false }
+
     /// `StreamReceiver.close()` default reason `USER`.
     func close() { close(.user) }
 
