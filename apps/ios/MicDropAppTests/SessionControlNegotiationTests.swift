@@ -82,13 +82,15 @@ final class SessionControlNegotiationTests: XCTestCase {
     /// `phoneControl` passes that fixture's controller binding and stores, so the session owns a settings adapter.
     private func session(
         local: Transport, remote: Transport, link: ConnectionLink, resume: SessionResume.Reason? = nil,
-        reconnect: Bool = false, phoneControl: PhoneControlFixture? = nil
+        reconnect: Bool = false, phoneControl: PhoneControlFixture? = nil, mode: StreamMode = .playback
     ) -> SessionController {
         let configuration = SessionConfiguration(
-            link: link, linkText: "test-only", mode: .playback, reconnect: reconnect, fastRecovery: true,
+            link: link, linkText: "test-only", mode: mode, reconnect: reconnect, fastRecovery: true,
             baseline: nil, initiallyOutputEnabled: true, outputSelection: OutputSelection(),
             protectedDefaultSpeaker: false, microphoneSelection: .builtIn, initiallyMicrophoneMuted: true,
-            processing: MicrophoneProcessing(), plan: .playback(), resume: resume,
+            processing: MicrophoneProcessing(),
+            plan: AudioSessionPlan.make(mode: mode, input: .builtIn, processing: MicrophoneProcessing()),
+            resume: resume,
             phoneControl: phoneControl?.binding)
         let owner = AudioSessionOwner()
         let dependencies = SessionDependencies(
@@ -108,6 +110,43 @@ final class SessionControlNegotiationTests: XCTestCase {
     ) {
         for request in requests {
             XCTAssertNoThrow(try ControlRequestEncoder.validate(request), request.path, file: file, line: line)
+        }
+    }
+
+    func testRejectedMicrophoneOffersKeepTheHTTPStatusAndNeverDowngradeToPlayback() throws {
+        for (mode, status) in [(StreamMode.microphone, 409), (.duplex, 409), (.duplex, 400)] {
+            let local = Transport { request, _ in
+                guard request.path == ControlRequest.Path.offer else { return Self.response() }
+                throw HTTPFailure(status)
+            }
+            let controller = session(local: local, remote: local, link: try Self.link(), reconnect: true, mode: mode)
+            XCTAssertThrowsError(try controller.obtainOffer()) {
+                XCTAssertEqual($0 as? HTTPFailure, HTTPFailure(status))
+            }
+            let rejection = try XCTUnwrap(mode.offerFailure(status: status))
+            XCTAssertEqual(controller.failureMessage, rejection.message)
+            XCTAssertEqual(controller.failureEvidence?.code, rejection.code)
+            XCTAssertEqual(controller.failureEvidence?.httpStatus, status)
+            XCTAssertEqual(local.offers().count, 1)
+        }
+    }
+
+    func testMicrophoneControlFailuresKeepTheirStatusWithoutMislabelingRecovery() throws {
+        for status in [409, 410, 500] {
+            let local = Transport { _, _ in throw HTTPFailure(status) }
+            let controller = session(local: local, remote: local, link: try Self.link(), mode: .duplex)
+            XCTAssertThrowsError(try controller.setHostMicrophoneGate(token: Self.token, muted: false)) {
+                XCTAssertEqual($0 as? HTTPFailure, HTTPFailure(status))
+            }
+            if status == 409 {
+                XCTAssertNil(controller.failureEvidence)
+                XCTAssertNil(controller.failureMessage)
+                XCTAssertFalse(controller.isClosed)
+            } else {
+                XCTAssertEqual(controller.failureEvidence?.code, .hostMicrophoneGate)
+                XCTAssertEqual(controller.failureEvidence?.httpStatus, status)
+                XCTAssertEqual(controller.failureMessage, StreamMode.microphoneControlFailure(status: status))
+            }
         }
     }
 

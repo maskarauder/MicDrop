@@ -12,8 +12,7 @@ extension SessionController {
     /// 2. `BusyOfferRetry(enabled: reconnect || previousStop)`: only an explicit 423 within 5 s is
     ///    retried, every 500 ms (interruptible), with the same nonce. Ambiguous failures are never
     ///    retried (an offer may have been allocated).
-    /// 3. Duplex + 400 → `duplexUnsupported` / `mode_not_confirmed`; microphone modes + 409 →
-    ///    `microphoneReturnNotConfigured` / `host_microphone_gate`; then rethrow.
+    /// 3. Record a mode-specific offer rejection with its HTTP status, then rethrow.
     func obtainOffer() throws -> ControlJSON {
         let previousStop = try SessionStopRetry.shared.beforeOffer(destination: stopDestination, nowMs: nowMs()) {
             stop in
@@ -47,12 +46,8 @@ extension SessionController {
                 cancelledForFallback = true
                 retry = busyRetry(true)
             } catch let failure as HTTPFailure {
-                if mode == .duplex && failure.status == 400 {
-                    fail(Messages.duplexUnsupported, code: .modeNotConfirmed)
-                    throw failure
-                }
-                if microphoneReturn && failure.status == 409 {
-                    fail(Messages.microphoneReturnNotConfigured, code: .hostMicrophoneGate)
+                if let rejection = mode.offerFailure(status: failure.status) {
+                    fail(rejection.message, code: rejection.code, error: failure)
                     throw failure
                 }
                 // Only an explicit 423 proves no new session was allocated.

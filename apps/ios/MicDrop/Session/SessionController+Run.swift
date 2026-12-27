@@ -97,7 +97,7 @@ extension SessionController {
         offerReply = .accepted
         SessionStopRetry.shared.accepted(destination: stopDestination)
         guard capabilities.confirms(mode) else {
-            fail(Messages.modeNotConfirmed, code: .modeNotConfirmed)
+            fail(StreamMode.modeNotConfirmedMessage, code: .modeNotConfirmed)
             return false
         }
         offerDescription = try capabilities.validatedSDP()

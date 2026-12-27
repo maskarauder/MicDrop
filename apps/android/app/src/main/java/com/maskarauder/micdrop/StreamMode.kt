@@ -28,6 +28,32 @@ internal enum class StreamMode(val microphone: Boolean, val playback: Boolean, v
         return "$detail Tap $reconnectAction when ready."
     }
 
+    // Only an /offer rejection warrants setup advice. A /microphone 409 can be a temporary recovery hold.
+    fun offerFailure(status: Int): OfferFailure? = when {
+        this == DUPLEX && status == 400 -> OfferFailure(
+            "The computer rejected listening and talking together. Check that both apps are up to date. To listen only, turn off Send microphone and reconnect.",
+            SessionFailure.MODE_NOT_CONFIRMED,
+        )
+        microphone && status == 409 -> OfferFailure(
+            "The computer can't receive your mic. To listen only, turn on Play desktop audio, turn off Send microphone and reconnect. For voice, choose a virtual cable under Audio → Phone microphone destination while the host is stopped. Save and start the host.",
+            SessionFailure.HOST_MICROPHONE_GATE,
+        )
+        else -> null
+    }
+
+    data class OfferFailure(val message: String, val code: SessionFailure)
+
+    companion object {
+        const val MODE_NOT_CONFIRMED_MESSAGE =
+            "The computer didn't confirm the selected audio mode. Check that both apps are up to date, then reconnect."
+
+        fun microphoneControlFailure(status: Int): String? = when (status) {
+            410 -> "The computer ended the session. Check that the host is running, then reconnect."
+            500 -> "The computer couldn't apply the microphone change. Check the virtual cable under Audio → Phone microphone destination before reconnecting."
+            else -> null
+        }
+    }
+
     fun offerFields(version: Int): Map<String, Int> {
         require(!microphone || version == 3)
         return linkedMapOf("version" to version).apply {
