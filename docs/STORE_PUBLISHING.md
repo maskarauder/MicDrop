@@ -1,6 +1,8 @@
 # Store Publishing Guide (Google Play & Apple App Store)
 
-This document holds the exact build/signing setup, verified copy-paste store metadata, privacy/service declarations, and review notes for publishing **MicDrop** (`com.maskarauder.micdrop`) on **Google Play** and the **Apple iPhone App Store**.
+This guide covers build and signing setup, English listing copy, privacy and service declarations, and review notes for publishing **MicDrop** (`com.maskarauder.micdrop`) on **Google Play** and the **Apple iPhone App Store**.
+
+For a shorter listening-first description, regional store fields and a screenshot test plan, see the [localized listing drafts](store/README.md). Check the language of the shipped controls before using a translation. The drafts do not change the app’s interface.
 
 ---
 
@@ -140,15 +142,15 @@ You can also trigger `iPhone App Store screenshots` manually from the GitHub Act
   ```text
   PC Audio & Wi-Fi Microphone
   ```
-- **Primary Category:** `Music` (or `Utilities`)
-- **Secondary Category:** `Utilities` (or `Productivity`)
+- **Primary Category:** `Utilities` (current US listing)
+- **Secondary Category:** `Music` if appropriate for the release
 - **Promotional Text (153 / 170 chars):**
   ```text
   Stream desktop audio to up to 4 phones over Wi-Fi and mix microphones back to your PC with per-device mute and deafen—no accounts, ads, or subscriptions.
   ```
-- **Keywords (96 / 100 chars):**
+- **Keywords (91 / 100 bytes):**
   ```text
-  pc,audio,speaker,microphone,wifi,windows,webrtc,headset,wireless,stream,obs,discord,loopback,lan
+  headphones,headset,wireless,listen,stream,desktop,laptop,sound,earbuds,share,voice,chat,mic
   ```
 - **Support URL:** `https://maskarauder.com/micdrop/`
 - **Marketing URL:** `https://maskarauder.com/micdrop/`
