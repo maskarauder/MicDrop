@@ -1012,6 +1012,59 @@ func TestLinuxDesktopGracefulQuitWaitsForControllerStop(t *testing.T) {
 	_ = lockFile.Close()
 }
 
+func TestLinuxPairingActionsWaitForDisplayedRequest(t *testing.T) {
+	for _, action := range []string{"reject", "approve"} {
+		t.Run(action, func(t *testing.T) {
+			c, emit, commands := testController(t, nil)
+			u := &desktopWindow{controller: c, headlessTest: true, directory: t.TempDir()}
+			var prompts []string
+			u.modalRunner = func(kind, title, message string) (bool, string) {
+				prompts = append(prompts, message)
+				return true, ""
+			}
+			invite := func(id string) {
+				emit(Event{Kind: "invitation", Link: "micdrop://pair/v1/test-" + id, Expires: time.Now().Add(time.Minute)})
+				emit(Event{Kind: "pending", Pending: Pending{ID: id, Name: "Test phone", Key: "key-" + id}})
+			}
+			button := idReject
+			if action == "approve" {
+				button = idApprove
+			}
+
+			invite("first")
+			u.tick()
+			// The host replaces the invitation after the last render, but
+			// before this click is dispatched on the desktop thread.
+			invite("second")
+			u.action(button)
+			if len(prompts) != 0 {
+				t.Errorf("opened a dialog for an unseen request: %v", prompts)
+			}
+			select {
+			case cmd := <-commands:
+				t.Fatalf("click on first request sent %s for %q", cmd.Action, cmd.Value)
+			default:
+			}
+
+			// The rejected click refreshes the view. Unrelated events must
+			// not invalidate a decision about the same request.
+			emit(Event{Kind: "message", Message: "Unrelated update"})
+			u.action(button)
+			select {
+			case cmd := <-commands:
+				if cmd.Action != action || cmd.Value != "second" {
+					t.Fatalf("wrong pairing command: %+v", cmd)
+				}
+			default:
+				t.Fatal("fresh click did not act on the displayed request")
+			}
+			if action == "approve" && (len(prompts) != 1 || !strings.Contains(prompts[0], "key-second")) {
+				t.Fatalf("approval dialogs: %v", prompts)
+			}
+		})
+	}
+}
+
 func TestLinuxModalShutdownStateMachine(t *testing.T) {
 	for _, trigger := range []string{"signal", "exit_action"} {
 		for _, dialogCase := range []struct {
@@ -1129,6 +1182,9 @@ func TestLinuxModalShutdownStateMachine(t *testing.T) {
 					return true, "/tmp/should-not-import.json"
 				}
 
+				if dialogCase.name == "confirm_approve" {
+					u.tick() // Display the pending request before clicking Approve.
+				}
 				dialogCase.open(u)
 
 				if !cancelled.Load() {
