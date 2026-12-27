@@ -6,7 +6,10 @@ import android.content.Intent
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -65,6 +68,40 @@ class PlayStoreScreenshotsTest {
         if (closedDialogs) {
             instrumentation.waitForIdleSync()
             Thread.sleep(350)
+        }
+    }
+
+    // Verify the rendered controls, not just the PNG shape or the fixture inputs.
+    private fun checkVisibleControls(activity: MainActivity, scene: String) {
+        fun find(view: View, text: String): TextView? {
+            if (!view.isShown) return null
+            if (view is TextView && view.text.toString() == text) return view
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    find(view.getChildAt(i), text)?.let { return it }
+                }
+            }
+            return null
+        }
+        fun visible(text: String): TextView {
+            val view = checkNotNull(find(activity.window.decorView, text)) { "$scene is missing $text" }
+            val rect = android.graphics.Rect()
+            assertTrue("$scene cuts off $text", view.getLocalVisibleRect(rect) && rect.height() == view.height)
+            return view
+        }
+        when (scene) {
+            "connection" -> {
+                visible(activity.getString(R.string.status_not_paired))
+                visible(activity.getString(R.string.quick_mic_off))
+                assertTrue(visible(activity.getString(R.string.scan_pairing)).isEnabled)
+                assertTrue(!visible(activity.getString(R.string.connect)).isEnabled)
+            }
+            "connected_output" -> {
+                visible("Connected")
+                visible(activity.getString(R.string.quick_listen_on))
+                visible(activity.getString(R.string.quick_mic_on))
+                visible(activity.getString(R.string.enable_audio))
+            }
         }
     }
 
@@ -151,6 +188,7 @@ class PlayStoreScreenshotsTest {
             instrumentation.waitForIdleSync()
             Thread.sleep(350)
             awaitWindowFocus(launched, fileName)
+            instrumentation.runOnMainSync { checkVisibleControls(launched, scene) }
 
             val remotePath = "$outputDir/$fileName"
             shell("screencap -p $remotePath")

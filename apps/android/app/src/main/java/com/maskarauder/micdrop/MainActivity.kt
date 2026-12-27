@@ -1190,7 +1190,11 @@ open class MainActivity : ComponentActivity() {
 
         val pairedSummary = "Paired computer: 192.168.1.42:8443\n" +
             "Saved for this phone. Ready to connect."
-        savedState = SavedConnectionView(pairedSummary, available = true, present = true, working = false, paired = true)
+        savedState = if (scene == "connection") {
+            SavedConnectionView("No saved connection. Scan a QR code or paste a pairing link.", working = false)
+        } else {
+            SavedConnectionView(pairedSummary, available = true, present = true, working = false, paired = true)
+        }
         setStatusNote(savedView, savedState.message)
 
         selectedOutput = OutputSelection(); rememberedOutput = selectedOutput
@@ -1198,10 +1202,8 @@ open class MainActivity : ComponentActivity() {
         preferences = AppAudioSettings.selectOutput(this, selectedOutput)
         preferences = AppAudioSettings.selectInput(this, selectedMicrophone)
         preferences = AppAudioSettings.update(this) {
-            it.copy(outputEnabled = true, microphoneEnabled = true,
-                echoCancellation = true, noiseReduction = true,
-                fastRecovery = true, keepMicrophoneActive = false,
-                adaptiveJitterHold = false)
+            val usesMic = scene == "connected_output" || scene == "microphone"
+            AudioPreferences(microphoneEnabled = usesMic, echoCancellation = usesMic, noiseReduction = usesMic)
         }
         runCatching {
             val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -1227,14 +1229,7 @@ open class MainActivity : ComponentActivity() {
         diagnosticsSection.expand(scene == "diagnostics")
 
         when (scene) {
-            "connection" -> {
-                renderDiscovery(DiscoveryView(
-                    searching = false,
-                    message = "Found 1 computer on your local network.",
-                    hosts = listOf(DiscoveredHost("192.168.1.42", 8443,
-                        "8a4f2c91e03bd715a6c40289f1b374e28a4f2c91e03bd715a6c40289f1b374e2"))
-                ))
-            }
+            "connection" -> updateControls()
             "connected_output" -> {
                 showingMicrophone = true
                 microphoneView = MicrophoneView(
@@ -1291,7 +1286,7 @@ open class MainActivity : ComponentActivity() {
                 microphoneEnabled.isEnabled = false
                 microphoneInputButton.isEnabled = false
                 updateQuickPill(quickListenButton, R.drawable.ic_playback, R.string.quick_listen_on, active = true, enabled = false, stateDesc = getString(R.string.audio_on))
-                updateQuickPill(quickMicButton, R.drawable.ic_microphone, R.string.quick_mic_on, active = true, enabled = false, stateDesc = getString(R.string.microphone_on))
+                updateQuickPill(quickMicButton, R.drawable.ic_microphone, R.string.quick_mic_off, active = false, enabled = false, stateDesc = getString(R.string.microphone_off))
                 stopButton.isEnabled = true
                 clickButton.visibility = android.view.View.VISIBLE
                 clickButton.isEnabled = true
@@ -1323,12 +1318,10 @@ open class MainActivity : ComponentActivity() {
         val maxScroll = (contentLayout.height - viewport).coerceAtLeast(0)
         val rawScrollY = when (scene) {
             "connection" -> 0
-            "connected_output", "microphone", "diagnostics" -> {
-                val targetView = when (scene) {
-                    "connected_output" -> outputSection
-                    "microphone" -> microphoneSection
-                    else -> diagnosticsSection
-                }
+            // Keep the live status and both quick controls in frame with the output selector.
+            "connected_output" -> rectInContent(statusCard).top
+            "microphone", "diagnostics" -> {
+                val targetView = if (scene == "microphone") microphoneSection else diagnosticsSection
                 val targetRect = rectInContent(targetView)
                 if (targetRect.bottom <= viewport) {
                     0

@@ -97,12 +97,21 @@
         ) {
             self.launch = launch
 
-            let pairedLink = try! ConnectionLink.paired(
-                host: Self.hostAddress,
-                port: Self.hostPort,
-                hostKey: Self.hostKey,
-                clientKey: Self.clientKey)
-            let pairedRecord = try! pairedLink.pairedRecord()
+            let saved: FakeSavedConnectionStore
+            if launch.scene == .connection {
+                saved = FakeSavedConnectionStore(
+                    view: SavedConnectionView(message: SavedConnectionView.Messages.noSavedConnection, working: false),
+                    record: nil)
+            } else {
+                let pairedLink = try! ConnectionLink.paired(
+                    host: Self.hostAddress,
+                    port: Self.hostPort,
+                    hostKey: Self.hostKey,
+                    clientKey: Self.clientKey)
+                saved = FakeSavedConnectionStore(
+                    view: SavedConnectionView.saved(pairedLink, now: 0),
+                    record: try! pairedLink.pairedRecord())
+            }
 
             let playback = FakePlaybackController(view: SessionView())
             let microphoneView: MicrophoneView
@@ -123,19 +132,12 @@
                 microphoneView = MicrophoneView()
             }
             let microphone = FakeMicrophoneController(view: microphoneView)
-            let saved = FakeSavedConnectionStore(
-                view: SavedConnectionView.saved(pairedLink, now: 0),
-                record: pairedRecord)
+            let usesMic = launch.scene == .connectedOutput || launch.scene == .microphone
             let settings = FakeAudioSettingsStore(
                 preferences: AudioPreferences(
-                    outputEnabled: true,
-                    microphoneEnabled: true,
-                    fastRecovery: true,
-                    leStereo: false,
-                    preferredInputKind: .builtIn,
-                    preferredOutputKind: .default,
-                    echoCancellation: true,
-                    noiseReduction: true))
+                    microphoneEnabled: usesMic,
+                    echoCancellation: usesMic,
+                    noiseReduction: usesMic))
             let outputs = FakeOutputRoutes()
             let inputs = FakeMicrophoneRoutes()
             let baseline = IOSOutputSnapshot(
@@ -182,20 +184,7 @@
                 subscribeAudioEvents: { _ in ObservationToken {} },
                 phoneControlOptIn: optIn)
 
-            let model = MainViewModel(dependencies: dependencies)
-            if launch.scene == .connection {
-                model.applyScreenshotDiscovery(
-                    DiscoveryView(
-                        searching: false,
-                        message: Strings.Discovery.select,
-                        hosts: [
-                            DiscoveredHost(
-                                host: Self.hostAddress,
-                                port: Self.hostPort,
-                                keyHint: Self.hostKey)
-                        ]))
-            }
-            self.mainViewModel = model
+            self.mainViewModel = MainViewModel(dependencies: dependencies)
         }
 
         /// Runs scene actions that require an active foreground scene (such as the local output probe).
@@ -275,9 +264,9 @@
     @MainActor
     private final class FakeSavedConnectionStore: SavedConnectionStoring {
         var view: SavedConnectionView
-        private let record: String
+        private let record: String?
 
-        init(view: SavedConnectionView, record: String) {
+        init(view: SavedConnectionView, record: String?) {
             self.view = view
             self.record = record
         }
