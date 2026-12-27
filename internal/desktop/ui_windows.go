@@ -16,7 +16,6 @@ import (
 
 	"github.com/maskarauder/MicDrop/internal/updater"
 	"github.com/maskarauder/MicDrop/internal/version"
-	qrcode "github.com/skip2/go-qrcode"
 	"golang.org/x/sys/windows"
 )
 
@@ -235,6 +234,7 @@ type desktopWindow struct {
 	phoneFieldsVisible                  bool
 	pairing                             pairingView
 	qr                                  [][]bool
+	qrHint                              string
 	lastRevision                        uint64
 	labelID                             int
 }
@@ -616,7 +616,7 @@ func (u *desktopWindow) build() error {
 	button(idReject, "&Reject", buttonRoleDestructive, 2, 156, 508, 110)
 	add(idInvitationTitle, "STATIC", "Pairing invitation", 0, 2, -282, 208, 248, 24)
 	u.setLabelRole(idInvitationTitle, labelRoleSection)
-	add(idQR, "STATIC", "", 0xD, 2, -282, 236, 248, 248)
+	add(idQR, "STATIC", qrPlaceholder, 0xD, 2, -282, 236, 248, 248)
 	button(idCopy, "Copy pairing link", buttonRoleDefault, 2, -282, 494, 248)
 	add(idExpiry, "STATIC", "Pairing is closed.", 0, 2, -282, 532, 248, 22)
 	u.setLabelRole(idExpiry, labelRoleHint)
@@ -1078,10 +1078,11 @@ func (u *desktopWindow) tick() {
 	for _, id := range []int{idPair, idRemove, idPhoneList} {
 		enabled(u.controls[id].handle, ready && !u.closing)
 	}
+	view := pairingView{link: state.Link, pending: state.Pending}
 	canDecide := ready && state.Pending.ID != "" && !u.closing
 	enabled(u.controls[idApprove].handle, canDecide && !state.needsPairingSlot())
 	enabled(u.controls[idReject].handle, canDecide)
-	enabled(u.controls[idCopy].handle, state.Link != "" && !u.closing)
+	enabled(u.controls[idCopy].handle, view.offersLink() && !u.closing)
 	if textAt(u.controls[idStatus].handle) != state.Status {
 		setText(u.controls[idStatus].handle, state.Status)
 	}
@@ -1127,17 +1128,12 @@ func (u *desktopWindow) tick() {
 	if textAt(u.controls[idPending].handle) != pending {
 		setText(u.controls[idPending].handle, pending)
 	}
-	if state.Link != u.pairing.link {
-		u.qr = nil
-		if state.Link != "" {
-			code, err := qrcode.New(state.Link, qrcode.Low)
-			if err == nil {
-				u.qr = code.Bitmap()
-			}
-		}
+	if view != u.pairing {
+		u.pairing = view
+		u.qr, u.qrHint = view.qrDisplay()
+		setText(u.controls[idQR].handle, u.qrHint)
 		invalidateRect.Call(u.controls[idQR].handle, 0, 1)
 	}
-	u.pairing = pairingView{link: state.Link, pending: state.Pending}
 	expiry := "Pairing is closed."
 	if state.Link != "" {
 		expiry = "Private · expires in " + strconv.Itoa(max(0, int(time.Until(state.Expires).Seconds()))) + " seconds"
@@ -1560,11 +1556,15 @@ func (u *desktopWindow) drawQR(item *drawItem) {
 			themeRoundedRect(item.DC, item.Rect, u.scale(8), u.palette.Input, u.palette.InputBorder)
 		}
 		area := themeInset(item.Rect, u.scale(18))
-		area.Top += int32(u.scale(84))
+		area.Top += int32(u.scale(60))
 		gdi32.NewProc("SelectObject").Call(item.DC, u.smallFont)
 		gdi32.NewProc("SetBkMode").Call(item.DC, 1) // TRANSPARENT
 		setTextColor.Call(item.DC, uintptr(u.palette.MutedText))
-		hint := wide("Click Pair a phone to generate\r\na private QR code.")
+		text := u.qrHint
+		if text == "" {
+			text = qrPlaceholder
+		}
+		hint := wide(strings.ReplaceAll(text, "\n", "\r\n"))
 		user32.NewProc("DrawTextW").Call(item.DC, uintptr(unsafe.Pointer(hint)), ^uintptr(0), uintptr(unsafe.Pointer(&area)), 1|0x10|0x800)
 		runtime.KeepAlive(hint)
 		return

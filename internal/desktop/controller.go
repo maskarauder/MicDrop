@@ -187,6 +187,19 @@ func (c *Controller) Snapshot() Snapshot {
 	defer c.mu.Unlock()
 	c.expireInvitationLocked()
 	s := c.state
+	// Replace only the scan prompt. A different phone may already be
+	// streaming, and a newer action error or session update takes priority.
+	if s.Phase == "ready" && s.Pending.ID != "" {
+		if s.SessionState == "" {
+			s.Status = "Check request ID"
+		}
+		if s.Message == invitationPrompt {
+			s.Message = "Approve only if the request IDs match. Otherwise choose Reject."
+			if s.needsPairingSlot() {
+				s.Message = PairingListFull
+			}
+		}
+	}
 	s.unlistedSession = len(c.unlisted) != 0
 	s.Phones = append([]Phone(nil), s.Phones...)
 	s.Connections = c.connectionSnapshot()

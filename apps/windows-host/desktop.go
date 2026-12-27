@@ -101,7 +101,7 @@ func (d *desktopStream) command(command desktop.Command, manager *pairing.Manage
 			// The manager is authoritative if the displayed list was stale.
 			err = errors.New(desktop.PairingListFull)
 		} else if err == nil {
-			d.emit(desktop.Event{Kind: "pairing_closed", Message: "Phone approved. Connect from the phone when ready."})
+			d.emit(desktop.Event{Kind: "pairing_closed", Message: "Phone approved. If the phone stays idle, tap Reconnect there."})
 		}
 	case "reject":
 		err = manager.Reject(command.Value)

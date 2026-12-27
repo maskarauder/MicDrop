@@ -156,6 +156,7 @@ static char* mdDupUTF8(NSString* s) {
 
 @interface MicDropQRView : NSView
 @property(nonatomic, strong, nullable) NSImage* qrImage;
+@property(nonatomic, copy) NSString* placeholder;
 - (void)setRGBAData:(nullable const uint8_t*)rgba size:(int)sizePx;
 @end
 
@@ -228,7 +229,7 @@ static char* mdDupUTF8(NSString* s) {
     NSForegroundColorAttributeName : mdMutedColor(),
     NSParagraphStyleAttributeName : style,
   };
-  NSString* text = @"Click Pair a phone to generate\na private QR code.";
+  NSString* text = self.placeholder;
   NSRect textArea = NSInsetRect(self.bounds, 18.0, 0.0);
   NSRect measured = [text boundingRectWithSize:NSMakeSize(textArea.size.width, textArea.size.height)
                                        options:NSStringDrawingUsesLineFragmentOrigin
@@ -1208,6 +1209,7 @@ int md_ui_add_control(int controlID, int kind, const char* title, int page, int 
       }
       case MD_KIND_QR: {
         MicDropQRView* qr = [[MicDropQRView alloc] initWithFrame:initialFrame];
+        qr.placeholder = text;
         entry.qrView = qr;
         entry.view = qr;
         break;
@@ -1352,6 +1354,9 @@ void md_ui_set_text(int controlID, const char* text) {
       entry.button.title = s;
     } else if (entry.textView != nil) {
       entry.textView.string = s;
+    } else if (entry.qrView != nil) {
+      entry.qrView.placeholder = s;
+      [entry.qrView setNeedsDisplay:YES];
     }
   }
 }
@@ -1370,6 +1375,9 @@ char* md_ui_copy_text(int controlID) {
     }
     if (entry.textView != nil) {
       return mdDupUTF8(entry.textView.string);
+    }
+    if (entry.qrView != nil) {
+      return mdDupUTF8(entry.qrView.placeholder);
     }
     return mdDupUTF8(@"");
   }

@@ -27,10 +27,13 @@ session.
    current-user DPAPI identity, approved-phone database and remote configuration
    as the CLI. There is no forced reset or re-pairing.
 5. For a new phone, open **Phones → Pair a phone**, scan the private QR and tap
-   Connect on your phone (Android or iPhone). Compare the request ID before
-   approving it on Windows; the supplied phone name is unverified. The copied
-   link is private and goes to the Windows clipboard only when **Copy pairing
-   link** is explicitly clicked.
+   **Connect** on your phone (Android or iPhone). If you prefer to paste the
+   private invitation, use **Copy pairing link** before tapping **Connect**.
+6. When the request arrives, its ID replaces the QR and **Copy pairing link**
+   becomes unavailable. This does not erase a link you already copied. Compare
+   the IDs on both screens. The phone name is unverified. Click **Approve**
+   and confirm only if the IDs match. Otherwise choose **Reject**. If you need
+   another code, **Pair a phone** replaces the current invitation and request.
 
 To [listen on two to four phones at once](SHARE_PC_AUDIO.md), leave the
 first phone connected and open a fresh invitation for each additional phone.
