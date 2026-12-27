@@ -115,6 +115,9 @@ The receiver retains at most 1024 processed IDs; after that it rejects new edits
 until Stop/Connect rather than evicting replay protection. An `applied` live-control
 acknowledgment confirms acceptance of the requested state; asynchronous audio
 transitions remain visible in the subsequent stream status.
+The desktop keeps the first matching reply received while the edit is pending.
+Later reports refresh the settings even when they omit the reply or replay an
+older ID. The result stays with that session until the next edit is queued.
 The desktop host expires an unacknowledged update after 15 seconds; it never replays it
 into a new session or another phone. A heartbeat without `phone_control` keeps
 the connection alive but does not refresh the settings. The desktop disables

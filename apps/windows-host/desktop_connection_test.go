@@ -219,6 +219,26 @@ func TestDesktopSettingsKeepTheHostCommandIDAcrossDelayedStatus(t *testing.T) {
 	if row.SettingsCommandID != update.ID || row.SettingsMessage != settings.Ack.Message || row.Settings.Revision != settings.Revision {
 		t.Fatal("the matching response did not reach the editor")
 	}
+
+	// Only the next report needs to carry the acknowledgment. A subsequent
+	// settings refresh must not make the confirmed edit look like a timeout.
+	settings.Ack = nil
+	settings.Revision = strings.Repeat("c", 64)
+	poll()
+	fresh := desktopPhoneState(h.host.PhoneStatus(), nil)
+	h.ui.emit(desktop.Event{Kind: "phone_state", Session: old.Session, Connection: &fresh})
+	err = h.controller.Command(desktop.Command{Action: "phone_settings", Value: h.keyA, Session: old.Session, Settings: &phonecontrol.Edit{
+		BaseRevision: settings.Revision, Changes: map[string]json.RawMessage{"audio.fast_recovery": json.RawMessage("true")},
+	}})
+	if err != nil {
+		t.Fatalf("confirmed edit blocked the next change: %v", err)
+	}
+	next := h.waitRow(h.keyA, func(row desktop.DeviceConnection) bool {
+		return row.SettingsCommandID != "" && row.SettingsCommandID != update.ID
+	})
+	if cmd := poll(); cmd == nil || cmd.ID != next.SettingsCommandID || cmd.BaseRevision != settings.Revision {
+		t.Fatal("the next change did not reach the phone with the refreshed revision")
+	}
 }
 
 func TestSessionBeginForwardsOnlyTheHostsResumeLabel(t *testing.T) {
