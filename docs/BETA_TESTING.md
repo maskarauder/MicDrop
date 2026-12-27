@@ -95,7 +95,10 @@ developer certificate on the phone.
 
 Up to four paired phones can stream simultaneously from a desktop host (one
 session per phone), with independent server-side **Mute** and **Deafen** controls
-per device. On Windows and macOS
+per device. Removing the selected phone closes its settings editor. Select a
+remaining phone in the device list before using its audio controls.
+
+On Windows and macOS
 (and Linux when a system tray host is active), closing the desktop window leaves
 MicDrop in the tray/menu bar; use **Exit** / **Quit MicDrop** when you want to
 shut it down.

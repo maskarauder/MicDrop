@@ -485,6 +485,7 @@ func TestDarwinDesktopControls(t *testing.T) {
 	expectAudio(false, true)
 	uiClick(idDeviceDeafen)
 	expectAudio(false, false)
+	checkOpenPhoneRemoved(t, uiDo, emit, otherKey)
 
 	uiClick(idStop)
 	select {
@@ -526,8 +527,8 @@ func TestDarwinDesktopControls(t *testing.T) {
 	uiClick(idRefreshNetwork)
 	wait(func() bool { return uiEnabledAt(idRefreshNetwork) })
 	uiClick(idDeviceMute)
-	if muted, err := LoadSettings(directory); err != nil || muted.Port != settings.Port || !muted.DeviceAudio[phoneKey].Muted {
-		t.Fatalf("Mute after a refresh saved port %d and muted=%v (err %v), want port %d and muted", muted.Port, muted.DeviceAudio[phoneKey].Muted, err, settings.Port)
+	if muted, err := LoadSettings(directory); err != nil || muted.Port != settings.Port || !muted.DeviceAudio[otherKey].Muted || len(muted.DeviceAudio) != 1 {
+		t.Fatalf("Mute after a refresh saved port %d and audio=%+v (err %v), want port %d and only the remaining phone muted", muted.Port, muted.DeviceAudio, err, settings.Port)
 	} else if muted.CaptureDevice != settings.CaptureDevice || muted.MicrophoneDevice != settings.MicrophoneDevice {
 		t.Fatal("Mute after a refresh saved the unsaved audio routes")
 	}
