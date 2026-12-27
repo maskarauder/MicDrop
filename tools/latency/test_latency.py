@@ -1,3 +1,4 @@
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -84,6 +85,37 @@ class LatencyTests(unittest.TestCase):
             self.assertEqual(latency.sha256(path), result["sha256"])
             with self.assertRaises(FileExistsError):
                 latency.write_probe(path, 5, 48000, 12)
+
+    def test_missing_audio_after_the_last_search_window_is_not_usable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.fixture(directory, 125)
+            original = path.read_bytes()
+            # A 12 s recording has 0.7 s left after the final default search.
+            # Preserve the data chunk's declared length, even if RIFF was resized.
+            for missing in (1, 4, self.rate * 2):
+                for resize_riff in (False, True):
+                    with self.subTest(missing=missing, resize_riff=resize_riff):
+                        data = bytearray(original[:-missing])
+                        if resize_riff:
+                            struct.pack_into("<I", data, 4, len(data) - 8)
+                        path.write_bytes(data)
+                        with self.assertRaisesRegex(ValueError, "Truncated recording"):
+                            latency.analyze(path)
+
+    def test_partial_pcm_frame_is_rejected_but_trailing_chunks_are_allowed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.fixture(directory, 125)
+            data = bytearray(path.read_bytes())
+            data.extend(b"JUNK" + struct.pack("<I", 4) + b"test")
+            struct.pack_into("<I", data, 4, len(data) - 8)
+            path.write_bytes(data)
+            self.assertEqual("usable", latency.analyze(path)["analysis_status"])
+            # Count the first two bytes of JUNK as audio, leaving half a stereo frame.
+            size = data.index(b"data") + 4
+            struct.pack_into("<I", data, size, struct.unpack_from("<I", data, size)[0] + 2)
+            path.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, "Incomplete PCM frame"):
+                latency.analyze(path)
 
     def test_invalid_channels_and_nonfinite_settings_fail(self):
         with tempfile.TemporaryDirectory() as directory:

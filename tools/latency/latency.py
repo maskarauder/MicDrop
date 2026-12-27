@@ -123,6 +123,18 @@ def analyze(path, reference_channel=1, receiver_channel=2, max_lag_ms=1500,
             raise ValueError("Use a 2–8 channel, 8–192 kHz recording no longer than five minutes")
         if reference_channel == receiver_channel or not all(1 <= c <= channels for c in (reference_channel, receiver_channel)):
             raise ValueError("Reference and receiver must be different existing channels (1-based)")
+        # Search windows need not reach the end. getnframes() trusts the data
+        # header and rounds down, so check the last frame and any leftover PCM
+        # bytes within that chunk. Valid metadata after the chunk is separate.
+        try:
+            wav.setpos(frames - 1)
+            tail = wav.readframes(2)
+        except (EOFError, RuntimeError) as error:  # RIFF can end before the declared data chunk.
+            raise ValueError("Truncated recording") from error
+        if len(tail) < channels * 2:
+            raise ValueError("Truncated recording")
+        if len(tail) > channels * 2:
+            raise ValueError("Incomplete PCM frame")
         width, margin, step = (round(ms * rate / 1000) for ms in (window_ms, max_lag_ms, step_ms))
         start = max(round(warmup_s * rate), margin)
         # Read only one bounded search window at a time, even for long WAVs.
