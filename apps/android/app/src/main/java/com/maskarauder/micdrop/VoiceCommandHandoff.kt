@@ -11,6 +11,11 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
     companion object {
         const val EXTRA_ID = "com.maskarauder.micdrop.extra.VOICE_HANDOFF"
         const val TIMEOUT_MS = 5_000L
+
+        // Only the initial read may finish while a voice start is waiting. An in-flight
+        // write can commit a new computer or restore the old one at the same revision.
+        fun startRevision(revision: Long, initialReadRevision: Long, working: Boolean): Long? =
+            revision.takeUnless { working && it != initialReadRevision }
     }
 
     // Keep the selected target in this process. The intent only carries the action
@@ -18,14 +23,16 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
     sealed class Target(val action: VoiceCommandAction) {
         class Saved(val revision: Long) : Target(VoiceCommandAction.CONNECT)
         class Paused(val mode: StreamMode, val token: String) : Target(VoiceCommandAction.RESUME)
+        class Shortcut(action: VoiceCommandAction, val revision: Long?) : Target(action)
     }
 
     class Command(
-        val action: VoiceCommandAction,
         val deadline: Long,
         private val now: () -> Long,
-        private val target: Target? = null
+        private val target: Target
     ) {
+        val action get() = target.action
+
         fun expired(): Boolean = now() >= deadline
 
         fun matches(effect: VoiceCommandEffect, scope: OutputPermissionScope, revision: Long): Boolean {
@@ -33,7 +40,12 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
             // the rest of the launch window after delivery or the last binding check.
             if (expired()) return false
             return when (target) {
-                null -> true // Direct launcher shortcut, planned for the first time in the activity.
+                // Shortcuts first learn the session when the services bind, but the saved
+                // computer must still be the one selected when the intent arrived.
+                is Target.Shortcut -> when (action) {
+                    VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME -> target.revision == revision
+                    else -> true
+                }
                 is Target.Saved -> effect == VoiceCommandEffect.ConnectSaved && target.revision == revision
                 is Target.Paused -> scope.mode == target.mode && scope.generation == target.token &&
                     when (effect) {
@@ -49,10 +61,11 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
     private var pending: Launch? = null
     private val cancellations = mutableSetOf<() -> Boolean>()
 
-    fun shortcut(action: VoiceCommandAction): Command = Command(action, now() + TIMEOUT_MS, now)
+    fun shortcut(action: VoiceCommandAction, revision: Long?): Command =
+        Command(now() + TIMEOUT_MS, now, Target.Shortcut(action, revision))
 
     fun begin(target: Target): String {
-        val command = Command(target.action, now() + TIMEOUT_MS, now, target)
+        val command = Command(now() + TIMEOUT_MS, now, target)
         val launch = Launch(UUID.randomUUID().toString(), command)
         pending = launch
         return launch.id

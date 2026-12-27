@@ -57,9 +57,11 @@ internal object VoiceSessionBridge {
         val plan = VoiceCommandPlanner.plan(action, state)
         val effect = plan.effect ?: return plan.outcome
         return when (effect) {
-            VoiceCommandEffect.ConnectSaved -> launchForegroundCommand(
-                appContext, VoiceCommandHandoff.Target.Saved(saved.revisionForVoice())
-            )
+            VoiceCommandEffect.ConnectSaved -> {
+                val revision = saved.revisionForVoiceStart()
+                    ?: return VoiceCommandOutcome(false, "MicDrop setup is in progress. Try again in a moment.")
+                launchForegroundCommand(appContext, VoiceCommandHandoff.Target.Saved(revision))
+            }
             VoiceCommandEffect.ResumeDuplex -> {
                 val token = microphone?.outputActionToken()
                     ?: return VoiceCommandOutcome(false, "This MicDrop session is no longer available.")

@@ -79,6 +79,10 @@ MicDrop supports voice controls and launcher shortcuts on Android:
   always opens MicDrop in the foreground and honors all existing pairing and
   permission checks; shortcut intents only accept a closed allowlist of command
   names and never accept links, addresses, or credentials.
+  Voice commands and shortcuts can wait for the initial saved connection to
+  load. If pairing or another change is in progress when you ask to connect,
+  or the saved computer changes while MicDrop opens, try again after setup
+  finishes. Stop, Mute and Deafen remain available.
 
 ## Settings and diagnostics
 
