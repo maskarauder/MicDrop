@@ -93,6 +93,8 @@
             XCTAssertTrue(diagnostics.mainViewModel.render.stopEnabled)
             XCTAssertTrue(
                 diagnostics.mainViewModel.render.diagnosticsText.contains("Actual iOS audio route: phone speaker"))
+            XCTAssertTrue(diagnostics.mainViewModel.render.diagnosticsText.contains("Reported output latency: 12.0 ms"))
+            XCTAssertFalse(diagnostics.mainViewModel.render.diagnosticsText.contains("Output underruns: 0"))
             XCTAssertEqual(diagnostics.mainViewModel.render.diagnosticsSummary, "MicDrop 0.1.0 · Reports and notices")
         }
     }

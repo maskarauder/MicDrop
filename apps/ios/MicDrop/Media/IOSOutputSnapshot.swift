@@ -105,6 +105,7 @@ struct IOSOutputSnapshot: Sendable, Equatable {
             sampleRateHz: rate, channels: outputChannels,
             bufferFrames: bufferFrames, capacityFrames: bufferFrames,
             underruns: Int(clamping: playoutGlitches), performanceMode: "none",
-            timestampAgeMs: nil, estimatedQueueMs: nil)
+            timestampAgeMs: nil, estimatedQueueMs: nil,
+            localAudioSessionText: backend == OutputSnapshot.localBackend ? text() : nil)
     }
 }

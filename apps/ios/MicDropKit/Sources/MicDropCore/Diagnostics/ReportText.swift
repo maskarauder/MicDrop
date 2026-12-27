@@ -249,12 +249,13 @@ public enum ReportText {
         sampleRateHz: Double, outputChannels: Int, ioBufferSeconds: Double,
         outputLatencySeconds: Double
     ) -> String {
-        func fixed(_ value: Double, _ format: String) -> String {
-            value.isFinite && value >= 0 ? String(format: format, value) : "unavailable"
+        func fixed(_ value: Double, _ format: String, unit: String) -> String {
+            value.isFinite && value > 0 ? String(format: format, value) + unit : "unavailable"
         }
-        var text = "iOS audio session: \(fixed(sampleRateHz, "%.0f")) Hz / \(outputChannels) channels"
-        text += " · I/O buffer: \(fixed(ioBufferSeconds * 1000, "%.1f")) ms"
-        text += " · Reported output latency: \(fixed(outputLatencySeconds * 1000, "%.1f")) ms"
+        let channels = outputChannels > 0 ? "\(outputChannels) channels" : "unavailable"
+        var text = "iOS audio session: \(fixed(sampleRateHz, "%.0f", unit: " Hz")) / \(channels)"
+        text += " · I/O buffer: \(fixed(ioBufferSeconds * 1000, "%.1f", unit: " ms"))"
+        text += " · Reported output latency: \(fixed(outputLatencySeconds * 1000, "%.1f", unit: " ms"))"
         text += "\nAudio session values are OS estimates; headset rendering and physical latency remain unmeasured."
         return text
     }
