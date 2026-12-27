@@ -1756,7 +1756,7 @@ open class MainActivity : ComponentActivity() {
             volume.isEnabled = (mode?.playback ?: true) && current.phase != SessionPhase.STOPPING
             updateVolume()
 
-            // Only a full duplex pause stops capture. An output-only hold can leave the mic live.
+            // Only retained duplex pauses offer Resume. Recovery resumes on its own.
             val duplexPaused = microphoneView.canResume
             microphoneEnabled.setText(if (duplexPaused) R.string.enable_microphone_on_resume else R.string.enable_microphone)
             microphoneEnabled.isChecked = when {
@@ -1877,13 +1877,14 @@ open class MainActivity : ComponentActivity() {
                 enabled = outputEnabled.isEnabled,
                 stateDesc = getString(outputStateResource(current, mode)),
             )
-            val micPaused = duplexPaused && microphoneEnabled.isChecked
+            val micPaused = microphoneView.microphonePaused
             val microphoneState = getString(when {
                 micPaused -> R.string.microphone_paused
                 microphoneEnabled.isChecked -> R.string.microphone_on
                 mode?.microphone == true -> R.string.microphone_muted
                 else -> R.string.microphone_off
             })
+            microphoneEnabled.stateDescription = microphoneState.takeIf { mode?.microphone == true }
             updateQuickPill(
                 quickMicButton,
                 iconRes = R.drawable.ic_microphone,
@@ -1893,7 +1894,7 @@ open class MainActivity : ComponentActivity() {
                     mode?.microphone == true -> R.string.quick_mic_muted
                     else -> R.string.quick_mic_off
                 },
-                active = microphoneEnabled.isChecked && !duplexPaused,
+                active = microphoneEnabled.isChecked && !micPaused,
                 enabled = microphoneEnabled.isEnabled,
                 stateDesc = microphoneState,
             )

@@ -189,6 +189,17 @@ internal class StreamReceiver(
 
     fun start() = worker.start()
     fun microphoneMuteRequested(): Boolean = microphoneControl.desiredMuted
+    // Network release can resume media playback before the next microphone
+    // control pass. Bluetooth duplex still needs its shared route verified,
+    // even if the user intends to keep the microphone muted. A new media
+    // output is also held until its own route verification completes.
+    fun audioHolds(): AudioHolds = synchronized(audioLock) {
+        AudioHolds.from(
+            sharedHold = networkHeld.get() || headsetRecovery.pending(),
+            desiredMuted = microphoneMuteRequested(), appliedMuted = microphoneAppliedMuted,
+            playbackHeld = mode.playback && outputGate.muted,
+        )
+    }
 
     fun outputEnabled(): Boolean = synchronized(audioLock) { outputGate.enabled }
     fun outputSwitchPending(): Boolean = usesMediaOutput && synchronized(audioLock) { outputRoute.pending && outputRoute.selection.explicit }
@@ -1467,9 +1478,6 @@ internal class StreamReceiver(
                 }
             }
         }
-        // Publish outside audioLock; only a successful gate opening is first-capture
-        // evidence. Desired unmute during initial trickle/network hold is not.
-        if (captureEnabled) onMicrophoneCaptureEnabled()
         if (muted && mode.playback && microphoneSelection.kind.bluetooth) {
             if (!outputDiagnostics.matches(module, microphoneRouting) || !microphoneRouting.healthy()) {
                 inputRouteLost()
@@ -1488,6 +1496,9 @@ internal class StreamReceiver(
             previousApplied = microphoneAppliedMuted,
         )
         microphoneAppliedMuted = outcome.appliedMuted
+        // Publish outside audioLock after the view can see the verified open
+        // gate. Desired unmute during a network hold is not first-capture evidence.
+        if (captureEnabled) onMicrophoneCaptureEnabled()
         if (outcome.controlDirty) microphoneControl.retry()
         onMicrophoneSelection(microphoneRouting.currentSelection())
         onMicrophoneState(outcome.desiredMuted, outcome.pending || microphoneControl.dirty)

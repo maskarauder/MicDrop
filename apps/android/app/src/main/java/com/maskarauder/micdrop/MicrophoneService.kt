@@ -40,6 +40,34 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
     // permission is granted. It never grants permission or starts first capture.
     fun offersPhoneControlMute(permissionGranted: Boolean, phoneEnabledCapture: Boolean): Boolean =
         !changing && canSetMuted(!muted) && (!muted || (permissionGranted && phoneEnabledCapture))
+
+    // A temporary hold changes the readout, never the mute preference or Resume action.
+    val microphonePaused: Boolean get() = mode.microphone && !muted && (canResume || session.microphoneHeld)
+
+    fun notificationText(): String {
+        val listening = mode.playback && session.outputEnabled
+        return when {
+            session.phase == SessionPhase.STOPPING -> if (mode.playback) "Stopping playback and microphone" else "Stopping microphone return"
+            session.phase == SessionPhase.SWITCHING && session.audioHolds == null -> "Changing audio device · audio gated"
+            session.recoveringAudio -> {
+                val output = if (!mode.playback) "" else if (listening) " · playback paused" else " · playback off"
+                val microphone = if (muted) "microphone muted" else "microphone paused"
+                "${session.phase.label}$output · $microphone"
+            }
+            session.phase == SessionPhase.PAUSING -> "Pausing listen & talk for phone audio"
+            session.phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED) -> "Listen & talk paused · microphone stopped"
+            microphonePaused -> when {
+                !listening -> "Microphone paused"
+                session.outputPaused -> "Playback paused · microphone paused"
+                else -> "Listening · microphone paused"
+            }
+            changing -> if (mode.playback) "Configuring playback and microphone" else "Configuring microphone return"
+            listening && session.outputPaused -> "Playback paused · " +
+                (if (muted) "microphone muted" else "sending ${input.kind.label}")
+            muted -> if (listening) "Listening · microphone muted" else "Silenced · microphone stopped"
+            else -> if (listening) "Listening · sending ${input.kind.label}" else "Sending ${input.kind.label} to computer"
+        }
+    }
 }
 
 // A separate, nonexported microphone foreground service. Media resumption never
@@ -517,9 +545,17 @@ class MicrophoneService : Service() {
         foregroundActive = false
         publish(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
     }
+    private fun currentView() = MicrophoneView(state.view.copy(outputEnabled = outputEnabled,
+        outputSelection = outputSelection, outputPause = outputPause,
+        audioHolds = when (state.view.phase) {
+            SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.PLAYING -> receiver?.audioHolds()
+            // An explicit output change can mask RECOVERING. Only an input replacement closes the old worker.
+            SessionPhase.SWITCHING -> if (supersededReceiver == null) receiver?.audioHolds() else null
+            else -> null
+        }),
+        muted, changing, mode, input)
     private fun publish() {
-        lastView = MicrophoneView(state.view.copy(outputEnabled = outputEnabled, outputSelection = outputSelection,
-            outputPause = outputPause), muted, changing, mode, input)
+        lastView = currentView()
         observers.toList().forEach { it(lastView) }
         state.token?.let { getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(it)) }
     }
@@ -529,28 +565,18 @@ class MicrophoneService : Service() {
             .putExtra("generation", id),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     private fun notification(id: String): Notification {
+        val view = currentView()
         val open = PendingIntent.getActivity(this, 203, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_microphone)
             .setContentTitle(if (mode.playback) "MicDrop desktop audio + microphone" else "MicDrop microphone")
-            .setContentText(when {
-                state.view.phase == SessionPhase.STOPPING -> if (mode.playback) "Stopping playback and microphone" else "Stopping microphone return"
-                state.view.phase == SessionPhase.SWITCHING -> "Changing audio device · audio gated"
-                state.view.phase == SessionPhase.ROUTE_RECOVERING -> "Restoring selected headset · ${if (mode.playback) "audio" else "microphone"} paused"
-                state.view.phase == SessionPhase.PAUSING -> "Pausing listen & talk for phone audio"
-                state.view.phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED) -> "Listen & talk paused · microphone stopped"
-                changing -> if (mode.playback) "Configuring playback and microphone" else "Configuring microphone return"
-                mode.playback && outputEnabled && outputPause != null -> "Playback paused · " +
-                    (if (muted) "microphone muted" else "sending ${input.kind.label}")
-                muted -> if (mode.playback && outputEnabled) "Listening · microphone muted" else "Silenced · microphone stopped"
-                else -> if (mode.playback && outputEnabled) "Listening · sending ${input.kind.label}" else "Sending ${input.kind.label} to computer"
-            }).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+            .setContentText(view.notificationText()).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_SERVICE)
-        if (MicrophoneView(state.view, muted, changing, mode).canSetMuted(!muted)) {
+        if (view.canSetMuted(!muted)) {
             val name = if (muted) ACTION_UNMUTE else ACTION_MUTE
             builder.addAction(Notification.Action.Builder(null, if (muted) "Unmute" else "Mute", action(id, name, if (muted) 204 else 205)).build())
         }
-        if (MicrophoneView(state.view, muted, changing, mode).canResume)
+        if (view.canResume)
             builder.addAction(Notification.Action.Builder(null, "Resume listen & talk", action(id, ACTION_RESUME, 207)).build())
         if (state.view.active && outputFocusPause == OutputPause.FOCUS_MANUAL)
             builder.addAction(Notification.Action.Builder(null, "Resume audio", action(id, ACTION_RESUME_AUDIO, 208)).build())
