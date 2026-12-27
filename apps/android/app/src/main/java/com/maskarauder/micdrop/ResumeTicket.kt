@@ -9,8 +9,17 @@ internal data class ResumeTicket(
     val digest: String,
     val fast: Boolean,
     val adaptiveJitterHold: Boolean = false,
+    val protectDefaultSpeaker: Boolean = false,
 ) {
     fun matches(link: String): Boolean = digest == fingerprint(link)
+
+    // Restoring a media card never starts playback. Only restore its hold for
+    // the matching paused session, and leave explicit output choices alone.
+    fun restorePause(session: SessionLifecycle, output: OutputSelection): Boolean {
+        session.restorePause(id)
+        return protectDefaultSpeaker && !output.explicit &&
+            session.view.phase == SessionPhase.PAUSED && session.token == id
+    }
 
     // Reconnect starts a fresh transport, but the app offers it alongside Play on the paused card.
     fun keepsSpeakerProtection(session: SessionLifecycle, text: String, reconnect: Boolean, output: OutputSelection) =

@@ -12,7 +12,28 @@ class ResumeTicketTest {
         assertEquals(64, ticket.digest.length)
         assertFalse(ticket.digest.contains("credential"))
         assertFalse(ticket.adaptiveJitterHold)
+        assertFalse(ticket.protectDefaultSpeaker)
         assertTrue(ResumeTicket("random-action-id", ticket.digest, true, adaptiveJitterHold = true).adaptiveJitterHold)
+    }
+
+    @Test fun restoringAPausedCardKeepsTheSpeakerHoldWithoutStartingPlayback() {
+        val ticket = ResumeTicket("paused", ResumeTicket.fingerprint("saved"), true, protectDefaultSpeaker = true)
+        val session = SessionLifecycle()
+        val held = ticket.restorePause(session, OutputSelection())
+        assertEquals(SessionPhase.PAUSED, session.view.phase)
+        assertFalse(session.view.active)
+        assertFalse(session.resumeOnFocus)
+        assertTrue(ticket.keepsSpeakerProtection(session, "saved", true, OutputSelection()))
+        val policy = DefaultOutputPolicy(OutputSelection(), held)
+        policy.observe(listOf(OutputKind.PHONE))
+        assertTrue(policy.held)
+        policy.observe(listOf(OutputKind.WIRED))
+        assertFalse(policy.held)
+        assertFalse(ticket.copy(protectDefaultSpeaker = false).restorePause(SessionLifecycle(), OutputSelection()))
+        assertFalse(ticket.restorePause(SessionLifecycle(), OutputSelection.restored(OutputKind.PHONE)))
+        assertTrue(session.begin("live", "Computer"))
+        assertFalse(ticket.restorePause(session, OutputSelection()))
+        assertEquals("live", session.token)
     }
 
     @Test fun speakerProtectionOnlyFollowsThePausedDefaultOutputBackToItsSavedLink() {

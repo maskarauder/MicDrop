@@ -100,7 +100,13 @@ class PlaybackService : MediaLibraryService() {
                 SessionPhase.PAUSED, SessionPhase.INTERRUPTED)) return false
         val refreshed = OutputDevices.refresh(this, selected) ?: return false
         outputSelection = refreshed
-        if (selected.kind == OutputKind.PHONE) protectedDefaultSpeaker = false
+        if (selected.kind == OutputKind.PHONE) {
+            protectedDefaultSpeaker = false
+            if (sessionState.view.phase == SessionPhase.PAUSED) {
+                PausedPlayback.ticket(this)?.takeIf { it.id == sessionState.token && it.protectDefaultSpeaker }
+                    ?.let { PausedPlayback.save(this, it.copy(protectDefaultSpeaker = false)) }
+            }
+        }
         if (selected.explicit) outputPause = null
         AppAudioSettings.selectOutput(this, refreshed)
         record("output_selected_${selected.kind.name.lowercase()}")
@@ -137,7 +143,9 @@ class PlaybackService : MediaLibraryService() {
                 sessionState.token?.let { stopSession(it, StopReason.FAILURE) }
             }
         })
-        PausedPlayback.ticket(this)?.let { sessionState.restorePause(it.id) }
+        PausedPlayback.ticket(this)?.let {
+            protectedDefaultSpeaker = it.restorePause(sessionState, outputSelection)
+        }
         publish()
     }
 
@@ -462,7 +470,10 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun saveTicket(id: String) {
-        link?.let { PausedPlayback.save(this, ResumeTicket(id, ResumeTicket.fingerprint(it), fast, adaptiveJitterHold)) }
+        link?.let {
+            PausedPlayback.save(this, ResumeTicket(id, ResumeTicket.fingerprint(it), fast, adaptiveJitterHold,
+                protectDefaultSpeaker = protectedDefaultSpeaker && !outputSelection.explicit))
+        }
     }
     private val interruptionTimeout: Runnable = object : Runnable {
         override fun run() {
