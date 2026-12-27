@@ -6,6 +6,7 @@ import re
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import store_listings as listings  # noqa: E402
@@ -100,6 +101,95 @@ class StoreListingsTests(unittest.TestCase):
         self.assertEqual(int(count), len(keywords.encode("utf-8")))
         english = (listings.LISTINGS / "en-US.md").read_text(encoding="utf-8")
         self.assertEqual(listings.parse_listing(english)["App Store keywords"], keywords)
+
+
+class StoreReviewTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.root = listings.LISTINGS.parents[1]
+        cls.guide = (cls.root / "docs/STORE_PUBLISHING.md").read_text(encoding="utf-8")
+
+    def blocks(self, section):
+        start = re.search(rf"^### {re.escape(section)} ", self.guide, re.M)
+        self.assertIsNotNone(start, f"Missing publishing section {section}")
+        text = re.split(r"^#{2,3} ", self.guide[start.end():], maxsplit=1, flags=re.M)[0]
+        return re.findall(r"^```text\n(.*?)\n```$", text, re.M | re.S)
+
+    def assert_in_order(self, text, labels):
+        offset = 0
+        for label in labels:
+            match = re.search(rf"(?<![a-zA-Z]){re.escape(label)}(?![a-zA-Z])", text[offset:])
+            self.assertIsNotNone(match, f"Missing or out of order: {label}")
+            offset += match.end()
+
+    def test_store_publishing_field_counts_and_pairing(self):
+        fields = re.findall(
+            r"^- \*\*([^(\n]+) \(([\d,]+) / ([\d,]+) (chars|bytes)\):\*\*[^\n]*\n  ```text\n"
+            r"(.*?)\n  ```$", self.guide, re.S | re.M,
+        )
+        limits = {"App Name": 30, "Short Description": 80, "Full Description": 4000,
+                  "Name": 30, "Subtitle": 30, "Promotional Text": 170, "Keywords": 100, "Description": 4000}
+        self.assertCountEqual([name for name, *_ in fields], limits)
+        for name, count, limit, unit, raw in fields:
+            with self.subTest(field=name):
+                copy = re.sub(r"^  ", "", raw, flags=re.M)
+                self.assertEqual(unit, "bytes" if name == "Keywords" else "chars")
+                size = len(copy.encode("utf-8")) if unit == "bytes" else len(copy)
+                self.assertEqual(size, int(count.replace(",", "")))
+                self.assertEqual(limits[name], int(limit.replace(",", "")))
+                self.assertLessEqual(size, limits[name])
+                if limits[name] == 4000:
+                    self.assert_in_order(copy, ["Start host", "Pair a phone", "Scan pairing QR", "Connect",
+                                                "request IDs match", "Approve", "Reconnect"])
+
+    def test_play_declarations_cover_foreground_services(self):
+        manifest = ET.parse(self.root / "apps/android/app/src/main/AndroidManifest.xml")
+        attr = "{http://schemas.android.com/apk/res/android}"
+        declared = {
+            service.get(attr + "name").split(".")[-1]: set(types.split("|"))
+            for service in manifest.findall("application/service")
+            if (types := service.get(attr + "foregroundServiceType"))
+        }
+        justifications = re.findall(
+            r"\*\*`(\w+)` justification\*\*\n +```text\n(.*?)\n +```", self.guide, re.S,
+        )
+        self.assertTrue(declared)
+        self.assertCountEqual([key for key, _ in justifications], set.union(*declared.values()))
+        for key, explanation in justifications:
+            with self.subTest(service_type=key):
+                self.assertTrue(any(name in explanation and key in types for name, types in declared.items()))
+                self.assertRegex(explanation, r"(?i)\b(delay|defer)")
+                self.assertRegex(explanation, r"(?i)\binterrupt")
+
+    def test_reviewer_steps_match_the_apps(self):
+        play = self.blocks("2.4")
+        self.assertEqual(len(play), 3)
+        self.assertTrue(all(0 < len(block) <= 500 for block in play))  # Keep individual instructions brief.
+        apple, = self.blocks("3.4")
+        self.assertLessEqual(len(apple.encode("utf-8")), 4000)
+        self.assertNotIn("attached demo", apple.lower())
+        phone = ["Diagnostics", "Start local output test", "Play click", "Stop"]
+        pc = ["Desktop audio source", "LAN adapter", "Save settings", "Start host", "Pair a phone"]
+        pair = ["Play desktop audio", "Send microphone", "Scan pairing QR", "Connect", "request IDs", "Approve"]
+        mic = ["Stop host", "Phone microphone destination", "CABLE Input", "Save settings", "Start host",
+               "CABLE Output", "Send microphone", "Reconnect", "input meter", "Stop"]
+        for notes in ["\n".join(play), apple]:
+            self.assert_in_order(notes, phone + pc + pair + ["Stop", "Reconnect", "Stop"] + mic)
+            self.assertIn("https://github.com/maskarauder/MicDrop/releases/", notes)
+        android = self.root / "apps/android/app/src/main"
+        ios = self.root / "apps/ios/MicDropKit/Sources/MicDropCore/Presentation/Strings.swift"
+        xml = (android / "res/values/strings.xml").read_text(encoding="utf-8")
+        strings = ios.read_text(encoding="utf-8")
+        for label in phone + pair[:4] + ["Connection setup"]:
+            self.assertIn(f">{label}<", xml)
+            self.assertIn(f'= "{label}"', strings)
+        state = android / "java/com/maskarauder/micdrop/MainUiState.kt"
+        self.assertIn('RECONNECT_LABEL = "Reconnect"', state.read_text(encoding="utf-8"))
+        self.assertIn('= "Reconnect"', strings)
+        for source in ("ui_windows.go", "ui_darwin_arm64.go"):
+            desktop = (self.root / "internal/desktop" / source).read_text(encoding="utf-8").replace("&", "")
+            for label in pc + ["Approve", "Stop host", "Phone microphone destination"]:
+                self.assertIn(f'"{label}"', desktop)
 
 
 if __name__ == "__main__":

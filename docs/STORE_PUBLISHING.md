@@ -18,7 +18,7 @@ For a shorter listening-first description, regional store fields and a screensho
 | **Source Repository** | `https://github.com/maskarauder/MicDrop` |
 | **License & Pricing** | `MPL-2.0` open source (free desktop hosts, source code, and sideloadable dev builds on GitHub Releases; Google Play and Apple App Store apps are one-time paid convenience builds with no ads, no subscriptions, and no in-app purchases) |
 
-Both the Android app (`Diagnostics → Privacy policy`) and iPhone app (`Diagnostics → Privacy policy`) link directly to `https://maskarauder.com/micdrop/privacy/`.
+Both mobile apps link to the policy under **Diagnostics → Privacy policy**. Before submitting, check [Windows setup](WINDOWS_DESKTOP.md), [Mac permissions](MACOS_DESKTOP.md) and [virtual cable routing](VIRTUAL_AUDIO_CABLE.md) on the version under review. Run `python -B -m unittest discover -s tools -p "test_store_listings.py"` from the repository root to check text lengths, control order and the reviewer notes offline.
 
 ---
 
@@ -26,7 +26,10 @@ Both the Android app (`Diagnostics → Privacy policy`) and iPhone app (`Diagnos
 
 ### 2.1 Generate Upload Keystore & Configure GitHub Secrets
 
-Generate a dedicated Google Play upload keystore locally (keep a backup in your password manager; Play App Signing manages the final distribution key):
+For an update, use the [registered upload key](https://developer.android.com/studio/publish/app-signing) for the existing app. Do not
+replace it during routine releases. Only for initial setup, generate a
+dedicated upload keystore outside the checkout and store a secure backup.
+Play App Signing manages the distribution key.
 
 ```bash
 keytool -genkeypair \
@@ -61,7 +64,7 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are configured in `release-signing`:
 
 - **App Icon (`512 × 512` 32-bit PNG):** `apps/android/play-store/icon-512.png`
 - **Feature Graphic (`1024 × 500` 24-bit PNG):** `apps/android/play-store/feature-graphic-1024x500.png`
-- **Phone Screenshots (`1080 × 1920` PNG):** `apps/android/play-store/screenshots/01-connection-setup.png`..`04-diagnostics-local-test.png` (captured/verified by `.github/workflows/android-screenshots.yml` on Android UI/screenshot/Gradle PRs or `workflow_dispatch`, and `tools/play_store_screenshots.py`, artifact `android-play-screenshots`)
+- **Phone Screenshots (`1080 × 1920` PNG):** `apps/android/play-store/screenshots/01-connection-setup.png` through `04-diagnostics-local-test.png` (captured/verified by `.github/workflows/android-screenshots.yml` on Android UI/screenshot/Gradle PRs or `workflow_dispatch`, and `tools/play_store_screenshots.py`, artifact `android-play-screenshots`)
 - **Category:** `Music & Audio` (or `Tools`)
 - **App Name (29 / 30 chars):**
   ```text
@@ -71,51 +74,99 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are configured in `release-signing`:
   ```text
   Stream PC audio over Wi-Fi & send your mic back. Up to 4 phones, private, local.
   ```
-- **Full Description (2,619 / 4,000 chars):**
+- **Full Description (2,366 / 4,000 chars):**
   ```text
-  MicDrop streams desktop audio from your computer to your Android phone over local Wi-Fi and lets you send your phone or headset microphone back to your PC—with no account, cloud login, or subscription.
+  Step away from your desk while a tutorial plays. MicDrop sends the sound from your PC to your Android phone over Wi-Fi. Connect your headphones to your phone and keep listening with the screen locked. If your editing app plays a sound when an export finishes, you can hear it in the next room.
 
-  LISTEN, TALK, OR BOTH
-  • PC to Phone (Listen): Hear Windows 11 desktop audio (plus experimental Linux and Apple Silicon Mac hosts) through your phone speaker, wired headphones, USB audio, or Bluetooth headphones.
-  • Phone to PC (Talk): Route your phone or headset microphone into Discord, OBS, voice chat, games, or recording software using a standard desktop virtual audio cable.
-  • Full Duplex (Both): Listen to desktop playback and talk back simultaneously over a single encrypted WebRTC session.
-  • Up to 4 Phones at Once: Connect up to four paired Android or iPhone devices to one desktop host—desktop audio fans out to every listener, unmuted microphones mix cleanly into one virtual cable, and the host can independently mute or deafen each device.
-  • Voice Commands & Shortcuts: Control playback and microphone state hands-free using Android app-icon shortcuts (Connect, Stop, Mute, Deafen), Google Assistant Routines, and Android 16+ AppFunctions.
+  LISTEN TOGETHER
+  Watching a movie on one PC? Up to four phones can listen at once. Each person can use their own headphones and set their own volume. The phones can play slightly out of sync, and Bluetooth can add delay. Use headphones for shared listening.
 
-  DESIGNED FOR PRIVACY & CONTROL
-  • Direct Local Pairing: Scan a one-time QR code or paste an invitation link from the open-source MicDrop desktop app, then approve the pairing on your computer.
-  • Mutual TLS & Pinned Identity: Control traffic and WebRTC audio streams are encrypted end-to-end between your paired phone and desktop host.
-  • Explicit Session Lifecycle: Audio playback and microphone capture start only from explicit foreground user action (in-app Connect, confirmed shortcut, or unlocked Android 16+ AppFunction), show persistent system status indicators while active, and stop immediately on Stop.
-  • Open Source: First-party code is licensed under MPL-2.0 with no ads, analytics SDKs, or telemetry.
-  • Convenience Build: This one-time paid store release supports development with easy installation and automatic updates. Free desktop hosts, source code, and sideloadable developer builds are available on GitHub (github.com/maskarauder/MicDrop).
+  CONNECT YOUR PHONE
+  • Get the free Windows 11 x64 desktop app at maskarauder.com/micdrop/. Keep the PC awake and connect both devices to the same local network. The PC can use Ethernet.
+  • On the PC, choose the output playing sound and your local network. Save, click Start host and open Phones > Pair a phone.
+  • On your Android phone, tap Scan pairing QR, scan the code and tap Connect. Compare the request IDs on both screens. Only if the request IDs match, click Approve on the PC. Use a fresh code for each new phone. Next time, tap Reconnect.
+  • For listening alone, keep Play desktop audio on and Send microphone off. You do not need an extra audio driver.
 
-  REQUIREMENTS
-  • Desktop App: Free, open-source MicDrop host on Windows 11 (or experimental Linux x64 / Apple Silicon macOS), available at maskarauder.com/micdrop.
-  • Network: Same local Wi-Fi/LAN as your computer, or an optional user-configured self-hosted relay for remote connections.
-  • Phone Microphone (Optional): A standard desktop virtual audio cable (such as VB-CABLE on Windows, BlackHole on macOS, or a PipeWire/PulseAudio virtual sink on Linux) to route your phone mic into Discord, OBS, or games.
+  USE YOUR PHONE AS A PC MICROPHONE
+  Talk while listening or use just the microphone. To use a phone or headset mic in a voice chat, game or recording app, install a separate virtual audio cable on the computer. For example, with VB-CABLE on Windows, send the mic to CABLE Input in MicDrop and choose CABLE Output as the input in Discord or OBS. All active, unmuted microphones feed one mix.
+
+  CONTROL YOUR AUDIO
+  • From the PC you can silence one phone’s playback or microphone independently. Tap Stop on the phone to end its stream.
+  • Long-press the app icon for Connect, Stop, Mute or Deafen. Confirm Connect in the app. Android 16 and later also support AppFunctions. Voice control depends on your device and assistant.
+
+  BEFORE YOU START
+  • MicDrop carries audio. Use a separate remote desktop app to see or control the screen. Away from your home network, you need to set up your own remote connection server and relay first.
+  • Support for Linux x64 and Apple Silicon Macs with macOS 14.2 or later is experimental.
+  • Audio is encrypted between paired devices. Local use requires no account. No ads or subscriptions. MicDrop is open source under MPL-2.0.
   ```
+
+Check [Play’s listing limits](https://support.google.com/googleplay/android-developer/answer/9859152?hl=en) before copying these fields.
 
 ### 2.3 Google Play App Content Declarations
 
 1. **Privacy Policy:** `https://maskarauder.com/micdrop/privacy/`
 2. **Ads:** *No, my app does not contain ads.*
-3. **Target Audience:** `18 and over` (or `13–15, 16–17, 18 and over`; *not* targeted at children under 13).
+3. **Target Audience.** Verify the intended audience for this release against [Play’s guidance](https://support.google.com/googleplay/android-developer/answer/9285070?hl=en) before selecting age groups.
 4. **Advertising ID (`AD_ID`):** *No* (not declared in `AndroidManifest.xml`, no Play Services ads/analytics SDKs).
-5. **Data Safety Questionnaire:**
-   - *Does your app collect or share any of the required user data types?* → **No.**
-   - Rationale: Audio frames are streamed ephemerally peer-to-peer over DTLS-SRTP directly to the user's own paired computer (or optional user-configured self-hosted TURN server) and are never collected by or transmitted to the developer. Camera frames for QR scanning are decoded on-device in memory and discarded immediately.
-6. **Foreground Service (`FOREGROUND_SERVICE_MEDIA_PLAYBACK` & `FOREGROUND_SERVICE_MICROPHONE`) Declaration:**
-   - **`mediaPlayback` justification:**
+5. **Data safety.** Review the [current questions](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en)
+   against the submitted binary, its SDKs and the privacy policy. Check local
+   QR decoding, ephemeral audio between paired devices, optional user-hosted
+   relays and any changes to diagnostic reporting. Record the reasons for
+   the answers with the release.
+6. **Foreground services.** For each declared use, describe the user action,
+   the effect of a delay or an interruption, and provide a working video
+   link as specified in [Google's foreground service guide](https://support.google.com/googleplay/android-developer/answer/13392821?hl=en).
+   - **`mediaPlayback` justification**
      ```text
-     When the user taps Connect with "Play desktop audio" enabled, MicDrop starts PlaybackService with foregroundServiceType="mediaPlayback" and a persistent MediaSession notification (Pause / Stop) so live WebRTC desktop audio continues playing reliably when the user switches apps or locks the phone screen. Stopping the session immediately stops the foreground service.
+     The user starts a live listening session with Play desktop audio enabled. PlaybackService uses mediaPlayback so PC audio keeps playing when the phone locks or another app opens. A delayed start misses the beginning of live audio. An interruption causes gaps the listener cannot replay. Stop ends the session and service.
      ```
-   - **`microphone` justification:**
+   - **`microphone` justification**
      ```text
-     When the user taps Connect in the foreground with "Send microphone" enabled and grants RECORD_AUDIO, MicDrop starts MicrophoneService (declared with foregroundServiceType="microphone|mediaPlayback", promoting with microphone for mic-only or microphone|mediaPlayback for duplex) and a persistent notification (Mute / Stop) so the user's voice continues transmitting to their paired PC while viewing another app or locking the screen. Microphone capture never starts from the background and stops immediately on Stop.
+     The user turns on Send microphone, connects in the foreground and grants microphone access. MicrophoneService uses microphone for voice alone and adds mediaPlayback when listening too. A delayed start cuts off the first words. An interruption breaks the conversation when the phone locks or another app opens. Stop ends transmission and the service.
      ```
-   - **Video walkthrough requirement:** Record a short (`30–60 s`) screen/camera clip showing: (1) tapping `Connect` inside MicDrop, (2) locking the screen / switching apps while the persistent notification stays visible and audio/mic continues, and (3) tapping `Stop` in the notification/app dismissing the foreground service.
-7. **App Access Instructions (for Play Reviewers):**
-   - Select *All or some functionality is restricted* → provide instructions explaining that MicDrop pairs with the free open-source MicDrop desktop app (`https://github.com/maskarauder/MicDrop/releases`), and note that reviewers without a Windows PC can also exercise local audio playback directly on-device via `Diagnostics → Start local output test → Play click`.
+   - **Demonstration.** On a paired test device, show the user starting live
+     playback, leaving the app while audio continues, and stopping it.
+     For microphone return, show the user enabling the microphone and
+     connecting, then a PC input meter responding to speech and stopping
+     after **Stop**. Show the notification for each active service. Check
+     that each link plays without access to the publisher's account. Keep
+     personal notifications, pairing codes, links and device IDs out of the
+     footage. A local click alone cannot demonstrate either service.
+
+### 2.4 Google Play reviewer access
+
+In **App content → App access**, explain the desktop dependency in English.
+Use the [Play instructions for restricted features](https://support.google.com/googleplay/android-developer/answer/9859455?hl=en) and
+check [reviewer access requirements](https://support.google.com/googleplay/android-developer/answer/15748846?hl=en) against the
+candidate. MicDrop has no user login. The reviewer generates a private,
+single-use invitation on their own computer. Never send a live invitation
+or use an expired QR image as a credential. The three short blocks below
+are ordered for separate instruction sets. Check the download against the
+candidate and use its tagged release link if the latest host differs.
+
+**1. Phone check and Windows host**
+
+```text
+No sign-in. Use headphones at low volume. While disconnected, open Diagnostics > Start local output test > Play click, listen, then tap Stop. This checks phone output only.
+
+For live audio, install the free Windows 11 x64 host from https://github.com/maskarauder/MicDrop/releases/latest on the same LAN. In Audio > Desktop audio source choose the output playing sound. In Connection > LAN adapter choose the local network. Click Save settings, Start host, then Phones > Pair a phone.
+```
+
+**2. Pairing and listening**
+
+```text
+On Android, turn on Play desktop audio and leave Send microphone off. In Connection setup tap Scan pairing QR, allow camera access and scan the PC code. Tap Connect. Only if both request IDs match, click Approve on the PC and confirm. If the code expired, use Pair a phone again.
+
+Play audio on the PC. Lock the phone to hear playback continue, unlock and tap Stop. Tap Reconnect to try the saved pairing. Tap Stop before testing the microphone.
+```
+
+**3. Optional microphone return**
+
+```text
+Optional mic after pairing. Install a virtual audio cable such as VB-CABLE on Windows. Click Stop host (disconnects all phones). In Audio > Phone microphone destination select CABLE Input. Click Save settings, then Start host. In a voice app select CABLE Output as its mic. Keep monitoring off.
+
+On Android turn on Send microphone, tap Reconnect and allow mic access. Speak and check the input meter in the PC app. Tap Stop on the phone, then turn Send microphone off.
+```
 
 ---
 
@@ -125,13 +176,36 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are configured in `release-signing`:
 
 `ios.yml` (`iPhone app`) archives, signs (`Apple Distribution`, using secrets scoped to the `main`-only `release-signing` GitHub Environment), and verifies `AppIcon.png` (`1024 × 1024`) + `PrivacyInfo.xcprivacy` on non-`pull_request` **`refs/heads/main`** runs. Pull requests and non-`main` branches receive no Apple signing secrets.
 
-To upload `com.maskarauder.micdrop` to **App Store Connect / TestFlight**, trigger `iPhone app` via `workflow_dispatch` **from `main`** (`Use workflow from: Branch: main` / `--ref main`) with `upload_testflight = true`. Dispatches with `upload_testflight = true` from any other ref fail immediately before signing. After the `ios` job verifies the signed IPA, a dedicated `publish-testflight` job pauses for required reviewer approval in the `store-publish` GitHub Environment (`APPLE_API_PRIVATE_KEY_BASE64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`), re-verifies the transferred IPA SHA-256 and signature, and uploads it via `xcrun altool`. A signed TestFlight build can be attached directly to an iOS App Store version in App Store Connect without rebuilding (see `internal/version/version.properties` for the current build metadata).
+To upload `com.maskarauder.micdrop` to **App Store Connect / TestFlight**, trigger `iPhone app` via `workflow_dispatch` **from `main`** (`Use workflow from: Branch: main` / `--ref main`) with `upload_testflight = true`. Dispatches with `upload_testflight = true` from any other ref fail immediately before signing. After the `ios` job verifies the signed IPA, a dedicated `publish-testflight` job pauses for required reviewer approval in the `store-publish` GitHub Environment (`APPLE_API_PRIVATE_KEY_BASE64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`), re-verifies the transferred IPA SHA-256 and signature, and uploads it via `xcrun altool`.
+
+Check the version before preparing a submission.
+
+1. From the exact release commit run `python tools/ios_version.py`.
+   Compare `MICDROP_MARKETING_VERSION` and `MICDROP_BUILD_NUMBER` with the
+   signed IPA's `CFBundleShortVersionString` and `CFBundleVersion`. The
+   [version tool](../tools/ios_version.py) strips any prerelease suffix and
+   uses the shared Android version code for the build number.
+2. Check the live version in App Store Connect. For an update, follow
+   [Apple's new version steps](https://developer.apple.com/help/app-store-connect/update-your-app/create-a-new-version/). Verify that the intended
+   version is incremental and the build number is unused for that upload.
+   Resolve any discrepancy before dispatching. A Git tag alone does not
+   identify the version customers can install.
+3. After [upload and processing](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/), open the target
+   version and [choose the matching build](https://developer.apple.com/help/app-store-connect/manage-builds/choose-a-build-to-submit/). Verify the
+   bundle ID, version and build number there. If the build is missing,
+   check processing status and version association before uploading again.
+   A successful TestFlight upload alone does not publish an App Store update.
+   Confirm the guide language and reviewer steps on the selected build.
 
 `ios-screenshots.yml` (`iPhone App Store screenshots`) runs automatically on iOS UI, presentation, screenshot, and version changes (as well as on demand via `workflow_dispatch`), booting iOS Simulators on `xcode-27` (with a clean `9:41` status bar, full Wi-Fi/signal/battery, dark mode, and Debug-only deterministic scenes), capturing 4 real UI screenshots (`01-connection-setup.png`, `02-connected-audio-output.png`, `03-microphone-controls.png`, `04-diagnostics-local-test.png`), converting them to strict alpha-free 24-bit RGB PNGs (`color_type=2`), validating dimensions and UI rendering via `tools/app_store_screenshots.py`, and uploading them as the **`ios-app-store-screenshots`** GitHub Actions artifact:
 - `iphone-6.3/*.png` (`1206 × 2622`, iPhone with Dynamic Island — medium display, required by App Store Connect)
-- `iphone-6.9/*.png` (`1320 × 2868`, iPhone with Dynamic Island — large display, optional / legacy 6.9" slot)
+- `iphone-6.9/*.png` (`1320 × 2868`, iPhone with Dynamic Island — large display, additional large set)
 
-You can also trigger `iPhone App Store screenshots` manually from the GitHub Actions tab via `workflow_dispatch`.
+For a manual run choose `all` to capture both sets. Inspect the actual
+dimensions in the run summary against [Apple's current screenshot table](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/).
+The simulator can fall back to a different accepted device within a class.
+Confirm that the artwork and controls match the selected release and that
+no pairing code or personal information appears.
 
 ### 3.2 App Store Connect Listing Copy
 
@@ -157,56 +231,70 @@ You can also trigger `iPhone App Store screenshots` manually from the GitHub Act
 - **Marketing URL:** `https://maskarauder.com/micdrop/`
 - **Privacy Policy URL:** `https://maskarauder.com/micdrop/privacy/`
 - **Copyright:** `2026 Maskarauder`
-- **Description:** Reuse the Full Description in §2.2 with iPhone-specific wording (2,517 / 4,000 chars):
+- **Description (2,425 / 4,000 chars):**
   ```text
-  MicDrop streams desktop audio from your computer to your iPhone over local Wi-Fi and lets you send your iPhone or headset microphone back to your PC—with no account, cloud login, or subscription.
+  Step away from your desk while a tutorial plays. MicDrop sends the sound from your PC to your iPhone over Wi-Fi. Connect your headphones to your phone and keep listening with the screen locked. If your editing app plays a sound when an export finishes, you can hear it in the next room.
 
-  LISTEN, TALK, OR BOTH
-  • PC to Phone (Listen): Hear Windows 11 desktop audio (plus experimental Linux and Apple Silicon Mac hosts) through your iPhone speaker, wired/USB audio, AirPods, or Bluetooth headphones.
-  • Phone to PC (Talk): Route your iPhone or headset microphone into Discord, OBS, voice chat, games, or recording software using a standard desktop virtual audio cable.
-  • Full Duplex (Both): Listen to desktop playback and talk back simultaneously over a single encrypted WebRTC session.
-  • Up to 4 Phones at Once: Connect up to four paired iPhone or Android devices to one desktop host—desktop audio fans out to every listener, unmuted microphones mix cleanly into one virtual cable, and the host can independently mute or deafen each device.
-  • Siri & Apple Shortcuts: Connect, Stop, Pause, Resume, Mute, Unmute, Deafen, and Undeafen hands-free with built-in iOS App Shortcuts—no extra configuration needed.
+  LISTEN TOGETHER
+  Watching a movie on one PC? Up to four phones can listen at once. Each person can use their own headphones and set their own volume. The phones can play slightly out of sync, and Bluetooth can add delay. Use headphones for shared listening.
 
-  DESIGNED FOR PRIVACY & CONTROL
-  • Direct Local Pairing: Scan a one-time QR code or paste an invitation link from the open-source MicDrop desktop app, then approve the pairing on your computer.
-  • Mutual TLS & Pinned Identity: Control traffic and WebRTC audio streams are encrypted end-to-end between your paired iPhone and desktop host.
-  • Explicit Session Lifecycle: Audio playback and microphone capture start only from explicit unlocked foreground action, integrate with Lock Screen Now Playing controls while active, and stop immediately on Stop.
-  • Open Source: First-party code is licensed under MPL-2.0 with no ads, analytics SDKs, or telemetry.
-  • Convenience Build: This one-time paid store release supports development with easy installation and automatic updates. Free desktop hosts, source code, and sideloadable developer builds are available on GitHub (github.com/maskarauder/MicDrop).
+  CONNECT YOUR IPHONE
+  • Get the free Windows 11 x64 desktop app at maskarauder.com/micdrop/. Keep the PC awake and connect both devices to the same local network. The PC can use Ethernet.
+  • On the PC, choose the output playing sound and your local network. Save, click Start host and open Phones > Pair a phone.
+  • On your iPhone, tap Scan pairing QR, scan the code and tap Connect. Allow Local Network access if asked. Compare the request IDs on both screens. Only if the request IDs match, click Approve on the PC. Use a fresh code for each new phone. Next time, tap Reconnect.
+  • For listening alone, keep Play desktop audio on and Send microphone off. You do not need an extra audio driver.
 
-  REQUIREMENTS
-  • Desktop App: Free, open-source MicDrop host on Windows 11 (or experimental Linux x64 / Apple Silicon macOS), available at maskarauder.com/micdrop.
-  • Network: Same local Wi-Fi/LAN as your computer, or an optional user-configured self-hosted relay for remote connections.
-  • iPhone Microphone (Optional): A standard desktop virtual audio cable (such as VB-CABLE on Windows, BlackHole on macOS, or a PipeWire/PulseAudio virtual sink on Linux) to route your iPhone mic into Discord, OBS, or games.
+  USE YOUR IPHONE AS A PC MICROPHONE
+  Talk while listening or use just the microphone. To use a phone or headset mic in a voice chat, game or recording app, install a separate virtual audio cable on the computer. For example, with VB-CABLE on Windows, send the mic to CABLE Input in MicDrop and choose CABLE Output as the input in Discord or OBS. All active, unmuted microphones feed one mix.
+
+  CONTROL YOUR AUDIO
+  • From the PC you can silence one phone’s playback or microphone independently. Tap Stop on the phone to end its stream.
+  • Siri and Shortcuts support Connect, Stop, Pause, Resume, Mute, Unmute, Deafen and Undeafen with a saved pairing. Commands that enable audio require authentication and open MicDrop. Pause is for listening without the mic.
+
+  BEFORE YOU START
+  • MicDrop carries audio. Use a separate remote desktop app to see or control the screen. Away from your home network, you need to set up your own remote connection server and relay first.
+  • Support for Linux x64 and Apple Silicon Macs with macOS 14.2 or later is experimental.
+  • Audio is encrypted between paired devices. Local use requires no account. No ads or subscriptions. MicDrop is open source under MPL-2.0.
   ```
 
 ### 3.3 App Store Connect Privacy, Encryption & Age Rating
 
-- **App Privacy (Nutrition Label):** *Data Not Collected* (matches bundled `apps/ios/MicDrop/PrivacyInfo.xcprivacy`: `NSPrivacyCollectedDataTypes = []`, `NSPrivacyTracking = false`).
-- **Export Compliance:** Exempt (`ITSAppUsesNonExemptEncryption = false` is already declared in `apps/ios/MicDrop/Info.plist` for standard TLS / DTLS-SRTP OS/WebRTC transport encryption).
-- **Content Rights:** *No, it does not contain, show, or access third-party content.*
-- **Age Rating:** Select *None* / *No* for all violence, mature, gambling, medical, and unrestricted web access prompts (`4+`).
+- **App privacy.** Reconcile the [privacy answers](https://developer.apple.com/app-store/app-privacy-details/)
+  with the shipped app, its SDKs and the public policy. The [privacy manifest](../apps/ios/MicDrop/PrivacyInfo.xcprivacy)
+  declares no collected data types or tracking. Verify this for the release.
+- **Export compliance.** The [app plist](../apps/ios/MicDrop/Info.plist) declares
+  `ITSAppUsesNonExemptEncryption = false`. Review [Apple’s questions](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/)
+  against the actual build and its dependencies before confirming.
+- **Content rights and age rating.** Check [content rights](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/)
+  and complete the [age rating questionnaire](https://developer.apple.com/help/app-store-connect/manage-app-information/set-an-app-age-rating/)
+  for the release. Check the calculated regional ratings.
+
 
 ### 3.4 App Review Information (Notes for Apple Reviewer)
 
-Paste the following into **App Review Information → Notes** (sign-in required = **unchecked**, since MicDrop uses no accounts):
+Keep **Sign-in required** unchecked for the account-free build. Verify
+the contact information and [review resources](https://developer.apple.com/app-store/review/guidelines/).
+Follow [Apple's Notes field guidance](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/) and keep the
+text within 4,000 UTF-8 bytes. Test the download on a clean machine and
+use the matching tagged release URL if the latest desktop differs from
+the candidate. If supplying a demo, attach it and verify playback before
+mentioning it. Exclude active QR codes and personal information.
 
 ```text
-MicDrop is a local Wi-Fi companion audio utility that pairs directly with the free, open-source MicDrop desktop host app (available at https://github.com/maskarauder/MicDrop/releases for Windows 11, Apple Silicon macOS 14.2+, and Linux x64). No user account or login exists.
+MicDrop streams PC audio to an iPhone and can send microphone audio back. No sign-in, subscription or external service is required on a local network. The app uses background audio to keep a user-started stream running with the screen locked.
 
-HOW TO TEST WITHOUT A PAIRED COMPUTER (ON-DEVICE):
-1. Open MicDrop on iPhone and expand all five sections (Connection setup, Audio output, Microphone, Advanced, Diagnostics).
-2. In Connection setup, tap "Scan pairing QR" to verify Camera permission handling, or "Find computer on Wi-Fi" to verify Local Network (_micdrop._tcp Bonjour) discovery.
-3. Expand "Diagnostics", tap "Start local output test", and tap "Play click" to verify real-time native audio engine initialization and output playback directly on the iPhone. Tap "Stop" to end the test.
-4. In Diagnostics, tap "Open-source notices" and "Privacy policy" to verify bundled notices and policy access.
+PHONE OUTPUT ONLY
+While disconnected, start with the volume low. Open Diagnostics > Start local output test > Play click. Listen for a click and tap Stop. This checks the phone's audio output. Live streaming requires a desktop host.
 
-HOW TO TEST FULL END-TO-END STREAMING WITH A MAC OR WINDOWS PC ON THE SAME WI-FI:
-1. Download MicDrop.app (macOS arm64, Apple-notarized) or MicDrop Setup (Windows 11, Authenticode-signed) from https://github.com/maskarauder/MicDrop/releases.
-2. Open the desktop app -> Phones -> Pair a phone to display a one-time pairing QR code.
-3. In MicDrop on iPhone, scan the QR code, tap Connect, and click Approve on the desktop app.
-4. Background audio mode ("audio" in UIBackgroundModes) keeps live desktop audio playback and/or active voice microphone streaming running when the iPhone screen locks, with Lock Screen Now Playing Pause/Stop controls.
-5. Siri & Shortcuts (iOS 17+ AppIntents via MicDropAppShortcuts; no Siri entitlement required) expose Connect, Stop, Pause, Resume, Mute, Unmute, Deafen, and Undeafen: audio-enabling intents require local device authentication and open MicDrop in the foreground, while Stop/Pause/Mute/Deafen run in the background on active sessions.
+LIVE PLAYBACK
+1. Get the free Windows 11 x64 desktop app from https://github.com/maskarauder/MicDrop/releases/latest and open MicDrop. An experimental Apple Silicon Mac app is also available for macOS 14.2 or later. Connect your computer and iPhone to the same local network. The computer can use Ethernet. Use headphones on the phone.
+2. On the computer, under Audio > Desktop audio source choose the output playing sound. Under Connection > LAN adapter choose the local network. Click Save settings, then Start host. Open Phones > Pair a phone to generate a fresh code.
+3. On iPhone leave Play desktop audio on and Send microphone off. Open Connection setup > Scan pairing QR. Allow camera access, scan the code and tap Connect. Allow Local Network access if prompted. Compare request IDs on both devices. Only if they match, click Approve on the computer and confirm. If the code expired, use Pair a phone again.
+4. Play audio on the computer. On Mac, allow Local Network and System Audio Recording when prompted. Check that playback continues when you lock the phone. Try Pause and Play on the Lock Screen during this listen-only session. In MicDrop, tap Stop. Tap Reconnect to check the saved pairing without another scan, then tap Stop.
 
-Please also see the attached demo video showing live desktop pairing, Lock Screen audio controls, and microphone return.
+OPTIONAL MICROPHONE
+1. Install a virtual audio cable on the computer. Click Stop host. This disconnects all phones. In Audio > Phone microphone destination select CABLE Input for VB-CABLE on Windows or BlackHole 2ch on Mac. Keep your normal speakers or headphones as system output. Click Save settings, then Start host. In a voice app select CABLE Output on Windows or BlackHole 2ch on Mac as its mic. Leave input monitoring off.
+2. On iPhone turn on Send microphone, tap Reconnect and allow microphone access. Speak and watch the input meter in the voice app. Tap Stop on the phone to end the stream. Turn Send microphone off.
+
+App Shortcuts can control a saved connection. Connect, Resume, Unmute and Undeafen require authentication and open MicDrop. Stop, Pause, Mute and Deafen can act on an active session without opening the app. Pause applies to listening without the microphone.
 ```
