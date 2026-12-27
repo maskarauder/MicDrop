@@ -163,6 +163,64 @@ int TestResampledGap() {
   return 0;
 }
 
+// A late join or Undeafen must not receive an older partial block or its
+// resampling tail. The other listener keeps every sample and both keep cadence.
+int TestCaptureBoundary() {
+  struct Listener : FakeCaptureClient {
+    std::array<std::array<int16_t, 960>, 4> blocks{};
+    bool OnCaptureFormat(const char*, uint32_t, uint32_t channels) override { return channels == 2; }
+    void OnCaptureSamples(const int16_t* samples) override {
+      const auto index = static_cast<size_t>(sample_calls++);
+      if (index < blocks.size()) std::copy_n(samples, 960, blocks[index].begin());
+    }
+  };
+  for (uint32_t rate : {8000u, 44100u, 48000u, 96000u}) {
+    for (bool partial : {false, true}) {
+      for (bool gap : {false, true}) {
+        Listener active, resumed, joined;
+        auto feed = [&](const char*, mdw_cancel*, const std::atomic<bool>&, void* ctx,
+                        mdw_format_sink format, mdw_packet_sink packet, mdw_error*) {
+          mdw_report report{};
+          report.sample_rate = rate;
+          report.channels = 2;
+          report.channel_mask = 3;
+          if (format(ctx, &report) != 0) return 1;
+          const uint32_t frames = rate / 100;
+          const uint32_t prefix = partial ? frames - 1 : 0;
+          std::array<float, 1920> input{};
+          input.fill(0.5f);
+          if (packet(ctx, input.data(), frames, 0) != 0 ||
+              packet(ctx, input.data(), prefix, 0) != 0) return 1;
+          auto& hub = *static_cast<micdrop::CaptureHub*>(ctx);
+          if (hub.Attach(&joined) != micdrop::HubAttachResult::kAttached) return 1;
+          hub.ResumeAfterDeafen(&resumed);
+          input.fill(-0.25f);
+          if (packet(ctx, input.data(), gap ? frames : frames - prefix, gap ? 1 : 0) != 0 ||
+              packet(ctx, input.data(), frames, 0) != 0 || packet(ctx, input.data(), frames, 0) != 0) return 1;
+          return 2;
+        };
+        micdrop::CaptureHub hub("synthetic", feed, [] {});
+        if (hub.Attach(&active) != micdrop::HubAttachResult::kAttached ||
+            hub.Attach(&resumed) != micdrop::HubAttachResult::kAttached || !hub.Start()) return 1;
+        hub.StopAndJoin();
+        if (active.sample_calls != 4 || resumed.sample_calls != 4 || joined.sample_calls != 3 ||
+            active.fail_calls || resumed.fail_calls || joined.fail_calls) return 2;
+        if (active.blocks[0].back() <= 0 || active.blocks[2].back() >= 0 ||
+            active.blocks[3].back() >= 0) return 3;
+        if ((!partial || gap) && active.blocks[1].back() >= 0) return 4;
+        if (partial && !gap && active.blocks[1].front() <= 0) return 4;
+        const size_t held = gap ? 0 : (partial ? 1 : 0) + (rate == 48000 ? 0 : 1);
+        const std::array<int16_t, 960> silent{};
+        for (size_t i = 0; i < 3; ++i) {
+          const auto& expected = i < held ? silent : active.blocks[i + 1];
+          if (resumed.blocks[i + 1] != expected || joined.blocks[i] != expected) return 5;
+        }
+      }
+    }
+  }
+  return 0;
+}
+
 int TestCaptureHub() {
   std::atomic<int> starts{0};
   std::atomic<bool> fail_next{false};
@@ -442,6 +500,10 @@ int main() {
   }
   if (int rc = TestResampledGap(); rc != 0) {
     std::printf("TestResampledGap failed: %d\n", rc);
+    return 1;
+  }
+  if (int rc = TestCaptureBoundary(); rc != 0) {
+    std::printf("TestCaptureBoundary failed: %d\n", rc);
     return 1;
   }
   if (int rc = TestCaptureHub(); rc != 0) {

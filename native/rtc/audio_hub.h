@@ -133,8 +133,19 @@ class CaptureHub {
       client->OnCaptureFailed();
       return HubAttachResult::kRejected;
     }
-    slots_[free_index] = Slot{client, false};
+    slots_[free_index] = Slot{client, false, packet_id_.load()};
     return HubAttachResult::kAttached;
+  }
+
+  // Keep the shared stream intact. Only this listener needs a fresh block.
+  void ResumeAfterDeafen(CaptureClient* client) {
+    std::lock_guard lock(slots_mutex_);
+    for (auto& slot : slots_) {
+      if (slot.client == client) {
+        slot.after_packet = packet_id_.load();
+        return;
+      }
+    }
   }
 
   bool Start() {
@@ -206,6 +217,7 @@ class CaptureHub {
   struct Slot {
     CaptureClient* client = nullptr;
     bool failed = false;
+    uint64_t after_packet = 0;
   };
 
   void Run() {
@@ -277,28 +289,38 @@ class CaptureHub {
     filled_ = 0;
     input_.fill(0);
     ResampleBlock();
-    has_history_ = false;
+    history_packet_ = 0;
   }
 
   static int Packet(void* context, const float* samples, uint32_t frames, uint32_t flags) {
     auto& self = *static_cast<CaptureHub*>(context);
+    // Publish the boundary before even priming the filter on a discontinuity.
+    // A listener joining mid-callback must wait for the next input packet.
+    const uint64_t packet = ++self.packet_id_;
     const uint32_t channels = self.source_channels_;
     if (channels == 0 || !self.resampler_ || (frames > 0 && !samples)) return 1;
     if ((flags & 1) != 0) {  // AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY
       self.filled_ = 0;
-      if (self.has_history_) self.PrimeWithSilence();
+      if (self.history_packet_) self.PrimeWithSilence();
     }
     for (uint32_t frame = 0; frame < frames; ++frame) {
+      if (!self.filled_) self.first_packet_ = packet;
       const auto mixed = self.matrix_.Mix(samples + static_cast<size_t>(frame) * channels);
       self.input_[self.filled_ * 2] = pcm::to_pcm16(mixed[0]);
       self.input_[self.filled_ * 2 + 1] = pcm::to_pcm16(mixed[1]);
       if (++self.filled_ == self.input_frames_) {
         self.ResampleBlock();
-        self.has_history_ = self.input_frames_ != 480;
+        // Non-48 kHz filters can still contain part of the preceding 10 ms.
+        const auto oldest = self.history_packet_ ? self.history_packet_ : self.first_packet_;
+        self.history_packet_ = self.input_frames_ != 480 ? self.first_packet_ : 0;
         {
           std::lock_guard lock(self.slots_mutex_);
+          static constexpr std::array<int16_t, 960> silence{};
           for (const auto& slot : self.slots_) {
-            if (slot.client && !slot.failed) slot.client->OnCaptureSamples(self.output_.data());
+            if (slot.client && !slot.failed) {
+              const auto& block = oldest > slot.after_packet ? self.output_ : silence;
+              slot.client->OnCaptureSamples(block.data());
+            }
           }
         }
         self.filled_ = 0;
@@ -331,7 +353,9 @@ class CaptureHub {
   std::array<int16_t, 960> output_{};
   size_t filled_ = 0;
   size_t input_frames_ = 0;
-  bool has_history_ = false;  // 48 kHz passes through without a filter.
+  std::atomic<uint64_t> packet_id_{0};  // Last input callback started, visible to control threads.
+  uint64_t first_packet_ = 0;           // Capture thread only, first input in this block.
+  uint64_t history_packet_ = 0;         // First input in the filter history, zero on passthrough.
 };
 
 class CaptureRegistry {
