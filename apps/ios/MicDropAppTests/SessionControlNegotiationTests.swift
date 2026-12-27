@@ -89,7 +89,8 @@ final class SessionControlNegotiationTests: XCTestCase {
             baseline: nil, initiallyOutputEnabled: true, outputSelection: OutputSelection(),
             protectedDefaultSpeaker: false, microphoneSelection: .builtIn, initiallyMicrophoneMuted: true,
             processing: MicrophoneProcessing(),
-            plan: AudioSessionPlan.make(mode: mode, input: .builtIn, processing: MicrophoneProcessing()), resume: resume,
+            plan: AudioSessionPlan.make(mode: mode, input: .builtIn, processing: MicrophoneProcessing()),
+            resume: resume,
             phoneControl: phoneControl?.binding)
         let owner = AudioSessionOwner()
         let dependencies = SessionDependencies(

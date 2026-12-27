@@ -38,7 +38,8 @@ final class ConnectionFailureTests: XCTestCase {
             }
         }
         XCTAssertTrue(StreamMode.microphoneControlFailure(status: 410)?.contains("host is running") == true)
-        XCTAssertTrue(StreamMode.microphoneControlFailure(status: 500)?.contains("Phone microphone destination") == true)
+        XCTAssertTrue(
+            StreamMode.microphoneControlFailure(status: 500)?.contains("Phone microphone destination") == true)
         XCTAssertNil(StreamMode.microphoneControlFailure(status: 403))
     }
 

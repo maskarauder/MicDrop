@@ -106,7 +106,8 @@ public enum StreamMode: String, Sendable, Equatable, CaseIterable, Codable {
         case 410:
             return "The computer ended the session. Check that the host is running, then reconnect."
         case 500:
-            return "The computer couldn't apply the microphone change. Check the virtual cable under Audio → Phone microphone destination before reconnecting."
+            return "The computer couldn't apply the microphone change. Check the virtual cable under "
+                + "Audio → Phone microphone destination before reconnecting."
         default:
             return nil
         }
