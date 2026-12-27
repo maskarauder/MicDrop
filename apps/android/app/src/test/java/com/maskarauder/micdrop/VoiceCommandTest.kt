@@ -82,6 +82,32 @@ class VoiceCommandTest {
     }
 
     @Test
+    fun connectAndResumeReportTheCurrentTransitionWithoutStartingAudio() {
+        val responses = listOf(
+            SessionPhase.CONNECTING to "MicDrop is already connecting.",
+            SessionPhase.SWITCHING to "MicDrop is changing audio devices.",
+            SessionPhase.RECOVERING to "MicDrop is restoring the connection.",
+            SessionPhase.ROUTE_RECOVERING to "MicDrop is restoring the audio device.",
+            SessionPhase.PLAYING to "MicDrop is already connected."
+        )
+        for ((phase, message) in responses) {
+            val states = listOf(
+                VoiceCommandState(session = SessionView(phase = phase)),
+                VoiceCommandState(microphone = liveDuplex(phase = phase)),
+                VoiceCommandState(microphone = liveMicOnly(phase = phase))
+            )
+            for (state in states) {
+                for (action in listOf(VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME)) {
+                    val plan = VoiceCommandPlanner.plan(action, state)
+                    assertNull(plan.effect)
+                    assertTrue(plan.outcome.performed)
+                    assertEquals(message, plan.outcome.message)
+                }
+            }
+        }
+    }
+
+    @Test
     fun pauseIsListenOnlyAndExplainsDuplexLimit() {
         assertEquals(
             VoiceCommandEffect.PausePlayback,

@@ -110,10 +110,8 @@ public enum VoiceCommandPlanner {
     /// Computes the effect and spoken response for `action` given `state`.
     public static func plan(_ action: VoiceCommandAction, state: VoiceCommandState) -> VoiceCommandPlan {
         switch action {
-        case .connect:
-            return planConnect(state, isResume: false)
-        case .resume:
-            return planConnect(state, isResume: true)
+        case .connect, .resume:
+            return planConnect(state)
         case .pause:
             return planPause(state)
         case .stop:
@@ -129,7 +127,7 @@ public enum VoiceCommandPlanner {
         }
     }
 
-    private static func planConnect(_ state: VoiceCommandState, isResume: Bool) -> VoiceCommandPlan {
+    private static func planConnect(_ state: VoiceCommandState) -> VoiceCommandPlan {
         if state.busyConnecting {
             return VoiceCommandPlan(
                 effect: nil,
@@ -156,14 +154,15 @@ public enum VoiceCommandPlanner {
                     outcome: VoiceCommandOutcome(
                         performed: false, message: "MicDrop is stopping. Try again in a moment."))
             }
-            if !isResume && (activePhase == .connecting || activePhase == .switching) {
-                return VoiceCommandPlan(
-                    effect: nil,
-                    outcome: VoiceCommandOutcome(performed: true, message: "MicDrop is already connecting."))
+            let message: String
+            switch activePhase {
+            case .connecting: message = "MicDrop is already connecting."
+            case .switching: message = "MicDrop is changing audio devices."
+            case .recovering: message = "MicDrop is restoring the connection."
+            case .routeRecovering: message = "MicDrop is restoring the audio device."
+            default: message = "MicDrop is already connected."
             }
-            return VoiceCommandPlan(
-                effect: nil,
-                outcome: VoiceCommandOutcome(performed: true, message: "MicDrop is already connected."))
+            return VoiceCommandPlan(effect: nil, outcome: VoiceCommandOutcome(performed: true, message: message))
         }
         if !state.hasSavedConnection {
             return VoiceCommandPlan(

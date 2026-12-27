@@ -80,8 +80,7 @@ internal object VoiceCommandParser {
 // audio and microphone), and Pause stays listen-only.
 internal object VoiceCommandPlanner {
     fun plan(action: VoiceCommandAction, state: VoiceCommandState): VoiceCommandPlan = when (action) {
-        VoiceCommandAction.CONNECT -> planConnect(state, isResume = false)
-        VoiceCommandAction.RESUME -> planConnect(state, isResume = true)
+        VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME -> planConnect(state)
         VoiceCommandAction.PAUSE -> planPause(state)
         VoiceCommandAction.STOP -> planStop(state)
         VoiceCommandAction.MUTE -> planMute(state)
@@ -101,7 +100,7 @@ internal object VoiceCommandPlanner {
         !state.hasSavedConnection && !state.busyConnecting &&
         !state.session.retained && !state.microphone.ownsSession
 
-    private fun planConnect(state: VoiceCommandState, isResume: Boolean): VoiceCommandPlan {
+    private fun planConnect(state: VoiceCommandState): VoiceCommandPlan {
         if (state.busyConnecting) {
             return VoiceCommandPlan(
                 null,
@@ -130,10 +129,14 @@ internal object VoiceCommandPlanner {
                     VoiceCommandOutcome(false, "MicDrop is stopping. Try again in a moment.")
                 )
             }
-            if (!isResume && activePhase in listOf(SessionPhase.CONNECTING, SessionPhase.SWITCHING)) {
-                return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop is already connecting."))
+            val message = when (activePhase) {
+                SessionPhase.CONNECTING -> "MicDrop is already connecting."
+                SessionPhase.SWITCHING -> "MicDrop is changing audio devices."
+                SessionPhase.RECOVERING -> "MicDrop is restoring the connection."
+                SessionPhase.ROUTE_RECOVERING -> "MicDrop is restoring the audio device."
+                else -> "MicDrop is already connected."
             }
-            return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop is already connected."))
+            return VoiceCommandPlan(null, VoiceCommandOutcome(true, message))
         }
         if (!state.hasSavedConnection) {
             return VoiceCommandPlan(
