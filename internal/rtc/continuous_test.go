@@ -2,6 +2,7 @@ package rtc
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -148,4 +149,89 @@ func TestContinuousSnapshotAndDiagnosticsFitTransport(t *testing.T) {
 	if len(body) > 96*1024 {
 		t.Fatal("snapshot exceeds status envelope")
 	}
+}
+
+func TestContinuousPartialNativeFailureKeepsRemoteSynced(t *testing.T) {
+	makeCandidate := func(port int, prio string) ICECandidate {
+		return ICECandidate{
+			Index:     0,
+			MID:       "0",
+			Ufrag:     "host",
+			Candidate: fmt.Sprintf("candidate:%d 1 udp %s 192.0.2.%d %d typ host", port, prio, port%250+1, port),
+		}
+	}
+	c1 := makeCandidate(5001, "123")
+	c2 := makeCandidate(5002, "123")
+	c3 := makeCandidate(5003, "123")
+	cBad := makeCandidate(5009, "badprio")
+
+	runScenario := func(t *testing.T, nextRevision uint64, nextCandidates []ICECandidate) {
+		t.Helper()
+		_, b := continuousPair(t)
+		native := map[ICECandidate]bool{}
+		add := func(c ICECandidate) error {
+			if c == cBad {
+				return errors.New("ICE candidate rejected")
+			}
+			if native[c] {
+				t.Fatalf("duplicate native addition: %+v", c)
+			}
+			native[c] = true
+			return nil
+		}
+		remove := func(c ICECandidate) error {
+			if !native[c] {
+				t.Fatalf("unknown native removal: %+v", c)
+			}
+			delete(native, c)
+			return nil
+		}
+
+		// Revision 1 establishes [c1].
+		s1 := []ICECandidate{c1}
+		if err := b.Accept(ICESnapshot{Version: 1, Generation: 2, Revision: 1, Candidates: &s1}, add, remove); err != nil {
+			t.Fatal(err)
+		}
+
+		// Revision 2 removes c1, adds c2, then fails on cBad.
+		s2Bad := []ICECandidate{c2, cBad}
+		if err := b.Accept(ICESnapshot{Version: 1, Generation: 2, Revision: 2, Candidates: &s2Bad}, add, remove); err == nil {
+			t.Fatal("expected native failure on malformed priority")
+		}
+		if !native[c2] || native[c1] || len(native) != 1 {
+			t.Fatalf("unexpected native state after partial failure: %+v", native)
+		}
+		// While dirty, a nil-candidates heartbeat at the old revision must be rejected.
+		if err := b.Accept(ICESnapshot{Version: 1, Generation: 2, Revision: 1, Candidates: nil}, add, remove); err == nil {
+			t.Fatal("dirty state accepted nil-candidates heartbeat")
+		}
+
+		// Reconciling with a full replacement snapshot must leave native == b.Remote == nextCandidates.
+		next := append([]ICECandidate(nil), nextCandidates...)
+		if err := b.Accept(ICESnapshot{Version: 1, Generation: 2, Revision: nextRevision, Candidates: &next}, add, remove); err != nil {
+			t.Fatalf("reconciling snapshot failed: %v", err)
+		}
+		if len(native) != len(nextCandidates) || len(b.Remote) != len(nextCandidates) {
+			t.Fatalf("desynced counts: native=%d remote=%d want=%d", len(native), len(b.Remote), len(nextCandidates))
+		}
+		for _, want := range nextCandidates {
+			if !native[want] {
+				t.Fatalf("missing candidate in native set: %+v", want)
+			}
+		}
+		// Once reconciled, nil-candidates heartbeat at the reconciled revision succeeds again.
+		if err := b.Accept(ICESnapshot{Version: 1, Generation: 2, Revision: nextRevision, Candidates: nil}, add, remove); err != nil {
+			t.Fatalf("reconciled heartbeat failed: %v", err)
+		}
+	}
+
+	t.Run("restore_previous_candidate", func(t *testing.T) {
+		runScenario(t, 2, []ICECandidate{c1})
+	})
+	t.Run("replace_with_new_candidate", func(t *testing.T) {
+		runScenario(t, 2, []ICECandidate{c3})
+	})
+	t.Run("reconcile_same_revision", func(t *testing.T) {
+		runScenario(t, 1, []ICECandidate{c1})
+	})
 }
