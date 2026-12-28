@@ -69,6 +69,12 @@ window exposes the error; it does not silently select another device or adapter.
 Re-enable startup after deliberately moving the application folder. The desktop
 app and development CLI should not run simultaneously with the same identity store.
 
+If the startup box clears itself, your edits are still on screen. Use
+**Audio → Refresh devices** and choose separate outputs for desktop audio
+and microphone return. In **Connection**, select the LAN adapter. If remote
+access is enabled, import a working remote config or turn off **Enable remote
+connections**. Try the startup box again to save the corrected settings.
+
 Settings live in `%LOCALAPPDATA%\MicDrop\desktop-v1.json`; combined session logs
 live in `%LOCALAPPDATA%\MicDrop\logs`. **Open logs** opens that folder. Existing
 CLI logs in `diagnostics-private` are left in place.

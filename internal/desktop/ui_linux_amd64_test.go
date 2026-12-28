@@ -153,7 +153,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 				{ID: "cable", Name: "MicDropCable Virtual Sink (test fixture)"},
 			}, nil
 		},
-		RemoteStatus: func() (string, error) { return "No remote configuration imported", nil },
+		RemoteStatus: func() (string, error) { return "No remote configuration imported", errors.New("private fixture") },
 	}
 
 	directory := t.TempDir()
@@ -637,20 +637,28 @@ func TestLinuxDesktopControls(t *testing.T) {
 	uiClick(idDeviceMute)
 
 	uiClick(idOptions)
-	// Enabling startup without a selected adapter must leave both the saved
-	// profile and the edits on screen alone. The user can still correct them.
+	// A rejected startup must leave both the saved profile and the edits
+	// on screen alone. The user can still correct them.
 	uiDo(func() { uiSetText(idLogRetention, "7") })
-	uiClick(idStartup)
-	if uiCheckedAt(idStartup) || !strings.Contains(uiRead(idMessage), "network adapter") {
-		t.Fatalf("startup accepted a missing adapter or lost the explanation: %q", uiRead(idMessage))
+	autostartFile := filepath.Join(xdgConfig, "autostart", "micdrop.desktop")
+	rejectStartup := func(reason string) {
+		t.Helper()
+		uiClick(idStartup)
+		if msg := uiRead(idMessage); uiCheckedAt(idStartup) || !strings.Contains(msg, reason) || strings.Contains(msg, "private fixture") {
+			t.Fatalf("startup should reject %q and explain the problem, got %q", reason, msg)
+		}
+		if _, err := os.Stat(autostartFile); !os.IsNotExist(err) {
+			t.Fatalf("failed startup created a login entry: %v", err)
+		}
+		if got, err := LoadSettings(directory); err != nil || !got.Equal(settings) {
+			t.Fatalf("failed startup saved the draft: port=%d logs=%d capture=%q mic=%q, err=%v",
+				got.Port, got.LogRetention, got.CaptureDevice, got.MicrophoneDevice, err)
+		}
+		if uiRead(idPort) != "9876" || uiRead(idLogRetention) != "7" {
+			t.Fatal("failed startup discarded unsaved edits")
+		}
 	}
-	if got, err := LoadSettings(directory); err != nil || !got.Equal(settings) {
-		t.Fatalf("failed startup saved the draft: port=%d logs=%d capture=%q mic=%q, err=%v",
-			got.Port, got.LogRetention, got.CaptureDevice, got.MicrophoneDevice, err)
-	}
-	if uiRead(idPort) != "9876" || uiRead(idLogRetention) != "7" {
-		t.Fatal("failed startup discarded unsaved edits")
-	}
+	rejectStartup("network adapter")
 	if nets, err := Networks(); err == nil && len(nets) > 0 {
 		uiDo(func() {
 			if activeWindow != nil && len(activeWindow.networks) > 1 {
@@ -660,25 +668,34 @@ func TestLinuxDesktopControls(t *testing.T) {
 				}
 				uiComboItems(idNetwork, labels, 1)
 			}
+			uiComboItems(idMicrophone, []string{"Disabled", "Speakers", "Cable"}, 1)
 		})
+		rejectStartup("feedback loop")
+		uiDo(func() { uiComboItems(idMicrophone, []string{"Disabled", "Speakers", "Cable"}, 2) })
+		rejectStartup("remote connections")
+		uiDo(func() { uiCheck(idRemote, false) })
 		uiClick(idStartup)
 		if !uiCheckedAt(idStartup) {
 			t.Fatal("XDG autostart checkbox did not enable")
 		}
-		if got, err := LoadSettings(directory); err != nil || got.Interface == "" || got.Port != 9876 ||
+		if got, err := LoadSettings(directory); err != nil || got.Remote || got.Interface == "" || got.Port != 9876 ||
 			got.LogRetention != 7 || got.CaptureDevice != "speaker" || got.MicrophoneDevice != "cable" {
 			t.Fatal("startup did not save the corrected draft", err)
 		}
-		autostartFile := filepath.Join(xdgConfig, "autostart", "micdrop.desktop")
 		if _, err := os.Stat(autostartFile); err != nil {
 			t.Fatalf("expected XDG autostart file %s: %v", autostartFile, err)
 		}
+		// Turning startup off never needs a working configuration.
+		uiDo(func() { uiCheck(idRemote, true) })
 		uiClick(idStartup)
 		if uiCheckedAt(idStartup) {
 			t.Fatal("XDG autostart checkbox did not disable")
 		}
 		if _, err := os.Stat(autostartFile); !os.IsNotExist(err) {
 			t.Fatalf("expected XDG autostart file removal, got %v", err)
+		}
+		if got, err := LoadSettings(directory); err != nil || got.Remote {
+			t.Fatalf("disabling startup changed saved remote setting: remote=%v err=%v", got.Remote, err)
 		}
 	}
 
