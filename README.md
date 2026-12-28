@@ -85,11 +85,16 @@ sideloadable developer mobile builds) from the **[Releases page](https://github.
    ([iPhone streaming guide](https://maskarauder.com/guides/stream-pc-audio-to-iphone/)).
    *(Developers and advanced users can also sideload the free matching `.apk` or
    unsigned `.ipa` from GitHub Releases.)*
-3. **Pair your phone:** Open the **Phones** tab and click **Pair a phone** in
-   the desktop app, scan the QR code (or paste the link) on your phone, verify
-   the request ID, and click **Approve** on your computer.
-4. **Connect:** Tap **Connect** on your phone to start listening to desktop
-   audio.
+3. **Start the host and request pairing.** Put both devices on the same home
+   network. In **Audio**, select the output you hear. In **Connection**, select
+   your LAN adapter, save and click **Start host**. Open **Phones → Pair a phone**.
+   On your phone, turn on **Play desktop audio** and leave **Send microphone**
+   off. Scan the QR in MicDrop or paste the private link, then tap **Connect**.
+4. **Compare the request IDs.** The computer replaces the QR with a request ID.
+   Click **Approve** only if it matches the one on the phone. Otherwise choose
+   **Reject**. Play audio on the computer and start with the phone volume low.
+   If the phone saved the pairing but stayed idle, tap **Reconnect**. Use
+   **Reconnect** next time too.
    - **Using your phone as a desktop microphone?** Follow
      [how to use your phone as a Windows microphone](https://maskarauder.com/guides/use-phone-as-windows-microphone/)
      and set up a [virtual audio cable or sink](docs/VIRTUAL_AUDIO_CABLE.md)

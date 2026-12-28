@@ -29,11 +29,14 @@ when prompted. A rule for an old portable path does not cover the installed app.
 - Under **Audio**, select the Windows playback device to capture.
 - Under **Connection**, select your home-network adapter/address, save, and
   choose **Start host**. Start host waits for a phone; it does not start capture.
-- Under **Phones → Pair a phone**, show the private invitation, scan/paste it on
-  the phone (Android or iPhone), and approve the matching request ID on Windows.
-  Keep the invitation private.
-- On the phone, enable **Play desktop audio** and choose **Connect**. Enable
-  **Send microphone** only when you intend to use the phone microphone.
+- For the first listen, enable **Play desktop audio** on the phone and leave
+  **Send microphone** off. Choose **Phones → Pair a phone** on the PC. Scan
+  the QR code in MicDrop or paste the private link, then tap **Connect** on
+  the phone. Keep the invitation private.
+- The request ID replaces the QR code on the PC. Choose **Approve** only if
+  the IDs on the PC and phone match. Otherwise choose **Reject**. Play audio
+  on the PC. If the phone saved the pairing but stayed idle, tap **Reconnect**.
+  Use **Reconnect** for later sessions.
 - Microphone return needs a separately installed virtual audio cable. Select its
   playback endpoint in MicDrop (usually **CABLE Input**) and its recording
   endpoint in the receiving app (usually **CABLE Output**). Test with headphones

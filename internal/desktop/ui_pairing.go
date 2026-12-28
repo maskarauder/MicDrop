@@ -3,6 +3,10 @@
 
 package desktop
 
+import qrcode "github.com/skip2/go-qrcode"
+
+const qrPlaceholder = "Click Pair a phone to generate\na private QR code."
+
 // The host can replace an invitation between a render and a button click.
 // Bind the action to the last displayed value. Unrelated status updates
 // should not invalidate a click.
@@ -11,10 +15,33 @@ type pairingView struct {
 	pending Pending
 }
 
+// Once a request has arrived, the invitation can no longer admit another
+// phone. Remove it from the screen and stop offering it to the clipboard.
+// Keep the link in the view identity so stale actions still fail closed.
+func (v pairingView) offersLink() bool {
+	return v.link != "" && v.pending.ID == ""
+}
+
 func (v pairingView) canCopy(state Snapshot) bool {
-	return v.link != "" && v.link == state.Link
+	return v.offersLink() && v.link == state.Link && state.Pending.ID == ""
 }
 
 func (v pairingView) canDecide(state Snapshot) bool {
-	return v.canCopy(state) && v.pending.ID != "" && v.pending == state.Pending
+	return v.link != "" && v.link == state.Link && v.pending.ID != "" && v.pending == state.Pending
+}
+
+// qrDisplay supplies either an invitation bitmap or the text in its place.
+// Only show the host-generated request ID here, never the supplied phone name.
+func (v pairingView) qrDisplay() ([][]bool, string) {
+	if v.link == "" {
+		return nil, qrPlaceholder
+	}
+	if v.pending.ID != "" {
+		return nil, "Request ID\n" + v.pending.ID + "\n\nCompare with your phone.\nReject if the IDs differ."
+	}
+	code, err := qrcode.New(v.link, qrcode.Low)
+	if err != nil {
+		return nil, "Could not display the QR code.\nUse Copy pairing link."
+	}
+	return code.Bitmap(), ""
 }
