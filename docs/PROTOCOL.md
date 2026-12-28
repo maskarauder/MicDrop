@@ -479,6 +479,11 @@ even if iOS suspends the app before it reports a disconnect. Older iPhone
 tickets lack that flag. Stop and a new connection start a fresh route check.
 Force-stop does not automatically resume.
 
+For iPhone listen and talk, a microphone switch or interruption can replace
+the audio worker. The replacement keeps the previous worker's headphone
+protection in memory while following default output. This cannot authorize
+microphone capture, extend the pause limit or override an explicit output.
+
 Android labels each resume for the host as follows. `manual`: Play from
 Paused (also from a media item restored after process death), Play while
 waiting for audio focus, a Play queued during Pausing, in-app or notification
