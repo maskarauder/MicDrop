@@ -4,9 +4,11 @@ import android.os.SystemClock
 import java.io.IOException
 import java.net.URL
 import java.util.Base64
+import java.util.Timer
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLException
+import kotlin.concurrent.schedule
 import org.json.JSONObject
 
 internal data class PairingInvitation(val host: String, val port: Int, val pin: String,
@@ -58,6 +60,35 @@ internal class PairingAttempt {
     fun check() { if (cancelled.get()) throw InterruptedException() }
 }
 
+// All probes, polls and retries share one window. Moving the wall clock back
+// cannot renew the initial budget, and moving it forward can end a poll early.
+internal class PairingWindow(expiresAt: Long, private val attempt: PairingAttempt,
+    private val elapsedMs: () -> Long = SystemClock::elapsedRealtime,
+    private val wallMs: () -> Long = { System.currentTimeMillis() }) {
+    private val expiresMs = expiresAt * 1000L
+    private val deadline = elapsedMs() + (expiresMs - wallMs()).coerceIn(0L, 300_000L)
+
+    fun remaining(capMs: Int = 300_000): Int {
+        attempt.check()
+        val left = minOf(deadline - elapsedMs(), expiresMs - wallMs())
+        if (left <= 0) throw HttpFailure(410)
+        return minOf(left, capMs.toLong()).toInt()
+    }
+
+    fun <T> poll(lan: HttpsURLConnection?, exchange: (timeoutMs: Int) -> T): T {
+        val left = remaining()
+        // RemoteHttp has its own whole-request timeout. On LAN, connect and
+        // each read get separate timeouts, so also close this poll at expiry.
+        val timer = if (lan != null) Timer("MicDrop-pair-window", true) else null
+        try {
+            if (lan != null) timer?.schedule(left.toLong()) { runCatching { lan.disconnect() } }
+            val reply = exchange(remaining(if (lan == null) 15_000 else 5_000))
+            remaining() // A late reply can still race or outlive disconnect().
+            return reply
+        } finally { timer?.cancel() }
+    }
+}
+
 internal object PairingClient {
     // Not a resource: the pairing contract APK compiles this file without app resources.
     fun pendingText(id: String) =
@@ -65,58 +96,40 @@ internal object PairingClient {
 
     fun enroll(context: android.content.Context, invitation: PairingInvitation, key: String, label: String, attempt: PairingAttempt,
                progress: (String) -> Unit): LanInvitation {
-        require(!invitation.expired())
+        val window = PairingWindow(invitation.expiresAt, attempt)
+        window.remaining()
         val connection = invitation.connection(key)
         val tlsContext = connection.tlsContext()
         val tls = connection.socketFactory(tlsContext)
-        val deadline = SystemClock.elapsedRealtime() + minOf(300_000L,
-            (invitation.expiresAt - System.currentTimeMillis() / 1000) * 1000)
         val body = JSONObject().put("version", 1).put("secret", invitation.secret).put("label", label)
             .toString().toByteArray(Charsets.UTF_8)
         attempt.thread = Thread.currentThread()
         val lan = LanNetwork(context, connection.host) { }
         var direct = connection.remote == null || try {
             LocalProbe(connection, lan.socket()).use { probe ->
-                attempt.localProbe = probe; attempt.check(); probe.reachable()
+                attempt.localProbe = probe
+                probe.reachable(window.remaining(1500))
             }
         } catch (_: IOException) { false }
         finally { attempt.localProbe = null }
-        while (SystemClock.elapsedRealtime() < deadline && !invitation.expired()) {
-            attempt.check()
+        while (true) {
+            window.remaining()
             var request: HttpsURLConnection? = null
             var fallbackNow = false
             try {
                 if (direct) request = lan.open(URL("https://${connection.host}:${connection.port}/pair")) as HttpsURLConnection
                 attempt.request = request
-                attempt.check()
-                val reply = if (!direct) {
-                    RemoteHttp(connection, minOf(15000, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1).toInt()),
-                        tlsContext = tlsContext).use { remote ->
-                        attempt.remoteRequest = remote; attempt.check()
-                        remote.request("/pair", "", JSONObject(String(body, Charsets.UTF_8)))
-                    }
-                } else {
-                    requireNotNull(request).sslSocketFactory = tls // Default hostname/IP verification stays enabled.
-                    request.instanceFollowRedirects = false; request.useCaches = false
-                    val remaining = (deadline - SystemClock.elapsedRealtime()).coerceIn(1, 5000).toInt()
-                    request.connectTimeout = remaining; request.readTimeout = remaining
-                    request.requestMethod = "POST"; request.doOutput = true
-                    request.setRequestProperty("Content-Type", "application/json")
-                    request.setFixedLengthStreamingMode(body.size)
-                    request.outputStream.use { it.write(body) }
-                    if (request.responseCode != 200) throw HttpFailure(request.responseCode)
-                    val bytes = request.inputStream.use { input ->
-                        val buffer = ByteArray(1025)
-                        var count = 0
-                        while (count < buffer.size) {
-                            val read = input.read(buffer, count, buffer.size - count)
-                            if (read < 0) break
-                            count += read
+                val reply = window.poll(request) { timeout ->
+                    if (request != null) {
+                        request.sslSocketFactory = tls // Keep default hostname/IP verification.
+                        post(request, body, timeout, window)
+                    } else {
+                        RemoteHttp(connection, timeout, tlsContext = tlsContext).use { remote ->
+                            attempt.remoteRequest = remote
+                            window.remaining()
+                            remote.request("/pair", "", JSONObject(String(body, Charsets.UTF_8)))
                         }
-                        buffer.copyOf(count)
                     }
-                    require(bytes.size <= 1024)
-                    JSONObject(String(bytes, Charsets.UTF_8))
                 }
                 require(reply.length() == 3 && reply.getInt("version") == 1)
                 when (reply.getString("state")) {
@@ -129,7 +142,7 @@ internal object PairingClient {
                     else -> throw IllegalArgumentException("Unsupported pairing response")
                 }
             } catch (error: IOException) {
-                attempt.check()
+                window.remaining()
                 // Polling is idempotent for this key and invitation. Never retry
                 // a pin failure, rejection, or wrong protocol as legacy playback.
                 if (error is SSLException || error is HttpFailure && error.status !in listOf(429, 503)) throw error
@@ -137,8 +150,34 @@ internal object PairingClient {
                 progress("Waiting for your computer. Pairing will retry within the approval window.")
             } finally { request?.disconnect(); attempt.request = null; attempt.remoteRequest = null }
             if (fallbackNow) continue // Enrollment receipts are idempotent for this phone and secret.
-            Thread.sleep(minOf(3000L, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1)))
+            Thread.sleep(window.remaining(3000).toLong())
         }
-        throw HttpFailure(410)
+    }
+
+    private fun post(request: HttpsURLConnection, body: ByteArray, timeout: Int, window: PairingWindow): JSONObject {
+        request.instanceFollowRedirects = false; request.useCaches = false
+        request.connectTimeout = timeout; request.readTimeout = timeout
+        request.requestMethod = "POST"; request.doOutput = true
+        request.setRequestProperty("Content-Type", "application/json")
+        request.setFixedLengthStreamingMode(body.size)
+        request.outputStream.use { window.remaining(); it.write(body) }
+        window.remaining()
+        val status = request.responseCode
+        window.remaining()
+        if (status != 200) throw HttpFailure(status)
+        val bytes = request.inputStream.use { input ->
+            val buffer = ByteArray(1025)
+            var count = 0
+            while (count < buffer.size) {
+                window.remaining()
+                val read = input.read(buffer, count, buffer.size - count)
+                if (read < 0) break
+                count += read
+            }
+            buffer.copyOf(count)
+        }
+        window.remaining()
+        require(bytes.size <= 1024)
+        return JSONObject(String(bytes, Charsets.UTF_8))
     }
 }

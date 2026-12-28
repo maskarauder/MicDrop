@@ -166,6 +166,9 @@ A successful HTTP response is
 invitations return 410; competing keys 409; invalid shapes/versions 400;
 unavailable storage 503. Android polls every three seconds, retries temporary
 network errors within the window, and supports cancellation across rotation.
+The LAN probe, direct requests, remote fallback and waits share the earlier of
+the invitation expiry and five minutes from enrollment start. Android discards
+late replies, even if Windows already recorded the approval.
 It never displays raw network exceptions, URLs or secrets in diagnostics.
 
 Approval persists the client pin, label, time and SHA-256 receipt of the consumed
