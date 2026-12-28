@@ -8,6 +8,7 @@ implementations as well as the experimental Linux x64 and Apple Silicon macOS
 
 | Guide | Purpose |
 | --- | --- |
+| [Hear your PC away from your desk](LISTEN_AWAY_FROM_DESK.md) · [Español (Argentina)](es-AR/ESCUCHAR_LA_COMPU.md) | Test an export alert, listen with the phone locked and check remote desktop sound settings |
 | [Share PC audio with multiple phones](SHARE_PC_AUDIO.md) · [Español (Argentina)](es-AR/COMPARTIR_AUDIO.md) | Pair two to four Android phones or iPhones, test each headset and manage listeners |
 | [Testing & troubleshooting](BETA_TESTING.md) | Install, pair, adjust background battery settings, test and report |
 | [Windows package README](WINDOWS_PACKAGE.md) | Self-contained guide shipped as README.md |
