@@ -5,9 +5,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PairingStatusTest {
-    private val empty = SavedConnectionView("No saved connection.", working = false)
+    private val empty = SavedConnectionView.unpaired()
     private val approval = empty.copy(message = PairingClient.pendingText("0123456789ab"), working = true, pairing = true)
     private val reason = "Pairing ended. Open Phones → Pair a phone."
+
+    @Test fun unpairedKeepsIdentityStateWithoutRepeatingTheScanPrompt() {
+        for (present in listOf(false, true)) {
+            val state = SavedConnectionView.unpaired(present)
+            assertEquals(present, state.present)
+            assertFalse(state.available || state.paired || state.working)
+            assertTrue(state.message.isEmpty())
+            assertEquals(reason, state.failedPairing(7, reason).pairingFailure?.detail)
+        }
+    }
 
     @Test fun failedFirstPairingShowsRecoveryEvenAfterRotationWithoutCopyingTheRequestId() {
         val failed = empty.failedPairing(7, reason)

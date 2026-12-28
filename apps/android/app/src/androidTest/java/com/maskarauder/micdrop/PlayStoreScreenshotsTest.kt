@@ -95,7 +95,9 @@ class PlayStoreScreenshotsTest {
             "connection" -> {
                 visible(activity.getString(R.string.status_not_paired))
                 visible(activity.getString(R.string.quick_mic_off))
+                visible(activity.getString(R.string.connection_help))
                 assertTrue(visible(activity.getString(R.string.scan_pairing)).isEnabled)
+                assertTrue(visible(activity.getString(R.string.find_windows)).isEnabled)
                 assertTrue(!visible(activity.getString(R.string.connect)).isEnabled)
             }
             "connected_output" -> {

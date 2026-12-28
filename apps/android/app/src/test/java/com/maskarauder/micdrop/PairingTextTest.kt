@@ -33,7 +33,7 @@ class PairingTextTest {
             strings["connection_forgotten"])
         assertEquals("Waiting for approval on your computer.\nRequest ID: 0123456789ab\nIn the desktop app, open Phones, check that this request ID matches, then select Approve.",
             PairingClient.pendingText("0123456789ab"))
-        assertEquals("In the MicDrop desktop app, open Phones → Pair a phone. Scan the QR code or paste the link, tap Connect, then approve on your computer.",
+        assertEquals("On your computer, open Phones → Pair a phone. Scan here and tap Connect. Approve only if the request IDs match.",
             strings["connection_help"])
         assertEquals("Need the free desktop app? maskarauder.com/micdrop", strings["desktop_app_link"])
         assertEquals("Scan a pairing QR code or paste a link first.", strings["invitation_required"])
