@@ -115,8 +115,14 @@ func (u *desktopWindow) confirmedDeviceAudio(state Snapshot) map[string]DeviceAu
 		next.SetDeviceAudio(phone.Key, u.settings.DeviceAudio[phone.Key])
 	}
 	for _, device := range state.Connections {
-		if allowed[device.Key] && !device.HostAudioPending {
+		if !allowed[device.Key] {
+			continue
+		}
+		if !device.HostAudioPending {
 			next.SetDeviceAudio(device.Key, DeviceAudioState{Muted: device.HostMuted, Deafened: device.HostDeafened})
+		} else if confirmed, ok := state.confirmedAudio[device.Key]; ok {
+			// The previous button may have settled since the last render.
+			next.SetDeviceAudio(device.Key, confirmed)
 		}
 	}
 	return next.DeviceAudio

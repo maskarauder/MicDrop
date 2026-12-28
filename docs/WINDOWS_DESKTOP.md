@@ -153,7 +153,9 @@ and `[Deafened]` tags in the device list and persist in `desktop-v1.json` across
 restarts. Offline or stopped toggles persist immediately. If an active update
 fails, the host reports the error and restores the controls it actually applied.
 
-You can press the other button while an update is pending. If **Unmute** fails,
+You can press the other button while an update is pending. A confirmed **Mute**
+is saved even if **Deafen** is still updating when you stop the host. The same
+applies when you press the buttons in the opposite order. If **Unmute** fails,
 a queued **Deafen** keeps the microphone muted, including on the next connection.
 The same rule applies to **Mute** after a failed **Undeafen**. Updated Android
 and iPhone apps display **Muted by computer**, **Deafened by computer**, or

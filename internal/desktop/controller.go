@@ -84,6 +84,9 @@ type Snapshot struct {
 	unlistedSession bool
 	replaceOnStop   bool
 	logIncomplete   bool
+	// The window may miss a confirmation between two clicks. Keep the
+	// controller's last confirmed preferences for rows still in flight.
+	confirmedAudio map[string]DeviceAudioState
 }
 
 // Each desktop view retains its last footer when Message is empty. Mark
@@ -117,10 +120,8 @@ type sessionState struct {
 }
 
 type pendingDeviceAudio struct {
-	requestID uint64
-	desired   DeviceAudioState
-	mute      bool
-	deafen    bool
+	desired          DeviceAudioState
+	muteID, deafenID uint64
 }
 
 // Controller serializes host ownership. Stop cancels immediately, but a new
@@ -201,6 +202,12 @@ func (c *Controller) Snapshot() Snapshot {
 	s.unlistedSession = len(c.unlisted) != 0
 	s.Phones = append([]Phone(nil), s.Phones...)
 	s.Connections = c.connectionSnapshot()
+	if len(c.deviceAudioPending) != 0 {
+		s.confirmedAudio = make(map[string]DeviceAudioState, len(c.deviceAudioPending))
+		for key := range c.deviceAudioPending {
+			s.confirmedAudio[key] = c.savedDeviceAudio[key]
+		}
+	}
 	return s
 }
 func (c *Controller) Notices() []Notice {
@@ -555,13 +562,15 @@ func (c *Controller) commandLocked(command Command) error {
 					c.deviceAudioPending = make(map[string]pendingDeviceAudio)
 				}
 				applied := c.deviceAudio[command.Value]
-				prev := c.deviceAudioPending[command.Value]
-				c.deviceAudioPending[command.Value] = pendingDeviceAudio{
-					requestID: command.RequestID,
-					desired:   *command.Audio,
-					mute:      prev.mute || command.Audio.Muted != applied.Muted,
-					deafen:    prev.deafen || command.Audio.Deafened != applied.Deafened,
+				pending := c.deviceAudioPending[command.Value]
+				pending.desired = *command.Audio
+				if command.AudioOnly != DeafenOnly && (pending.muteID != 0 || pending.desired.Muted != applied.Muted) {
+					pending.muteID = command.RequestID
 				}
+				if command.AudioOnly != MuteOnly && (pending.deafenID != 0 || pending.desired.Deafened != applied.Deafened) {
+					pending.deafenID = command.RequestID
+				}
+				c.deviceAudioPending[command.Value] = pending
 				c.applyDeviceAudioToRowLocked(command.Value)
 			} else {
 				delete(c.deviceAudioPending, command.Value)
@@ -624,6 +633,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 			return
 		}
 		if e.RequestID != 0 && e.RequestID < c.deviceAudioLatest[e.PhoneKey] {
+			c.confirmEarlierButton(e)
 			return
 		}
 		if e.RequestID == 0 {

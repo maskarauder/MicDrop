@@ -654,6 +654,64 @@ func TestDispatcherSecondButtonCannotRetryFailedFirstButton(t *testing.T) {
 	}
 }
 
+func TestDispatcherPreservesConfirmedMuteWhenHostStopsDuringDeafen(t *testing.T) {
+	a, b := newDispatcherTestPeer(), newDispatcherTestPeer()
+	h := newDispatcherHarness(t, a, b)
+	defer h.stop()
+	h.connectDuplex(h.keyA)
+	h.connectDuplex(h.keyB)
+	h.triggerCheck(nil)
+	for _, key := range []string{h.keyA, h.keyB} {
+		h.waitRow(key, func(r desktop.DeviceConnection) bool { return r.State == "connected" })
+	}
+	mic, releaseMic := make(chan struct{}), make(chan struct{})
+	desk, releaseDesk := make(chan struct{}), make(chan struct{})
+	unblockMic := sync.OnceFunc(func() { close(releaseMic) })
+	unblockDesk := sync.OnceFunc(func() { close(releaseDesk) })
+	defer unblockMic()
+	defer unblockDesk()
+	a.mu.Lock()
+	a.micEntered, a.micRelease = mic, releaseMic
+	a.mu.Unlock()
+	send := func(button desktop.AudioControl, target desktop.DeviceAudioState) {
+		t.Helper()
+		if err := h.controller.Command(desktop.Command{
+			Action: "device_audio", Value: h.keyA, Audio: &target, AudioOnly: button,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(desktop.MuteOnly, desktop.DeviceAudioState{Muted: true})
+	select {
+	case <-mic:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Mute did not reach the first peer")
+	}
+	a.mu.Lock()
+	a.deskEntered, a.deskRelease = desk, releaseDesk
+	a.mu.Unlock()
+	send(desktop.DeafenOnly, desktop.DeviceAudioState{Muted: true, Deafened: true})
+	unblockMic()
+	select {
+	case <-desk:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Deafen did not reach the first peer")
+	}
+	// Starting the second native call proves the first reply reached the controller.
+	if row, _ := h.row(h.keyA); !row.HostMuted || row.HostDeafened || !row.HostAudioDeafenPending || row.HostAudioMutePending {
+		t.Errorf("Mute should already be confirmed: %+v", row)
+	}
+	if other, _ := h.row(h.keyB); other.HostMuted || other.HostDeafened || other.HostAudioPending {
+		t.Error("the other phone changed")
+	}
+	done := h.controller.Stop()
+	unblockDesk()
+	<-done
+	if row, _ := h.row(h.keyA); !row.HostMuted || row.HostDeafened || row.HostAudioPending {
+		t.Fatalf("Stop lost a confirmed Mute or kept an unconfirmed Deafen: %+v", row)
+	}
+}
+
 func TestDispatcherCoalescesOnlyTheButtonsPressed(t *testing.T) {
 	// Hold a settings command so the worker has not begun either click.
 	for _, tc := range []struct {
