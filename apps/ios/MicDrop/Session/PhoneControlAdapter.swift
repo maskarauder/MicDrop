@@ -236,10 +236,10 @@ final class PhoneControlAdapter: @unchecked Sendable {
     /// command on every 200 until a snapshot acknowledges it or it expires, so a known ID is answered from the
     /// history and never applied twice. A command larger than the host's 64 KiB bound is ignored; one that misses
     /// the hop is dropped (Windows expires it after 15 s). Stop during the hop throws `SessionStopped`.
-    func receive(_ command: ControlJSON) throws {
+    func receive(_ command: ControlJSON, deadlineMs: Int64? = nil) throws {
         guard command.encoded().count <= PhoneControl.maxBodyBytes else { return }
         _ = try onMain(false) {
-            self.receiveOnMain(command)
+            self.receiveOnMain(command, deadlineMs: deadlineMs)
             return true
         }
     }
@@ -300,9 +300,12 @@ final class PhoneControlAdapter: @unchecked Sendable {
     /// `receive(command)` on the main actor: validated only while the binding has a live session; the next poll
     /// then resends the acknowledgment at once and the controller republishes.
     @MainActor
-    func receiveOnMain(_ command: ControlJSON) {
+    func receiveOnMain(_ command: ControlJSON, deadlineMs: Int64? = nil) {
+        // A timely reply can wait on the main queue until the recovery window has closed.
+        if let deadlineMs, clock.nowMs() >= deadlineMs { return }
         if binding.current() != nil {
-            session.receive(command, current: { self.current() }, apply: { try self.apply($0) })
+            session.receive(
+                command, current: { self.current() }, apply: { try self.apply($0, deadlineMs: deadlineMs) })
         }
         lastSnapshotKey = ""
         lastSnapshotReceived = nil
@@ -426,11 +429,12 @@ final class PhoneControlAdapter: @unchecked Sendable {
     /// 5. Recheck before writing the affected stores. Only microphone-only sessions save an output here.
     /// Any throw becomes a `rejected` acknowledgment.
     @MainActor
-    private func apply(_ changes: [String: PhoneSetting.Value]) throws {
+    private func apply(_ changes: [String: PhoneSetting.Value], deadlineMs: Int64?) throws {
         func requireSession() throws -> PhoneLiveSettings {
             guard !closed(), let session = binding.current(), environment.allowWindows() else {
                 throw ApplyFailure("session or opt-in unavailable")
             }
+            if let deadlineMs, clock.nowMs() >= deadlineMs { throw ApplyFailure("media recovery expired") }
             return session
         }
         _ = try requireSession()

@@ -8,6 +8,70 @@ import XCTest
 final class SignalingRecoveryTests: XCTestCase {
     private let interrupted = ControlIOError(.transportClosed)
 
+    func testQueuedCommandKeepsTheOriginalCutoffWhileRecoveryIsActive() throws {
+        let recovery = LanRecovery(supported: true)
+        XCTAssertNil(recovery.deadlineMs)
+        recovery.observe(healthy: true, now: 0)
+        recovery.observe(healthy: false, now: 100)
+        let queued = try XCTUnwrap(recovery.deadlineMs)
+        recovery.networkChanged(5_000)
+        recovery.observe(healthy: false, now: 26_000)
+        XCTAssertEqual(queued, 30_100)
+        XCTAssertEqual(queued, recovery.deadlineMs)
+        XCTAssertTrue(recovery.expired(queued))
+    }
+
+    func testLateStatusCannotDeliverSettingsOrConfirmRecovery() throws {
+        for supported in [false, true] {
+            for offset: Int64 in [-1, 0, 1] {
+                let recovery = LanRecovery(supported: supported)
+                recovery.observe(healthy: true, now: 0)
+                recovery.observe(healthy: false, now: 100)
+                let deadline = 100 + recovery.limitMs
+                var now = deadline - 2
+                var delivered = false
+                func round() throws {
+                    let command = try recovery.exchangeStatus(
+                        now: { now }, beforeRestart: {}, restore: { try recovery.accepted(now) },
+                        poll: {
+                            now = deadline + offset
+                            return "settings"
+                        })
+                    delivered = command == "settings"
+                }
+                if offset < 0 {
+                    try round()
+                    XCTAssertTrue(delivered)
+                    XCTAssertTrue(recovery.observe(healthy: true, now: now))
+                } else {
+                    XCTAssertThrowsError(try round()) {
+                        XCTAssertEqual($0 as? RecoveryTimeout, .deadlineReached)
+                    }
+                    XCTAssertFalse(delivered)
+                    XCTAssertTrue(recovery.expired(now))
+                }
+            }
+        }
+    }
+
+    func testTickAtRestartBoundaryReportsTimeoutInsteadOfAnInvalidGeneration() {
+        let recovery = LanRecovery(supported: true)
+        recovery.observe(healthy: true, now: 0)
+        recovery.networkChanged(100)
+        var now: Int64 = 100
+        func tick() -> Int64 {
+            defer { now += 1 }
+            return now
+        }
+        XCTAssertThrowsError(
+            try recovery.exchangeStatus(
+                now: tick, beforeRestart: { now = 30_099 },
+                restore: { if !recovery.expired(now) { try recovery.accepted(now) } },
+                poll: { XCTFail("late poll") })
+        ) { XCTAssertEqual($0 as? RecoveryTimeout, .deadlineReached) }
+        XCTAssertTrue(recovery.expired(now))
+    }
+
     func testFadedWifiWithoutCallbackCanRecoverTheSameSessionOnRendezvous() throws {
         let route = SignalingRoute(remote: true)
         try route.initial { true }

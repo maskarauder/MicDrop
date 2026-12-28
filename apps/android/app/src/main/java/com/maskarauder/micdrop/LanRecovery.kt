@@ -22,6 +22,8 @@ internal class LanRecovery(val supported: Boolean,
         private set
     var answer: String? = null
     val active get() = failedAt != null
+    // Pass only the immutable cutoff to work queued on the main thread.
+    val deadlineMs get() = failedAt?.let { it.coerceAtMost(Long.MAX_VALUE - limitMs) + limitMs }
     fun signalingFailed(error: Throwable, attemptedAt: Long, stopped: Boolean = false): Boolean {
         if (stopped || !ConnectionFailure.retryableStatus(error, establishedSession = established)) return false
         // Charge the failed request itself to the window. Repeated failures and
@@ -49,20 +51,30 @@ internal class LanRecovery(val supported: Boolean,
     fun begin(now: Long) {
         check(restartDue(now)); generation++; attempts++; lastAttemptAt = now; pending = true; answer = null; restartRequested = false
     }
+
+    class DeadlineReached : java.net.SocketTimeoutException("Media recovery deadline reached")
+
     // A known handoff already authorizes recovery of this established session.
     // Do not spend a fresh tunneled status round trip before its restart, or
     // insert reporting/sleep between the accepted answer and its confirmation.
     // Failed exchanges keep their generation and prepared answer for retry.
     fun <T> exchangeStatus(now: () -> Long, beforeRestart: () -> Unit,
                           restore: () -> Unit, poll: () -> T): T {
-        fun checkDeadline() {
-            if (expired(now())) throw java.net.SocketTimeoutException("Media recovery deadline reached")
+        fun checkedTime(): Long {
+            val at = now()
+            if (expired(at)) throw DeadlineReached()
+            return at
         }
-        checkDeadline()
-        if (restartDue(now())) { beforeRestart(); checkDeadline(); begin(now()) }
+        if (restartDue(checkedTime())) {
+            beforeRestart()
+            begin(checkedTime())
+        }
         if (pending) restore()
-        checkDeadline()
-        return poll()
+        checkedTime()
+        val response = poll()
+        // A successful reply can carry a settings command and fresh ICE candidates.
+        checkedTime()
+        return response
     }
     // The host throttles new offers for five seconds. Retain this guard across
     // recovered episodes so a quick return to Wi-Fi cannot provoke HTTP 409.

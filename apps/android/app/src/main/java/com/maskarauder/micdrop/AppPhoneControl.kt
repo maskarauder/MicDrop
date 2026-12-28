@@ -65,6 +65,8 @@ internal object PhoneLiveApply {
         stillAvailable()
         val previousVolume = applyVolume()
         try {
+            // Reading back the system volume can outlast the recovery window.
+            if (previousVolume != null) stillAvailable()
             applyOtherLive()
             stillAvailable()
         } catch (error: RuntimeException) {
@@ -98,14 +100,16 @@ internal class AppPhoneControl(private val context: Context, private val binding
         delivery.prepare(current(), session.acknowledgment, android.os.SystemClock.elapsedRealtime())
     })
 
-    fun receive(command: JSONObject) {
+    fun receive(command: JSONObject, deadlineMs: Long?) {
         if (command.toString().toByteArray(Charsets.UTF_8).size > 64 * 1024) return
         fun values(value: JSONObject): Map<String, Any?> = value.keys().asSequence().associateWith { key ->
             when (val item = value.get(key)) { JSONObject.NULL -> null; is JSONObject -> values(item); else -> item }
         }
         val parsed = runCatching { values(command) }.getOrNull() ?: return
         onMain {
-            if (binding.current() != null) session.receive(parsed, ::current, ::apply)
+            // This task may have waited on the main thread since the reply arrived.
+            if (expired(deadlineMs)) return@onMain
+            if (binding.current() != null) session.receive(parsed, ::current) { apply(it, deadlineMs) }
             delivery.commandReceived() // A repeated command retries its acknowledgment promptly.
             binding.changed()
         }
@@ -180,9 +184,11 @@ internal class AppPhoneControl(private val context: Context, private val binding
         return PhoneSettingsSnapshot(live != null && AppPhoneControlSettings.enabled(context), fields)
     }
 
-    private fun apply(changes: Map<String, Any>) {
+    private fun expired(deadlineMs: Long?) = deadlineMs != null && android.os.SystemClock.elapsedRealtime() >= deadlineMs
+
+    private fun apply(changes: Map<String, Any>, deadlineMs: Long?) {
         val live = binding.current() ?: throw IllegalStateException("Session ended")
-        check(!closed() && AppPhoneControlSettings.enabled(context))
+        check(!closed() && AppPhoneControlSettings.enabled(context) && !expired(deadlineMs))
         // Schema/revision was checked immediately before this main-thread call.
         // No local activity/service edit can interleave with the complete patch.
         val input = (changes["audio.input"] as? String)?.let { requireNotNull(inputs[it]) }
@@ -195,11 +201,14 @@ internal class AppPhoneControl(private val context: Context, private val binding
             switchOutput = output?.takeIf { route == OutputRoute.LIVE }?.let { selected ->
                 { requireNotNull(binding.applyOutput)(selected) }
             },
-            stillAvailable = { check(!closed() && AppPhoneControlSettings.enabled(context) && binding.current() != null) },
+            stillAvailable = {
+                check(!closed() && AppPhoneControlSettings.enabled(context) && binding.current() != null && !expired(deadlineMs))
+            },
             applyVolume = {
                 requestedVolume?.let { volume ->
                     check(!audio.isVolumeFixed)
                     val currentVolume = audio.getStreamVolume(live.volumeStream)
+                    check(!closed() && !expired(deadlineMs))
                     audio.setStreamVolume(live.volumeStream, volume, 0)
                     if (audio.getStreamVolume(live.volumeStream) != volume) {
                         runCatching { audio.setStreamVolume(live.volumeStream, currentVolume, 0) }

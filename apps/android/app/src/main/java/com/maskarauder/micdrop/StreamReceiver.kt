@@ -650,10 +650,7 @@ internal class StreamReceiver(
                     onPhase(SessionPhase.RECOVERING)
                     onStatus("Network changed. Restoring audio; microphone and output choices are retained…")
                     publishNetworkStatus()
-                    if (lanRecovery.expired(handoffAt)) {
-                        fail("The audio connection did not recover within ${ConnectionTimeout.seconds(lanRecovery.limitMs.toInt())} seconds. Tap ${mode.reconnectAction} after Windows finishes the session.", SessionFailure.MEDIA_RECOVERY_TIMEOUT)
-                        break
-                    }
+                    if (endExpiredRecovery()) break
                     if (!networkHandoff.take(handoffAt)) {
                         workerWait.await { synchronized(controlSignal) { if (!closed.get()) controlSignal.wait(100) } }
                         continue
@@ -744,6 +741,9 @@ internal class StreamReceiver(
                             request("/status", token, fields?.let { JSONObject(it) }, connectionPreferences[ConnectionTimeout.LAN_STATUS])
                         }
                     }
+                } catch (_: LanRecovery.DeadlineReached) {
+                    failMediaRecovery()
+                    break
                 } catch (error: Exception) {
                     signalingFailureText(error)?.let { lastSignalingFailure = it }
                     if (!retrySignaling(error, attemptedAt)) throw error
@@ -759,8 +759,12 @@ internal class StreamReceiver(
                     workerWait.await { synchronized(controlSignal) { if (!closed.get()) controlSignal.wait(if (networkHandoff.waiting()) 100 else 500) } }
                     continue
                 }
-                if (closed.get()) break
-                if (phoneControlEnabled) host.optJSONObject("phone_control_command")?.let { phoneControl?.receive(it) }
+                if (closed.get() || endExpiredRecovery()) break
+                val command = if (phoneControlEnabled) host.optJSONObject("phone_control_command") else null
+                if (command != null) {
+                    phoneControl?.receive(command, lanRecovery.deadlineMs)
+                    if (closed.get() || endExpiredRecovery()) break
+                }
                 val hostMuted = (host.opt("host_muted") as? Boolean) == true
                 val hostDeafened = (host.opt("host_deafened") as? Boolean) == true
                 if (hostMuted != publishedHostMuted || hostDeafened != publishedHostDeafened) {
@@ -782,10 +786,7 @@ internal class StreamReceiver(
                 }
                 val healthy = state == "Connected" && iceConnected && host.optString("state") == "connected" && !host.optBoolean("ice_recovery_pending") &&
                     (!continuousEnabled || lanRecovery.generation == 0L || host.optBoolean("ice_generation_current"))
-                if (lanRecovery.expired(android.os.SystemClock.elapsedRealtime())) {
-                    fail("The audio connection did not recover within ${ConnectionTimeout.seconds(lanRecovery.limitMs.toInt())} seconds. Tap ${mode.reconnectAction} after Windows finishes the session.", SessionFailure.MEDIA_RECOVERY_TIMEOUT)
-                    break
-                }
+                if (endExpiredRecovery()) break
                 lanRecovery.observe(healthy, attemptedAt)
                 if (lanRecovery.established && invitation.remote != null && lanRecovery.supported) networkHandoff.arm()
                 if (!healthy || lanRecovery.pending || lanRecovery.restartRequested) {
@@ -1694,6 +1695,18 @@ internal class StreamReceiver(
         try { operation() }
         catch (_: Exception) { failure.compareAndSet(null, "Audio cleanup failed [TEARDOWN_FAILED]. Restart the Android app before retrying.") }
         catch (_: LinkageError) { failure.compareAndSet(null, "Audio cleanup failed [NATIVE_LOAD]. Reinstall the latest Android arm64 APK.") }
+    }
+
+    private fun failMediaRecovery() {
+        val seconds = ConnectionTimeout.seconds(lanRecovery.limitMs.toInt())
+        fail("The audio connection did not recover within $seconds seconds. Tap ${mode.reconnectAction} after Windows finishes the session.",
+            SessionFailure.MEDIA_RECOVERY_TIMEOUT)
+    }
+
+    private fun endExpiredRecovery(): Boolean {
+        if (!lanRecovery.expired(android.os.SystemClock.elapsedRealtime())) return false
+        failMediaRecovery()
+        return true
     }
 
     private fun retrySignaling(error: Throwable, attemptedAt: Long): Boolean {

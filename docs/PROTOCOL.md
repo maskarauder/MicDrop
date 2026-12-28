@@ -295,6 +295,12 @@ update the saved preference for a future session. They cannot reopen either
 audio path on the expired session. The host also rejects new phone settings
 edits for that session.
 
+Android and iPhone check the phone's own recovery window when a status reply
+arrives. A successful reply at or after the deadline cannot confirm recovery,
+deliver new ICE candidates or change phone settings. If a settings command
+waits in the phone's UI queue, it must still be inside that same window when
+the phone starts applying it. Healthy sessions have no recovery deadline.
+
 The iPhone sends its typed diagnostic snapshot under the same legacy `android`
 member of POST `/status`; that key is a wire contract, not a platform claim.
 

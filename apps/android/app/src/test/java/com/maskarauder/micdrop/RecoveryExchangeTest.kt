@@ -6,6 +6,60 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryExchangeTest {
+    @Test fun queuedCommandKeepsTheOriginalCutoffWhileRecoveryIsActive() {
+        val recovery = LanRecovery(true)
+        assertNull(recovery.deadlineMs)
+        recovery.observe(true, 0)
+        recovery.observe(false, 100)
+        val queued = recovery.deadlineMs
+        recovery.networkChanged(5000)
+        recovery.observe(false, 26000)
+        assertEquals(30100L, queued)
+        assertEquals(queued, recovery.deadlineMs)
+        assertTrue(recovery.expired(requireNotNull(queued)))
+    }
+
+    @Test fun lateStatusCannotDeliverSettingsOrConfirmRecovery() {
+        for (supported in listOf(false, true)) for (offset in listOf(-1L, 0L, 1L)) {
+            val recovery = LanRecovery(supported)
+            recovery.observe(true, 0)
+            recovery.observe(false, 100)
+            val deadline = 100 + recovery.limitMs
+            var now = deadline - 2
+            var delivered = false
+            fun round() {
+                val command = recovery.exchangeStatus({ now }, {}, { recovery.accepted(now) }) {
+                    now = deadline + offset
+                    "settings"
+                }
+                delivered = command == "settings"
+            }
+            if (offset < 0) {
+                round()
+                assertTrue(delivered)
+                assertTrue(recovery.observe(true, now))
+            } else {
+                assertThrows(SocketTimeoutException::class.java) { round() }
+                assertFalse(delivered)
+                assertTrue(recovery.expired(now))
+            }
+        }
+    }
+
+    @Test fun tickingClockAtRestartBoundaryReportsTimeoutInsteadOfAnInvalidGeneration() {
+        val recovery = LanRecovery(true)
+        recovery.observe(true, 0)
+        recovery.networkChanged(100)
+        var now = 100L
+        assertThrows(SocketTimeoutException::class.java) {
+            recovery.exchangeStatus({ now++ }, { now = 30099 }, {
+                // A real restore checks the remaining budget before doing any work.
+                if (!recovery.expired(now)) recovery.accepted(now)
+            }) { fail("late poll") }
+        }
+        assertTrue(recovery.expired(now))
+    }
+
     @Test fun delayedCellularSignalingRestartsBeforePollingAndConfirmsBeforeDeadline() {
         val recovery = LanRecovery(true)
         recovery.observe(true, 0)

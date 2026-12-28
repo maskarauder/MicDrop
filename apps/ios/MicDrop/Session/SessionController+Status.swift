@@ -60,12 +60,7 @@ extension SessionController {
             emitPhase(.recovering)
             emitStatus(Messages.networkChanged)
             publishNetworkStatus()
-            if lanRecovery.expired(nowMs()) {
-                fail(
-                    Messages.mediaRecoveryTimeout(seconds: recoveryWindowSeconds, action: mode.reconnectAction),
-                    code: .mediaRecoveryTimeout)
-                return .stop
-            }
+            if endExpiredRecovery() { return .stop }
             guard networkHandoff.take(now: nowMs()) else {
                 try waitForSignal(ms: Timing.handoffWaitMs)
                 return .next
@@ -92,6 +87,9 @@ extension SessionController {
         let exchange: StatusExchange
         do {
             exchange = try exchangeStatus()
+        } catch let error as RecoveryTimeout where error == .deadlineReached {
+            failMediaRecovery()
+            return .stop
         } catch {
             return try handleStatusFailure(error, attemptedAt: attemptedAt) ? .next : .stop
         }
@@ -237,14 +235,28 @@ extension SessionController {
         ConnectionPreferences.seconds(Int(clamping: lanRecovery.limitMs))
     }
 
+    private func failMediaRecovery() {
+        fail(
+            Messages.mediaRecoveryTimeout(seconds: recoveryWindowSeconds, action: mode.reconnectAction),
+            code: .mediaRecoveryTimeout)
+    }
+
+    private func endExpiredRecovery() -> Bool {
+        guard lanRecovery.expired(nowMs()) else { return false }
+        failMediaRecovery()
+        return true
+    }
+
     /// Client processing of a 200 (steps 1-11, steps 7-14; `StreamReceiver.kt:657-689`).
     func processHostStatus(_ exchange: StatusExchange, attemptedAt: Int64) throws -> StatusOutcome {
+        if isClosed || endExpiredRecovery() { return .stop }
         let host = exchange.host
         // Before ICE acceptance and the report acknowledgment (`StreamReceiver.kt:713-716`). The host attaches a
         // pending command to every 200, GET or POST and the report-less retry alike, until a snapshot acknowledges
         // it or it expires (`server.go:425`); a repeat is answered from the adapter's history. Not an object: ignored.
-        if phoneControlEnabled, !isClosed, let command = exchange.response.object("phone_control_command") {
-            try phoneControl?.receive(command)
+        if phoneControlEnabled, let command = exchange.response.object("phone_control_command") {
+            try phoneControl?.receive(command, deadlineMs: lanRecovery.deadlineMs)
+            if isClosed || endExpiredRecovery() { return .stop }
         }
         if !isClosed, host.hostMuted != publishedHostMuted || host.hostDeafened != publishedHostDeafened {
             publishedHostMuted = host.hostMuted
@@ -264,12 +276,7 @@ extension SessionController {
         let healthy = host.isHealthy(
             localPeerState: peerStateStorage.value, iceConnected: iceConnectedFlag.value,
             continuous: continuousEnabledFlag.value, generation: lanRecovery.generation)
-        if lanRecovery.expired(nowMs()) {
-            fail(
-                Messages.mediaRecoveryTimeout(seconds: recoveryWindowSeconds, action: mode.reconnectAction),
-                code: .mediaRecoveryTimeout)
-            return .stop
-        }
+        if endExpiredRecovery() { return .stop }
         _ = lanRecovery.observe(healthy: healthy, now: attemptedAt)
         armNetworkHandoffIfEstablished()
         if !healthy || lanRecovery.pending || lanRecovery.restartRequested {
