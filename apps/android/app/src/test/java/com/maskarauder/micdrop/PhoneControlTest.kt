@@ -14,6 +14,31 @@ class PhoneControlTest {
         commandId: String = id): Map<String, Any?> = mapOf("id" to commandId,
         "base_revision" to current.revision, "changes" to changes)
 
+    @Test fun inconsistentVolumeIsOmittedWithoutInventingALevelOrDroppingTheReply() {
+        val volume = snapshot().settings.single { it.key == "live.volume" }
+        val voice = volume.copy(label = "Android voice volume", minimum = 1, maximum = 5)
+        assertNull(readPhoneVolume { null }) // fixed volume
+        assertNull(readPhoneVolume { throw IllegalStateException("route changed") })
+        for (field in listOf(voice.copy(value = 0), voice.copy(value = 6), voice.copy(maximum = 0))) {
+            assertNull(readPhoneVolume { field })
+        }
+        for (field in listOf(volume.copy(value = 0), voice.copy(value = 1), voice.copy(value = 5))) {
+            assertEquals(field, readPhoneVolume { field })
+        }
+
+        val original = snapshot()
+        val gap = original.copy(settings = original.settings.filterNot { it.key == "live.volume" } +
+            listOfNotNull(readPhoneVolume { voice.copy(value = 0) }))
+        val edit = command(original, mapOf("live.volume" to 4))
+        val session = PhoneControlSession()
+        val ack = session.receive(edit, { gap }) { fail("stale volume edit applied") }
+        assertEquals("rejected", ack?.status)
+        val delivery = PhoneSnapshotDelivery()
+        assertNotNull(delivery.accept(delivery.prepare(original, null, 0)))
+        assertEquals(gap.fields(ack), delivery.accept(delivery.prepare(gap, ack, 100)))
+        assertEquals(original.fields(ack), delivery.accept(delivery.prepare(original, ack, 200)))
+    }
+
     @Test fun lateReadAfterTimeoutDoesNotSuppressTheNextHeartbeat() {
         val delivery = PhoneSnapshotDelivery()
         val value = snapshot()
