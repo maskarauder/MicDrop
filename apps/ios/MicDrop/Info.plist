@@ -37,7 +37,7 @@
   <key>NSLocalNetworkUsageDescription</key>
   <string>MicDrop finds and connects to your paired computer on this network.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>MicDrop sends your iPhone microphone to your paired computer only after you turn on Send microphone and tap Connect.</string>
+  <string>MicDrop sends microphone audio to your paired computer for calls or recording when you connect with Send microphone on. You can connect in the app, with Siri or with Shortcuts.</string>
   <key>UIApplicationSceneManifest</key>
   <dict>
     <key>UIApplicationSupportsMultipleScenes</key>
