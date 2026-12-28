@@ -1,10 +1,21 @@
 # MicDrop for Windows
 
-Start with **BETA_TESTING.md** for Windows, Android (Google Play or optional
-development APK), and iPhone (App Store or optional sideload IPA) installation,
-pairing, background settings, and the hardware troubleshooting checklist. Use
-matching Windows and phone versions. Windows 11 x64 is the supported host
-platform.
+This free Windows 11 x64 app sends PC audio to your phone over your home
+network. Keep your headphones connected to your phone. Listening requires
+no extra driver or microphone access.
+
+## Get the phone app
+
+The store versions are one-time purchases. Open the link for your phone.
+
+**Android 12+ (arm64) · Google Play**
+<https://play.google.com/store/apps/details?id=com.maskarauder.micdrop>
+
+**iPhone (iOS 17+) · App Store**
+<https://apps.apple.com/us/app/micdrop-audio/id6834570593>
+
+See **BETA_TESTING.md** for the free developer builds, pairing, background
+settings and troubleshooting. Use compatible Windows and phone versions.
 
 ## Install or run portable
 
