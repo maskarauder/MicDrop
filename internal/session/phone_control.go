@@ -24,6 +24,7 @@ type PhoneStatus struct {
 	Client            string
 	Session           uint64
 	Control           *phonecontrol.Snapshot
+	SettingsExpiresAt time.Time
 	ControlNegotiated bool // The /offer capability; known before the first snapshot.
 	SettingsCommandID string
 	Pending           bool
@@ -75,6 +76,7 @@ func (h *Host) phoneStatusFor(current *managedSession) *PhoneStatus {
 		return nil
 	}
 	control, pending, message := s.phoneSettings.View(s.now())
+	settingsExpiresAt := s.phoneSettings.SnapshotDeadline()
 	commandID := s.phoneSettings.LastCommandID()
 	hostMuted, hostDeafened := s.hostMuted, s.hostDeafened
 	report := clonePhoneReport(s.phoneReport)
@@ -82,7 +84,7 @@ func (h *Host) phoneStatusFor(current *managedSession) *PhoneStatus {
 	negotiated := s.phoneControl
 	s.mu.Unlock()
 	return &PhoneStatus{
-		Client: client, Session: current.resources.ID, Control: control, ControlNegotiated: negotiated,
+		Client: client, Session: current.resources.ID, Control: control, SettingsExpiresAt: settingsExpiresAt, ControlNegotiated: negotiated,
 		SettingsCommandID: commandID, Pending: pending, Message: message, Report: report, ReportAt: reportAt, UpdatedAt: updatedAt,
 		HostMuted: hostMuted, HostDeafened: hostDeafened,
 	}

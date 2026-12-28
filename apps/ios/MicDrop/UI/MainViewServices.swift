@@ -137,6 +137,7 @@ protocol SavedConnectionStoring: AnyObject {
     /// store refused (busy, or needs Forget — then it publishes a failure with a new id).
     func pair(_ text: String, label: String) throws -> Int64?
     func cancelPairing()
+    func dismissPairingFailure()
     func forget()
     /// Re-saves the paired record at a new endpoint (keeps a remote route).
     func updateAddress(host: String, port: Int) throws
@@ -243,6 +244,8 @@ enum CameraAuthorization: Equatable, Sendable {
 /// the main actor.
 @MainActor
 protocol PermissionGateway: AnyObject {
+    /// Siri starts require protected data through the final permission handoff.
+    var protectedDataAvailable: Bool { get }
     /// `AVAudioApplication.shared.recordPermission` mapped to 08's status.
     var recordPermission: MicrophonePermissions.Status { get }
     func requestRecordPermission(_ completion: @escaping (Bool) -> Void)
@@ -257,7 +260,7 @@ protocol PermissionGateway: AnyObject {
 /// The system output volume for the volume label.
 @MainActor
 protocol VolumeReading: AnyObject {
-    /// `Int((AVAudioSession.outputVolume * 100).rounded())`, nil when unreadable.
+    /// Rounded system volume, reserving 0 for silence. Nil when unreadable.
     var percent: Int? { get }
     /// Called on the main actor after `percent` changed.
     var onChange: (() -> Void)? { get set }
@@ -293,6 +296,8 @@ struct MainViewDependencies {
     var clearPausedPlayback: () -> Void
     /// `StoredReports.stream()` (03): the last saved stream report.
     var storedStreamReport: () -> String?
+    /// Clean, in-process journal reports including writes that failed to reach disk.
+    var streamCopies: StreamReportCopies
     /// `CrashDiagnostics.latest()` (03): the "Copy crash report" text; never throws; runs off the main
     /// actor (non-isolated async).
     var latestCrashReport: () async -> String
@@ -329,6 +334,7 @@ struct MainViewDependencies {
         discovery: LanDiscovery,
         clearPausedPlayback: @escaping () -> Void,
         storedStreamReport: @escaping () -> String?,
+        streamCopies: StreamReportCopies = StreamReportCopies(),
         latestCrashReport: @escaping () async -> String,
         copyToPasteboard: @escaping (String) -> Void,
         setIdleTimerDisabled: @escaping (Bool) -> Void,
@@ -351,6 +357,7 @@ struct MainViewDependencies {
         self.discovery = discovery
         self.clearPausedPlayback = clearPausedPlayback
         self.storedStreamReport = storedStreamReport
+        self.streamCopies = streamCopies
         self.latestCrashReport = latestCrashReport
         self.copyToPasteboard = copyToPasteboard
         self.setIdleTimerDisabled = setIdleTimerDisabled

@@ -146,7 +146,10 @@ To include the optional iPhone assets in **Assemble draft release**, supply the
 `ios_run_id` input from a successful **iPhone app** (`ios.yml`) run on the
 **exact same `main` commit** as `build_run_id` (leave `ios_run_id` blank for a
 desktop + Android draft). A PR merge-build IPA or a run from another commit
-is rejected before creating or modifying the draft.
+is rejected before creating or modifying the draft. The workflow records the
+iPhone run and attempt at that point and checks them again before download.
+If the iPhone build was rerun in the meantime, restart draft assembly with the
+intended build. Leave the draft unpublished while assembly is incomplete.
 
 The workflow downloads `ios-ipa-retained` from that Apple run and verifies the
 unsigned `MicDrop.ipa` through `tools/check_ios_bundle.py`: executable and
@@ -199,6 +202,13 @@ running-app upgrade, launch, repair and uninstall with normal protection enabled
   choose a new version; the workflow does neither automatically.
 - Do not edit the generated release notes until assembly finishes. Finalization
   refuses to overwrite notes edited by a reviewer.
+- If the asset check fails during finalization, compare the draft files with
+  the original build before retrying. The final check covers names, sizes
+  and digests, including the manifest and checksums. Keep the draft unchanged
+  through the last update. GitHub handles these as separate requests.
+- Keep each file in a stable release at or below 128 MiB. The desktop
+  updater validates every entry, including phone packages, before it
+  selects the download for this computer.
 - Retained `*-retained` Actions artifacts expire after 14 days on GitHub. Missing
   or checksum-mismatched files fail the workflow; it does not fall back to a newer
   or older package.

@@ -67,7 +67,7 @@ public enum RemoteICEParser {
     public static let minimumLifetimeSeconds: Int64 = 61
     public static let maximumLifetimeSeconds: Int64 = 660
 
-    /// Validates `body` against the rules of steps 9-13 using `now` (wall seconds taken at the start of the fetch).
+    /// Validates `body` using the wall clock when the complete response is available.
     /// Rule violations throw `ICEProtocolError.invalidConfiguration` (non-retryable); `forceRelay` without an accepted
     /// TURN URL throws `ControlIOError(.iceUnavailable(.forcedRelayRequiresTURN))` (retryable I/O). A body whose only
     /// defect is a lifetime outside the bounds throws `ICEProtocolError.clockMismatch` (non-retryable all the same).
@@ -149,10 +149,10 @@ public enum RemoteICEParser {
 /// Kotlin `RemoteIce.fetch`, `RemoteIce.kt:275-332`).
 ///
 /// One instance lives for the app process (owned by the app's `RemoteICEService`) and survives
-/// Stop/reconnect. The cache is refreshed only when fewer than 60 s of credential lifetime remain at
+/// Stop/reconnect. The cache is refreshed when at most 60 s of credential lifetime remain at
 /// the moment servers are needed (initial setup, each new restart generation); a started attempt
-/// blocks another attempt for the same route for 30 s, success or failure (rendezvous issuance
-/// bucket: burst 2, one per 30 s). A different route resets the throttle. A failed or cancelled
+/// blocks another attempt for the same route for 30 s unless a network interruption reopens the gate.
+/// A different route resets the throttle. A failed or cancelled
 /// fetch never commits.
 ///
 /// Serialization (Android `@Synchronized`): either call `fetch(...)`, which holds an internal gate across `perform`
@@ -160,8 +160,9 @@ public enum RemoteICEParser {
 /// `NSLock` across `await`). Do not coalesce callers onto one in-flight result: a second caller after a failure must
 /// see the throttle error.
 public final class RemoteICECache: @unchecked Sendable, CustomReflectable {
-    /// Cached credentials are reused while `expires_at > now + 60`.
+    /// Keep this much time in reserve on both the wall and elapsed clocks.
     public static let refreshMarginSeconds: Int64 = 60
+    private static let serviceLifetimeSeconds: Int64 = 600
     /// Minimum monotonic spacing between attempts for the same route.
     public static let attemptSpacingMs: Int64 = 30_000
 
@@ -181,8 +182,9 @@ public final class RemoteICECache: @unchecked Sendable, CustomReflectable {
         /// Exact `Authorization` header value: `Bearer <43-char token>` (50 bytes).
         public let authorization: String
         public let forceRelay: Bool
-        /// Wall-clock seconds at the start of the fetch; the expiry rule is evaluated against it.
+        /// Wall-clock seconds used for the initial cache lookup.
         public let nowSeconds: Int64
+        fileprivate let startedMs: Int64
         fileprivate let key: RouteKey
 
         public var description: String { "RemoteICECache.Attempt(private)" }
@@ -203,7 +205,7 @@ public final class RemoteICECache: @unchecked Sendable, CustomReflectable {
     private let stateLock = NSLock()
     private let fetchGate = NSLock()
     private var key: RouteKey?
-    private var expires: Int64 = 0
+    private var refreshAtMs: Int64?
     private var configuration = RemoteICEConfiguration.empty
     private var nextAttempt: Int64 = 0
 
@@ -226,22 +228,28 @@ public final class RemoteICECache: @unchecked Sendable, CustomReflectable {
         defer { stateLock.unlock() }
         let now = wallSeconds()
         let selected = RouteKey(url: url, token: token)
-        if key == selected && expires > now + Self.refreshMarginSeconds {
+        let startedMs = clock.nowMs()
+        let remaining = configuration.expiresAt.subtractingReportingOverflow(now)
+        if key == selected, let refreshAtMs, startedMs < refreshAtMs,
+            !remaining.overflow, remaining.partialValue > Self.refreshMarginSeconds,
+            remaining.partialValue <= RemoteICEParser.maximumLifetimeSeconds
+        {
             if forceRelay && !configuration.hasTURN {
                 throw ControlIOError(.iceUnavailable(.forcedRelayRequiresTURN))
             }
             return .cached(configuration)
         }
-        if key == selected && clock.nowMs() < nextAttempt {
+        configuration = .empty
+        refreshAtMs = nil
+        if key == selected && startedMs < nextAttempt {
             throw ControlIOError(.iceUnavailable(.throttled))
         }
         key = selected
-        expires = 0
-        nextAttempt = clock.nowMs() + Self.attemptSpacingMs
+        nextAttempt = startedMs + Self.attemptSpacingMs
         return .fetch(
             Attempt(
                 iceURL: Self.iceURL(url), authorization: "Bearer " + token,
-                forceRelay: forceRelay, nowSeconds: now, key: selected))
+                forceRelay: forceRelay, nowSeconds: now, startedMs: startedMs, key: selected))
     }
 
     /// Steps 8-14 for a 200 body: size cap (`ControlIOError(.iceUnavailable(.tooLarge))`),
@@ -251,12 +259,20 @@ public final class RemoteICECache: @unchecked Sendable, CustomReflectable {
         guard body.count <= RemoteICEParser.maxBodyBytes else {
             throw ControlIOError(.iceUnavailable(.tooLarge))
         }
-        let result = try RemoteICEParser.parse(body, now: attempt.nowSeconds, forceRelay: attempt.forceRelay)
+        // Evaluate the remaining lifetime when the full response is available.
+        let receivedMs = clock.nowMs()
+        let receivedAt = wallSeconds()
+        let result = try RemoteICEParser.parse(body, now: receivedAt, forceRelay: attempt.forceRelay)
         try checkpoint()
         stateLock.lock()
         defer { stateLock.unlock() }
         if key == attempt.key {
-            expires = result.expiresAt
+            // A backward clock correction cannot lengthen the original usable interval.
+            // Measure the service's ten-minute lifetime conservatively from request start.
+            let usable = result.expiresAt - receivedAt - Self.refreshMarginSeconds
+            refreshAtMs = min(
+                receivedMs + usable * 1_000,
+                attempt.startedMs + (Self.serviceLifetimeSeconds - Self.refreshMarginSeconds) * 1_000)
             configuration = result
         }
         return result

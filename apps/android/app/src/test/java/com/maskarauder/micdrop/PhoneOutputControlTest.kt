@@ -98,7 +98,8 @@ class PhoneOutputControlTest {
         assertEquals("Live settings requested.", ack?.message)
         assertEquals(mapOf("audio.output" to "speaker"), applied)
         val held = PhoneControlSession().receive(command(headset, 'b'), { headset }) {}
-        assertEquals("Saved. Next-connection settings apply after Stop and Connect.", held?.message)
+        assertEquals("Saved. On the phone, tap Stop, then Reconnect to apply pending settings. Use Connect for a new link.",
+            held?.message)
         assertEquals("rejected", PhoneControlSession().receive(command(headset, 'c'), { playing }) { fail() }?.status)
         // A refused switch (setup, switching, permission) rejects the command.
         val refused = PhoneControlSession().receive(command(playing, 'd'), { playing }) { throw IllegalStateException() }

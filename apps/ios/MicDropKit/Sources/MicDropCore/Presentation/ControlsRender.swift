@@ -50,6 +50,7 @@ public struct ControlsRender: Equatable, Sendable {
     public var quickListenActive = false
     public var quickMicLabel = Strings.quickMicOff
     public var quickMicActive = false
+    public var microphoneStateText = Strings.microphoneOff
     public var outputActionVisible = false
     public var outputActionEnabled = false
     public var outputActionLabel = Strings.usePhoneSpeaker

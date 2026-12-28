@@ -41,6 +41,9 @@ type dispatcherTestPeer struct {
 	micEntered    chan struct{}
 	micRelease    chan struct{}
 	micOnce       sync.Once
+	deskEntered   chan struct{}
+	deskRelease   chan struct{}
+	deskOnce      sync.Once
 }
 
 func newDispatcherTestPeer() *dispatcherTestPeer {
@@ -86,6 +89,15 @@ func (p *dispatcherTestPeer) Status() (rtc.Status, error) {
 func (p *dispatcherTestPeer) Close() {}
 
 func (p *dispatcherTestPeer) SetDesktopMuted(muted bool) error {
+	p.mu.Lock()
+	entered, release := p.deskEntered, p.deskRelease
+	p.mu.Unlock()
+	if entered != nil {
+		p.deskOnce.Do(func() { close(entered) })
+	}
+	if release != nil {
+		<-release
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.desktopCalls = append(p.desktopCalls, muted)
@@ -573,6 +585,170 @@ func TestDispatcherRapidToggleCoalescingAndPhoneConsent(t *testing.T) {
 	}
 	if _, m := peerA.state(); !m {
 		t.Fatal("host unmute bypassed phone-side microphone consent")
+	}
+}
+
+func TestDispatcherSecondButtonCannotRetryFailedFirstButton(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		first, second desktop.AudioControl
+		start, queued desktop.DeviceAudioState
+	}{
+		{"unmute then deafen", desktop.MuteOnly, desktop.DeafenOnly, desktop.DeviceAudioState{Muted: true}, desktop.DeviceAudioState{Deafened: true}},
+		{"undeafen then mute", desktop.DeafenOnly, desktop.MuteOnly, desktop.DeviceAudioState{Deafened: true}, desktop.DeviceAudioState{Muted: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, b := newDispatcherTestPeer(), newDispatcherTestPeer()
+			h := newDispatcherHarness(t, a, b)
+			defer h.stop()
+			h.connectDuplex(h.keyA)
+			h.connectDuplex(h.keyB)
+			h.triggerCheck(nil)
+			for _, key := range []string{h.keyA, h.keyB} {
+				h.waitRow(key, func(r desktop.DeviceConnection) bool { return r.State == "connected" })
+			}
+			send := func(button desktop.AudioControl, target desktop.DeviceAudioState) {
+				t.Helper()
+				if err := h.controller.Command(desktop.Command{
+					Action: "device_audio", Value: h.keyA, Audio: &target, AudioOnly: button,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			send(tc.first, tc.start)
+			h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool {
+				return !r.HostAudioPending && r.HostMuted == tc.start.Muted && r.HostDeafened == tc.start.Deafened
+			})
+			entered, release := make(chan struct{}), make(chan struct{})
+			unblock := sync.OnceFunc(func() { close(release) })
+			defer unblock()
+			a.mu.Lock()
+			if tc.first == desktop.MuteOnly {
+				a.micEntered, a.micRelease, a.failMic = entered, release, true
+			} else {
+				a.deskEntered, a.deskRelease, a.failDesktop = entered, release, true
+			}
+			a.mu.Unlock()
+			send(tc.first, desktop.DeviceAudioState{})
+			select {
+			case <-entered:
+			case <-time.After(2 * time.Second):
+				t.Fatal("first button did not reach the peer")
+			}
+			// The first button is still pending when the second click
+			// reads the row. Its failure will end just this session.
+			send(tc.second, tc.queued)
+			unblock()
+			row := h.waitRow(h.keyA, func(r desktop.DeviceConnection) bool {
+				return r.Session == 0 && !r.HostAudioPending &&
+					((tc.queued.Muted && r.HostMuted) || (tc.queued.Deafened && r.HostDeafened))
+			})
+			pref := h.host.HostAudioMute(h.keyA)
+			if !pref.Muted || !pref.Deafened || !row.HostMuted || !row.HostDeafened {
+				t.Fatalf("queued button retried failed change: saved=%+v row=%v/%v", pref, row.HostMuted, row.HostDeafened)
+			}
+			if other, _ := h.row(h.keyB); other.State != "connected" || other.HostMuted || other.HostDeafened {
+				t.Fatal("second phone was affected")
+			}
+		})
+	}
+}
+
+func TestDispatcherPreservesConfirmedMuteWhenHostStopsDuringDeafen(t *testing.T) {
+	a, b := newDispatcherTestPeer(), newDispatcherTestPeer()
+	h := newDispatcherHarness(t, a, b)
+	defer h.stop()
+	h.connectDuplex(h.keyA)
+	h.connectDuplex(h.keyB)
+	h.triggerCheck(nil)
+	for _, key := range []string{h.keyA, h.keyB} {
+		h.waitRow(key, func(r desktop.DeviceConnection) bool { return r.State == "connected" })
+	}
+	mic, releaseMic := make(chan struct{}), make(chan struct{})
+	desk, releaseDesk := make(chan struct{}), make(chan struct{})
+	unblockMic := sync.OnceFunc(func() { close(releaseMic) })
+	unblockDesk := sync.OnceFunc(func() { close(releaseDesk) })
+	defer unblockMic()
+	defer unblockDesk()
+	a.mu.Lock()
+	a.micEntered, a.micRelease = mic, releaseMic
+	a.mu.Unlock()
+	send := func(button desktop.AudioControl, target desktop.DeviceAudioState) {
+		t.Helper()
+		if err := h.controller.Command(desktop.Command{
+			Action: "device_audio", Value: h.keyA, Audio: &target, AudioOnly: button,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(desktop.MuteOnly, desktop.DeviceAudioState{Muted: true})
+	select {
+	case <-mic:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Mute did not reach the first peer")
+	}
+	a.mu.Lock()
+	a.deskEntered, a.deskRelease = desk, releaseDesk
+	a.mu.Unlock()
+	send(desktop.DeafenOnly, desktop.DeviceAudioState{Muted: true, Deafened: true})
+	unblockMic()
+	select {
+	case <-desk:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Deafen did not reach the first peer")
+	}
+	// Starting the second native call proves the first reply reached the controller.
+	if row, _ := h.row(h.keyA); !row.HostMuted || row.HostDeafened || !row.HostAudioDeafenPending || row.HostAudioMutePending {
+		t.Errorf("Mute should already be confirmed: %+v", row)
+	}
+	if other, _ := h.row(h.keyB); other.HostMuted || other.HostDeafened || other.HostAudioPending {
+		t.Error("the other phone changed")
+	}
+	done := h.controller.Stop()
+	unblockDesk()
+	<-done
+	if row, _ := h.row(h.keyA); !row.HostMuted || row.HostDeafened || row.HostAudioPending {
+		t.Fatalf("Stop lost a confirmed Mute or kept an unconfirmed Deafen: %+v", row)
+	}
+}
+
+func TestDispatcherCoalescesOnlyTheButtonsPressed(t *testing.T) {
+	// Hold a settings command so the worker has not begun either click.
+	for _, tc := range []struct {
+		first, second, want desktop.AudioControl
+		values              desktop.DeviceAudioState
+	}{
+		{desktop.MuteOnly, desktop.DeafenOnly, desktop.BothControls, desktop.DeviceAudioState{Muted: true}},
+		{desktop.DeafenOnly, desktop.MuteOnly, desktop.BothControls, desktop.DeviceAudioState{Deafened: true}},
+		{desktop.MuteOnly, desktop.MuteOnly, desktop.MuteOnly, desktop.DeviceAudioState{}},
+		{desktop.DeafenOnly, desktop.DeafenOnly, desktop.DeafenOnly, desktop.DeviceAudioState{}},
+		{desktop.BothControls, desktop.MuteOnly, desktop.BothControls, desktop.DeviceAudioState{Deafened: true}},
+		{desktop.MuteOnly, desktop.BothControls, desktop.BothControls, desktop.DeviceAudioState{}},
+	} {
+		started, release := make(chan struct{}), make(chan struct{})
+		var sent []desktop.Command
+		d := newDeviceCommandDispatcher(func(c desktop.Command) {
+			if c.Action == "phone_settings" {
+				close(started)
+				<-release
+				return
+			}
+			sent = append(sent, c)
+		})
+		d.Submit(desktop.Command{Action: "phone_settings", Value: "a"})
+		<-started
+		first := desktop.DeviceAudioState{Muted: true, Deafened: true}
+		second := desktop.DeviceAudioState{}
+		d.Submit(desktop.Command{Action: "device_audio", Value: "a", RequestID: 1, AudioOnly: tc.first, Audio: &first})
+		d.Submit(desktop.Command{Action: "device_audio", Value: "a", RequestID: 2, AudioOnly: tc.second, Audio: &second})
+		close(release)
+		d.Wait()
+		if len(sent) != 1 || sent[0].RequestID != 2 || sent[0].AudioOnly != tc.want {
+			t.Fatalf("buttons %v then %v coalesced to %+v", tc.first, tc.second, sent)
+		}
+		if *sent[0].Audio != tc.values || !first.Muted || !first.Deafened || second != (desktop.DeviceAudioState{}) {
+			t.Fatalf("coalesced values = %+v, want %+v, inputs=%+v/%+v", *sent[0].Audio, tc.values, first, second)
+		}
 	}
 }
 

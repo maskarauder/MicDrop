@@ -71,13 +71,13 @@ func TestWindowsDesktopControls(t *testing.T) {
 	started := make(chan func(Event), 1)
 	phoneEdits := make(chan Command, 4)
 	deviceAudio := make(chan Command, 8)
-	hostDone := make(chan struct{})
+	hostDone := make(chan struct{}, 1)
 	finished := make(chan error, 1)
 	backend := Backend{
 		Run: func(ctx context.Context, _ Settings, commands <-chan Command, emit func(Event)) error {
 			emit(Event{Kind: "ready", Message: "LAN control ready (test host)"})
 			started <- emit
-			defer close(hostDone)
+			defer func() { hostDone <- struct{}{} }()
 			for {
 				select {
 				case <-ctx.Done():
@@ -100,6 +100,7 @@ func TestWindowsDesktopControls(t *testing.T) {
 	}
 	directory := t.TempDir()
 	settings := Defaults()
+	settings.Interface = "Test LAN" // A selected adapter for the fake host.
 	settings.Notifications = false
 	settings.Remote = true // Render a checked, locked option through the fake backend.
 	if err := SaveSettings(directory, settings); err != nil {
@@ -181,9 +182,8 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if found := int32(sendText(child(idCapture), 0x158, ^uintptr(0), "CABLE Input (test fixture)")); found != 2 {
 		t.Fatal("owner drawing lost native combo strings/type-ahead", found)
 	}
-	send(hwnd, 0x111, uintptr(idPhones), 0)
-	send(hwnd, 0x111, uintptr(idPair), 0)
-	wait(func() bool { return textAt(child(idExpiry)) != "Pairing is closed." })
+	checkFirstPhoneHints(t, emit, wait, func(id int) string { return textAt(child(id)) },
+		func(id int) { send(hwnd, 0x111, uintptr(id), 0) })
 	phoneKey := strings.Repeat("1", 64)
 	otherKey := strings.Repeat("2", 64)
 	checkFullPhoneListControls(emit, wait, func(id int) string { return textAt(child(id)) },
@@ -703,6 +703,40 @@ func TestWindowsDesktopControls(t *testing.T) {
 		if got, err := LoadSettings(directory); err != nil || got.SaveLogs || got.LogRetention != 3 {
 			t.Fatalf("saving with logs off: logs=%t limit=%d error=%v", got.SaveLogs, got.LogRetention, err)
 		}
+	}
+
+	// The remaining phone was explicitly selected before Stop. A different
+	// phone can reconnect first while the new host is still loading approvals.
+	send(hwnd, 0x111, uintptr(idPhones), 0)
+	send(hwnd, 0x111, uintptr(idStart), 0)
+	select {
+	case emit = <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("host did not restart")
+	}
+	list := child(idDeviceList)
+	selected := func() int32 { return int32(send(list, 0x188, 0, 0)) } // LB_GETCURSEL
+	wait(func() bool { return send(list, 0x18B, 0, 0) == 0 })          // LB_GETCOUNT
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: phoneKey})
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+	send(hwnd, 0x113, 1, 0) // render the partial list
+	if send(list, 0x18B, 0, 0) != 1 || selected() != -1 ||
+		themeEnabled(child(idDeviceMute)) || themeEnabled(child(idDeviceDeafen)) {
+		t.Fatal("audio controls targeted the first phone to reconnect")
+	}
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: phoneKey, Name: "Pixel"}, {Key: otherKey, Name: "Second phone"}}})
+	send(hwnd, 0x113, 1, 0)
+	if selected() != 1 || !themeEnabled(child(idDeviceMute)) || !themeEnabled(child(idDeviceDeafen)) {
+		t.Fatal("the selected phone did not regain its audio controls")
+	}
+	send(hwnd, 0x111, uintptr(idDeviceDeafen), 0)
+	select {
+	case cmd := <-deviceAudio:
+		if cmd.Value != otherKey || cmd.Audio == nil || !cmd.Audio.Deafened || cmd.Audio.Muted {
+			t.Fatalf("wrong Deafen command after restart: %+v", cmd)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("missing Deafen after restart")
 	}
 }
 
@@ -1343,4 +1377,59 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 	// invalidates all visible children.
 	setWindowPos.Call(hwnd, 0, 0, 0, uintptr(u.scale(minWindowWidth)), uintptr(u.scale(minWindowHeight)), 0x16)
 	assertVisibleChildrenInvalidated("resize to compact layout")
+	checkWindowsAccessKeys(t, u)
+}
+
+// Use the layout fixture's UI thread and our own HWNDs. No system key events.
+func checkWindowsAccessKeys(t *testing.T, u *desktopWindow) {
+	t.Helper()
+	u.updates = newUpdateManager(Backend{})
+	defer func() {
+		u.updates.Close()
+		u.updates = nil
+	}()
+	alt := func(key rune) {
+		list := u.controls[idDeviceList].handle
+		setFocus.Call(list)
+		msg := windowMessage{Window: list, Message: 0x106, WParam: uintptr(key), LParam: 1<<29 | 1} // WM_SYSCHAR
+		isDialogMessage.Call(u.hwnd, uintptr(unsafe.Pointer(&msg)))
+	}
+
+	// Combo mnemonics must not focus an unrelated button when locked.
+	u.selectPage(0)
+	u.busy = true
+	u.tick()
+	alt('m')
+	if focus, _, _ := user32.NewProc("GetFocus").Call(); focus == u.controls[idCableHelp].handle {
+		t.Error("Alt+M focused Cable setup while the microphone list was disabled")
+	}
+	u.busy = false
+	u.tick()
+	alt('m')
+	if focus, _, _ := user32.NewProc("GetFocus").Call(); focus != u.controls[idMicrophone].handle {
+		t.Error("Alt+M failed to focus the available microphone list")
+	}
+
+	u.selectPage(2)
+	before := u.updates.Snapshot().StatusText
+	alt('u')
+	if got := u.updates.Snapshot().StatusText; got != before {
+		t.Errorf("Alt+U checked for updates from the hidden Options page: %s", got)
+	}
+	enabled(u.controls[idApprove].handle, true)
+	setText(u.controls[idPhoneSettingsTitle].handle, "Phone settings — M&A")
+	alt('a')
+	if u.page != 0 {
+		t.Errorf("Alt+A did not open Audio with an approval available, page=%d", u.page)
+	}
+	u.selectPage(1)
+	alt('p')
+	if u.page != 2 {
+		t.Errorf("Alt+P did not open Phones, page=%d", u.page)
+	}
+	alt('o')
+	alt('u')
+	if got := u.updates.Snapshot().StatusText; u.page != 3 || got == before {
+		t.Errorf("visible Check for updates lost its shortcut, page=%d status=%s", u.page, got)
+	}
 }

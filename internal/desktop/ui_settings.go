@@ -3,6 +3,11 @@
 
 package desktop
 
+import (
+	"errors"
+	"fmt"
+)
+
 func (u *desktopWindow) save() error {
 	s, err := u.preferences()
 	if err != nil {
@@ -11,8 +16,8 @@ func (u *desktopWindow) save() error {
 	return u.commitPreferences(s)
 }
 
-// Check the adapter in the draft before replacing the saved profile.
-// A missing or ambiguous adapter prevents enabling startup.
+// Enabling startup saves the entire draft. Check it before replacing the
+// previous profile or changing the user's automatic update preference.
 func (u *desktopWindow) saveForStartup() error {
 	s, err := u.preferences()
 	if err != nil {
@@ -22,8 +27,25 @@ func (u *desktopWindow) saveForStartup() error {
 	if err != nil {
 		return err
 	}
-	if _, err := ResolveNetwork(s, networks); err != nil {
+	if err := u.validateStartup(s, networks); err != nil {
 		return err
 	}
 	return u.commitPreferences(s)
+}
+
+func (u *desktopWindow) validateStartup(s Settings, networks []Network) error {
+	if _, err := ResolveNetwork(s, networks); err != nil {
+		return err
+	}
+	// Use the inventory displayed by Refresh devices. Native enumeration
+	// stays off the UI thread and the host checks again at actual startup.
+	if err := ValidateDevices(s, u.devices); err != nil {
+		return fmt.Errorf("cannot enable startup because %w. Check Audio → Refresh devices", err)
+	}
+	if s.Remote {
+		if _, err := u.backend.RemoteStatus(); err != nil {
+			return errors.New("remote config unavailable. In Connection, import a config or turn off remote connections before enabling startup")
+		}
+	}
+	return nil
 }

@@ -1,0 +1,71 @@
+# How to hear Windows 11 audio on your phone away from your desk
+
+[Español (Argentina)](es-AR/ESCUCHAR_LA_COMPU.md)
+
+Want to keep listening to a tutorial while you make coffee, or hear when a video
+finishes exporting? [MicDrop](https://maskarauder.com/micdrop/) plays the sound
+from a Windows output on your iPhone or Android phone. You can lock the phone
+and listen through your headphones. Keep the PC awake and the host running.
+
+**Already paired at home?** Turn on **Play desktop audio**, leave **Send microphone**
+off and tap **Reconnect**. Try a short export before you leave the room.
+If the editor only shows a banner or changes a progress bar, there is no sound
+to stream. MicDrop doesn't monitor jobs or send completion notifications.
+
+## Set up listening on your home network
+
+1. Get the [free Windows 11 x64 host](https://github.com/maskarauder/MicDrop/releases/latest)
+   and MicDrop for [iPhone with iOS 17+](https://apps.apple.com/us/app/micdrop-audio/id6834570593)
+   or [Android 12+ on arm64](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop).
+   The store apps are one-time purchases. [Developer builds](../README.md#download--quick-start)
+   are free. No microphone permission or virtual audio cable is needed to listen.
+2. Put both devices on the same home network. The PC can use Ethernet.
+   Play something on the PC. In MicDrop, set **Audio → Desktop audio source**
+   to the output you hear. In **Connection**, choose your home **LAN adapter**,
+   click **Save settings**, then **Start host**. For a firewall prompt, see
+   [Windows setup](WINDOWS_DESKTOP.md#start-without-a-console).
+3. On the phone, turn on **Play desktop audio** and leave **Send microphone**
+   off. Allow local network access on iPhone. On the PC, choose **Phones → Pair a phone**.
+   On the phone, tap **Scan pairing QR**, scan the private code and tap **Connect**.
+   Click **Approve** on the PC only if the request IDs match. If the pairing
+   is saved and the phone is idle, tap **Reconnect**.
+4. Start with the phone volume low. Play the [stereo test](https://maskarauder.com/tools/stereo-test/)
+   in the **PC browser**, then try the actual app with the phone locked.
+   Tap **Stop** when you're done. Your pairing stays saved.
+
+Other sounds on the same PC output can reach [everyone listening](SHARE_PC_AUDIO.md).
+Check what is playing through the PC speakers too. Connecting a phone doesn't
+silence them.
+
+## I hear the test but miss the alert
+
+Check that the app plays a sound for this event and isn't muted in the
+[Windows volume mixer](https://support.microsoft.com/en-us/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows).
+A browser on the speakers and an editor on a USB headset use different
+[Windows outputs](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording).
+To change what MicDrop captures, click **Stop host**, select the right source,
+save, start the host and reconnect. Stopping the host disconnects all listeners.
+
+If the phone says **Deafened by computer**, select that phone on the PC and
+choose **Undeafen** to restore its sound. Otherwise,
+[check the playback route](https://maskarauder.com/guides/micdrop-no-sound/).
+If Android goes quiet only when locked, check
+[background battery settings](BETA_TESTING.md#background-battery-and-permission-settings).
+
+## Can I use this with a remote desktop app?
+
+Use your remote desktop app for the screen, keyboard and mouse.
+[Windows Remote Desktop can redirect sound](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientsecuredsettings-autoredirectionmode).
+If it already gives you audio, you may only need that app. To listen through
+MicDrop, keep sound playing on the PC output you selected. Test after opening
+the remote session and again after disconnecting. Audio routing can change.
+
+## What if I'm away from home?
+
+For a phone on cellular or another network, set up the
+[self-hosted connection service](REMOTE_ACCESS.md#self-hosted-service-setup)
+and [pair using a remote invitation](REMOTE_ACCESS.md#connect-the-apps) before
+leaving. You need a TURN relay if a direct audio connection fails or you
+choose relay-only mode. Hosting and data charges may apply. Test on your
+second network while you still have access to the PC. Cellular handoffs on
+iPhone still need [more device testing](REMOTE_ACCESS.md).

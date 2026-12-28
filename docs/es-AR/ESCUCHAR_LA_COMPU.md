@@ -1,0 +1,74 @@
+# Cómo escuchar el audio de la compu en el celu cuando te alejás del escritorio
+
+[English](../LISTEN_AWAY_FROM_DESK.md) · **Español (Argentina)**
+
+¿Dejaste un video exportándose y querés ir a preparar unos mates? Si el editor
+hace un sonido al terminar, [MicDrop](https://maskarauder.com/micdrop/) te deja
+escucharlo en el celu. También podés seguir escuchando un tutorial con los
+auriculares y la pantalla del celular bloqueada. Dejá la compu encendida, sin
+que entre en suspensión, y el programa de escritorio en marcha.
+
+**Si ya vinculaste el celu en casa**, activá **Play desktop audio**, dejá
+**Send microphone** apagado y tocá **Reconnect**. Probá exportar un video corto
+antes de irte a otra habitación. Si solo aparece un cartel o cambia la barra de
+progreso, no hay sonido para transmitir. MicDrop no controla la exportación ni
+te manda una notificación cuando termina.
+
+## Cómo empezar en la red de tu casa
+
+1. Bajá la [aplicación gratuita para Windows 11 x64](https://github.com/maskarauder/MicDrop/releases/latest)
+   y MicDrop para [iPhone con iOS 17 o posterior](https://apps.apple.com/ar/app/micdrop-audio/id6834570593)
+   o [Android 12 o posterior en arm64](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop&hl=es_419&gl=AR).
+   En las tiendas pagás una sola vez. También hay [versiones gratuitas para instalar por tu cuenta](../../README.md#download--quick-start).
+   Para escuchar no necesitás habilitar el micrófono ni instalar un cable de audio virtual.
+2. Conectá el celu al wifi de casa. La compu puede estar en la misma red por
+   cable. Reproducí algo en la PC. En **Audio → Desktop audio source**, elegí la
+   salida por la que lo escuchás. En **Connection**, elegí el adaptador de tu
+   red en **LAN adapter**. Hacé clic en **Save settings** y después en **Start host**.
+   Si Windows te pide permiso, consultá la [guía de configuración](../WINDOWS_DESKTOP.md#start-without-a-console).
+3. En el celu, activá **Play desktop audio** y dejá **Send microphone** apagado.
+   En el iPhone, permití el acceso a la red local. En la compu, abrí **Phones → Pair a phone**.
+   En el celu, tocá **Scan pairing QR**, escaneá el código privado y tocá **Connect**.
+   Hacé clic en **Approve** en la compu solo si los códigos de solicitud coinciden.
+   Si se guardó la vinculación pero el celu quedó desconectado, tocá **Reconnect**.
+4. Empezá con el volumen bajo en el celu. Abrí la [prueba de sonido estéreo](https://maskarauder.com/tools/stereo-test/)
+   en el **navegador de la compu**. Después probá el programa que vas a usar con
+   el celu bloqueado. Cuando termines, tocá **Stop**. La vinculación queda guardada.
+
+Si [varias personas escuchan la misma compu](COMPARTIR_AUDIO.md), pueden oír
+otros sonidos que salgan por ese dispositivo. Fijate también si se siguen
+escuchando los parlantes de la PC. MicDrop no los apaga.
+
+## La prueba se escucha, pero el aviso no
+
+Fijate si el programa tiene activado el aviso sonoro. En el
+[mezclador de volumen de Windows](https://support.microsoft.com/es-es/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows),
+revisá el volumen y la salida del programa. El navegador puede usar los parlantes
+y el editor, unos auriculares USB. Para cambiar la salida que captura MicDrop,
+hacé clic en **Stop host**, elegí la salida correcta, guardá los cambios y
+hacé clic en **Start host**. Después reconectá el celu. Al detener la
+transmisión se desconectan todos los que están escuchando.
+
+Si el celu dice **Deafened by computer**, elegí ese celular en la compu y
+hacé clic en **Undeafen** para volver a escuchar. Si no aparece ese aviso,
+[revisá la salida de audio](https://maskarauder.com/guides/micdrop-no-sound/).
+Si en Android el audio se corta al bloquear la pantalla, revisá
+[los ajustes de batería](../BETA_TESTING.md#background-battery-and-permission-settings).
+
+## ¿Puedo usarlo con una aplicación de escritorio remoto?
+
+Para ver la pantalla y manejar la compu, usá tu aplicación de escritorio remoto.
+[Escritorio remoto de Windows puede redirigir el audio](https://learn.microsoft.com/es-es/windows/win32/termserv/imsrdpclientsecuredsettings-autoredirectionmode).
+Si ya lo escuchás por ahí, quizás te alcance con esa aplicación. Para usar
+MicDrop, dejá el sonido en la salida de la PC que elegiste. Probalo al abrir y
+al cerrar la sesión remota porque la salida puede cambiar.
+
+## ¿Y si estoy fuera de casa?
+
+Para escuchar con datos móviles o desde otra red, configurá
+[tu propio servidor de conexión](../REMOTE_ACCESS.md#self-hosted-service-setup)
+y [vinculá el celu con una invitación remota](../REMOTE_ACCESS.md#connect-the-apps)
+antes de salir. Si no se puede establecer una conexión directa o elegís usar siempre un
+intermediario, necesitás un servidor TURN para retransmitir el audio. El
+alojamiento y los datos pueden tener costo. Probalo desde la otra red mientras
+todavía estés cerca de la compu. En el iPhone [faltan más pruebas de cambio de red](../REMOTE_ACCESS.md).

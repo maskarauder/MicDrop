@@ -37,10 +37,13 @@ request IDs on both screens before approving.
    current-user DPAPI identity, approved-phone database and remote configuration
    as the CLI. There is no forced reset or re-pairing.
 5. For a new phone, open **Phones → Pair a phone**, scan the private QR and tap
-   Connect on your phone (Android or iPhone). Compare the request ID before
-   approving it on Windows; the supplied phone name is unverified. The copied
-   link is private and goes to the Windows clipboard only when **Copy pairing
-   link** is explicitly clicked.
+   **Connect** on your phone (Android or iPhone). If you prefer to paste the
+   private invitation, use **Copy pairing link** before tapping **Connect**.
+6. When the request arrives, its ID replaces the QR and **Copy pairing link**
+   becomes unavailable. This does not erase a link you already copied. Compare
+   the IDs on both screens. The phone name is unverified. Click **Approve**
+   and confirm only if the IDs match. Otherwise choose **Reject**. If you need
+   another code, **Pair a phone** replaces the current invitation and request.
 
 To [listen on two to four phones at once](SHARE_PC_AUDIO.md), leave the
 first phone connected and open a fresh invitation for each additional phone.
@@ -61,6 +64,12 @@ scaling are enabled; Windows high-contrast colors take priority, and screen
 readers receive the open page state via the active tab button text
 (`(selected)`) while the owner-drawn button keeps its concise visual label.
 
+Use **Alt+A** for Audio, **Alt+C** for Connection, **Alt+P** for Phones and
+**Alt+O** for Options. **Alt+S** saves settings, **Alt+H** starts the host
+and **Alt+T** stops it. On Phones, press **Tab** to focus **Pair a phone**,
+**Approve** or **Reject**, then **Space** to select it. Compare the request
+IDs before approving. **Alt+U** checks for updates only on Options.
+
 ## Host ownership and settings
 
 **Start host** opens the paired listener. It does not itself start desktop or
@@ -79,6 +88,12 @@ window exposes the error; it does not silently select another device or adapter.
 Re-enable startup after deliberately moving the application folder. The desktop
 app and development CLI should not run simultaneously with the same identity store.
 
+If the startup box clears itself, your edits are still on screen. Use
+**Audio → Refresh devices** and choose separate outputs for desktop audio
+and microphone return. In **Connection**, select the LAN adapter. If remote
+access is enabled, import a working remote config or turn off **Enable remote
+connections**. Try the startup box again to save the corrected settings.
+
 Settings live in `%LOCALAPPDATA%\MicDrop\desktop-v1.json`; combined session logs
 live in `%LOCALAPPDATA%\MicDrop\logs`. **Open logs** opens that folder. Existing
 CLI logs in `diagnostics-private` are left in place.
@@ -92,9 +107,10 @@ skips pruning. Save changes with the host stopped; they apply on the next Start.
 A recovery belongs to the same connection log, while an explicit new connection
 creates another. The CLI supports `--log-retention N` and `--no-log`.
 
-If the desktop cannot create or finish a log, or a log reaches the size
-limit, **Log incomplete** appears beside **Open logs**. It means at least
-one session in this host run may have missing records. Audio can continue.
+**Log incomplete** appears beside **Open logs** if the desktop cannot create
+or finish a log, reaches the size limit, or drops records while the disk
+queue is full. Later records can still be saved if the writer catches up.
+The session footer counts queue drops in `dropped_records`. Audio can continue.
 On the affected phone, open **Diagnostics** and copy the last stream report.
 The warning stays through Stop and clears at the next Start. Turning off
 **Save connection logs** does not trigger it.
@@ -137,12 +153,12 @@ claims that a person pressed Play, because accessory and system Play also
 arrive as `manual`. A microphone input switch on a current phone ends the old
 session as a pause, so the row briefly shows "Paused on the phone. Resume
 playback there.", then the reconnecting text, and no Phone connected
-notice. Connect after Stop (also while paused), a different or unidentified
-phone, a first connection after pausing during setup, an ordinary Stop or
-failure, and a host restart show "Connecting to the phone…" and notify Phone
-connected regardless of any reason. Explicit Stop followed by Connect is a new
-connection and still notifies. A later in-session network recovery still
-notifies Connection restored. Actual connection failures retain their
+notice. **Stop** followed by **Reconnect** to the saved PC starts a new
+connection, even if you stopped while paused. Windows shows "Connecting to
+the phone…" and sends a Phone connected notice. The same applies to a new
+link, a different or unidentified phone, a first connection after pausing
+during setup, and connections after a failure or host restart. A later network
+recovery in the same session still triggers Connection restored. Actual connection failures retain their
 notifications. A phone that sends no reason gets the generic resuming text; a
 Windows build older than the reason header ignores it.
 
@@ -160,8 +176,14 @@ waiting for the host to confirm, the row shows a pending tag (`[Muting…]`,
 `[Unmuting…]`, `[Deafening…]`, `[Undeafening…]`, or `[Updating…]`) and the
 toggled button reads **Updating…**. Confirmed active states appear as `[Muted]`
 and `[Deafened]` tags in the device list and persist in `desktop-v1.json` across
-restarts (offline or stopped toggles persist immediately; failed active updates
-roll back to the truthful applied state and display the error). Updated Android
+restarts. Offline or stopped toggles persist immediately. If an active update
+fails, the host reports the error and restores the controls it actually applied.
+
+You can press the other button while an update is pending. A confirmed **Mute**
+is saved even if **Deafen** is still updating when you stop the host. The same
+applies when you press the buttons in the opposite order. If **Unmute** fails,
+a queued **Deafen** keeps the microphone muted, including on the next connection.
+The same rule applies to **Mute** after a failed **Undeafen**. Updated Android
 and iPhone apps display **Muted by computer**, **Deafened by computer**, or
 **Muted and deafened by computer** in the status card while active.
 
@@ -213,7 +235,12 @@ editing and **Reload**, and shows "Waiting for the phone to share its
 settings…".
 
 Live controls adjust Android's media/voice volume, desktop-audio output, and mute
-within an already authorized microphone session. Unmute is offered only after
+within an already authorized microphone session. If Android temporarily reports
+a volume outside its range or cannot read it during a route change, only the
+volume control is omitted. Select **Reload** when the phone reports an updated
+range. Other settings and audio can continue during the gap.
+
+Unmute is offered only after
 the phone itself enabled capture in that session and while its microphone
 permission is granted. Windows Unmute and **Play desktop audio** changes last
 only for the current phone session; a Windows Mute is saved like the phone's
@@ -224,10 +251,11 @@ When an input switch changes that effect, the phone's settings revision
 changes, so the editor reports "Settings changed or unconfirmed. Reload before
 making another change." and needs **Reload** before
 the next edit. Other audio/routing preferences, initial/recovery ordering and
-Advanced timeouts are marked for the next connection: save them, then
-explicitly Stop and Connect on the phone; the keep-microphone option is read
-only at that explicit Connect. Windows cannot grant phone permissions, change
-pairing credentials, authorize microphone capture, or start a new microphone
+Advanced timeouts are marked for the next connection. After saving, tap
+**Stop** on the phone, then **Reconnect** for the saved computer. Use
+**Connect** for a new link. The keep-microphone option edited from Windows
+takes effect when you start that new session. Windows cannot grant phone
+permissions, change pairing credentials, authorize microphone capture, or start a new microphone
 session remotely. An iPhone advertises no volume, LE Audio stereo, or adaptive
 jitter hold setting (31 of Android's 34); the editor lists only the settings the
 phone advertises.
@@ -298,7 +326,7 @@ hardware and source revision; earlier acceptance is in the validation records.
 | Window/tray lifecycle | X hides, tray opens; second launch opens the first; Exit ends the host; no late callback or automatic restart after Stop |
 | Preferences and startup | Close/reopen retains choices and pairings; opt in/out of sign-in startup; absent explicit device/adapter shows an error, not a substitute |
 | Notifications | One connected notice; one recovery notice if a naturally occurring handoff recovers; unexpected failure alerts; deliberate Stop/Exit quiet; disabling notices is respected |
-| Resume text | Play, a returned audio focus and a microphone input switch on the same phone show the resuming, interruption-ended and reconnecting texts above without a second connected notice; Stop then Connect notifies once |
+| Resume text | Play, a returned audio focus and a microphone input switch on the same phone show the resuming, interruption-ended and reconnecting texts above without a second connected notice. **Stop** followed by **Reconnect** to the saved PC notifies once. |
 | Presentation | Gold/slate appearance, keyboard navigation, monitor scaling, high contrast and readable QR on the actual Windows desktop |
 
 Automated contracts cover settings preservation, missing/ambiguous adapter and

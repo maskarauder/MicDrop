@@ -14,7 +14,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import call, patch
 
-from fetch_webrtc import download_cached, fetch
+from fetch_webrtc import compute_tree_sha256, download_cached, fetch, install_libcxx
 
 XCFRAMEWORK = "webrtc/Frameworks/WebRTC.xcframework/"
 MTIME = 1_790_830_669
@@ -655,6 +655,72 @@ class FetchWebRtcTest(unittest.TestCase):
         sleep.assert_called_once_with(5)
         self.assertEqual(content, blob.read_bytes())
         self.assertFalse(blob.with_suffix(".partial").exists())
+
+    def test_corrupt_or_truncated_libcxx_cache_tarball_is_invalidated_and_refetched(self):
+        import subprocess
+
+        repo = self.root / "libcxx-origin"
+        (repo / "include").mkdir(parents=True)
+        (repo / "include/string").write_bytes(b"// string")
+        (repo / "LICENSE.TXT").write_bytes(b"Apache-2.0 WITH LLVM-exception")
+        subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "core.autocrlf", "false"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.invalid"], check=True)
+        subprocess.run(["git", "-C", str(repo), "add", "include/string", "LICENSE.TXT"], check=True)
+        subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "init"], check=True)
+        commit = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+        tree_sha = compute_tree_sha256(repo)
+
+        config_site = b"#define _LIBCPP_ABI_NAMESPACE __Cr\n"
+        assertion_handler = b"#define _LIBCPP_ASSERTION_HANDLER(m) __builtin_trap()\n"
+        spec = {
+            "repository": str(repo),
+            "commit": commit,
+            "tree_sha256": tree_sha,
+            "config_site": {
+                "url": "https://example.invalid/config_site",
+                "sha256": hashlib.sha256(config_site).hexdigest(),
+                "size": len(config_site),
+            },
+            "assertion_handler": {
+                "url": "https://example.invalid/assertion_handler",
+                "sha256": hashlib.sha256(assertion_handler).hexdigest(),
+                "size": len(assertion_handler),
+            },
+        }
+        valid_tar = tarball({
+            "LICENSE.TXT": b"Apache-2.0 WITH LLVM-exception",
+            "include/string": b"// string",
+        })
+        corrupt_cases = (
+            ("not_gzip", b"not a valid gzip archive"),
+            ("empty_file", b""),
+            ("truncated_gzip", valid_tar[: max(1, len(valid_tar) // 2)]),
+            ("empty_tar", tarball({})),
+        )
+        url_map = {
+            "https://example.invalid/config_site": base64.b64encode(config_site),
+            "https://example.invalid/assertion_handler": base64.b64encode(assertion_handler),
+        }
+        for label, bad_bytes in corrupt_cases:
+            with self.subTest(case=label):
+                cache = self.root / f"cache-{label}"
+                dest = self.root / f"dest-{label}"
+                cache.mkdir(parents=True)
+                cached_tar = cache / f"{tree_sha}-libcxx-{commit[:12]}.tar.gz"
+                cached_tar.write_bytes(bad_bytes)
+                with patch(
+                    "fetch_webrtc.urllib.request.urlopen",
+                    side_effect=lambda u, timeout=60: io.BytesIO(url_map[u]),
+                ):
+                    install_libcxx(spec, cache, dest)
+                self.assertEqual(b"// string", (dest / "libcxx/include/string").read_bytes())
+                self.assertEqual(config_site, (dest / "libcxx/include/__config_site").read_bytes())
+                self.assertEqual(assertion_handler, (dest / "libcxx/include/__assertion_handler").read_bytes())
+                self.assertTrue(cached_tar.is_file())
+                with tarfile.open(cached_tar, "r:gz") as repaired:
+                    self.assertEqual(sorted(repaired.getnames()), ["LICENSE.TXT", "include/string"])
 
 
 if __name__ == "__main__":

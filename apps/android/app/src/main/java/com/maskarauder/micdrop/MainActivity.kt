@@ -26,6 +26,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -78,6 +79,9 @@ open class MainActivity : ComponentActivity() {
         MicrophoneService.lastView.session.outputSelection else PlaybackService.lastView.outputSelection
     private lateinit var volume: SeekBar
     private lateinit var volumeLabel: TextView
+    private val playbackVolume = PlaybackVolume()
+    private var volumeAllowed = true
+    private var volumeOutput: OutputSelection? = null
     private lateinit var connectionSection: SettingsSection
     private lateinit var outputSection: SettingsSection
     private lateinit var microphoneSection: SettingsSection
@@ -92,6 +96,10 @@ open class MainActivity : ComponentActivity() {
     private lateinit var scanButton: Button
     private var scanButtonEmphasized: Boolean? = null
     private lateinit var scanStatusView: TextView
+    private lateinit var clearScanButton: TextView
+    private var scannedInvitation: ScannedInvitation? = null
+    private val scanExpiry = Runnable { refreshScannedCode() }
+    private var scanCompleteToast: Toast? = null
     private lateinit var discoveryButton: Button
     private lateinit var discoveryStatusView: TextView
     private lateinit var discoveryList: LinearLayout
@@ -121,7 +129,7 @@ open class MainActivity : ComponentActivity() {
     private val scanLauncher = registerForActivityResult(ScanContract()) { result ->
         pendingScan = result
         // Results can arrive during onStart, before the screen is visible and
-        // before service binding completes. Scanning only fills the input;
+        // before service binding completes. Scanning only stages an invitation.
         // Connect remains the explicit network action.
         if (screenResumed) consumeScanResult()
     }
@@ -137,7 +145,9 @@ open class MainActivity : ComponentActivity() {
     private var autoCollapsedConnection = false
     private val pairingConnect = PairingConnectIntent()
     private val savedObserver: (SavedConnectionView) -> Unit = { state ->
-        val newFailure = receivedSavedView && state.pairingFailureId != 0L && state.pairingFailureId != savedState.pairingFailureId
+        val newFailure = receivedSavedView && state.pairingFailure != null &&
+            state.pairingFailure.id != savedState.pairingFailure?.id
+        idleMessage = state.idleMessageAfter(savedState, idleMessage)
         receivedSavedView = true
         savedState = state
         savedView.text = state.message
@@ -172,18 +182,23 @@ open class MainActivity : ComponentActivity() {
     private val inputDevices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) { refreshInputControls() }
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) { refreshInputControls() }
-        private fun refreshInputControls() { if (screenVisible) updateControls() }
+        private fun refreshInputControls() {
+            playbackVolume.interruptTouch()
+            if (screenVisible) updateControls()
+        }
     }
     private var receivedMicrophoneView = false
     private var pendingMicrophoneText: String? = null
     private var pendingMicrophoneMode = StreamMode.MICROPHONE
+    private var pendingVoiceStart: VoiceStart? = null
     private var microphonePermissionReady = false
     private data class PendingInputChoice(val generation: String, val selection: MicrophoneSelection)
     private var pendingInputChoice: PendingInputChoice? = null
     private var inputChoiceReady = false
     private enum class OutputPermissionAction { SELECT, CONNECT, RESUME_DUPLEX }
     private data class PendingOutputPermission(val selection: OutputSelection, val scope: OutputPermissionScope,
-        val action: OutputPermissionAction, val text: String? = null, val reconnect: Boolean = false)
+        val action: OutputPermissionAction, val text: String? = null, val reconnect: Boolean = false,
+        val voiceStart: VoiceStart? = null, val voiceResume: Boolean = false)
     private var pendingOutputPermission: PendingOutputPermission? = null
     private var outputPermissionReady = false
     private val outputPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -211,7 +226,7 @@ open class MainActivity : ComponentActivity() {
         // this time; check the complete current requirements instead.
         val denial = MicrophonePermissions.denial(selectedMicrophone.kind, ::permissionGranted)
         if (denial != null) {
-            pendingMicrophoneText = null; microphonePermissionReady = false
+            clearPendingMicrophone()
             showConnectionFailure(denial)
             updateControls()
         } else { microphonePermissionReady = true; consumeMicrophonePermission() }
@@ -219,6 +234,7 @@ open class MainActivity : ComponentActivity() {
     private var localProbe: LocalOutputProbe? = null
     private var localBaseline: OutputSnapshot? = null
     private var latestDiagnostics: String? = null
+    private val reportCopy by lazy { StoredReports.copies.Selection(StoredReports.stream(this)) }
     private var hasFocus = false
     private var playback: PlaybackService? = null
     private var bound = false
@@ -240,7 +256,6 @@ open class MainActivity : ComponentActivity() {
         if (view.busy && !microphoneView.ownsSession) showingMicrophone = false
         if (localProbe == null && !microphoneView.ownsSession && !showingMicrophone) {
             latestDiagnostics = view.diagnostics ?: latestDiagnostics
-            copyButton.isEnabled = latestDiagnostics != null
         }
         updateControls()
         consumeOutputPermission()
@@ -257,7 +272,6 @@ open class MainActivity : ComponentActivity() {
         if ((view.ownsSession || wasBusy || failure) && !sessionView.busy) {
             showingMicrophone = true
             latestDiagnostics = view.session.diagnostics ?: latestDiagnostics
-            copyButton.isEnabled = latestDiagnostics != null
         }
         updateControls()
         consumeOutputPermission()
@@ -299,7 +313,7 @@ open class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        latestDiagnostics = StoredReports.stream(this)
+        latestDiagnostics = reportCopy.text
         audioManager = getSystemService(AudioManager::class.java)
         preferences = AppAudioSettings.load(this)
         if (rememberedOutput == null && !selectedOutput.explicit && !sessionView.retained && !microphoneView.ownsSession)
@@ -412,12 +426,36 @@ open class MainActivity : ComponentActivity() {
             setPadding(0, dp(10), 0, 0)
         }
         status.addView(statusView)
-        val quickRow = LinearLayout(this).apply {
+        val quickRow = object : LinearLayout(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                // Include the drawable and padding. Large text and split-screen can each exhaust a half row.
+                fun required(button: Button) = button.paint.measureText(button.text.toString()) +
+                    button.compoundPaddingLeft + button.compoundPaddingRight
+                val widest = maxOf(required(quickListenButton), required(quickMicButton))
+                val stack = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED &&
+                    widest * 2 + dp(12) > MeasureSpec.getSize(widthMeasureSpec)
+                val direction = if (stack) VERTICAL else HORIZONTAL
+                if (direction != orientation) {
+                    orientation = direction
+                    for (button in listOf(quickListenButton, quickMicButton)) {
+                        (button.layoutParams as LayoutParams).apply {
+                            width = if (stack) LayoutParams.MATCH_PARENT else 0
+                            weight = if (stack) 0f else 1f
+                            marginEnd = if (!stack && button === quickListenButton) dp(6) else 0
+                            marginStart = if (!stack && button === quickMicButton) dp(6) else 0
+                            topMargin = if (stack && button === quickMicButton) dp(8) else 0
+                        }
+                    }
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }.apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(12), 0, 0)
         }
         quickListenButton = Button(this).apply {
-            isAllCaps = false; textSize = 13.5f; minHeight = dp(44); minWidth = 0; maxLines = 1
+            isAllCaps = false; textSize = 13.5f; minHeight = dp(48); minWidth = 0; setSingleLine(false)
+            contentDescription = getString(R.string.enable_audio)
             gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -425,7 +463,8 @@ open class MainActivity : ComponentActivity() {
             setOnClickListener { if (outputEnabled.isEnabled) changeOutput(!outputEnabled.isChecked) }
         }
         quickMicButton = Button(this).apply {
-            isAllCaps = false; textSize = 13.5f; minHeight = dp(44); minWidth = 0; maxLines = 1
+            isAllCaps = false; textSize = 13.5f; minHeight = dp(48); minWidth = 0; setSingleLine(false)
+            contentDescription = getString(R.string.enable_microphone)
             gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -477,6 +516,8 @@ open class MainActivity : ComponentActivity() {
         val desktopAppLink = linkButton(R.string.desktop_app_link) { openDesktopAppPage() }
         scanButton = button(R.string.scan_pairing) { scanPairing() }
         scanStatusView = help().apply { visibility = View.GONE }
+        clearScanButton = linkButton(R.string.scan_clear) { clearScan() }
+            .apply { visibility = View.GONE; minHeight = dp(48) }
         discoveryButton = button(R.string.find_windows) {
             if (discoveryView.searching) lanDiscovery.stop() else lanDiscovery.start(::renderDiscovery)
         }
@@ -503,7 +544,8 @@ open class MainActivity : ComponentActivity() {
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    updateWindowSecurity()
+                    // Manual edits supersede a scan, even if the user then deletes the edit.
+                    clearScan()
                     if (error != null && !s.isNullOrBlank()) error = null
                     if (::fastRecovery.isInitialized && !renderingControls) updateControls()
                 }
@@ -517,6 +559,7 @@ open class MainActivity : ComponentActivity() {
             pairingConnect.cancel()
             if (sessionView.phase == SessionPhase.PAUSED) playback?.stopFromActivity()
             PausedPlayback.clear(this@MainActivity)
+            clearScan()
             savedConnections.forget()
         }.also { styleDestructiveButton(it) }
         val guides = SetupGuideSelection(this)
@@ -526,6 +569,7 @@ open class MainActivity : ComponentActivity() {
             addView(desktopAppLink)
             addView(scanButton, stackedButtonParams(top = dp(6)))
             addView(scanStatusView)
+            addView(clearScanButton)
             addSetupGuide(guides, microphone = false)
             addView(discoveryButton, stackedButtonParams(top = dp(8)))
             addView(discoveryStatusView)
@@ -546,12 +590,26 @@ open class MainActivity : ComponentActivity() {
         outputDeviceButton = button(R.string.choose_output) { selectOutput() }
         outputSettingsButton = button(R.string.more_bluetooth_devices) { showBluetoothDeviceHelp() }
         volumeLabel = help()
-        volume = SeekBar(this).apply {
+        volume = object : SeekBar(this@MainActivity) {
+            // Inside the ScrollView, Android can defer onStartTrackingTouch
+            // until the finger lifts. Bind the gesture at the initial press.
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                val action = event.actionMasked
+                if (action == MotionEvent.ACTION_DOWN) playbackVolume.startTouch()
+                val handled = super.dispatchTouchEvent(event)
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL ||
+                    (action == MotionEvent.ACTION_DOWN && !handled)) playbackVolume.finishTouch()
+                return handled
+            }
+        }.apply {
             minHeight = dp(48); contentDescription = getString(R.string.playback_volume)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
                     if (fromUser) {
-                        runCatching { audioManager.setStreamVolume(volumeControlStream, value, 0) }
+                        val level = readVolume()
+                        if (screenResumed && playbackVolume.canSet(level, value) && level != null) {
+                            runCatching { audioManager.setStreamVolume(level.stream, value, 0) }
+                        }
                         updateVolume()
                     }
                 }
@@ -630,7 +688,7 @@ open class MainActivity : ComponentActivity() {
             } }
         }
         copyButton = button(R.string.copy_diagnostics) {
-            (if (localBaseline != null) latestDiagnostics else StoredReports.stream(this) ?: latestDiagnostics)?.let { report ->
+            reportCopy.text?.let { report ->
                 copySensitiveText("MicDrop diagnostics", report)
                 Toast.makeText(this@MainActivity, R.string.diagnostics_copied, Toast.LENGTH_SHORT).show()
             }
@@ -786,7 +844,12 @@ open class MainActivity : ComponentActivity() {
             picker.text = getString(R.string.setup_guide_label, guide.languages, guide.name)
             instructions.text = if (microphone) guide.mic else guide.listen
             val locale = java.util.Locale.forLanguageTag(guide.id)
-            for (view in listOf(toggle, picker, instructions)) view.textLocale = locale
+            // The reader can switch directions without changing the rest of the app.
+            for (view in listOf(toggle, picker, instructions)) {
+                view.textLocale = locale
+                view.textDirection = if (guide.rightToLeft) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+                view.textAlignment = View.TEXT_ALIGNMENT_TEXT_START
+            }
         }
     }
     private fun showDialog(dialog: AlertDialog) {
@@ -796,8 +859,43 @@ open class MainActivity : ComponentActivity() {
         dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
         dialog.show()
     }
+
+    // Only one callback, holding no invitation. Always re-read the current scan and wall clock.
+    internal fun refreshScannedCode(nowMillis: Long = System.currentTimeMillis()) {
+        handler.removeCallbacks(scanExpiry)
+        val scan = scannedInvitation ?: return
+        if (scan.expired) return
+        val delay = scan.refresh(nowMillis)
+        if (delay > 0) {
+            handler.postDelayed(scanExpiry, delay)
+            return
+        }
+        showExpiredScan()
+    }
+
+    private fun showExpiredScan() {
+        handler.removeCallbacks(scanExpiry)
+        scanCompleteToast?.cancel()
+        scanCompleteToast = null
+        setStatusNote(scanStatusView, getString(R.string.scan_expired))
+        updateWindowSecurity()
+        updateControls()
+    }
+
+    private fun clearScan() {
+        val hadScan = scannedInvitation != null
+        handler.removeCallbacks(scanExpiry)
+        scanCompleteToast?.cancel()
+        scanCompleteToast = null
+        scannedInvitation = null
+        setStatusNote(scanStatusView, "")
+        updateWindowSecurity()
+        if (hadScan) updateControls()
+    }
+
     private fun updateWindowSecurity() {
-        val sensitive = ::invitationInput.isInitialized && invitationInput.text.isNotEmpty()
+        val sensitive = scannedInvitation?.expired == false ||
+            (::invitationInput.isInitialized && invitationInput.text.isNotEmpty())
         if (sensitive) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
@@ -881,10 +979,15 @@ open class MainActivity : ComponentActivity() {
         if (bound) { unbindService(serviceConnection); bound = false }
         microphone?.removeObserver(microphoneObserver); microphone = null
         if (microphoneBound) { unbindService(microphoneConnection); microphoneBound = false }
-        if (::invitationInput.isInitialized) invitationInput.text.clear()
+        pendingScan = null
+        if (::invitationInput.isInitialized) {
+            clearScan()
+            invitationInput.text.clear()
+        }
         pendingMicrophoneText = null; microphonePermissionReady = false
         pendingInputChoice = null; inputChoiceReady = false
         pendingOutputPermission = null; outputPermissionReady = false
+        pendingVoiceStart = null
         super.onStop()
     }
 
@@ -921,6 +1024,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         screenResumed = false
+        playbackVolume.interruptTouch()
         handler.removeCallbacks(voiceCommandRunner)
         pendingVoiceCommand = null
         dismissVoiceConfirmDialog()
@@ -934,6 +1038,7 @@ open class MainActivity : ComponentActivity() {
     override fun onPostResume() {
         super.onPostResume()
         screenResumed = true
+        refreshScannedCode()
         // Stop must win over results which became ready while a permission dialog was open.
         if (pendingVoiceCommand?.action == VoiceCommandAction.STOP) runVoiceStop()
         consumeInputChoice()
@@ -1003,6 +1108,10 @@ open class MainActivity : ComponentActivity() {
             busyConnecting = busyConnecting
         )
         val plan = VoiceCommandPlanner.plan(action, state)
+        if (plan.effect != null && VoiceSessionBridge.blockedByLock(this, plan.effect)) {
+            showVoiceFeedback("Unlock your phone first.")
+            return
+        }
         if (plan.effect != null && !command.matches(plan.effect, outputPermissionScope(), savedConnections.revisionForVoice())) {
             if (!command.expired()) showVoiceFeedback("The MicDrop session or saved computer changed. Try again.")
             return
@@ -1031,7 +1140,7 @@ open class MainActivity : ComponentActivity() {
                     confirmShortcutStart(effect, plan.outcome.message)
                     return
                 }
-                connect(saved, true)
+                connect(saved, true, command.savedStart ?: return)
                 showVoiceFeedback(idleMessage ?: plan.outcome.message)
             }
             VoiceCommandEffect.ResumePlayback -> {
@@ -1048,7 +1157,8 @@ open class MainActivity : ComponentActivity() {
                     return
                 }
                 if (microphoneView.mode.playback && !microphoneView.input.kind.bluetooth &&
-                    requestOutputConsent(PendingOutputPermission(selectedOutput, outputPermissionScope(), OutputPermissionAction.RESUME_DUPLEX))) {
+                    requestOutputConsent(PendingOutputPermission(selectedOutput, outputPermissionScope(),
+                        OutputPermissionAction.RESUME_DUPLEX, voiceResume = true))) {
                     return
                 }
                 if (command.expired()) return
@@ -1094,19 +1204,12 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun confirmShortcutStart(effect: VoiceCommandEffect, confirmationMessage: String) {
-        val expectedRevision = savedConnections.revisionForVoice()
+        val expected = VoiceStart(savedConnections.revisionForVoice(), preferences)
         val expectedScope = outputPermissionScope()
         val title = if (effect == VoiceCommandEffect.ConnectSaved) "Connect MicDrop?" else "Resume MicDrop?"
         val buttonLabel = if (effect == VoiceCommandEffect.ConnectSaved) "Connect" else "Resume"
         val prompt = when (effect) {
-            VoiceCommandEffect.ConnectSaved -> when {
-                preferences.microphoneEnabled && preferences.outputEnabled ->
-                    "Connect to your saved computer with desktop audio and phone microphone?"
-                preferences.microphoneEnabled ->
-                    "Connect to your saved computer and send your phone microphone?"
-                else ->
-                    "Connect to your saved computer to listen to desktop audio?"
-            }
+            VoiceCommandEffect.ConnectSaved -> expected.prompt()
             VoiceCommandEffect.ResumeDuplex ->
                 "Resume your paused MicDrop session (desktop audio and phone microphone)?"
             VoiceCommandEffect.ResumePlayback ->
@@ -1116,13 +1219,26 @@ open class MainActivity : ComponentActivity() {
         val dialog = AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage(prompt)
-            .setPositiveButton(buttonLabel) { _, _ ->
-                if (isFinishing || isDestroyed) return@setPositiveButton
+            .setPositiveButton(buttonLabel) { clicked, _ ->
+                // Android posts the click and dismissal separately. Stop, a replacement
+                // dialog or onPause can invalidate a click already on the main queue.
+                if (!screenResumed || !screenVisible || isFinishing || isDestroyed ||
+                    clicked !== voiceConfirmDialog || clicked !== activeDialog) return@setPositiveButton
+                voiceConfirmDialog = null
                 updateControls()
+                if (effect != VoiceCommandEffect.ConnectSaved && VoiceSessionBridge.blockedByLock(this, effect)) {
+                    showVoiceFeedback("Unlock your phone first.")
+                    return@setPositiveButton
+                }
                 when (effect) {
                     VoiceCommandEffect.ConnectSaved -> {
-                        if (savedState.working || savedConnections.revisionForVoice() != expectedRevision) {
+                        if (savedState.working || outputPermissionScope() != expectedScope) {
                             showVoiceFeedback("The MicDrop session or saved computer changed. Try again.")
+                            return@setPositiveButton
+                        }
+                        expected.refusal(savedConnections.revisionForVoice(), preferences,
+                            VoiceSessionBridge.deviceLockedCheck(this))?.let {
+                            showVoiceFeedback(it)
                             return@setPositiveButton
                         }
                         val saved = savedConnections.connection() ?: run {
@@ -1131,7 +1247,7 @@ open class MainActivity : ComponentActivity() {
                             showVoiceFeedback("No paired computer is saved yet. Open MicDrop and pair with your computer first.")
                             return@setPositiveButton
                         }
-                        connect(saved, true)
+                        connect(saved, true, expected)
                         showVoiceFeedback(idleMessage ?: confirmationMessage)
                     }
                     VoiceCommandEffect.ResumePlayback -> {
@@ -1148,7 +1264,8 @@ open class MainActivity : ComponentActivity() {
                             return@setPositiveButton
                         }
                         if (microphoneView.mode.playback && !microphoneView.input.kind.bluetooth &&
-                            requestOutputConsent(PendingOutputPermission(selectedOutput, outputPermissionScope(), OutputPermissionAction.RESUME_DUPLEX))) {
+                            requestOutputConsent(PendingOutputPermission(selectedOutput, outputPermissionScope(),
+                                OutputPermissionAction.RESUME_DUPLEX, voiceResume = true))) {
                             return@setPositiveButton
                         }
                         microphone?.resumeFromActivity()
@@ -1188,7 +1305,7 @@ open class MainActivity : ComponentActivity() {
     private fun scanPairing() {
         if (!scanButton.isEnabled) return
         clearDiscovery()
-        setStatusNote(scanStatusView, "")
+        clearScan()
         if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)) {
             setStatusNote(scanStatusView, getString(R.string.scan_camera_unavailable))
             showConnectionNotice(R.string.scan_camera_unavailable)
@@ -1217,21 +1334,32 @@ open class MainActivity : ComponentActivity() {
             return
         }
         val contents = result.contents ?: return // Back/cancel is not a connection failure.
+        acceptScannedCode(contents)
+    }
+
+    // Also exercised by the emulator with a synthetic invitation. No network or camera here.
+    internal fun acceptScannedCode(contents: String) {
+        clearScan()
         invitationInput.text.clear() // A rejected scan must not leave an older link ready to connect.
         val text = contents.trim()
         try {
             val invitation = PairingInvitation.parse(text)
-            if (invitation.expired()) {
-                setStatusNote(scanStatusView, getString(R.string.scan_expired))
-                showConnectionNotice(R.string.connection_link_expired)
-                return
-            }
             // Only enrollment QR codes are accepted. Never open arbitrary URLs,
             // import saved credentials, start audio, or replace a pairing here.
             invitationInput.error = null
-            invitationInput.setText(text)
+            val scan = ScannedInvitation(text, invitation.host, invitation.port, invitation.expiresAt)
+            scannedInvitation = scan
+            idleMessage = null
+            refreshScannedCode()
+            if (scan.expired) {
+                showConnectionNotice(R.string.connection_link_expired)
+                return
+            }
+            updateWindowSecurity()
             setStatusNote(scanStatusView, getString(R.string.scan_ready, invitation.host, invitation.port))
+            updateControls()
             showConnectionNotice(R.string.scan_complete)
+            scanCompleteToast = connectionToast
         } catch (_: Exception) {
             setStatusNote(scanStatusView, getString(R.string.scan_invalid))
             showConnectionNotice(R.string.scan_invalid)
@@ -1312,10 +1440,10 @@ open class MainActivity : ComponentActivity() {
         scrollView.isVerticalScrollBarEnabled = false
         invitationInput.error = null
         invitationInput.text.clear()
-        setStatusNote(scanStatusView, "")
+        clearScan()
         idleMessage = null
         pendingConnect = false
-        pendingMicrophoneText = null; microphonePermissionReady = false
+        clearPendingMicrophone()
         pendingOutputPermission = null; outputPermissionReady = false
         pendingInputChoice = null; inputChoiceReady = false
         autoCollapsedConnection = true
@@ -1349,6 +1477,7 @@ open class MainActivity : ComponentActivity() {
         showingMicrophone = false
         localBaseline = null
         latestDiagnostics = null
+        reportCopy.reset()
         discoveryView = DiscoveryView()
         setStatusNote(discoveryStatusView, "")
         discoveryButton.setText(R.string.find_windows)
@@ -1404,6 +1533,7 @@ open class MainActivity : ComponentActivity() {
                 val report = "Local output baseline · phone uptime ${baseline.capturedUptimeMs} ms\n" +
                     getString(R.string.local_output_instructions) + "\n" + baseline.text()
                 latestDiagnostics = report
+                reportCopy.probe(report)
                 updateControls()
                 connectButton.isEnabled = false
                 localButton.isEnabled = false
@@ -1479,6 +1609,14 @@ open class MainActivity : ComponentActivity() {
                 requestOutputConsent(PendingOutputPermission(selectedOutput, outputPermissionScope(), OutputPermissionAction.RESUME_DUPLEX))) return
             microphone?.resumeFromActivity(); return
         }
+        scannedInvitation?.let { scan ->
+            val code = scan.forConnect(System.currentTimeMillis())
+            if (code == null) {
+                // A delayed callback must not leave an expired preview or fall through to saved.
+                showExpiredScan()
+            } else connect(code)
+            return
+        }
         val entered = invitationInput.text.toString().trim()
         if (entered.isNotEmpty()) { connect(entered); return }
         val saved = savedConnections.connection()
@@ -1491,13 +1629,23 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun connect(text: String, reconnect: Boolean = false) {
+    private fun voiceStartChanged(start: VoiceStart?): Boolean {
+        if (start == null) return false
+        val refusal = start.refusal(savedConnections.revisionForVoice(), preferences,
+            VoiceSessionBridge.deviceLockedCheck(this)) ?: return false
+        showConnectionFailure(refusal)
+        updateControls()
+        return true
+    }
+
+    private fun connect(text: String, reconnect: Boolean = false, voiceStart: VoiceStart? = null) {
         pairingConnect.cancel()
         if (playback == null || sessionView.busy || microphoneView.ownsSession || pendingMicrophoneText != null ||
             pendingOutputPermission != null || pendingConnect || savedState.working) return
+        savedConnections.dismissPairingFailure()
         invitationInput.error = null
         clearDiscovery()
-        setStatusNote(scanStatusView, "")
+        clearScan()
         if (PairingInvitation.isPairingLink(text)) { pairWithWindows(text); return }
         try {
             if (LanInvitation.parse(text).expired()) {
@@ -1507,12 +1655,14 @@ open class MainActivity : ComponentActivity() {
         }
         catch (_: Exception) { showConnectionFailure(getString(R.string.invalid_invitation)); return }
         preferences = AppAudioSettings.load(this)
+        if (voiceStartChanged(voiceStart)) return
         if (preferences.connectionMode.playback && (!preferences.microphoneEnabled || !selectedMicrophone.kind.bluetooth) &&
-            requestOutputConsent(PendingOutputPermission(selectedOutput, outputPermissionScope(), OutputPermissionAction.CONNECT, text, reconnect))) return
+            requestOutputConsent(PendingOutputPermission(selectedOutput, outputPermissionScope(),
+                OutputPermissionAction.CONNECT, text, reconnect, voiceStart))) return
         if (preferences.connectionMode.playback &&
             (!preferences.microphoneEnabled || !selectedMicrophone.kind.bluetooth) && !checkOutputChoice()) return
         if (preferences.microphoneEnabled) {
-            requestMicrophone(text, preferences.connectionMode)
+            requestMicrophone(text, preferences.connectionMode, voiceStart)
             return
         }
         idleMessage = null
@@ -1521,11 +1671,13 @@ open class MainActivity : ComponentActivity() {
         updateControls()
         try {
             invitationInput.text.clear()
+            reportCopy.reset()
             latestDiagnostics = null; copyButton.isEnabled = false
             playback?.connectFromActivity(text, preferences.fastRecovery, localBaseline, reconnect, preferences.outputEnabled, selectedOutput, preferences.adaptiveJitterHold)
         } catch (_: RuntimeException) {
-            pendingConnect = false; updateControls()
-            showConnectionFailure("Android could not start playback. Keep MicDrop open and try Connect again.")
+            pendingConnect = false
+            showConnectionFailure(PLAYBACK_START_FAILED)
+            updateControls()
         }
     }
 
@@ -1680,9 +1832,14 @@ open class MainActivity : ComponentActivity() {
             OutputPermissionAction.SELECT -> applyOutputChoice(selected)
             OutputPermissionAction.CONNECT -> {
                 selectedOutput = selected; rememberedOutput = selected
-                pending.text?.let { connect(it, pending.reconnect) }
+                pending.text?.let { connect(it, pending.reconnect, pending.voiceStart) }
             }
             OutputPermissionAction.RESUME_DUPLEX -> {
+                if (pending.voiceResume && VoiceSessionBridge.deviceLockedCheck(this)) {
+                    showVoiceFeedback("Unlock your phone first.")
+                    updateControls()
+                    return
+                }
                 if (microphoneView.canResume && microphone?.setOutputSelection(selected) == true) {
                     selectedOutput = selected; rememberedOutput = selected
                     microphone?.resumeFromActivity()
@@ -1731,7 +1888,7 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestMicrophone(text: String, mode: StreamMode) {
+    private fun requestMicrophone(text: String, mode: StreamMode, voiceStart: VoiceStart?) {
         if (!screenResumed || microphone == null) return
         if (LanInvitation.parse(text).version != 3) {
             connectionSection.expand(true)
@@ -1745,6 +1902,7 @@ open class MainActivity : ComponentActivity() {
         showingMicrophone = true
         pendingMicrophoneText = text
         pendingMicrophoneMode = mode
+        pendingVoiceStart = voiceStart
         val permissions = MicrophonePermissions.missing(selectedMicrophone.kind, ::permissionGranted).toMutableList()
         if (permissions.isEmpty()) {
             microphonePermissionReady = true; consumeMicrophonePermission()
@@ -1759,11 +1917,20 @@ open class MainActivity : ComponentActivity() {
     private fun permissionGranted(permission: String): Boolean =
         checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
+    private fun clearPendingMicrophone() {
+        pendingMicrophoneText = null
+        microphonePermissionReady = false
+        pendingVoiceStart = null
+    }
+
     private fun consumeMicrophonePermission() {
         val text = pendingMicrophoneText ?: return
         if (!microphonePermissionReady || !screenResumed || !screenVisible || microphone == null) return
         val mode = pendingMicrophoneMode
-        pendingMicrophoneText = null; microphonePermissionReady = false
+        val voiceStart = pendingVoiceStart
+        clearPendingMicrophone()
+        if (voiceStart != null) preferences = AppAudioSettings.load(this)
+        if (voiceStartChanged(voiceStart)) return
         if (sessionView.busy || microphoneView.ownsSession || pendingConnect || savedState.working ||
             !preferences.microphoneEnabled) {
             updateControls(); return
@@ -1781,6 +1948,7 @@ open class MainActivity : ComponentActivity() {
             clearDiscovery(); stopLocalPlayback()
             if (sessionView.retained) playback?.stopFromActivity()
             PausedPlayback.clear(this) // Media Play must never recreate this microphone session.
+            reportCopy.reset()
             latestDiagnostics = null; copyButton.isEnabled = false
             invitationInput.text.clear()
             rememberedInput = selectedMicrophone
@@ -1934,6 +2102,7 @@ open class MainActivity : ComponentActivity() {
         fastRecovery.isEnabled = false; adaptiveJitterHold.isEnabled = false; keepMicrophoneActive.isEnabled = false
         invitationInput.isEnabled = false; stopButton.isEnabled = true
         clickButton.isEnabled = true
+        reportCopy.reset()
         localBaseline = null; latestDiagnostics = null; copyButton.isEnabled = false
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         idleMessage = null
@@ -1942,7 +2111,8 @@ open class MainActivity : ComponentActivity() {
                 localBaseline = snapshot
                 val report = "Local output baseline · phone uptime ${snapshot.capturedUptimeMs} ms\n" +
                     getString(R.string.local_output_instructions) + "\n" + snapshot.text()
-                latestDiagnostics = report; copyButton.isEnabled = true; updateControls()
+                reportCopy.probe(report)
+                latestDiagnostics = report; updateControls()
             }
         } }, { message -> handler.post {
             if (current == generation) { stopPlayback(); showConnectionFailure(message) }
@@ -1962,7 +2132,7 @@ open class MainActivity : ComponentActivity() {
         pendingConnect = false
         pairingConnect.cancel()
         pendingOutputPermission = null; outputPermissionReady = false
-        pendingMicrophoneText = null; microphonePermissionReady = false
+        clearPendingMicrophone()
         pendingInputChoice = null; inputChoiceReady = false
         if (screenVisible && savedState.pairing) savedConnections.cancelPairing()
         if (localProbe != null) stopLocalPlayback()
@@ -2067,8 +2237,7 @@ open class MainActivity : ComponentActivity() {
                 else getString(if (mode?.microphone == true && selection.kind.bluetooth) R.string.next_media_output
                     else R.string.selected_output, outputTitle) +
                     (if (!OutputDevices.available(this, selectedOutput)) " (unavailable)" else "")
-            volume.isEnabled = (mode?.playback ?: true) && current.phase != SessionPhase.STOPPING
-            updateVolume()
+            updateVolume((mode?.playback ?: true) && current.phase != SessionPhase.STOPPING)
 
             // Only retained duplex pauses offer Resume. Recovery resumes on its own.
             val duplexPaused = microphoneView.canResume
@@ -2121,23 +2290,27 @@ open class MainActivity : ComponentActivity() {
 
             val resume = duplexPaused && microphone != null && !setupPending
             val entered = invitationInput.text.toString().trim()
+            val scan = scannedInvitation
+            clearScanButton.isGone = scan == null
+            clearScanButton.isEnabled = idle
             connectButton.isEnabled = resume || canConnectFromIdle(
                 idle = idle,
                 entered = entered,
                 savedAvailable = savedState.available,
                 microphoneEnabled = preferences.microphoneEnabled,
                 microphoneReady = microphone != null,
+                scanned = scan,
             )
             connectButton.text = when {
                 resume -> getString(R.string.resume_listen_and_talk)
                 awaitingVoiceStart || pendingConnect || pairingConnect.pending ||
                     pendingMicrophoneText != null || pendingOutputPermission != null -> "Connecting…"
-                entered.isEmpty() && savedState.available -> RECONNECT_LABEL
+                scan == null && entered.isEmpty() && savedState.available -> RECONNECT_LABEL
                 else -> getString(R.string.connect)
             }
             val reconnectOffered = connectButton.isEnabled && connectButton.text.toString() == RECONNECT_LABEL
             scanButton.isEnabled = idle
-            val emphasizeScan = shouldEmphasizeScanAction(savedState.available, entered)
+            val emphasizeScan = scan?.expired ?: shouldEmphasizeScanAction(savedState.available, entered)
             if (scanButtonEmphasized != emphasizeScan) {
                 scanButtonEmphasized = emphasizeScan
                 if (emphasizeScan) stylePrimaryButton(scanButton) else styleTonalButton(scanButton)
@@ -2170,7 +2343,7 @@ open class MainActivity : ComponentActivity() {
             invitationInput.isEnabled = idle
             clickButton.isEnabled = localProbe != null
             clickButton.visibility = if (localProbe != null) View.VISIBLE else View.GONE
-            copyButton.isEnabled = latestDiagnostics != null
+            copyButton.isEnabled = reportCopy.text != null
             val canPause = !microphoneView.ownsSession && !pendingConnect && playback != null && sessionView.phase in
                 listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.SWITCHING, SessionPhase.INTERRUPTED, SessionPhase.PAUSING)
             pauseButton.visibility = if (canPause) View.VISIBLE else View.GONE
@@ -2192,29 +2365,23 @@ open class MainActivity : ComponentActivity() {
                 enabled = outputEnabled.isEnabled,
                 stateDesc = getString(outputStateResource(current, mode)),
             )
-            val micPaused = microphoneView.microphonePaused
-            val microphoneState = getString(when {
-                micPaused -> R.string.microphone_paused
-                microphoneEnabled.isChecked -> R.string.microphone_on
-                mode?.microphone == true -> R.string.microphone_muted
-                else -> R.string.microphone_off
-            })
-            microphoneEnabled.stateDescription = microphoneState.takeIf { mode?.microphone == true }
+            val micIndicator = microphoneIndicator(microphoneEnabled.isChecked, setupPending, microphoneView)
+            val microphoneState = getString(micIndicator.stateRes)
+            microphoneEnabled.stateDescription = microphoneState.takeIf { mode?.microphone == true || microphoneEnabled.isChecked }
             updateQuickPill(
                 quickMicButton,
                 iconRes = R.drawable.ic_microphone,
-                labelRes = when {
-                    micPaused -> R.string.quick_mic_paused
-                    microphoneEnabled.isChecked -> R.string.quick_mic_on
-                    mode?.microphone == true -> R.string.quick_mic_muted
-                    else -> R.string.quick_mic_off
-                },
-                active = microphoneEnabled.isChecked && !micPaused,
+                labelRes = micIndicator.labelRes,
+                active = micIndicator == MicIndicator.ON,
                 enabled = microphoneEnabled.isEnabled,
                 stateDesc = microphoneState,
             )
 
-            connectionSection.summarize(savedState.message.lineSequence().firstOrNull().orEmpty())
+            val scanSummary = scan?.let {
+                if (it.expired) getString(R.string.scan_expired_title)
+                else getString(R.string.scan_target, it.host, it.port)
+            }
+            connectionSection.summarize(scanSummary ?: savedState.message.lineSequence().firstOrNull().orEmpty())
             outputSection.summarize(getString(outputStateResource(current, mode)) + " · " +
                 (if (mode?.microphone == true && selection.kind.bluetooth) "selected headset" else
                     if (outputNeedsSelection) getString(R.string.choose_output) else selectedOutput.kind.label))
@@ -2224,6 +2391,11 @@ open class MainActivity : ComponentActivity() {
                 ConnectionTimeout.seconds(AppConnectionSettings.load(this)[ConnectionTimeout.RECOVERY])))
             diagnosticsSection.summarize(getString(R.string.version_label, BuildConfig.VERSION_NAME))
             renderStatus(local, current, mode, reconnectOffered)
+            if (scan != null && idle && idleMessage == null) {
+                statusTitle.setText(if (scan.expired) R.string.scan_expired_title else R.string.scan_ready_title)
+                statusView.text = if (scan.expired) getString(R.string.scan_expired) else scanSummary
+                applyStatusTone(if (scan.expired) StatusTone.ATTENTION else StatusTone.READY)
+            }
         } finally { renderingControls = false }
     }
 
@@ -2268,14 +2440,35 @@ open class MainActivity : ComponentActivity() {
         applyButtonIcon(view, iconRes, iconColor)
     }
 
-    private fun updateVolume() {
-        runCatching {
-            volume.min = audioManager.getStreamMinVolume(volumeControlStream)
-            volume.max = audioManager.getStreamMaxVolume(volumeControlStream)
-            volume.progress = audioManager.getStreamVolume(volumeControlStream)
-            volumeLabel.text = getString(if (volumeControlStream == AudioManager.STREAM_VOICE_CALL)
-                R.string.voice_volume else R.string.media_volume, volume.progress, volume.max)
-        }.onFailure { volume.isEnabled = false; volumeLabel.setText(R.string.playback_volume) }
+    private fun readVolume(): PlaybackVolume.Level? = try {
+        val stream = volumeControlStream
+        PlaybackVolume.Level(stream, audioManager.getStreamMinVolume(stream), audioManager.getStreamMaxVolume(stream),
+            audioManager.getStreamVolume(stream), audioManager.isVolumeFixed).takeIf { it.valid }
+    } catch (_: RuntimeException) {
+        null
+    }
+
+    private fun updateVolume(allowed: Boolean = volumeAllowed) {
+        volumeAllowed = allowed
+        if (volumeOutput != selectedOutput) {
+            volumeOutput = selectedOutput
+            playbackVolume.interruptTouch()
+        }
+        val level = readVolume()
+        volume.isEnabled = playbackVolume.display(level, allowed)
+        // SeekBar clamps each bound against the other one. Lower the old
+        // minimum first only if it would block the incoming maximum.
+        if (volume.min > (level?.maximum ?: 0)) volume.min = 0
+        volume.max = level?.maximum ?: 0
+        volume.min = level?.minimum ?: 0
+        volume.progress = level?.value ?: 0
+        volumeLabel.text = when {
+            level == null -> getString(R.string.volume_unavailable)
+            !level.adjustable -> getString(R.string.volume_fixed)
+            else -> getString(if (level.stream == AudioManager.STREAM_VOICE_CALL)
+                R.string.voice_volume else R.string.media_volume, level.value, level.maximum)
+        }
+        volume.stateDescription = if (level?.adjustable == true) null else volumeLabel.text
     }
 
     private fun outputStateResource(current: SessionView, mode: StreamMode?): Int = when {
@@ -2311,7 +2504,7 @@ open class MainActivity : ComponentActivity() {
             mode != null && idleMessage != null -> "Device selection needs attention"
             mode != null && current.phase == SessionPhase.PLAYING -> "Connected"
             mode != null -> current.phase.label
-            idleMessage != null -> "Connection needs attention"
+            idleMessage != null || current.failureId != null -> "Connection needs attention"
             current.phase == SessionPhase.ENDED -> current.phase.label
             else -> "Ready"
         }
@@ -2323,8 +2516,10 @@ open class MainActivity : ComponentActivity() {
             hasSession = mode != null,
             phase = current.phase,
             idleMessage = idleMessage,
+            failed = current.failureId != null,
         ))
         val message = current.message.takeUnless { it.contains(" snapshot:") }
+        val idleNotice = idleMessage?.let { idleStatus(it, reconnectOffered) }
         statusView.text = when {
             local -> getString(R.string.local_output_status)
             pendingMicrophoneText != null -> "Allow microphone access to continue, or Stop to cancel."
@@ -2332,14 +2527,22 @@ open class MainActivity : ComponentActivity() {
             pendingOutputPermission != null -> "Allow Nearby devices access for the selected output, or Stop to cancel."
             savedState.pairing -> savedState.message
             mode != null -> listOf(current.destination, current.networkStatus,
+                mediaVolumeHint(current, mode,
+                    ready = outputEnabled.isEnabled && idleMessage == null,
+                    mediaStream = volumeControlStream == AudioManager.STREAM_MUSIC,
+                    volume = if (volume.isEnabled && volume.max > volume.min) volume.progress else null,
+                ) {
+                    // A disabled, stale or clamped slider is not proof of silence.
+                    !audioManager.isVolumeFixed && audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+                },
                 hostAudioNotice(current.hostMuted, current.hostDeafened,
                     playbackActive = mode.playback && current.outputEnabled,
                     microphoneActive = mode.microphone).takeIf { current.active },
                 current.outputPause?.takeIf { mode.playback && current.outputEnabled }?.detail,
-                idleMessage ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let { pausedStatus(it, reconnectOffered) })
+                idleNotice ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let { pausedStatus(it, reconnectOffered) })
                 .filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
-            idleMessage != null -> idleMessage
-            current.phase == SessionPhase.ENDED -> message?.lineSequence()?.firstOrNull() ?: "Stopped."
+            idleNotice != null -> idleNotice
+            current.phase == SessionPhase.ENDED -> endedStatus(current, reconnectOffered)
             savedState.available -> savedState.message.lineSequence().firstOrNull().orEmpty()
             else -> getString(R.string.status_not_paired)
         }

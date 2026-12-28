@@ -1,7 +1,18 @@
 # MicDrop para Argentina · Español rioplatense
 
-Texto para la campaña de Argentina. La interfaz de la versión actual está en
-inglés, por eso las instrucciones conservan los nombres de los botones.
+En [MicDrop 0.1.8](https://github.com/maskarauder/MicDrop/releases/tag/v0.1.8)
+las guías de audio y micrófono están en español rioplatense. Los botones
+siguen en inglés. Antes de publicar el texto en cada tienda, verificá qué
+versión recibe la gente en Argentina.
+
+## Cómo encontrar la guía en el celu
+
+En **Connection setup**, abrí la guía que está debajo de **Scan pairing QR**.
+Si el celu está en inglés, buscá **Listen on your phone · Languages**.
+Tocá el selector de idioma y elegí **Español (Argentina)**. Vas a ver
+**Escuchá tu compu en el celu**. La guía de **Microphone** también cambia.
+Para volver al idioma del sistema, elegí **Usar el idioma del celu**.
+Si tu versión todavía no trae las guías, seguí los pasos de abajo.
 
 ## Google Play
 
@@ -9,6 +20,8 @@ Usá una [ficha personalizada por país](https://support.google.com/googleplay/a
 para **Argentina**. Si ya existe una ficha que incluye al país, revisá la
 segmentación antes de editarla. No cambies la ficha principal de español
 latinoamericano (`es-419`) ni una ficha que también se vea en otros países.
+Si solo vas a actualizar las instrucciones, usá únicamente la descripción
+completa y conservá el nombre y la descripción breve actuales.
 
 | Campo | Texto para copiar |
 | --- | --- |
@@ -31,14 +44,15 @@ enlace puede abrirla. Evitá asignarle búsquedas generales en español.
 
 1. En tu PC con Windows 11 x64, instalá la [aplicación de escritorio gratuita](https://maskarauder.com/micdrop/).
    En **Audio**, elegí la salida que estás usando. En **Connection**, elegí tu
-   red local, guardá los cambios y tocá **Start host**.
+   red local, guardá los cambios y hacé clic en **Start host**.
 2. Conectá el celu al wifi de tu casa. Podés usar la compu por cable de red.
    Abrí MicDrop en [Android](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop&hl=es_419&gl=AR)
    o en [iPhone](https://apps.apple.com/ar/app/micdrop-audio/id6834570593).
    Dejá **Play desktop audio** activado y **Send microphone** apagado.
 3. En la compu, abrí **Phones → Pair a phone**. En el celu, tocá
    **Scan pairing QR**, escaneá el código y tocá **Connect**. Compará los
-   identificadores y aprobá la solicitud en la compu solo si coinciden.
+   identificadores de la solicitud. Hacé clic en **Approve** en la compu
+   solo si coinciden. Si no coinciden, elegí **Reject**.
 4. Bajá el volumen del celu y abrí la [prueba de sonido](https://maskarauder.com/tools/stereo-test/)
    **en la compu**. Si no escuchás nada, fijate si el audio está saliendo
    por otro dispositivo o si aparece **Deafened by computer**.

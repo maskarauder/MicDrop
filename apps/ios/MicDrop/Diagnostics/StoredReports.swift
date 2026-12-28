@@ -1,5 +1,50 @@
 import Foundation
 
+/// The last clean journal write, including a write that failed to reach disk.
+/// Never publish displayed diagnostics here. They include local control events.
+final class StreamReportCopies {
+    private let lock = NSLock()
+    private var current: (revision: UInt64, text: String?) = (0, nil)
+
+    private static func clean(_ bytes: Data) -> String? {
+        let text = String(decoding: bytes, as: UTF8.self)
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+    }
+
+    func publish(_ bytes: Data) {
+        let text = Self.clean(bytes)
+        lock.withLock { current = (current.revision &+ 1, text) }
+    }
+
+    /// Per-screen selection. A new journal write supersedes a local test or
+    /// Connect reset, regardless of the order of subsequent UI callbacks.
+    @MainActor
+    final class Selection {
+        private let copies: StreamReportCopies
+        private var revision: UInt64 = 0
+        private var local: String?
+
+        init(_ copies: StreamReportCopies, saved: String?) {
+            self.copies = copies
+            local = saved.flatMap { StreamReportCopies.clean(StoredReports.boundedUTF8($0)) }
+        }
+
+        var text: String? {
+            let snapshot = copies.lock.withLock { copies.current }
+            return snapshot.revision == revision ? local : snapshot.text
+        }
+
+        func reset() {
+            revision = copies.lock.withLock { copies.current.revision }
+            local = nil
+        }
+
+        func probe(_ report: String) {
+            local = StreamReportCopies.clean(StoredReports.boundedUTF8(report))
+        }
+    }
+}
+
 /// Private, bounded diagnostics files (port of `StoredReports.kt`).
 ///
 /// Location: `Application Support/MicDrop/Diagnostics/`, excluded from backup, file protection
@@ -27,6 +72,7 @@ enum StoredReports {
     private static let readChunkBytes = 4096
 
     private static let lock = NSRecursiveLock()
+    private(set) static var copies = StreamReportCopies()
 
     /// Test hook: when set, files live directly in this directory instead of
     /// `Application Support/MicDrop/Diagnostics/`. Guarded by `lock`.
@@ -72,6 +118,7 @@ enum StoredReports {
         lock.lock()
         defer { lock.unlock() }
         rootOverride = directory
+        copies = StreamReportCopies()
     }
 
     // MARK: Implementation
@@ -101,8 +148,7 @@ enum StoredReports {
         return directory
     }
 
-    /// UTF-8 bytes of `text`, cut to at most `limit` bytes without splitting a scalar (improvement over Android's raw
-    /// byte cut, `StoredReports.kt:25`).
+    /// UTF-8 bytes of `text`, cut to at most `limit` bytes without splitting a scalar.
     static func boundedUTF8(_ text: String, limit: Int = StoredReports.limit) -> Data {
         precondition(limit >= 0, "StoredReports.boundedUTF8: negative limit")
         let bytes = Array(text.utf8)
@@ -116,8 +162,10 @@ enum StoredReports {
     private static func write(_ name: String, _ text: String) throws {
         lock.lock()
         defer { lock.unlock() }
+        let bytes = boundedUTF8(text)
+        if name == streamFileName { copies.publish(bytes) }
         let url = try directory().appendingPathComponent(name, isDirectory: false)
-        try boundedUTF8(text).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try bytes.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     /// Bounded read (refuses files over `limit`), lossy UTF-8 decode, nil if blank or on any error

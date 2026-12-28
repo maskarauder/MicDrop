@@ -38,16 +38,19 @@ jobs:
       release_id: ${{ steps.prepare.outputs.release_id }}
       source_sha: ${{ steps.prepare.outputs.source_sha }}
       run_attempt: ${{ steps.prepare.outputs.run_attempt }}
+      ios_run_id: ${{ steps.prepare.outputs.ios_run_id }}
+      ios_attempt: ${{ steps.prepare.outputs.ios_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Validate successful source build and create or resume its draft
+      - name: Validate source and optional iPhone builds before creating or resuming the draft
         id: prepare
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_RUN_ID: ${{ inputs.build_run_id }}
-        run: python3 tools/draft_release.py prepare --run-id "$BUILD_RUN_ID"
+          IOS_RUN_ID: ${{ inputs.ios_run_id }}
+        run: python3 tools/draft_release.py prepare --run-id "$BUILD_RUN_ID" --ios-run-id "$IOS_RUN_ID"
 
   packages:
     needs: prepare
@@ -161,12 +164,15 @@ jobs:
         run: |
           if python3 -c 'import sys' >/dev/null 2>&1; then PY=python3; else PY=python; fi
           "$PY" tools/draft_release.py upload --run-id "$BUILD_RUN_ID" --release-id "$RELEASE_ID" --platform "$PACKAGE_PLATFORM"
-      - name: Validate optional iPhone build run
+      # This checkout can predate the prepare helper. Recheck the run here
+      # using the selected commit's existing GitHub client before downloading.
+      - name: Recheck the prepared iPhone build attempt
         id: ios_meta
         if: matrix.platform == 'android' && inputs.ios_run_id != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          IOS_RUN_ID: ${{ inputs.ios_run_id }}
+          IOS_RUN_ID: ${{ needs.prepare.outputs.ios_run_id }}
+          IOS_ATTEMPT: ${{ needs.prepare.outputs.ios_attempt }}
           EXPECTED_SHA: ${{ needs.prepare.outputs.source_sha }}
         run: |
           python3 - <<'PY'
@@ -185,9 +191,11 @@ jobs:
                   or run.get("head_repository", {}).get("full_name") != api.repository
                   or run.get("head_sha") != os.environ["EXPECTED_SHA"]):
               raise SystemExit("Select a successful main-branch iPhone app run for the same source commit")
+          if str(run.get("id")) != ios_run_id or str(run.get("run_attempt")) != os.environ["IOS_ATTEMPT"]:
+              raise SystemExit("The iPhone build attempt changed. Restart draft assembly with the intended build.")
           dest = dr.artifact_root() / "ios-ipa" / f"{run['id']}-{run['run_attempt']}"
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"ios_attempt={run['run_attempt']}\nios_dest={dest.as_posix()}\n")
+              out.write(f"ios_dest={dest.as_posix()}\n")
           PY
       - name: Download retained iPhone IPA bundle
         if: matrix.platform == 'android' && inputs.ios_run_id != ''
@@ -195,15 +203,15 @@ jobs:
         with:
           name: ios-ipa-retained
           path: ${{ steps.ios_meta.outputs.ios_dest }}
-          run-id: ${{ inputs.ios_run_id }}
+          run-id: ${{ needs.prepare.outputs.ios_run_id }}
           github-token: ${{ github.token }}
       - name: Verify retained iPhone IPA and upload directly to the draft
         if: matrix.platform == 'android' && inputs.ios_run_id != ''
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_RUN_ID: ${{ inputs.build_run_id }}
-          IOS_RUN_ID: ${{ inputs.ios_run_id }}
-          IOS_ATTEMPT: ${{ steps.ios_meta.outputs.ios_attempt }}
+          IOS_RUN_ID: ${{ needs.prepare.outputs.ios_run_id }}
+          IOS_ATTEMPT: ${{ needs.prepare.outputs.ios_attempt }}
           EXPECTED_SHA: ${{ needs.prepare.outputs.source_sha }}
           RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
         run: |

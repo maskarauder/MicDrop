@@ -37,6 +37,28 @@ internal sealed interface VoiceCommandEffect {
 
 internal data class VoiceCommandPlan(val effect: VoiceCommandEffect?, val outcome: VoiceCommandOutcome)
 
+// A shortcut confirmation or permission dialog can outlive the settings it showed.
+// Never carry the saved connection itself in this snapshot.
+internal data class VoiceStart(val revision: Long, val output: Boolean, val microphone: Boolean) {
+    constructor(revision: Long, preferences: AudioPreferences) :
+        this(revision, preferences.outputEnabled, preferences.microphoneEnabled)
+
+    fun prompt(): String = when {
+        microphone && output -> "Connect to your saved computer with desktop audio and phone microphone?"
+        microphone -> "Connect to your saved computer and send your phone microphone?"
+        output -> "Connect to your saved computer to listen to desktop audio?"
+        else -> "Connect to your saved computer with desktop audio and microphone both off?"
+    }
+
+    fun refusal(currentRevision: Long, current: AudioPreferences, locked: Boolean): String? = when {
+        locked -> "Unlock your phone first."
+        revision != currentRevision -> "The saved computer changed. Try again."
+        output != current.outputEnabled || microphone != current.microphoneEnabled ->
+            "Audio settings changed. Check your choices and try Connect again."
+        else -> null
+    }
+}
+
 internal object VoiceCommand {
     const val ACTION_VOICE_COMMAND = "com.maskarauder.micdrop.VOICE_COMMAND"
     const val EXTRA_VOICE_COMMAND = "com.maskarauder.micdrop.extra.VOICE_COMMAND"
@@ -89,6 +111,17 @@ internal object VoiceCommandPlanner {
         VoiceCommandAction.PAUSE,
         VoiceCommandAction.MUTE,
         VoiceCommandAction.DEAFEN -> false
+    }
+
+    // A command may have waited for the saved PC or a foreground activity.
+    // Check the actual operation again, including changes to the next session.
+    fun requiresUnlock(effect: VoiceCommandEffect): Boolean = when (effect) {
+        VoiceCommandEffect.ConnectSaved, VoiceCommandEffect.ResumePlayback,
+        VoiceCommandEffect.ResumeDuplex, is VoiceCommandEffect.UpdatePreferences -> true
+        is VoiceCommandEffect.SetMicrophoneMuted -> !effect.muted
+        is VoiceCommandEffect.SetOutputEnabled -> effect.enabled
+        is VoiceCommandEffect.SetDeafened -> effect.outputEnabled || effect.microphoneMuted == false
+        VoiceCommandEffect.Stop, VoiceCommandEffect.PausePlayback -> false
     }
 
     fun plan(action: VoiceCommandAction, state: VoiceCommandState): VoiceCommandPlan = when (action) {

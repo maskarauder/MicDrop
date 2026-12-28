@@ -5,7 +5,8 @@ the local-output check, version details and notices are in **Diagnostics**.
 Each connection-settings dialog has
 **Save**, **Cancel** and **Defaults**. Defaults fills that dialog; Save commits it.
 Values persist across app restarts and in-place app updates. Each new session
-captures its settings once. Stop and Connect to apply changes to an active session.
+captures its settings once. To apply changes while connected, tap **Stop**, then
+**Reconnect** for a saved computer. Use **Connect** for a new link.
 
 ## Connection and recovery
 
@@ -87,8 +88,10 @@ ask whenever combined logging is on or phone settings exchange was negotiated.
 Status has independent LAN and rendezvous limits. Initial and recovery offers
 use their longer operation budgets below; transport connection establishment is
 still capped by the corresponding control-request setting (`Other LAN control
-requests` or `Rendezvous control request`). Stop splits its total
-budget between routes and verification, preserving bounded cleanup. Individual
+requests` or `Rendezvous control request`). A LAN-only link can use the full
+LAN Stop budget. A remote link splits its Stop budget between routes and
+verification. If Windows rejects optional diagnostics, the phone retries
+Stop without them only while time remains in the same budget. Individual
 operations are capped by the remaining setup/recovery window. Making every
 request longer can leave less time to try the other route.
 
@@ -188,8 +191,9 @@ remembered. See the [iPhone app guide](DEVELOPMENT.md#iphone-app).
 
 Try this Android option if playback repeatedly cuts out on Wi-Fi. Extra
 buffering can smooth out late packets at the cost of more playback delay.
-The option is **off by default**. Use **Stop** and **Connect** after changing it.
-Pausing and resuming keeps the previous session's setting.
+The option is **off by default**. After changing it, tap **Stop**, then
+**Reconnect** to the saved computer. Pausing and resuming keeps the previous
+session's setting.
 
 To compare, play the same audio on the same network and output device with
 the option off and then on. Check for dropouts and any extra delay. In each

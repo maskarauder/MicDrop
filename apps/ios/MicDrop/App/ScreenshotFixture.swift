@@ -88,12 +88,15 @@
 
         let launch: ScreenshotLaunch
         let mainViewModel: MainViewModel
+        /// Tests can substitute a delayed permission gateway without using any device services.
+        let dependencies: MainViewDependencies
         private var activated = false
 
         init(
             launch: ScreenshotLaunch,
             revision: String = BuildInfo.current.revision,
-            versionName: String = BuildInfo.current.versionName
+            versionName: String = BuildInfo.current.versionName,
+            savedOverride: (any SavedConnectionStoring)? = nil
         ) {
             self.launch = launch
 
@@ -164,7 +167,7 @@
             let dependencies = MainViewDependencies(
                 playback: playback,
                 microphone: microphone,
-                saved: saved,
+                saved: savedOverride ?? saved,
                 settings: settings,
                 outputs: outputs,
                 inputs: inputs,
@@ -184,6 +187,7 @@
                 subscribeAudioEvents: { _ in ObservationToken {} },
                 phoneControlOptIn: optIn)
 
+            self.dependencies = dependencies
             self.mainViewModel = MainViewModel(dependencies: dependencies)
         }
 
@@ -279,6 +283,7 @@
         func connection() -> String? { record }
         func pair(_ text: String, label: String) throws -> Int64? { nil }
         func cancelPairing() {}
+        func dismissPairingFailure() {}
         func forget() {}
         func updateAddress(host: String, port: Int) throws {}
     }
@@ -364,6 +369,7 @@
 
     @MainActor
     private final class FakePermissionGateway: PermissionGateway {
+        var protectedDataAvailable: Bool { true }
         var recordPermission: MicrophonePermissions.Status { .granted }
         func requestRecordPermission(_ completion: @escaping (Bool) -> Void) { completion(true) }
         var cameraAvailable: Bool { true }

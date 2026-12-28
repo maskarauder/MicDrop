@@ -49,6 +49,8 @@ Field kinds are `bool`, `int`, and `choice`. Integers include inclusive `minimum
 and `maximum`. Choices include bounded `{value, label}` strings. Field effects
 are `live` or `next_connection`. Routing changes that rebuild capture and all
 Advanced connection settings are saved for the next explicit connection.
+Here an explicit connection means **Reconnect** for a saved computer or
+**Connect** for a new link. If already connected, tap **Stop** first.
 `audio.keep_microphone_active` is captured at the explicit microphone or duplex
 Connect on Android (input-switch replacements and duplex focus or manual resumes
 reuse the captured value), so any Android edit — or any desktop-originated edit
@@ -80,8 +82,11 @@ remains granted (on Android `RECORD_AUDIO`, plus the Bluetooth permission for
 a Bluetooth input); a Mute tapped while connecting withholds desktop Unmute
 until one unmute on the phone, and the condition survives input switches and
 duplex resumes and is cleared by Stop and by a new explicit Connect. The live
-acknowledgment reads "Live settings requested." and the saved one "Saved.
-Next-connection settings apply after Stop and Connect."
+acknowledgment reads "Live settings requested." If any change applies on the
+next connection, the phone replies "Saved. On the phone, tap Stop, then
+Reconnect to apply pending settings. Use Connect for a new link."
+The desktop displays the phone's message. Use the acknowledgment ID and
+status to match a result, since older phones may send different wording.
 Labels and choices describe ordinary app preferences, never sensitive tokens.
 Unchanged descriptors refresh every five seconds instead of adding their full
 size to every media heartbeat. Preference/availability changes and command
@@ -111,8 +116,9 @@ The next snapshot includes `ack: {id, status, message}`, where status is
 `applied` or `rejected`, plus the resulting current settings/revision. Repeated
 delivery of an ID returns the same acknowledgment without applying again. A
 concurrent phone edit rejects a stale desktop revision instead of overwriting it.
-The receiver retains at most 1024 processed IDs; after that it rejects new edits
-until Stop/Connect rather than evicting replay protection. An `applied` live-control
+The receiver retains up to 1024 processed IDs. At that limit it keeps replay
+protection and rejects new edits. To start over with the same computer, tap
+**Stop**, then **Reconnect** on the phone. An `applied` live-control
 acknowledgment confirms acceptance of the requested state; asynchronous audio
 transitions remain visible in the subsequent stream status.
 The desktop keeps the first matching reply received while the edit is pending.

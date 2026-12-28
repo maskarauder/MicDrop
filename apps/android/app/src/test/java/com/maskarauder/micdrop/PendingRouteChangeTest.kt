@@ -26,6 +26,24 @@ class PendingRouteChangeTest {
         assertNull(change.take("new", 3600000))
     }
 
+    @Test fun inputCleanupCommitsOnceAtTheDeadlineAndKeepsTheWorkerResult() {
+        val suffix = "\nStopped locally; Windows Stop was not confirmed. Its watchdog will end the session."
+        val failure = StreamEnd(StopReason.FAILURE, "USB input failed.\nChoose another microphone.$suffix", "report")
+        val paused = StreamEnd(StopReason.PAUSE, "Paused.$suffix", "report")
+        for (now in listOf(20_999L, 21_000L, 21_001L)) {
+            val change = PendingRouteChange<String>()
+            assertTrue(change.begin("old", "next", 1000))
+            val expired = change.expired(now)
+            assertEquals(now >= 21_000, expired)
+            assertEquals(if (expired) null else "next", change.take("old", now))
+            assertNull(change.take("old", now))
+            val timeout = StreamEnd(StopReason.FAILURE, "Microphone change timed out.")
+            assertEquals(failure, failure.withRequestedStop(timeout))
+            assertEquals(StreamEnd(StopReason.FAILURE, timeout.message + suffix, "report"),
+                paused.withRequestedStop(timeout))
+        }
+    }
+
     @Test fun stopAndOldCallbacksCannotReviveASwitchedLifecycle() {
         val life = SessionLifecycle()
         life.begin("old", "synthetic host")

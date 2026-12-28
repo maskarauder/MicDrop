@@ -52,6 +52,7 @@ type updateManager struct {
 	pendingErr   error
 	wake         func()
 	autoCheck    bool
+	autoCancel   context.CancelFunc // Only the current automatic check, never an install or a manual check.
 	autoRunning  bool
 	autoKick     chan struct{}
 	recheck      time.Duration
@@ -134,7 +135,8 @@ func (m *updateManager) StartAutoCheck(enabled bool, delay time.Duration) {
 }
 
 // SetAutoCheck applies the saved "Check for updates automatically" preference
-// to a running host. Turning it on checks right away if a check is due.
+// to a running host. Turning it off cancels an automatic check in progress.
+// Turning it on checks right away if a check is due.
 func (m *updateManager) SetAutoCheck(enabled bool) {
 	if m == nil {
 		return
@@ -142,6 +144,9 @@ func (m *updateManager) SetAutoCheck(enabled bool) {
 	m.mu.Lock()
 	kick := enabled && !m.autoCheck && m.autoRunning
 	m.autoCheck = enabled
+	if !enabled && m.autoCancel != nil {
+		m.autoCancel()
+	}
 	m.mu.Unlock()
 	if kick {
 		select {
@@ -178,6 +183,12 @@ func (m *updateManager) runCheck(manual bool) {
 	}
 	checkFn := m.backend.CheckUpdate
 	ctx := m.ctx
+	if !manual {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		m.autoCancel = cancel
+		defer cancel()
+	}
 	installs := m.installs
 	m.mu.Unlock()
 	m.notifyWake()
@@ -186,14 +197,27 @@ func (m *updateManager) runCheck(manual bool) {
 
 	m.mu.Lock()
 	m.checking = false
-	if ctx.Err() != nil {
+	m.autoCancel = nil
+	if m.ctx.Err() != nil {
 		m.mu.Unlock()
 		return
 	}
 	if m.installs != installs {
-		// An install began while this check was under way. The banner and the
-		// status are its progress, or once it has ended its outcome, and the
-		// user confirmed that release. A check started since then answers.
+		// Only a check started after a confirmed install can replace
+		// the banner and status showing its progress or outcome.
+		m.mu.Unlock()
+		m.notifyWake()
+		return
+	}
+	if ctx.Err() != nil {
+		// A complete answer can race with opt-out. Never announce a
+		// new offer from it, but retire one it shows is no longer valid.
+		if err == nil && m.available != nil && (rel == nil || *rel != *m.available) {
+			m.available = nil
+			m.pendingNote = nil
+			m.dismissed = false
+			m.statusText = "Current version: " + m.currentVer
+		}
 		m.mu.Unlock()
 		m.notifyWake()
 		return

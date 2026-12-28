@@ -88,6 +88,23 @@ final class VoiceCommandControllerTests: XCTestCase {
         XCTAssertTrue(harness.actions.contains("connectSaved"))
     }
 
+    func testVoiceStartDoesNotFollowChangedAudioChoicesBeforeConnecting() async {
+        for action in [VoiceCommandAction.connect, .resume] {
+            for duringLoad in [true, false] {
+                let harness = Harness()
+                harness.preferences = AudioPreferences(outputEnabled: true, microphoneEnabled: false)
+                if duringLoad {
+                    harness.duringLoad = { [weak harness] in harness?.preferences.microphoneEnabled = true }
+                } else {
+                    harness.onScreenCheck = { [weak harness] in harness?.preferences.outputEnabled = false }
+                }
+                let outcome = await harness.makeController().perform(action)
+                XCTAssertFalse(outcome.performed)
+                XCTAssertFalse(harness.actions.contains("connectSaved"))
+            }
+        }
+    }
+
     func testConnectSurfacesImmediateForegroundFailure() async {
         let harness = Harness()
         harness.connectFailure = "Choose a microphone before connecting."
@@ -457,6 +474,32 @@ final class VoiceCommandControllerTests: XCTestCase {
         XCTAssertEqual(PauseMicDropIntent.authenticationPolicy, .alwaysAllowed)
         XCTAssertEqual(MuteMicDropIntent.authenticationPolicy, .alwaysAllowed)
         XCTAssertEqual(DeafenMicDropIntent.authenticationPolicy, .alwaysAllowed)
+    }
+
+    func testRelockingWhileWaitingPreventsVoiceAudioChanges() async {
+        for action in [VoiceCommandAction.connect, .resume, .unmute, .undeafen] {
+            let harness = Harness()
+            switch action {
+            case .resume:
+                harness.microphone = MicrophoneView(session: SessionView(phase: .paused), mode: .duplex)
+            case .unmute, .undeafen:
+                harness.microphone = MicrophoneView(
+                    session: SessionView(phase: .playing, outputEnabled: action == .unmute),
+                    muted: true, changing: false, mode: .duplex)
+            default:
+                break
+            }
+            // The foreground scene flag can lag the change in protected data availability.
+            if action == .connect {
+                harness.duringLoad = { [weak harness] in harness?.deviceLocked = true }
+            } else {
+                harness.onScreenCheck = { [weak harness] in harness?.deviceLocked = true }
+            }
+            let outcome = await harness.makeController().perform(action)
+            XCTAssertFalse(outcome.performed, "\(action) after relock")
+            XCTAssertEqual(outcome.message, "Unlock your iPhone first.")
+            XCTAssertTrue(harness.actions.allSatisfy { ["expire", "awaitSaved"].contains($0) }, "\(harness.actions)")
+        }
     }
 
     func testLockedDeviceBlocksAudioEnablingAndIdlePrefsWhileAllowingEmergencyControls() async {

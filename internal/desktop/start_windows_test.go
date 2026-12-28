@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package desktop
+
+import "testing"
+
+func TestWindowsStartPreservesSavedProfile(t *testing.T) {
+	w := newInstallWindow(t)
+	send(w.hwnd, 0x111, uintptr(idStop), 0)
+	w.status("Stopped")
+	w.wait("editable host settings", func() bool { return themeEnabled(w.child(idStart)) })
+	adapter := send(w.child(idNetwork), 0x147, 0, 0)
+	if adapter == 0 || int32(adapter) < 0 {
+		t.Fatal("missing saved adapter")
+	}
+	setText(w.child(idPort), "9876")
+	send(w.child(idCheckUpdates), 0xF5, 0, 0) // BM_CLICK
+	reject := func(message string) {
+		t.Helper()
+		postMessage.Call(w.hwnd, 0x111, uintptr(idStart), 0)
+		w.press(w.box(message), boxDismiss)
+		if got, err := LoadSettings(w.directory); err != nil || !got.Equal(w.first) {
+			t.Fatalf("Start replaced working settings: %+v, %v", got, err)
+		}
+		if textAt(w.child(idPort)) != "9876" || checked(w.child(idCheckUpdates)) || textAt(w.child(idStatus)) != "Stopped" {
+			t.Fatal("rejected Start should leave the draft editable")
+		}
+	}
+	send(w.child(idNetwork), 0x14E, 0, 0)
+	reject("LAN adapter")
+	send(w.child(idNetwork), 0x14E, adapter, 0)
+	send(w.child(idCapture), 0x14E, 1, 0)
+	send(w.child(idMicrophone), 0x14E, 1, 0)
+	reject("feedback loop")
+
+	// Explicit Save still accepts unfinished settings.
+	send(w.hwnd, 0x111, uintptr(idSave), 0)
+	if got, err := LoadSettings(w.directory); err != nil || got.Port != 9876 || got.CheckUpdates || got.MicrophoneDevice != "speaker" {
+		t.Fatalf("Save settings failed: %+v, %v", got, err)
+	}
+	send(w.child(idMicrophone), 0x14E, 0, 0)
+	postMessage.Call(w.hwnd, 0x111, uintptr(idStart), 0)
+	got := w.nextRun()
+	if got.Port != 9876 || got.CaptureDevice != "speaker" || got.MicrophoneDevice != "" {
+		t.Fatalf("Start lost the corrected draft: %+v", got)
+	}
+	if saved, err := LoadSettings(w.directory); err != nil || !saved.Equal(got) {
+		t.Fatalf("Start did not save the corrected draft: %+v, %v", saved, err)
+	}
+}

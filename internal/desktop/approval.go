@@ -25,7 +25,7 @@ func (s Snapshot) pendingText(newline string) string {
 	if s.Pending.ID == "" {
 		return "No pending approval."
 	}
-	details := "Unverified name: " + s.Pending.Name + newline + "Request ID: " + s.Pending.ID + newline + "Phone key: " + s.Pending.Key
+	details := "Request ID: " + s.Pending.ID + newline + "Unverified name: " + s.Pending.Name + newline + "Phone key: " + s.Pending.Key
 	if s.needsPairingSlot() {
 		return PairingListFull + newline + details
 	}

@@ -83,7 +83,7 @@ class PlaybackService : MediaLibraryService() {
     }
     internal fun currentViewForVoice(): SessionView {
         expireInterruptionIfNeeded()
-        return shownView()
+        return playLookup.viewForVoice(shownView())
     }
     internal fun resumeFromVoice() = playFromMediaControls()
     internal fun stopFromActivity() { sessionState.token?.let { stopSession(it, StopReason.USER) } }
@@ -422,6 +422,9 @@ class PlaybackService : MediaLibraryService() {
     private fun resumeInterrupted(userRequested: Boolean) {
         if (sessionState.view.phase != SessionPhase.INTERRUPTED) return
         val text = link ?: return
+        // Publishing the interrupted card runs observers synchronously. A
+        // queued focus gain may have expired since the worker finished.
+        if (!userRequested && expireInterruptionIfNeeded()) return
         record(if (userRequested) "manual_resume" else "focus_resume")
         cancelInterruption()
         beginConnection(text, fast, null, !userRequested, true, resume = SessionResume.resumed(userRequested),
@@ -443,8 +446,7 @@ class PlaybackService : MediaLibraryService() {
         // Focus may have returned in time but cleanup can outlast the window.
         // Disarm before finish chooses the next phase and appends the Stop confirmation.
         if (pausing) takeExpiredInterruption(id)
-        val result = if (pausing) sessionState.view.message + message.substringAfter('\n', "").let { if (it.isEmpty()) "" else "\n$it" } else message
-        if (!sessionState.finish(id, result, failed, diagnostics)) return
+        if (!sessionState.finish(id, message, failed, diagnostics)) return
         receiver = null; pending = null; handler.removeCallbacks(startTimeout)
         handler.removeCallbacks(renewWakeLock)
         wakeLock?.let { if (it.isHeld) it.release() }; wakeLock = null

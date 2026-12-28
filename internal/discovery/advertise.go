@@ -12,6 +12,10 @@ import (
 
 const ServiceType = "_micdrop._tcp"
 
+// ErrAdapterMismatch means the listener's IP is missing, shared, or no longer
+// on the selected adapter. A QR code cannot disambiguate an IP address either.
+var ErrAdapterMismatch = errors.New("listening address does not have a unique matching adapter")
+
 type Record struct {
 	Instance string
 	Hostname string
@@ -30,24 +34,43 @@ func RecordFor(ip net.IP, port int, key string) (Record, error) {
 		TXT: []string{"v=1", "p=3", "id=" + key}}, nil
 }
 
-// MatchInterface must never fall back to advertising on every adapter.
-func MatchInterface(ip net.IP, interfaces []net.Interface, addresses func(net.Interface) ([]net.Addr, error)) (net.Interface, error) {
-	for _, iface := range interfaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagMulticast == 0 || iface.Flags&net.FlagLoopback != 0 {
+// MatchInterface requires one active owner of ip. The desktop also specifies
+// the adapter name. The CLI only has --host and passes an empty name.
+func MatchInterface(ip net.IP, selected string, interfaces []net.Interface, addresses func(net.Interface) ([]net.Addr, error)) (net.Interface, error) {
+	if ip.To4() == nil || !ip.IsPrivate() {
+		return net.Interface{}, ErrAdapterMismatch
+	}
+	var owner *net.Interface
+	for i := range interfaces {
+		iface := &interfaces[i]
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 			continue
 		}
-		addrs, err := addresses(iface)
+		addrs, err := addresses(*iface)
 		if err != nil {
 			continue
 		}
 		for _, addr := range addrs {
 			candidate, _, err := net.ParseCIDR(addr.String())
-			if err == nil && candidate.Equal(ip) {
-				return iface, nil
+			if err != nil || !candidate.Equal(ip) {
+				continue
 			}
+			// TCP binds by IP, and Windows IPv4 multicast can select an
+			// interface by address too. Count even non-multicast owners.
+			if owner != nil && (owner.Index != iface.Index || owner.Name != iface.Name) {
+				return net.Interface{}, ErrAdapterMismatch
+			}
+			owner = iface
+			break
 		}
 	}
-	return net.Interface{}, errors.New("no multicast interface owns the listening address")
+	if owner == nil || (selected != "" && owner.Name != selected) {
+		return net.Interface{}, ErrAdapterMismatch
+	}
+	if owner.Flags&net.FlagMulticast == 0 {
+		return net.Interface{}, errors.New("listening adapter does not support multicast")
+	}
+	return *owner, nil
 }
 
 type Advertisement struct {
@@ -55,7 +78,7 @@ type Advertisement struct {
 	Name   string
 }
 
-func Start(ip net.IP, port int, key string) (*Advertisement, error) {
+func Start(ip net.IP, port int, key, selected string) (*Advertisement, error) {
 	record, err := RecordFor(ip, port, key)
 	if err != nil {
 		return nil, err
@@ -64,7 +87,7 @@ func Start(ip net.IP, port int, key string) (*Advertisement, error) {
 	if err != nil {
 		return nil, err
 	}
-	iface, err := MatchInterface(ip, interfaces, func(i net.Interface) ([]net.Addr, error) { return i.Addrs() })
+	iface, err := MatchInterface(ip, selected, interfaces, func(i net.Interface) ([]net.Addr, error) { return i.Addrs() })
 	if err != nil {
 		return nil, err
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -74,19 +75,49 @@ func (ui *desktopStream) openSessionLog(directory string, source diagnostics.Sou
 	return recorder, path
 }
 
-func (ui *desktopStream) sessionLogClosed(state string, logError error, stderr io.Writer) {
-	if logError != nil {
+func (ui *desktopStream) sessionLogIncomplete(stderr io.Writer) {
+	fmt.Fprintln(stderr, "Combined log incomplete. On your phone, open Diagnostics and select Copy last stream report.")
+	ui.emit(desktop.Event{Kind: "log_incomplete"})
+}
+
+func reportSessionLog(path, reason string, incomplete bool, logError error, stdout, stderr io.Writer) {
+	switch {
+	case path == "":
+		return // Logging was disabled or creation already reported a failure.
+	case logError != nil:
 		fmt.Fprintln(stderr, logError)
-	}
-	// A short session can finish before the watchdog sees the size limit.
-	if logError != nil || state == "full" {
-		ui.emit(desktop.Event{Kind: "log_incomplete"})
+		fmt.Fprintln(stdout, "Combined session log (finalization incomplete):", path)
+	case incomplete:
+		fmt.Fprintln(stdout, "Combined session log (missing records):", path)
+	default:
+		fmt.Fprintln(stdout, "Combined session log finalized:", path)
+		switch reason {
+		case "offer_failed":
+			fmt.Fprintln(stderr, "Check the combined log for offer_failure and host ICE gathering details.")
+		case "microphone_bridge_failed":
+			fmt.Fprintln(stderr, "Check the combined log for the final host status.")
+		}
 	}
 }
 
-func (ui *desktopStream) sessionLogStopped(stderr io.Writer) {
-	fmt.Fprintln(stderr, "Combined logging stopped (disk error or size limit). Audio continues. On your phone, open Diagnostics and select Copy last stream report.")
-	ui.emit(desktop.Event{Kind: "log_incomplete"})
+func (ui *desktopStream) startDiscovery(ip net.IP, port int, key string,
+	start func(ip net.IP, port int, key, adapter string) (*discovery.Advertisement, error),
+) (*discovery.Advertisement, string) {
+	var adapter string
+	if ui != nil {
+		adapter = ui.Interface
+	}
+	ad, err := start(ip, port, key, adapter)
+	if err == nil {
+		return ad, ""
+	}
+	if errors.Is(err, discovery.ErrAdapterMismatch) {
+		return nil, "LAN discovery off. Stop and choose a unique LAN address."
+	}
+	if ui == nil {
+		return nil, "LAN discovery unavailable. Try QR/manual setup or check multicast and Private-network firewall access."
+	}
+	return nil, "LAN discovery unavailable. Try QR or enter this address."
 }
 
 func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.Writer, ui *desktopStream) int {
@@ -291,7 +322,6 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 			var setupErr error
 			resources := session.Resources{ID: sessionID, Log: recorder, End: func(ended string, logError error, finalStatus *rtc.Status) {
 				retention.Request()
-				ui.sessionLogClosed(recorder.State(), logError, stderr)
 				fmt.Fprintln(stdout, "Session ended:", ended)
 				for _, event := range desktopSessionEnd(sessionID, ended, setupErr) {
 					ui.emit(event)
@@ -299,14 +329,9 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 				if ended == "session_initialization_failed" && setupErr != nil {
 					fmt.Fprintln(stderr, "Session could not start:", setupErr)
 				}
-				if ended == "offer_failed" {
-					if finalStatus != nil && finalStatus.ICEGathering != nil {
-						g := finalStatus.ICEGathering
-						fmt.Fprintf(stderr, "ICE gathering: %s; relay candidates: %d; elapsed: %d ms.\n", g.Result, g.RelayCandidates, g.ElapsedMS)
-					}
-					if recorder != nil {
-						fmt.Fprintln(stderr, "See offer_failure and host ICE gathering details in the combined log.")
-					}
+				if ended == "offer_failed" && finalStatus != nil && finalStatus.ICEGathering != nil {
+					g := finalStatus.ICEGathering
+					fmt.Fprintf(stderr, "ICE gathering: %s; relay candidates: %d; elapsed: %d ms.\n", g.Result, g.RelayCandidates, g.ElapsedMS)
 				}
 				if ended == "microphone_bridge_failed" {
 					if finalStatus != nil && finalStatus.BridgeErrorOperation != "" {
@@ -314,15 +339,9 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 					} else {
 						fmt.Fprintln(stderr, "Microphone bridge failed; native failure details are unavailable.")
 					}
-					fmt.Fprintln(stderr, "Check the final host status in the combined log. If the cable endpoint changed, refresh the --microphone-device render ID with bridge-devices.")
+					fmt.Fprintln(stderr, "If the cable endpoint changed, refresh the --microphone-device render ID with bridge-devices.")
 				}
-				if recorder != nil {
-					if logError == nil {
-						fmt.Fprintln(stdout, "Combined session log finalized:", path)
-					} else {
-						fmt.Fprintln(stdout, "Combined session log (finalization incomplete):", path)
-					}
-				}
+				reportSessionLog(path, ended, recorder.Incomplete(), logError, stdout, stderr)
 				// A session can finish while the entire host is stopping. Expiry
 				// closes the session inside Check, before the main loop returns.
 				if !stopping.Load() && streamContext.Err() == nil && (*paired || time.Now().Before(expires)) {
@@ -333,7 +352,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 					}
 				}
 			}, LogWarning: func() {
-				ui.sessionLogStopped(stderr)
+				ui.sessionLogIncomplete(stderr)
 			}}
 			var peer rtc.Peer
 			var openErr error
@@ -435,6 +454,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 		stopWatchdogOnce.Do(func() { close(stopWatchdog) })
 	}
 	var advertisement *discovery.Advertisement
+	var discoveryWarning string
 	var deviceCommands *deviceCommandDispatcher
 	defer func() {
 		stopping.Store(true)
@@ -456,11 +476,11 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 	var commands <-chan string
 	if *paired {
 		if !*noDiscovery && !*remote {
-			advertisement, err = discovery.Start(ip, *port, manager.HostKey())
-			if err != nil {
-				fmt.Fprintln(stderr, "LAN discovery unavailable. QR/manual connections still work; check multicast and Private-network firewall access.")
-			} else {
+			advertisement, discoveryWarning = ui.startDiscovery(ip, *port, manager.HostKey(), discovery.Start)
+			if advertisement != nil {
 				fmt.Fprintln(stdout, "LAN discovery:", advertisement.Name, "(Phone: Find computer on Wi-Fi).")
+			} else if ui == nil {
+				fmt.Fprintln(stderr, discoveryWarning)
 			}
 		} else {
 			fmt.Fprintln(stdout, "LAN discovery disabled. QR/manual connections remain available.")
@@ -498,6 +518,9 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 			}
 		})
 		message := "LAN control: " + net.JoinHostPort(*host, strconv.Itoa(*port))
+		if discoveryWarning != "" {
+			message += " · " + discoveryWarning
+		}
 		if *remote {
 			message += " · Remote configured (reachability checked when connecting)"
 			if localListener == nil {

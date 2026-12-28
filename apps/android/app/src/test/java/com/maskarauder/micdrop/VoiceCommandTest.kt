@@ -7,6 +7,48 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VoiceCommandTest {
+    @Test
+    fun shortcutConfirmationAndPermissionWaitsKeepBothAudioChoices() {
+        val choices = listOf(true, false)
+        for (mic in choices) for (listen in choices) {
+            val prefs = AudioPreferences(outputEnabled = listen, microphoneEnabled = mic)
+            val expected = VoiceStart(7, prefs)
+            val prompt = expected.prompt()
+            assertEquals(!mic && !listen, prompt.contains("both off"))
+            assertEquals(mic, prompt.contains("phone microphone"))
+            for (nextMic in choices) for (nextListen in choices) {
+                val next = prefs.copy(outputEnabled = nextListen, microphoneEnabled = nextMic)
+                assertEquals(next == prefs, expected.refusal(7, next, locked = false) == null)
+                assertEquals("Unlock your phone first.", expected.refusal(7, next, locked = true))
+                assertTrue(expected.refusal(8, next, locked = false) != null)
+            }
+            assertNull(expected.refusal(7, prefs.copy(fastRecovery = !prefs.fastRecovery), locked = false))
+        }
+    }
+
+    @Test
+    fun checkTheFinalEffectIfThePhoneLocksWhileTheCommandIsWaiting() {
+        for (effect in listOf(
+            VoiceCommandEffect.ConnectSaved,
+            VoiceCommandEffect.ResumePlayback,
+            VoiceCommandEffect.ResumeDuplex,
+            VoiceCommandEffect.SetMicrophoneMuted(false),
+            VoiceCommandEffect.SetOutputEnabled(true),
+            VoiceCommandEffect.SetDeafened(true, true),
+            VoiceCommandEffect.SetDeafened(false, false),
+            VoiceCommandEffect.UpdatePreferences(false, false),
+            VoiceCommandEffect.UpdatePreferences(true, null),
+        )) assertTrue("$effect", VoiceCommandPlanner.requiresUnlock(effect))
+        for (effect in listOf(
+            VoiceCommandEffect.Stop,
+            VoiceCommandEffect.PausePlayback,
+            VoiceCommandEffect.SetMicrophoneMuted(true),
+            VoiceCommandEffect.SetOutputEnabled(false),
+            VoiceCommandEffect.SetDeafened(false, true),
+            VoiceCommandEffect.SetDeafened(false, null),
+        )) assertFalse("$effect", VoiceCommandPlanner.requiresUnlock(effect))
+    }
+
     private fun playingPlayback(outputEnabled: Boolean = true) =
         SessionView(phase = SessionPhase.PLAYING, outputEnabled = outputEnabled)
 

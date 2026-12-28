@@ -22,7 +22,22 @@ internal data class PhoneLiveSettings(val volumeStream: Int, val outputEnabled: 
     val microphoneMuted: Boolean? = null, val output: OutputSelection? = null, val outputLive: Boolean = false)
 internal class PhoneControlBinding(val current: () -> PhoneLiveSettings?,
     val apply: (Map<String, Any>) -> Unit, val changed: () -> Unit,
-    val applyOutput: ((OutputSelection) -> Unit)? = null)
+    val applyOutput: ((OutputSelection) -> Unit)? = null) {
+    fun applyToggles(changes: Map<String, Any>, requireSession: () -> PhoneLiveSettings) {
+        val muted = changes["live.microphone_muted"] as? Boolean
+        (changes["live.output_enabled"] as? Boolean)?.let { enabled ->
+            val live = requireSession()
+            check(live.outputEnabled != null && (muted == null || live.microphoneMuted != null))
+            apply(mapOf("live.output_enabled" to enabled))
+        }
+        // Playback can block while requesting audio focus. Check the session
+        // again before forwarding a microphone change from the same command.
+        if (muted != null) {
+            check(requireSession().microphoneMuted != null)
+            apply(mapOf("live.microphone_muted" to muted))
+        }
+    }
+}
 internal enum class OutputRoute { NONE, LIVE, SAVE }
 
 // A Windows media-output choice uses the session's own verified switch. A
@@ -51,6 +66,41 @@ internal object PhoneOutputControl {
             OutputPermissions.denial(kind, granted) == null
 }
 
+// A system call can fail after the level already changed. Only undo our own
+// write if a fresh read still sees it. A phone-side adjustment takes priority.
+internal class PhoneVolumeChange(
+    private val requested: Int,
+    private val range: () -> IntRange,
+    private val read: () -> Int,
+    private val write: (Int) -> Unit,
+) {
+    private var originalRange: IntRange? = null
+
+    fun apply(beforeWrite: () -> Unit): Int {
+        val bounds = range()
+        val previous = read()
+        check(requested in bounds && previous in bounds)
+        beforeWrite()
+        originalRange = bounds
+        try {
+            write(requested)
+            check(range() == bounds && read() == requested) { "Volume change refused" }
+        } catch (failure: RuntimeException) {
+            restore(previous)
+            throw failure
+        }
+        return previous
+    }
+
+    fun restore(previous: Int) {
+        try {
+            if (previous != requested && range() == originalRange && read() == requested) write(previous)
+        } catch (_: RuntimeException) {
+            // A failed rollback must not replace the original rejection.
+        }
+    }
+}
+
 // A refused live output switch rejects the command before volume or any other
 // live key. Volume is restored only after it has already been applied.
 internal object PhoneLiveApply {
@@ -65,6 +115,8 @@ internal object PhoneLiveApply {
         stillAvailable()
         val previousVolume = applyVolume()
         try {
+            // Reading back the system volume can outlast the recovery window.
+            if (previousVolume != null) stillAvailable()
             applyOtherLive()
             stillAvailable()
         } catch (error: RuntimeException) {
@@ -98,14 +150,16 @@ internal class AppPhoneControl(private val context: Context, private val binding
         delivery.prepare(current(), session.acknowledgment, android.os.SystemClock.elapsedRealtime())
     })
 
-    fun receive(command: JSONObject) {
+    fun receive(command: JSONObject, deadlineMs: Long?) {
         if (command.toString().toByteArray(Charsets.UTF_8).size > 64 * 1024) return
         fun values(value: JSONObject): Map<String, Any?> = value.keys().asSequence().associateWith { key ->
             when (val item = value.get(key)) { JSONObject.NULL -> null; is JSONObject -> values(item); else -> item }
         }
         val parsed = runCatching { values(command) }.getOrNull() ?: return
         onMain {
-            if (binding.current() != null) session.receive(parsed, ::current, ::apply)
+            // This task may have waited on the main thread since the reply arrived.
+            if (expired(deadlineMs)) return@onMain
+            if (binding.current() != null) session.receive(parsed, ::current) { apply(it, deadlineMs) }
             delivery.commandReceived() // A repeated command retries its acknowledgment promptly.
             binding.changed()
         }
@@ -173,55 +227,75 @@ internal class AppPhoneControl(private val context: Context, private val binding
         if (live != null) {
             live.outputEnabled?.let { fields += PhoneSetting("live.output_enabled", "Audio output enabled", "Live", "bool", it, "live") }
             live.microphoneMuted?.let { fields += PhoneSetting("live.microphone_muted", "Microphone muted", "Live", "bool", it, "live") }
-            if (!audio.isVolumeFixed) fields += PhoneSetting("live.volume", if (live.volumeStream == AudioManager.STREAM_VOICE_CALL)
-                "Android voice volume" else "Android media volume", "Live", "int", audio.getStreamVolume(live.volumeStream),
-                "live", audio.getStreamMinVolume(live.volumeStream), audio.getStreamMaxVolume(live.volumeStream))
+            readPhoneVolume {
+                if (audio.isVolumeFixed) null else PhoneSetting("live.volume",
+                    if (live.volumeStream == AudioManager.STREAM_VOICE_CALL) "Android voice volume" else "Android media volume",
+                    "Live", "int", audio.getStreamVolume(live.volumeStream), "live",
+                    audio.getStreamMinVolume(live.volumeStream), audio.getStreamMaxVolume(live.volumeStream))
+            }?.let { fields += it }
         }
         return PhoneSettingsSnapshot(live != null && AppPhoneControlSettings.enabled(context), fields)
     }
 
-    private fun apply(changes: Map<String, Any>) {
-        val live = binding.current() ?: throw IllegalStateException("Session ended")
-        check(!closed() && AppPhoneControlSettings.enabled(context))
+    private fun expired(deadlineMs: Long?) = deadlineMs != null && android.os.SystemClock.elapsedRealtime() >= deadlineMs
+
+    private fun apply(changes: Map<String, Any>, deadlineMs: Long?) {
+        fun requireSession(): PhoneLiveSettings {
+            val live = checkNotNull(binding.current()) { "Session ended" }
+            check(!closed() && AppPhoneControlSettings.enabled(context) && !expired(deadlineMs))
+            return live
+        }
+        val live = requireSession()
         // Schema/revision was checked immediately before this main-thread call.
         // No local activity/service edit can interleave with the complete patch.
         val input = (changes["audio.input"] as? String)?.let { requireNotNull(inputs[it]) }
         val output = (changes["audio.output"] as? String)?.let { requireNotNull(outputs[it]) }
         val route = PhoneOutputControl.route(live, output)
-        val requestedVolume = changes["live.volume"] as? Int
+        val volumeChange = (changes["live.volume"] as? Int)?.let { requested ->
+            PhoneVolumeChange(requested, range = {
+                check(!audio.isVolumeFixed)
+                audio.getStreamMinVolume(live.volumeStream)..audio.getStreamMaxVolume(live.volumeStream)
+            }, read = { audio.getStreamVolume(live.volumeStream) },
+                write = { audio.setStreamVolume(live.volumeStream, it, 0) })
+        }
         // A refused output switch (setup, a switch in progress, missing
         // permission) rejects the patch before volume or other live keys.
         PhoneLiveApply.apply(
             switchOutput = output?.takeIf { route == OutputRoute.LIVE }?.let { selected ->
                 { requireNotNull(binding.applyOutput)(selected) }
             },
-            stillAvailable = { check(!closed() && AppPhoneControlSettings.enabled(context) && binding.current() != null) },
-            applyVolume = {
-                requestedVolume?.let { volume ->
-                    check(!audio.isVolumeFixed)
-                    val currentVolume = audio.getStreamVolume(live.volumeStream)
-                    audio.setStreamVolume(live.volumeStream, volume, 0)
-                    if (audio.getStreamVolume(live.volumeStream) != volume) {
-                        runCatching { audio.setStreamVolume(live.volumeStream, currentVolume, 0) }
-                        throw IllegalStateException("Volume change refused")
-                    }
-                    currentVolume
-                }
-            },
-            restoreVolume = { previous -> audio.setStreamVolume(live.volumeStream, previous, 0) },
-            applyOtherLive = { binding.apply(changes.filterKeys { it.startsWith("live.") && it != "live.volume" }) },
+            stillAvailable = { requireSession() },
+            applyVolume = { volumeChange?.apply {
+                check(requireSession().volumeStream == live.volumeStream)
+            } },
+            restoreVolume = { previous -> volumeChange?.restore(previous) },
+            applyOtherLive = { binding.applyToggles(changes, ::requireSession) },
         )
-        AppAudioSettings.update(context) { previous -> previous.copy(
-            fastRecovery = changes["audio.fast_recovery"] as? Boolean ?: previous.fastRecovery,
-            adaptiveJitterHold = changes["audio.adaptive_jitter_hold"] as? Boolean ?: previous.adaptiveJitterHold,
-            echoCancellation = changes["audio.echo_cancellation"] as? Boolean ?: previous.echoCancellation,
-            noiseReduction = changes["audio.noise_reduction"] as? Boolean ?: previous.noiseReduction,
-            keepMicrophoneActive = changes["audio.keep_microphone_active"] as? Boolean ?: previous.keepMicrophoneActive,
-            leStereo = changes["audio.le_stereo"] as? Boolean ?: previous.leStereo) }
-        input?.let { AppAudioSettings.selectInput(context, it.copy(leStereo = AppAudioSettings.load(context).leStereo)) }
+        if (changes.keys.any { it.startsWith("audio.") && it != "audio.input" && it != "audio.output" }) {
+            AppAudioSettings.update(context) { previous ->
+                requireSession()
+                previous.copy(
+                    fastRecovery = changes["audio.fast_recovery"] as? Boolean ?: previous.fastRecovery,
+                    adaptiveJitterHold = changes["audio.adaptive_jitter_hold"] as? Boolean ?: previous.adaptiveJitterHold,
+                    echoCancellation = changes["audio.echo_cancellation"] as? Boolean ?: previous.echoCancellation,
+                    noiseReduction = changes["audio.noise_reduction"] as? Boolean ?: previous.noiseReduction,
+                    keepMicrophoneActive = changes["audio.keep_microphone_active"] as? Boolean ?: previous.keepMicrophoneActive,
+                    leStereo = changes["audio.le_stereo"] as? Boolean ?: previous.leStereo)
+            }
+        }
+        input?.let {
+            val selection = it.copy(leStereo = AppAudioSettings.load(context).leStereo)
+            requireSession()
+            AppAudioSettings.selectInput(context, selection)
+        }
         // The session's output switch already saved its choice like a local one.
-        output?.takeIf { route == OutputRoute.SAVE }?.let { AppAudioSettings.selectOutput(context, it) }
+        output?.takeIf { route == OutputRoute.SAVE }?.let {
+            requireSession()
+            AppAudioSettings.selectOutput(context, it)
+        }
+        if (changes.keys.none { it.startsWith("advanced.") }) return
         val previous = AppConnectionSettings.load(context)
+        requireSession()
         AppConnectionSettings.save(context, previous.copy(
             initialOrder = (changes["advanced.initial_order"] as? String)?.let { ConnectionOrder.valueOf(it) } ?: previous.initialOrder,
             recoveryOrder = (changes["advanced.recovery_order"] as? String)?.let { ConnectionOrder.valueOf(it) } ?: previous.recoveryOrder,

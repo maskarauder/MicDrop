@@ -17,7 +17,7 @@ extension SessionController {
     /// - Throws the error types unchanged (`HTTPFailure` for any non-200).
     func request(
         _ path: String, token: String, body: Data? = nil,
-        timeoutMs: Int? = nil, stopping: Bool = false
+        timeoutMs: Int? = nil, stopping: Bool = false, cleanupStartedAt: Int64? = nil
     ) throws -> ControlJSON {
         guard stopping || !isClosed else { throw SessionStopped() }
         let preferences = configuration.connectionPreferences
@@ -31,7 +31,7 @@ extension SessionController {
         } else {
             total = max(localTimeout, preferences[.remoteRequest])
         }
-        let started = nowMs()
+        let started = cleanupStartedAt ?? nowMs()
         func budget(_ requested: Int) throws -> Int {
             if cleanup {
                 let remaining = Int64(total) - max(0, nowMs() - started)
@@ -43,7 +43,8 @@ extension SessionController {
         return try signalingRoute.exchange(
             path: path,
             local: {
-                let limit = cleanup ? min(localTimeout, preferences[.lanStop] * 3 / 4) : localTimeout
+                let reserve = cleanup && (path != "/stop" || self.isRemote)
+                let limit = reserve ? min(localTimeout, preferences[.lanStop] * 3 / 4) : localTimeout
                 return try self.transportRequest(
                     path, token: token, body: body, timeoutMs: budget(limit), stopping: stopping, direct: true)
             },

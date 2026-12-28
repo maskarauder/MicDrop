@@ -8,6 +8,7 @@
 #include <unistd.h>
 #endif
 #include "capi.h"
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -118,7 +119,25 @@ static int Attempt(const SilentServer& server, bool force_relay) {
   return 0;
 }
 
+static int ContinuousOfferFailsClosed() {
+  char error[512]{}, offer[65537]{};
+  mdr_peer* raw = nullptr;
+  if (mdr_create_configured(1, "", 0, 1, &raw, error, sizeof(error))) { std::puts(error); return 1; }
+  Peer peer(raw, mdr_destroy);
+  const auto started = std::chrono::steady_clock::now();
+  const int rc = mdr_offer(peer.get(), offer, sizeof(offer), error, sizeof(error));
+  const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now() - started).count();
+  if (rc != 1 || elapsed_ms >= 1000 || std::strcmp(error, "Continual gathering requires trickle offer") != 0) {
+    std::printf("Expected immediate continual-gathering rejection, got rc=%d elapsed=%lldms error=%s\n",
+        rc, static_cast<long long>(elapsed_ms), error);
+    return 1;
+  }
+  return 0;
+}
+
 int main() {
+  if (ContinuousOfferFailsClosed()) return 1;
   SilentServer server;
   if (server.port.empty()) return 1;
   if (Attempt(server, false) || Attempt(server, true)) return 1;

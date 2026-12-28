@@ -34,9 +34,17 @@ before replacement on another transport; ambiguous answers are not replayed.
 Paired remote callers opt in with `X-MicDrop-Trickle-ICE: 1` on `/offer`.
 The response confirms `trickle_ice_version:1` before either side sends an early,
 potentially candidate-free description. Later candidates are exchanged in bounded,
-ordered, idempotent `ice` batches on the existing POST `/status`. Credentials,
-media section and session ownership are checked on receipt. When `force_relay`
-is enabled, non-`relay` candidates are rejected across initial trickle,
+ordered, idempotent `ice` batches on the existing POST `/status`.
+
+The host counts unique candidates from the phone's answer and later batches
+toward one limit of 128 candidates and 64 KiB of candidate text per generation.
+The phone may observe the candidates in a different order when it prepares its
+first status update. Offsets and acknowledgments count positions in the status
+stream starting at zero. A candidate already installed from the answer takes
+its position without a second native add. Retries must match accepted positions.
+
+Credentials, media section and session ownership are checked on receipt.
+When `force_relay` is enabled, non-`relay` candidates are rejected across initial trickle,
 continuous ICE, `/offer`, `/answer`, `/recover-offer`, and `/recover-answer`
 (including non-trickle fallback).
 No candidate details enter diagnostic logs. The initial generation retires at
@@ -61,6 +69,12 @@ For continuous sessions only, recovery descriptions are candidate-free and
 returned early. The same authenticated recovery answer commits a new exchange
 for that generation; status snapshots are rejected while the answer is pending.
 The recovery deadlines, throttles and gates below still apply.
+
+During a status update, each native candidate change, local ICE read and
+statistics request must start within the session's remaining time. If an
+operation runs past that limit, the host skips the rest of the exchange,
+tries to silence open audio paths and returns HTTP 410 without renewing the
+heartbeat. A completed candidate change is discarded with the closing peer.
 
 ## Implemented paired ICE recovery, version 1
 
@@ -290,13 +304,44 @@ without renewing the heartbeat, accepting the report or publishing a new
 offer. This applies to initial setup and ICE restarts. Setup and heartbeat
 accept the exact deadline. Media recovery must finish before its deadline.
 
-After heartbeat or media recovery expiry, desktop mute and deafen changes
-update the saved preference for a future session. They cannot reopen either
-audio path on the expired session. The host also rejects new phone settings
-edits for that session.
+The host rechecks these deadlines after each successful native mute or
+deafen call. If a deadline passes during the call, the host stops the session
+and tries to mute any open audio paths before closing the peer. It cannot
+cancel a native call already in progress. It does not start a subsequent
+unmute or ICE restart on the expired session. A late phone control returns
+HTTP 410. Desktop changes still update the saved preference for a future
+session. The host also rejects new phone settings edits for that session.
+
+Android and iPhone check the phone's own recovery window when a status reply
+arrives. A successful reply at or after the deadline cannot confirm recovery,
+deliver new ICE candidates or change phone settings. If a settings command
+waits in the phone's UI queue, it must still be inside that same window when
+the phone starts applying it. The phone checks again between the playback
+toggle and a microphone change, and before writing each affected settings
+store. An earlier change can already have taken effect when the phone
+rejects the rest of a command. Reload the settings to see the current values.
+Healthy sessions have no recovery deadline.
+
+Each phone checks for Stop and expiry before and after each native ICE
+addition or removal in a status reply. On iPhone the wait for a candidate
+completion is capped by the time left in recovery. Neither phone can undo
+a change that already started. If the window closes, the phone abandons the
+batch, reports a recovery timeout and closes the session. Stop takes priority.
 
 The iPhone sends its typed diagnostic snapshot under the same legacy `android`
 member of POST `/status`; that key is a wire contract, not a platform claim.
+
+While the host reads a POST `/status` body, desktop Mute, the watchdog and
+a separate Stop can still run. Other phone commands wait their turn. If
+the session ends during the upload, the host discards the report without
+applying its settings or refreshing the heartbeat.
+
+The host encodes each bounded session reply while it holds the session lock,
+then releases the lock before writing to the network. A delayed reply describes
+the session when the host handled the request. It can arrive after a later
+Mute or Stop. An accepted Stop starts cleanup even if the phone loses its
+connection before receiving the acknowledgment. The request still counts
+toward the client's in-flight limit until the handler returns.
 
 SDP is at most 65,536 bytes; answer JSON is at most 96 KiB. Offer JSON is bounded
 to 1 KiB. Stop JSON remains bounded to 1 KiB unless the offer advertised
@@ -469,12 +514,20 @@ loss leaves manual Play; Android does not promise a later gain when the other ap
 stops. Process death may skip cleanup; the host watchdog remains the fallback.
 The service is not restarted automatically. Android's media resumption can load
 the encrypted saved link on explicit Play; metadata queries never start audio.
-On Android, a saved playback pause also remembers whether to hold the built-in
-speaker when following Android's default output. If headphones were removed
+On Android and iPhone, a saved playback pause remembers whether to hold the
+built-in speaker when following the default output. If headphones were removed
 while paused, restoring the media card keeps that hold for Play and same-link
 Reconnect. Reattach an output or choose the speaker explicitly. The ticket
 stores one flag for this decision and no route names, addresses or port IDs.
+On iPhone, the last verified wired, USB or Bluetooth output can arm the hold
+even if iOS suspends the app before it reports a disconnect. Older iPhone
+tickets lack that flag. Stop and a new connection start a fresh route check.
 Force-stop does not automatically resume.
+
+For iPhone listen and talk, a microphone switch or interruption can replace
+the audio worker. The replacement keeps the previous worker's headphone
+protection in memory while following default output. This cannot authorize
+microphone capture, extend the pause limit or override an explicit output.
 
 Android labels each resume for the host as follows. `manual`: Play from
 Paused (also from a media item restored after process death), Play while

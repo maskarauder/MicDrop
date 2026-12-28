@@ -182,7 +182,8 @@ final class MicrophoneSessionController {
     /// `PreflightError.linkUnavailable`); record permission granted (else `.permissionDenied`);
     /// `dependencies.inputAvailable(input)` (else `MicrophoneRouteError(.unavailable)`); duplex with a non-Bluetooth
     /// input: `needsOutputSelection`/`outputAvailable` (else `.outputUnavailable`) and `refreshOutput` into
-    /// `outputSelection`. Then: new UUID token; `lifecycle.begin(id, "Windows: <host>:<port>")`; mode/input/retained
+    /// `outputSelection`. For a duplex resume, recheck the pause deadline after the route checks.
+    /// Then a new UUID token, `lifecycle.begin`, mode/input/retained
     /// link (trimmed); `resumable = false`; `muted = initiallyMuted`; `changing = true`; switch/supersede/
     /// requestedStop cleared; pause expiry cancelled; `pauseWindow.clear()`; plan =
     /// `AudioSessionPlan.make(mode:input:processing:)` with the preference processing made effective;
@@ -210,6 +211,14 @@ final class MicrophoneSessionController {
             selectedOutput = refreshed
         }
         let id = UUID().uuidString
+        // A route query can block the main actor while the pause timer is due.
+        // Check consent before replacing the paused session's token.
+        if resume == .manual || resume == .focusRegain {
+            guard pauseWindow.deadlineMs != nil, !pauseWindow.expired(nowMs: dependencies.clock.nowMs()) else {
+                stop(.focus, message: MicrophoneStatusText.Messages.duplexPauseExpired)
+                return
+            }
+        }
         guard lifecycle.begin(id, destination: "Computer: \(link.endpoint.host):\(link.endpoint.port)") else { return }
         self.mode = mode
         self.input = input
@@ -550,6 +559,7 @@ final class MicrophoneSessionController {
             input = selection
             changing = true
             receiver?.close(.pause)
+            retainSpeakerProtection()
             scheduleInputChangeTimeout()
         }
         dependencies.rememberInput(selection)
@@ -676,7 +686,7 @@ final class MicrophoneSessionController {
     /// and never replaces a worker failure. `switchExpired =
     /// inputChangeTimedOut || (inputChange.matches(id) && expired)`; `nextInput = inputChange.take(id, now)` when
     /// SWITCHING and not FAILURE; cancel the switch timer; `failed`; `pausing = phase == .pausing && !failed`; message
-    /// = switch timeout / duplex pause hint with the worker's Stop confirmation / result;
+    /// = worker failure / switch timeout or pause hint with Stop confirmation / result;
     /// `lifecycle.finish(id, message, failed, end.diagnostics)`; `receiver = nil`, `changing = false`. Replacement
     /// (`nextInput`, not failed): keep the audio session active and `beginConnection(retainedLink, mode, nextInput,
     /// muted, keepFocus: false)` (failure → `restorePause`, `stopping`, `finish(…, switchReconnectFailed, failed:
@@ -698,8 +708,8 @@ final class MicrophoneSessionController {
         let failed = reason == .failure || switchExpired
         let pausing = lifecycle.view.phase == .pausing && !failed
         let message: String
-        if switchExpired {
-            message = MicrophoneStatusText.Messages.switchTimedOut
+        if switchExpired && end.reason != .failure {
+            message = MicrophoneStatusText.Messages.switchTimedOut + SessionLifecycle.confirmationSuffix(end.message)
         } else if pausing {
             message =
                 SessionLifecycle.Messages.duplexPaused(automatic: lifecycle.resumeOnFocus)
@@ -725,14 +735,17 @@ final class MicrophoneSessionController {
             } catch {
                 lifecycle.restorePause(id)
                 lifecycle.stopping(id)
-                finish(id, StreamEnd(reason: .failure, message: MicrophoneStatusText.Messages.switchReconnectFailed))
+                let detail =
+                    MicrophoneStatusText.Messages.switchReconnectFailed
+                    + SessionLifecycle.confirmationSuffix(end.message)
+                finish(id, StreamEnd(reason: .failure, message: detail, diagnostics: end.diagnostics))
                 return
             }
         }
         if pausing {
             releaseTransport()
-            publish()
             if expirePauseIfNeeded() { return }
+            publish()
             if lifecycle.playAfterPause {
                 resumeConnection(userRequested: true)
             } else if lifecycle.resumeOnFocus && lifecycle.focusReturned {
@@ -878,6 +891,14 @@ final class MicrophoneSessionController {
 
     // MARK: - Internals
 
+    /// The last verified route may still be queued when the old worker closes. A closed worker can add
+    /// protection for this duplex session, but cannot undo a newer unplug or override an explicit output.
+    private func retainSpeakerProtection() {
+        if followsDefaultMedia, receiver?.protectSpeakerOnResume == true {
+            protectedDefaultSpeaker = true
+        }
+    }
+
     /// `pauseForFocus(id, automatic, reason)` (`:345-359`): not duplex / not resumable / no retained link →
     /// `stop(.focus)`; PAUSED → nothing; `firstPause`; `lifecycle.pause`; cancel input change; `changing =
     /// receiver != nil`; `receiver.close(reason)`; `pauseWindow.retain(now)`; first pause → expiry timer;
@@ -894,7 +915,10 @@ final class MicrophoneSessionController {
         changing = receiver != nil
         receiver?.close(reason)
         pauseWindow.retain(nowMs: dependencies.clock.nowMs())
-        if firstPause { schedulePauseExpiry() }
+        if firstPause {
+            retainSpeakerProtection()
+            schedulePauseExpiry()
+        }
         publish()
     }
 

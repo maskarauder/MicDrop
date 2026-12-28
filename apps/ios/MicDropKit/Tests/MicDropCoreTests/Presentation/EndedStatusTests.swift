@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: MPL-2.0
+import MicDropCore
+import XCTest
+
+final class EndedStatusTests: XCTestCase {
+    private let receipt = "\nWindows acknowledged Stop."
+
+    private func end(_ message: String, failed: Bool = true) -> SessionView {
+        var session = SessionLifecycle()
+        XCTAssertTrue(session.begin("attempt", destination: PresentationFixtures.destination))
+        XCTAssertTrue(session.finish("attempt", message: message, failed: failed))
+        return session.view
+    }
+
+    func testActionSurvivesFailedPlaybackButReceiptAndReportStayInDiagnostics() {
+        for error: Error in [HTTPFailure(403), HTTPFailure(423), ControlIOError(.localNetworkDenied)] {
+            let described = ConnectionFailure.describe(stage: .playback, error: error)
+            let full = described + receipt
+            let screen = PresentationFixtures.derive {
+                $0.saved = PresentationFixtures.pairedSaved
+                $0.session = end(full)
+                $0.latestDiagnostics = "Report only"
+            }
+            XCTAssertEqual(screen.statusText, described)
+            XCTAssertEqual(screen.statusTitle, Strings.connectionNeedsAttention)
+            XCTAssertEqual(screen.statusTone, .attention)
+            XCTAssertEqual(screen.diagnosticsText, full + "\n\nReport only")
+            XCTAssertTrue(screen.connectEnabled)
+        }
+    }
+
+    func testFailedDuplexShowsTheActionOfferedOnScreenAndPreservesTheOriginalReport() {
+        let original = ConnectionFailure.describe(.offer, HTTPFailure(423), action: StreamMode.duplex.reconnectAction)
+        let view = end(original)
+        var input = PresentationFixtures.idle {
+            $0.saved = PresentationFixtures.pairedSaved
+            $0.mic = MicrophoneView(session: view, muted: false, mode: .duplex)
+            $0.showingMicrophone = true
+        }
+        let screen = ControlsDeriver.derive(input)
+        XCTAssertTrue(screen.statusText.contains("4-phone limit"))
+        XCTAssertTrue(screen.statusText.contains("tap \(screen.connectLabel)."))
+        XCTAssertEqual(screen.connectLabel, Strings.reconnect)
+        XCTAssertEqual(screen.diagnosticsText, original)
+
+        input.entered = "micdrop://pair/v1/example"
+        XCTAssertEqual(ControlsDeriver.derive(input).statusText, original)
+        input.idleMessage = "Choose an output."
+        XCTAssertEqual(ControlsDeriver.derive(input).statusText, input.idleMessage)
+    }
+
+    func testSingleLineMicAndDuplexStopsFollowTheButtonAndKeepTheReport() {
+        let cases: [(StreamMode, String, Bool)] = [
+            (.microphone, StreamMode.microphone.endedMessage(.focus), false),
+            (.duplex, StreamMode.duplex.endedMessage(.service), false),
+            (.duplex, StreamMode.duplex.endedMessage(.output), false),
+            (.microphone, StreamMode.microphone.endedMessage(.failure), true),
+            (.duplex, SessionLifecycle.Messages.duplexPauseExpired, false),
+            (.duplex, SessionLifecycle.Messages.duplexResumeFailed, true),
+            (.duplex, "Connection lost. Tap Connect after Windows finishes the session.", true),
+            (
+                .microphone,
+                "The selected input could not reconnect. Check permission and the media output, then tap Connect.", true
+            ),
+        ]
+        for (mode, message, failed) in cases {
+            let original = message + receipt
+            let view = end(original, failed: failed)
+            var input = PresentationFixtures.idle {
+                $0.saved = PresentationFixtures.pairedSaved
+                $0.prefs = AudioPreferences(microphoneEnabled: true)
+                $0.mic = MicrophoneView(session: view, muted: true, mode: mode)
+                $0.showingMicrophone = true
+            }
+            let screen = ControlsDeriver.derive(input)
+            XCTAssertTrue(screen.connectEnabled)
+            XCTAssertEqual(screen.connectLabel, Strings.reconnect)
+            XCTAssertEqual(screen.statusText, message.replacingOccurrences(of: " Connect", with: " Reconnect"))
+            XCTAssertEqual(screen.diagnosticsText, original)
+
+            input.microphoneAvailable = false
+            let disabled = ControlsDeriver.derive(input)
+            XCTAssertFalse(disabled.connectEnabled)
+            XCTAssertEqual(disabled.statusText, message)
+            input.entered = "micdrop://pair/v1/example"
+            let fresh = ControlsDeriver.derive(input)
+            XCTAssertEqual(fresh.connectLabel, Strings.connect)
+            XCTAssertEqual(fresh.statusText, message)
+        }
+    }
+
+    func testPermissionAndStartFailuresFollowTheEnabledActionButFreshPairingKeepsConnect() {
+        for message in [MicrophonePermissions.deniedText, Strings.connectStartFailed] {
+            var input = PresentationFixtures.idle {
+                $0.saved = PresentationFixtures.pairedSaved
+                $0.idleMessage = message
+                $0.settingsLinkSuggested = message == MicrophonePermissions.deniedText
+            }
+            let screen = ControlsDeriver.derive(input)
+            XCTAssertTrue(screen.connectEnabled)
+            XCTAssertEqual(screen.connectLabel, Strings.reconnect)
+            XCTAssertEqual(screen.statusText, message.replacingOccurrences(of: " Connect", with: " Reconnect"))
+            XCTAssertEqual(screen.diagnosticsText, message)
+            XCTAssertEqual(screen.openSettingsVisible, input.settingsLinkSuggested)
+
+            var paused = input
+            paused.session = PresentationFixtures.session(.paused, message: SessionLifecycle.Messages.paused)
+            let retained = ControlsDeriver.derive(paused)
+            XCTAssertEqual(retained.connectLabel, Strings.reconnect)
+            XCTAssertTrue(retained.statusText.hasSuffix(screen.statusText))
+            XCTAssertEqual(retained.diagnosticsText, message)
+
+            input.playbackAvailable = false
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
+            input.playbackAvailable = true
+            input.entered = "micdrop://pair/v1/example"
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
+            input.entered = ""
+            input.idleMessage = Strings.invalidInvitation
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, Strings.invalidInvitation)
+        }
+    }
+
+    func testRetryFormattingLeavesOtherInstructionsAlone() {
+        for message in [
+            "Connect headphones before retrying.", "Open Connect settings.", "Stopped.", "Tap Connect settings.",
+            "Tap Connect when ready. Check the cable first.", "Open Connections.", "Tap Reconnect when ready.",
+        ] {
+            let screen = PresentationFixtures.derive {
+                $0.saved = PresentationFixtures.pairedSaved
+                $0.session = end(message)
+            }
+            XCTAssertEqual(screen.statusText, message)
+        }
+        let named = PresentationFixtures.derive {
+            $0.saved = PresentationFixtures.pairedSaved
+            $0.session = end("Studio Connect disappeared. Choose an available input and tap Connect again.")
+        }
+        XCTAssertEqual(
+            named.statusText, "Studio Connect disappeared. Choose an available input and tap Reconnect again.")
+    }
+
+    func testIdentityUpgradeKeepsTheFreshInvitationAction() {
+        let upgrade = ConnectionFailure.describe(.pairing, SignalingTLSFailure(.windows, .keyUpdate))
+        let screen = PresentationFixtures.derive {
+            $0.saved = PresentationFixtures.pairedSaved
+            $0.session = end(upgrade)
+        }
+        XCTAssertEqual(screen.statusText, upgrade)
+        XCTAssertTrue(upgrade.hasSuffix("tap Connect."))
+    }
+
+    func testNormalStopsAndOtherMessagesStayCompact() {
+        let stopped = PresentationFixtures.derive { $0.session = end("Stopped." + receipt, failed: false) }
+        XCTAssertEqual(stopped.statusText, "Stopped.")
+        XCTAssertEqual(stopped.statusTone, .ready)
+        XCTAssertEqual(stopped.statusTitle, SessionPhase.ended.label)
+
+        let other = PresentationFixtures.derive { $0.session = end("Connection ended.\nReport only") }
+        XCTAssertEqual(other.statusText, "Connection ended.")
+        let snapshot = PresentationFixtures.derive { $0.session = end("Audio snapshot:\nReport only") }
+        XCTAssertEqual(snapshot.statusText, Strings.statusStopped)
+
+        let message = ConnectionFailure.describe(.offer, HTTPFailure(403))
+        let normal = PresentationFixtures.derive { $0.session = end(message, failed: false) }
+        XCTAssertEqual(normal.statusText, ControlsDeriver.firstLine(message))
+    }
+}

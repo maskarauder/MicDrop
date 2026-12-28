@@ -16,6 +16,38 @@ LOCALES = {
     "pt-BR": ("pt-BR", "pt-BR"),
     "de-DE": ("de-DE", "de-DE"),
     "ja-JP": ("ja", "ja-JP"),
+    "zh-CN": ("zh-Hans", "zh-CN"),
+    "zh-TW": ("zh-Hant", "zh-TW"),
+    "zh-HK": (None, "zh-HK"),
+    "hi-IN": ("hi", "hi-IN"),
+    "bn-BD": ("bn-BD", "bn-BD"),
+    "ta-IN": ("ta-IN", "ta-IN"),
+    "te-IN": ("te-IN", "te-IN"),
+    "ko-KR": ("ko", "ko-KR"),
+    "fr-FR": ("fr-FR", "fr-FR"),
+    "it-IT": ("it", "it-IT"),
+    "nl-NL": ("nl-NL", "nl-NL"),
+    "pl-PL": ("pl", "pl-PL"),
+    "ru-RU": ("ru", "ru-RU"),
+    "tr-TR": ("tr", "tr-TR"),
+    "vi-VN": ("vi", "vi"),
+    "id-ID": ("id", "id"),
+    "pt-PT": ("pt-PT", "pt-PT"),
+    "uk-UA": ("uk", "uk"),
+    "th-TH": ("th", "th"),
+    "ms-MY": ("ms", "ms-MY"),
+    "mr-IN": ("mr-IN", "mr-IN"),
+    "gu-IN": ("gu-IN", "gu"),
+    "kn-IN": ("kn-IN", "kn-IN"),
+    "ml-IN": ("ml-IN", "ml-IN"),
+    "ar-SA": ("ar-SA", "ar"),
+    "he-IL": ("he", "iw-IL"),
+    "ro-RO": ("ro", "ro"),
+    "cs-CZ": ("cs", "cs-CZ"),
+    "el-GR": ("el", "el-GR"),
+    "hu-HU": ("hu", "hu-HU"),
+    "sv-SE": ("sv", "sv-SE"),
+    "da-DK": ("da", "da-DK"),
 }
 LIMITS = {
     "Play title": 30,
@@ -50,34 +82,61 @@ def check_keywords(value):
         raise ValueError("Duplicate keyword")
 
 
-def parse_listing(text):
+def parse_listing(text, *, play_only=False):
     fields = re.findall(r"^## ([^\n]+)\n\n```text\n([\s\S]*?)\n```$", text, re.MULTILINE)
-    if len(fields) != len(LIMITS) or dict(fields).keys() != LIMITS.keys() or text.count("```") != 2 * len(LIMITS):
+    # The Hong Kong Play listing has no separate Apple slot. Normalize the
+    # description key only after verifying the three Play fields exactly.
+    if play_only:
+        expected = {"Play title", "Play short description", "Play full description"}
+    else:
+        expected = LIMITS.keys()
+    if len(fields) != len(expected) or dict(fields).keys() != expected or text.count("```") != 2 * len(expected):
         raise ValueError("Expected exactly one plain text block per listing field")
-    for key, value in fields:
+    fields = dict(fields)
+    if play_only:
+        fields["Description for both stores"] = fields.pop("Play full description")
+    for key, value in fields.items():
         if not value or value != value.strip() or unicodedata.normalize("NFC", value) != value:
             raise ValueError(f"Check whitespace and Unicode normalization in {key}")
+        # Keep script-specific joiners. A pasted override can reverse an English
+        # control name in an RTL description even when the label check passes.
+        if any(c != "\n" and (unicodedata.category(c) in {"Cc", "Zl", "Zp"}
+                              or unicodedata.bidirectional(c) in {"LRO", "RLO"}) for c in value):
+            raise ValueError(f"Unexpected control, line separator or direction override in {key}")
         if key != "Description for both stores" and "\n" in value:
             raise ValueError(f"{key} must fit on one line")
         if key == "App Store keywords":
             check_keywords(value)
         elif len(value) > LIMITS[key]:
             raise ValueError(f"{key} exceeds {LIMITS[key]} characters")
-    return dict(fields)
+    return fields
 
 
-def export(output, locales):
-    # Validate every selected language before opening the output directory.
+def export(output, locales, *, store="both", descriptions_only=False):
+    # A Play rollout and App Review can finish on different days. Build a
+    # separate set of files for the store and fields ready to change.
+    if store not in ("both", "apple", "play"):
+        raise ValueError("Choose apple, play or both")
     files = {}
     for locale in locales:
         apple, play = LOCALES[locale]
+        if apple is None and store == "apple":
+            raise ValueError(f"{locale} is Play only. Use zh-TW for Apple's shared Traditional Chinese listing.")
         try:
-            fields = parse_listing((LISTINGS / f"{locale}.md").read_text(encoding="utf-8"))
+            text = (LISTINGS / f"{locale}.md").read_text(encoding="utf-8")
+            fields = parse_listing(text, play_only=apple is None)
         except ValueError as error:
             raise ValueError(f"{locale} — {error}") from error
         for folder, code, names in [("apple", apple, APPLE), ("play", play, PLAY)]:
+            if code is None or store not in ("both", folder):
+                continue
             for name, key in names.items():
-                files[output / folder / code / f"{name}.txt"] = fields[key]
+                if descriptions_only and key != "Description for both stores":
+                    continue
+                path = output / folder / code / f"{name}.txt"
+                if path in files:
+                    raise ValueError(f"Duplicate destination for {locale} at {path}")
+                files[path] = fields[key]
     output.mkdir(parents=True, exist_ok=False)
     for path, value in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -89,9 +148,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="New directory to create. Existing files are never replaced.")
     parser.add_argument("locales", nargs="+", choices=LOCALES, help="Select only the languages to export.")
+    parser.add_argument("--store", choices=("both", "apple", "play"), default="both",
+                        help="Export only for the selected storefront. Defaults to both.")
+    parser.add_argument("--descriptions-only", action="store_true",
+                        help="Write only full descriptions. Leave titles, short text and keywords out.")
     args = parser.parse_args()
     try:
-        count = export(args.output, args.locales)
+        count = export(args.output, args.locales, store=args.store, descriptions_only=args.descriptions_only)
     except (ValueError, OSError) as error:
         parser.error(str(error))
     print(f"Exported {count} text files to {args.output}. Nothing uploaded.")

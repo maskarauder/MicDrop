@@ -9,7 +9,7 @@ import org.webrtc.PeerConnection
 
 internal object RemoteIce {
     private var key: Pair<String, String>? = null
-    private var expires = 0L
+    private var lifetime: CachedIceLifetime? = null
     private var servers: List<PeerConnection.IceServer> = emptyList()
     private var nextAttempt = 0L
     private var hasTurn = false
@@ -18,7 +18,7 @@ internal object RemoteIce {
     @Synchronized fun retryAfterInterruption() { nextAttempt = 0L }
     @Synchronized fun clear() {
         key = null
-        expires = 0L
+        lifetime = null
         servers = emptyList()
         nextAttempt = 0L
         hasTurn = false
@@ -33,16 +33,19 @@ internal object RemoteIce {
             return minOf(timeoutMs.toLong(), remaining).toInt()
         }
         budget()
-        val now = System.currentTimeMillis() / 1000
         val selected = remote.url to remote.token
-        if (key == selected && expires > now + 60) {
+        val startedMs = android.os.SystemClock.elapsedRealtime()
+        if (key == selected && lifetime?.usable(System.currentTimeMillis() / 1000, startedMs) == true) {
             if (remote.forceRelay && !hasTurn) throw IOException("Forced relay requires TURN on the server")
             return servers
         }
-        if (key == selected && android.os.SystemClock.elapsedRealtime() < nextAttempt)
+        lifetime = null
+        servers = emptyList()
+        hasTurn = false
+        if (key == selected && startedMs < nextAttempt)
             throw IOException("Remote ICE configuration temporarily unavailable")
-        key = selected; expires = 0
-        nextAttempt = android.os.SystemClock.elapsedRealtime() + 3_000L
+        key = selected
+        nextAttempt = startedMs + 3_000L
         val request = URL(remote.url.trimEnd('/') + "/v1/ice").openConnection() as HttpsURLConnection
         active(request)
         try {
@@ -60,7 +63,9 @@ internal object RemoteIce {
             val bytes = request.inputStream.use { input ->
                 input.readNBytesBounded(16384) { request.readTimeout = budget() }
             }
-            nextAttempt = android.os.SystemClock.elapsedRealtime() + 30_000L
+            val receivedAt = System.currentTimeMillis() / 1000
+            val receivedMs = android.os.SystemClock.elapsedRealtime()
+            nextAttempt = receivedMs + 30_000L
             val json = JSONObject(String(bytes, Charsets.UTF_8))
             require(json.length() == 3 && json.getInt("version") == 1)
             val expiry = json.getLong("expires_at")
@@ -91,14 +96,25 @@ internal object RemoteIce {
                 }
             }
             // Judged after the servers, so that only a response with nothing else wrong is put down to the clock.
-            iceExpiryFault(expiry, now, remote.forceRelay && !turnFound)?.let { throw it }
+            iceExpiryFault(expiry, receivedAt, remote.forceRelay && !turnFound)?.let { throw it }
             if (remote.forceRelay && !turnFound) throw IOException("Forced relay requires TURN on the server")
-            budget(); expires = expiry; servers = result; hasTurn = turnFound; nextAttempt = 0L
+            budget()
+            lifetime = CachedIceLifetime(expiry, receivedAt, startedMs, receivedMs)
+            servers = result; hasTurn = turnFound; nextAttempt = 0L
             return result
         } catch (error: javax.net.ssl.SSLException) {
             throw SignalingTlsFailure.wrap(error, TlsLayer.ICE_SERVICE)
         } finally { request.disconnect(); active(null) }
     }
+}
+
+// Keep one minute in reserve on both clocks. A wall-clock correction cannot
+// extend the lifetime we measured, even when switching networks.
+internal class CachedIceLifetime(private val expires: Long, receivedAt: Long, startedMs: Long, receivedMs: Long) {
+    private val refreshAtMs = minOf(startedMs + 540_000L, receivedMs + (expires - receivedAt - 60) * 1000)
+
+    fun usable(now: Long, nowMs: Long): Boolean =
+        nowMs < refreshAtMs && expires in (now + 61)..(now + 660)
 }
 
 /**

@@ -20,6 +20,8 @@ extension SessionController {
         outputController.matchesOutputState(pause: pause, protectedSpeaker: protectedSpeaker)
     }
 
+    var protectSpeakerOnResume: Bool { outputController.protectSpeakerOnResume }
+
     @discardableResult
     func mediaOutputBecomingNoisy() -> Bool { outputController.mediaOutputBecomingNoisy() }
 

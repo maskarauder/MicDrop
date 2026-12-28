@@ -12,6 +12,44 @@ import (
 	"time"
 )
 
+func TestDeviceMetricsWithoutSelection(t *testing.T) {
+	var u desktopWindow
+	hint := func(s Snapshot) string { return u.deviceMetrics(s, DeviceConnection{}, false) }
+	stopped := Snapshot{Phase: "stopped"}
+	if got := hint(stopped); !strings.Contains(got, "Connection") || !strings.Contains(got, "LAN adapter") || !strings.Contains(got, "Start host") {
+		t.Errorf("missing setup path: %q", got)
+	}
+	u.busy = true
+	if got := hint(stopped); got != "" {
+		t.Errorf("shown while Start host is disabled: %q", got)
+	}
+	u.busy = false
+	for _, s := range []Snapshot{
+		{Phase: "starting"},
+		{Phase: "stopping"},
+		{Phase: "stopped", Failed: true},
+		{Phase: "ready"}, // The list was cleared for restart.
+		{Phase: "ready", PhonesLoaded: true, unlistedSession: true},
+		{Phase: "ready", PhonesLoaded: true, Message: "LAN listener unavailable"},
+	} {
+		if got := hint(s); got != "" {
+			t.Errorf("unexpected setup hint %q for %+v", got, s)
+		}
+	}
+	s := Snapshot{Phase: "ready", PhonesLoaded: true, Link: "expired", Expires: time.Now().Add(-time.Minute), Pending: Pending{ID: "old"}}
+	if got := hint(s); !strings.Contains(got, "Pair a phone") || strings.Contains(got, "Approve") {
+		t.Errorf("stale request prompted approval: %q", got)
+	}
+	s.Connections = []DeviceConnection{{Key: "remaining"}}
+	if got := hint(s); !strings.HasPrefix(got, "Select a phone") {
+		t.Errorf("lost selection must not prompt pairing: %q", got)
+	}
+	u.audioRetry = time.Now()
+	if got := hint(stopped); !strings.Contains(got, "not saved") {
+		t.Errorf("missing audio save warning: %q", got)
+	}
+}
+
 func TestDeviceAudioReconnectBeforeDispatch(t *testing.T) {
 	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	s := Defaults()
@@ -67,6 +105,226 @@ func TestDeviceAudioReconnectBeforeDispatch(t *testing.T) {
 	u.saveDeviceAudio(c.Snapshot(), false)
 	s.SetDeviceAudio(a, want)
 	check(s)
+}
+
+func TestDeviceAudioToggleAfterFailedChange(t *testing.T) {
+	// A reply can arrive after the window reads its row but before the
+	// next button press reaches Command. A different button must never
+	// resubmit the failed change, even as the phone disconnects.
+	for _, tc := range []struct {
+		name      string
+		initial   DeviceAudioState
+		offline   bool
+		toggleMic bool
+	}{
+		{"deafen_after_failed_unmute", DeviceAudioState{Muted: true}, false, false},
+		{"mute_after_failed_undeafen", DeviceAudioState{Deafened: true}, false, true},
+		{"deafen_after_disconnect", DeviceAudioState{Muted: true}, true, false},
+		{"mute_after_disconnect", DeviceAudioState{Deafened: true}, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key := strings.Repeat("a", 64)
+			c, emit, commands := testController(t, nil)
+			emit(Event{Kind: "phones", Phones: []Phone{{Key: key}}})
+			c.SyncDeviceAudio(key, tc.initial)
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: key})
+			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			u := desktopWindow{controller: c, settings: Defaults(), directory: t.TempDir()}
+			u.syncConfirmedDeviceAudio(c.Snapshot())
+			if err := c.Command(Command{Action: "device_audio", Value: key, Audio: &DeviceAudioState{}}); err != nil {
+				t.Fatal(err)
+			}
+			first := <-commands
+			state := c.Snapshot()
+			row := state.Connections[0]
+			if !row.HostAudioPending || row.HostAudioDesired != (DeviceAudioState{}) {
+				t.Fatal("expected an unconfirmed request to clear the saved control")
+			}
+			emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: first.RequestID, Audio: &tc.initial, Message: "Update failed."})
+			if tc.offline {
+				emit(Event{Kind: "session_end", Session: 1, Message: "audio_session_lost"})
+			}
+			if err := u.changeDeviceAudio(state.Phase, row, tc.toggleMic, !tc.toggleMic); err != nil {
+				t.Fatal(err)
+			}
+			second := <-commands
+			want := DeviceAudioState{Muted: true, Deafened: true}
+			if second.Audio == nil || *second.Audio != want || second.RequestID <= first.RequestID {
+				t.Fatalf("second button retried the failed change: got %+v, want %+v", second.Audio, want)
+			}
+			u.syncConfirmedDeviceAudio(c.Snapshot())
+			if !tc.offline {
+				if got := u.settings.DeviceAudio[key]; got != tc.initial {
+					t.Fatalf("saved the second change before confirmation: %+v", got)
+				}
+				emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: second.RequestID, Audio: second.Audio})
+				u.syncConfirmedDeviceAudio(c.Snapshot())
+			}
+			if saved, err := LoadSettings(u.directory); err != nil || saved.DeviceAudio[key] != want {
+				t.Fatalf("saved controls = %+v, want %+v, err=%v", saved.DeviceAudio[key], want, err)
+			}
+		})
+	}
+}
+
+func TestDeviceAudioToggleKeepsPendingIntent(t *testing.T) {
+	key := strings.Repeat("b", 64)
+	c, emit, commands := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: key}}})
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: key})
+	u := desktopWindow{controller: c, settings: Defaults(), directory: t.TempDir()}
+	click := func(mute bool, want DeviceAudioState) Command {
+		t.Helper()
+		state := c.Snapshot()
+		if err := u.changeDeviceAudio(state.Phase, state.Connections[0], mute, !mute); err != nil {
+			t.Fatal(err)
+		}
+		cmd := <-commands
+		if cmd.Audio == nil || *cmd.Audio != want {
+			t.Fatalf("got %+v, want %+v", cmd.Audio, want)
+		}
+		if (mute && cmd.AudioOnly != MuteOnly) || (!mute && cmd.AudioOnly != DeafenOnly) {
+			t.Fatalf("single-button intent lost: mute=%v command=%+v", mute, cmd)
+		}
+		return cmd
+	}
+	first := click(true, DeviceAudioState{Muted: true})
+	click(false, DeviceAudioState{Muted: true, Deafened: true})
+	emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: first.RequestID, Audio: first.Audio})
+	click(true, DeviceAudioState{Deafened: true})
+}
+
+func TestQueuedButtonSavesTheHostResultAfterDisconnect(t *testing.T) {
+	key := strings.Repeat("b", 64)
+	c, emit, commands := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: key}}})
+	c.SyncDeviceAudio(key, DeviceAudioState{Muted: true})
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: key})
+	u := desktopWindow{controller: c, settings: Defaults(), directory: t.TempDir()}
+	u.syncConfirmedDeviceAudio(c.Snapshot())
+	for _, mute := range []bool{true, false} {
+		state := c.Snapshot()
+		if err := u.changeDeviceAudio(state.Phase, state.Connections[0], mute, !mute); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := <-commands, <-commands
+	if second.AudioOnly != DeafenOnly || second.Audio.Muted || !second.Audio.Deafened {
+		t.Fatalf("expected Deafen during pending Unmute, got %+v", second)
+	}
+	emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: first.RequestID, Audio: &DeviceAudioState{Muted: true}, Message: "Update failed."})
+	emit(Event{Kind: "session_end", Session: 1, Message: "microphone_bridge_failed"})
+	u.syncConfirmedDeviceAudio(c.Snapshot())
+	if settings, err := LoadSettings(u.directory); err != nil || settings.DeviceAudio[key] != (DeviceAudioState{Muted: true}) {
+		t.Fatalf("saved an unconfirmed change: %+v, %v", settings.DeviceAudio, err)
+	}
+	applied := DeviceAudioState{Muted: true, Deafened: true}
+	emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: second.RequestID, Audio: &applied})
+	u.syncConfirmedDeviceAudio(c.Snapshot())
+	if settings, err := LoadSettings(u.directory); err != nil || settings.DeviceAudio[key] != applied {
+		t.Fatalf("lost confirmed controls after disconnect: %+v, %v", settings.DeviceAudio, err)
+	}
+}
+
+func TestDeviceAudioKeepsFirstConfirmationWhileOtherButtonWaits(t *testing.T) {
+	for _, firstMute := range []bool{true, false} {
+		for _, early := range []bool{true, false} {
+			name := "deafen_first"
+			if firstMute {
+				name = "mute_first"
+			}
+			if early {
+				name += "_before_second_click"
+			}
+			t.Run(name, func(t *testing.T) {
+				a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+				c, emit, commands := testController(t, nil)
+				emit(Event{Kind: "phones", Phones: []Phone{{Key: a}, {Key: b}}})
+				emit(Event{Kind: "session_begin", Session: 1, PhoneKey: a})
+				emit(Event{Kind: "session_begin", Session: 2, PhoneKey: b})
+				c.SyncDeviceAudio(b, DeviceAudioState{Muted: true, Deafened: true})
+				u := desktopWindow{controller: c, settings: Defaults(), directory: t.TempDir()}
+				u.syncConfirmedDeviceAudio(c.Snapshot())
+				click := func(mute bool) Command {
+					t.Helper()
+					row, _ := deviceByKey(c.Snapshot(), a)
+					if err := u.changeDeviceAudio("ready", row, mute, !mute); err != nil {
+						t.Fatal(err)
+					}
+					return <-commands
+				}
+				first := click(firstMute)
+				accepted := Event{Kind: "device_audio", PhoneKey: a, RequestID: first.RequestID, Audio: first.Audio}
+				if early {
+					emit(accepted)
+				}
+				// No render between the two button presses. The second host call is still blocked.
+				click(!firstMute)
+				if !early {
+					emit(accepted)
+				}
+				pending := c.Snapshot()
+				row, _ := deviceByKey(pending, a)
+				want := DeviceAudioState{Muted: firstMute, Deafened: !firstMute}
+				if !row.HostAudioPending || row.HostMuted != want.Muted || row.HostDeafened != want.Deafened ||
+					row.HostAudioMutePending == firstMute || row.HostAudioDeafenPending != firstMute {
+					t.Errorf("first control must settle independently: %+v", row)
+				}
+				check := func(state Snapshot) {
+					t.Helper()
+					u.syncConfirmedDeviceAudio(state)
+					saved, err := LoadSettings(u.directory)
+					if err != nil || saved.DeviceAudio[a] != want || !saved.DeviceAudio[b].Muted || !saved.DeviceAudio[b].Deafened {
+						t.Errorf("saved A=%+v B=%+v, want A=%+v and both controls on B, err=%v",
+							saved.DeviceAudio[a], saved.DeviceAudio[b], want, err)
+					}
+				}
+				check(pending)
+				<-c.Stop()
+				check(c.Snapshot())
+			})
+		}
+	}
+}
+
+func TestDeviceAudioFailureWhileOtherButtonWaits(t *testing.T) {
+	key := strings.Repeat("a", 64)
+	c, emit, commands := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: key}}})
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: key})
+	c.SyncDeviceAudio(key, DeviceAudioState{Muted: true})
+	u := desktopWindow{controller: c, settings: Defaults(), directory: t.TempDir()}
+	for _, mute := range []bool{true, false} {
+		if err := u.changeDeviceAudio("ready", c.Snapshot().Connections[0], mute, !mute); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := <-commands, <-commands
+	failed := Event{Kind: "device_audio", PhoneKey: key, RequestID: first.RequestID,
+		Audio: &DeviceAudioState{Muted: true}, Message: "Unmute failed."}
+	emit(failed)
+	s := c.Snapshot()
+	row := s.Connections[0]
+	if !row.HostMuted || !row.HostAudioPending || row.HostAudioMutePending || !row.HostAudioDeafenPending ||
+		!row.HostAudioDesired.Muted || !row.HostAudioDesired.Deafened || s.Message != failed.Message {
+		t.Errorf("failed Unmute still looks pending: %+v, message %q", row, s.Message)
+	}
+	// Another click supersedes only the outstanding Deafen. Partial results
+	// include both fields, but must never roll back an unrelated change.
+	if err := u.changeDeviceAudio("ready", row, false, true); err != nil {
+		t.Fatal(err)
+	}
+	third := <-commands
+	emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: second.RequestID, Audio: second.Audio})
+	emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: first.RequestID, Audio: first.Audio})
+	row = c.Snapshot().Connections[0]
+	if !row.HostMuted || !row.HostAudioPending || row.HostDeafened || row.HostAudioDesired.Deafened {
+		t.Fatalf("superseded replies changed controls: %+v", row)
+	}
+	emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: third.RequestID, Audio: third.Audio})
+	if row := c.Snapshot().Connections[0]; row.HostAudioPending || !row.HostMuted || row.HostDeafened {
+		t.Fatal(row)
+	}
 }
 
 func TestOfflineAudioQueueRejectionLeavesSettingsUntouched(t *testing.T) {

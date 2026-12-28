@@ -28,11 +28,15 @@ func (u *desktopWindow) toggleDeviceAudio(toggleMute, toggleDeafen bool) {
 	u.renderConnections(u.controller.Snapshot())
 }
 
-func (u *desktopWindow) changeDeviceAudio(phase string, device DeviceConnection, toggleMute, toggleDeafen bool) error {
-	updated := DeviceAudioState{Muted: device.HostMuted, Deafened: device.HostDeafened}
+func (device DeviceConnection) audioTarget() DeviceAudioState {
 	if device.HostAudioPending {
-		updated = device.HostAudioDesired
+		return device.HostAudioDesired
 	}
+	return DeviceAudioState{Muted: device.HostMuted, Deafened: device.HostDeafened}
+}
+
+func (u *desktopWindow) changeDeviceAudio(phase string, device DeviceConnection, toggleMute, toggleDeafen bool) error {
+	updated := device.audioTarget()
 	if toggleMute {
 		updated.Muted = !updated.Muted
 	}
@@ -40,10 +44,7 @@ func (u *desktopWindow) changeDeviceAudio(phase string, device DeviceConnection,
 		updated.Deafened = !updated.Deafened
 	}
 	if phase == "ready" {
-		// A phone can reconnect after the UI reads its row. Command checks
-		// the session while queueing. The ensuing render saves offline
-		// preferences immediately and keeps active changes pending.
-		return u.controller.Command(Command{Action: "device_audio", Value: device.Key, Audio: &updated})
+		return u.controller.queueAudioToggle(device.Key, updated, toggleMute, toggleDeafen)
 	}
 	// With the host stopped there is no command or confirmation to wait for.
 	next := u.settings.Clone()
@@ -54,6 +55,30 @@ func (u *desktopWindow) changeDeviceAudio(phase string, device DeviceConnection,
 	u.settings = next
 	u.controller.SyncDeviceAudio(device.Key, updated)
 	return nil
+}
+
+func (c *Controller) queueAudioToggle(key string, updated DeviceAudioState, toggleMute, toggleDeafen bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// Keep the requested value of the button the user pressed. A failure or
+	// disconnect since the UI read the row may have rolled back the other
+	// control. Read it under the same lock as dispatch so it isn't retried.
+	current := c.connection(key).audioTarget()
+	if !toggleMute {
+		updated.Muted = current.Muted
+	}
+	if !toggleDeafen {
+		updated.Deafened = current.Deafened
+	}
+	// A previous command can also fail after dispatch. Keep which button
+	// was pressed so the worker can use the settled value of the other one.
+	button := BothControls
+	if toggleMute && !toggleDeafen {
+		button = MuteOnly
+	} else if toggleDeafen && !toggleMute {
+		button = DeafenOnly
+	}
+	return c.commandLocked(Command{Action: "device_audio", Value: key, Audio: &updated, AudioOnly: button})
 }
 
 // Actions such as Stop and Exit get a final save attempt even if a recent
@@ -90,21 +115,52 @@ func (u *desktopWindow) confirmedDeviceAudio(state Snapshot) map[string]DeviceAu
 		next.SetDeviceAudio(phone.Key, u.settings.DeviceAudio[phone.Key])
 	}
 	for _, device := range state.Connections {
-		if allowed[device.Key] && !device.HostAudioPending {
+		if !allowed[device.Key] {
+			continue
+		}
+		if !device.HostAudioPending {
 			next.SetDeviceAudio(device.Key, DeviceAudioState{Muted: device.HostMuted, Deafened: device.HostDeafened})
+		} else if confirmed, ok := state.confirmedAudio[device.Key]; ok {
+			// The previous button may have settled since the last render.
+			next.SetDeviceAudio(device.Key, confirmed)
 		}
 	}
 	return next.DeviceAudio
 }
 
-func (u *desktopWindow) deviceMetrics(device DeviceConnection, found bool) string {
+func (u *desktopWindow) deviceMetrics(state Snapshot, device DeviceConnection, found bool) string {
 	if !u.audioRetry.IsZero() {
 		return "Mute/Deafen not saved.\r\nRetrying. Check storage."
 	}
-	if !found {
+	if found {
+		return connectionMetricsLabel(device, time.Now())
+	}
+	if len(state.Connections) != 0 {
 		return "Select a phone to view its connection."
 	}
-	return connectionMetricsLabel(device, time.Now())
+	// The footer retains action errors and LAN warnings when the host
+	// stops. Avoid competing instructions while those messages are up.
+	if u.closing || u.busy || u.modal || state.Failed || state.HasActiveSession() ||
+		(state.Message != "" && !state.replaceOnStop) {
+		return ""
+	}
+	switch state.Phase {
+	case "stopped":
+		return "Choose a LAN adapter in Connection.\r\nThen select Start host."
+	case "ready":
+		// The host can be ready before the saved phones arrive on restart.
+		if !state.PhonesLoaded || len(state.Phones) != 0 {
+			return ""
+		}
+		if state.Link == "" || !time.Now().Before(state.Expires) {
+			return "Phones → Pair a phone\r\nIn the app, turn on Play desktop audio."
+		}
+		if state.Pending.ID != "" {
+			return "Approve only if request IDs match.\r\nOtherwise choose Reject in Phones."
+		}
+		return "Scan the QR or paste the link.\r\nTap Connect on your phone."
+	}
+	return ""
 }
 
 // The user has confirmed removal, but the host can still fail to save it.

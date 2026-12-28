@@ -16,7 +16,6 @@ import (
 
 	"github.com/maskarauder/MicDrop/internal/updater"
 	"github.com/maskarauder/MicDrop/internal/version"
-	qrcode "github.com/skip2/go-qrcode"
 	"golang.org/x/sys/windows"
 )
 
@@ -86,6 +85,9 @@ const (
 	idUpdateBannerDismiss
 	idInvitationTitle
 	idLogWarning
+	idCaptureLabel
+	idMicrophoneLabel
+	idNetworkLabel
 )
 
 // The Phones and phone settings pages need this client height, in 96 DPI
@@ -182,6 +184,7 @@ const (
 type control struct {
 	handle           uintptr
 	class            string
+	accessText       string
 	page, x, y, w, h int
 	labelRole        labelRole
 	buttonRole       buttonRole
@@ -230,12 +233,15 @@ type desktopWindow struct {
 	phoneKeys                           []string
 	phoneDisplay                        string
 	deviceKeys                          []string
+	deviceListSeen                      bool
+	restartDeviceKey                    string
 	deviceDisplay                       string
 	audioRetry                          time.Time
 	phoneEditor                         *phoneSettingsEditor
 	phoneFieldsVisible                  bool
 	pairing                             pairingView
 	qr                                  [][]bool
+	qrHint                              string
 	lastRevision                        uint64
 	labelID                             int
 }
@@ -478,6 +484,10 @@ func (u *desktopWindow) fonts() {
 	}
 }
 func (u *desktopWindow) add(id int, class, title string, style uintptr, page, x, y, w, h int) error {
+	if class == "STATIC" && !strings.Contains(title, "&") {
+		// SS_NOPREFIX keeps a phone name like "M&A" from defining Alt+A.
+		style |= 0x80
+	}
 	classPtr, titlePtr := wide(class), wide(title)
 	hwnd, _, err := createWindow.Call(0, uintptr(unsafe.Pointer(classPtr)), uintptr(unsafe.Pointer(titlePtr)), 0x40000000|0x10000000|style, 0, 0, 0, 0, u.hwnd, uintptr(id), u.instance, 0)
 	runtime.KeepAlive(classPtr)
@@ -486,6 +496,9 @@ func (u *desktopWindow) add(id int, class, title string, style uintptr, page, x,
 		return fmt.Errorf("create %s control: %w", class, err)
 	}
 	c := control{handle: hwnd, class: class, page: page, x: x, y: y, w: w, h: h}
+	if page >= 0 && strings.Contains(strings.ReplaceAll(title, "&&", ""), "&") {
+		c.accessText = title
+	}
 	u.controls[id] = c
 	u.controlByHandle[hwnd] = id
 	if err := u.themeControl(hwnd, class, style); err != nil {
@@ -560,7 +573,7 @@ func (u *desktopWindow) build() error {
 	add(idDeviceList, "LISTBOX", "", 0x10000|0x800000|0x200000|1|0x10|0x40, -1, 188, 38, -268, 52)
 	add(idDeviceMetrics, "STATIC", "Select a phone to view its connection.", 0, -1, 188, 96, -268, 38)
 	u.setLabelRole(idDeviceMetrics, labelRoleHint)
-	button(idStart, "&Start host", buttonRolePrimary, -1, -252, 20, 106)
+	button(idStart, "Start &host", buttonRolePrimary, -1, -252, 20, 106)
 	button(idStop, "S&top host", buttonRoleDestructive, -1, -136, 20, 106)
 	button(idDeviceSettings, "Device settings…", buttonRoleDefault, -1, -252, 58, 222)
 	button(idDeviceMute, "Mute", buttonRoleDefault, -1, -252, 96, 106)
@@ -583,10 +596,10 @@ func (u *desktopWindow) build() error {
 
 	// Page 0: Audio.
 	section("Audio routing", 0, 34, 208, -34, 24)
-	label("&Desktop audio source", 0, 34, 244, -34, 20)
+	add(idCaptureLabel, "STATIC", "&Desktop audio source", 0, 0, 34, 244, -34, 20)
 	combo(idCapture, 0, 34, 268, -34)
 	hint("Uses the current default output when a phone connects.", 0, 34, 304, -34, 22)
-	label("Phone &microphone destination", 0, 34, 344, -34, 20)
+	add(idMicrophoneLabel, "STATIC", "Phone &microphone destination", 0, 0, 34, 344, -34, 20)
 	combo(idMicrophone, 0, 34, 368, -34)
 	hint("Select your virtual cable playback endpoint (e.g. CABLE Input); pick its recording end in voice apps.", 0, 34, 404, -34, 36)
 	button(idRefreshAudio, "&Refresh devices", buttonRoleDefault, 0, 34, 454, 148)
@@ -594,14 +607,14 @@ func (u *desktopWindow) build() error {
 
 	// Page 1: Connection.
 	section("Local network", 1, 34, 208, -34, 24)
-	label("&LAN adapter", 1, 34, 240, -34, 20)
+	add(idNetworkLabel, "STATIC", "LAN adapt&er", 0, 1, 34, 240, -34, 20)
 	combo(idNetwork, 1, 34, 264, -206)
-	button(idRefreshNetwork, "Refresh &network", buttonRoleDefault, 1, -194, 264, 160)
-	label("Control &port", 1, 34, 308, 120, 20)
+	button(idRefreshNetwork, "Refresh net&work", buttonRoleDefault, 1, -194, 264, 160)
+	label("Co&ntrol port", 1, 34, 308, 120, 20)
 	add(idPort, "EDIT", strconv.Itoa(u.settings.Port), 0x10000|0x800000|0x2000, 1, 34, 332, 112, 28)
 	button(idFirewall, "Windows Firewall…", buttonRoleDefault, 1, 162, 331, 176)
 	section("Remote access", 1, 34, 384, -34, 24)
-	add(idRemote, "BUTTON", "Enable &remote connections", 0x10000|3, 1, 34, 416, -34, 26)
+	add(idRemote, "BUTTON", "Ena&ble remote connections", 0x10000|3, 1, 34, 416, -34, 26)
 	add(idRemoteStatus, "STATIC", "Reading remote configuration…", 0, 1, 34, 448, -34, 34)
 	u.setLabelRole(idRemoteStatus, labelRoleHint)
 	button(idImport, "&Import remote config…", buttonRoleDefault, 1, 34, 490, 196)
@@ -610,15 +623,15 @@ func (u *desktopWindow) build() error {
 	// Page 2: Phones.
 	section("Approved phones", 2, 34, 208, -312, 24)
 	add(idPhoneList, "LISTBOX", "", 0x10000|0x800000|0x200000|1|0x10|0x40, 2, 34, 236, -312, 114)
-	button(idPair, "&Pair a phone", buttonRolePrimary, 2, 34, 358, 144)
+	button(idPair, "Pair a phone", buttonRolePrimary, 2, 34, 358, 144)
 	button(idRemove, "Remove phone", buttonRoleDestructive, 2, 190, 358, 152)
 	section("Pending approval", 2, 34, 402, -312, 22)
 	add(idPending, "EDIT", "No pending approval.", 0x10000|0x800000|0x200000|4|0x800|0x40, 2, 34, 430, -312, 68)
-	button(idApprove, "&Approve", buttonRolePrimary, 2, 34, 508, 110)
-	button(idReject, "&Reject", buttonRoleDestructive, 2, 156, 508, 110)
+	button(idApprove, "Approve", buttonRolePrimary, 2, 34, 508, 110)
+	button(idReject, "Reject", buttonRoleDestructive, 2, 156, 508, 110)
 	add(idInvitationTitle, "STATIC", "Pairing invitation", 0, 2, -282, 208, 248, 24)
 	u.setLabelRole(idInvitationTitle, labelRoleSection)
-	add(idQR, "STATIC", "", 0xD, 2, -282, 236, 248, 248)
+	add(idQR, "STATIC", qrPlaceholder, 0xD, 2, -282, 236, 248, 248)
 	button(idCopy, "Copy pairing link", buttonRoleDefault, 2, -282, 494, 248)
 	add(idExpiry, "STATIC", "Pairing is closed.", 0, 2, -282, 532, 248, 22)
 	u.setLabelRole(idExpiry, labelRoleHint)
@@ -629,7 +642,7 @@ func (u *desktopWindow) build() error {
 	add(idNotifications, "BUTTON", "Show connection, pairing, and update notifications", 0x10000|3, 3, 34, 262, -34, 24)
 	section("Connection logs", 3, 34, 298, -34, 22)
 	add(idSaveLogs, "BUTTON", "Save connection logs", 0x10000|3, 3, 34, 326, -34, 24)
-	label("Maximum saved &logs (0 keeps all)", 3, 34, 354, -34, 20)
+	label("Maximum saved lo&gs (0 keeps all)", 3, 34, 354, -34, 20)
 	add(idLogRetention, "EDIT", strconv.Itoa(u.settings.LogRetention), 0x10000|0x800000|0x2000, 3, 34, 376, 112, 28)
 	hint("Prunes oldest logs above the limit; active and existing files are kept.", 3, 34, 408, -34, 22)
 	section("Updates", 3, 34, 442, -34, 22)
@@ -865,6 +878,14 @@ func (u *desktopWindow) selectPage(page int) {
 		if id == idInvitationTitle && u.shortLayout {
 			mode = 0 // The pairing status has its row.
 		}
+		// IsDialogMessage also matches mnemonics on hidden controls.
+		if c.accessText != "" {
+			title := c.accessText
+			if mode == 0 {
+				title = strings.ReplaceAll(title, "&", "")
+			}
+			setText(c.handle, title)
+		}
 		showWindow.Call(c.handle, mode)
 	}
 	for _, tab := range desktopTabs {
@@ -1081,6 +1102,11 @@ func (u *desktopWindow) tick() {
 		return
 	}
 	editable := stopped && !u.busy && !u.closing
+	// A mnemonic on an enabled label skips a disabled combo and focuses
+	// the next available control, e.g. Cable setup instead of Microphone.
+	for _, id := range []int{idCaptureLabel, idMicrophoneLabel, idNetworkLabel} {
+		enabled(u.controls[id].handle, editable)
+	}
 	for _, id := range []int{idStart, idSave, idCapture, idMicrophone, idRefreshAudio, idNetwork, idRefreshNetwork, idRemote, idImport, idForget, idNotifications, idSaveLogs, idCheckUpdates} {
 		enabled(u.controls[id].handle, editable)
 	}
@@ -1093,10 +1119,11 @@ func (u *desktopWindow) tick() {
 	for _, id := range []int{idPair, idRemove, idPhoneList} {
 		enabled(u.controls[id].handle, ready && !u.closing)
 	}
+	view := pairingView{link: state.Link, pending: state.Pending}
 	canDecide := ready && state.Pending.ID != "" && !u.closing
 	enabled(u.controls[idApprove].handle, canDecide && !state.needsPairingSlot())
 	enabled(u.controls[idReject].handle, canDecide)
-	enabled(u.controls[idCopy].handle, state.Link != "" && !u.closing)
+	enabled(u.controls[idCopy].handle, view.offersLink() && !u.closing)
 	if textAt(u.controls[idStatus].handle) != state.Status {
 		setText(u.controls[idStatus].handle, state.Status)
 	}
@@ -1142,17 +1169,12 @@ func (u *desktopWindow) tick() {
 	if textAt(u.controls[idPending].handle) != pending {
 		setText(u.controls[idPending].handle, pending)
 	}
-	if state.Link != u.pairing.link {
-		u.qr = nil
-		if state.Link != "" {
-			code, err := qrcode.New(state.Link, qrcode.Low)
-			if err == nil {
-				u.qr = code.Bitmap()
-			}
-		}
+	if view != u.pairing {
+		u.pairing = view
+		u.qr, u.qrHint = view.qrDisplay()
+		setText(u.controls[idQR].handle, u.qrHint)
 		invalidateRect.Call(u.controls[idQR].handle, 0, 1)
 	}
-	u.pairing = pairingView{link: state.Link, pending: state.Pending}
 	expiry := "Pairing is closed."
 	if state.Link != "" {
 		expiry = "Private · expires in " + strconv.Itoa(max(0, int(time.Until(state.Expires).Seconds()))) + " seconds"
@@ -1315,13 +1337,7 @@ func (u *desktopWindow) action(id int) {
 		if u.busy || state.Phase != "stopped" {
 			return
 		}
-		if err := u.save(); err != nil {
-			u.showErr(err)
-			return
-		}
-		if err := u.controller.Start(u.settings); err != nil {
-			u.showErr(err)
-		}
+		u.showErr(u.startHost())
 	case idStop:
 		u.resumeHost.Store(nil)
 		u.controller.Stop()
@@ -1589,11 +1605,15 @@ func (u *desktopWindow) drawQR(item *drawItem) {
 			themeRoundedRect(item.DC, item.Rect, u.scale(8), u.palette.Input, u.palette.InputBorder)
 		}
 		area := themeInset(item.Rect, u.scale(18))
-		area.Top += int32(u.scale(84))
+		area.Top += int32(u.scale(60))
 		gdi32.NewProc("SelectObject").Call(item.DC, u.smallFont)
 		gdi32.NewProc("SetBkMode").Call(item.DC, 1) // TRANSPARENT
 		setTextColor.Call(item.DC, uintptr(u.palette.MutedText))
-		hint := wide("Click Pair a phone to generate\r\na private QR code.")
+		text := u.qrHint
+		if text == "" {
+			text = qrPlaceholder
+		}
+		hint := wide(strings.ReplaceAll(text, "\n", "\r\n"))
 		user32.NewProc("DrawTextW").Call(item.DC, uintptr(unsafe.Pointer(hint)), ^uintptr(0), uintptr(unsafe.Pointer(&area)), 1|0x10|0x800)
 		runtime.KeepAlive(hint)
 		return

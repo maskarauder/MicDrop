@@ -13,6 +13,7 @@ import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -105,6 +106,75 @@ class PlayStoreScreenshotsTest {
         }
     }
 
+    private fun checkScannedCode(activity: MainActivity) {
+        val root = activity.window.decorView
+        fun texts(view: View): List<TextView> = when (view) {
+            is TextView -> listOf(view)
+            is ViewGroup -> (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
+            else -> emptyList()
+        }
+        val views = texts(root)
+        val field = views.filterIsInstance<android.widget.EditText>().single {
+            it.hint.toString() == activity.getString(R.string.invitation_hint)
+        }
+        fun button(id: Int) = views.single { it.text.toString() == activity.getString(id) && it.isShown }
+        fun isProtected() =
+            (activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0
+        fun invitation(expiry: Long): String {
+            val data = org.json.JSONObject().put("host", "192.168.1.50").put("port", 9844)
+                .put("host_key", "a".repeat(64)).put("secret", "b".repeat(43)).put("expires_at", expiry)
+            val encoded = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(data.toString().toByteArray())
+            return "micdrop://pair/v1/$encoded"
+        }
+        val code = invitation(4102444800L)
+        field.setText("older link")
+        activity.acceptScannedCode(code)
+        assertTrue(field.text.isEmpty() && isProtected())
+        assertTrue(views.none { it.text.toString().contains("micdrop://") })
+        assertTrue(button(R.string.scan_ready_title).isShown)
+        assertTrue(button(R.string.connect).isEnabled)
+        activity.refreshScannedCode(4_102_444_799_999L)
+        assertTrue(button(R.string.connect).isEnabled)
+        activity.refreshScannedCode(4_102_444_800_000L)
+        assertTrue(!isProtected() && !button(R.string.connect).isEnabled)
+        assertTrue(button(R.string.scan_pairing).isEnabled)
+        assertTrue(views.any { it.isShown && it.text.toString() == activity.getString(R.string.scan_expired_title) })
+        assertTrue(views.none { it.isShown && it.text.toString().contains("192.168.1.50") })
+        activity.refreshScannedCode(1L)
+        assertTrue(!button(R.string.connect).isEnabled)
+
+        activity.acceptScannedCode(invitation(4_102_444_801L))
+        activity.refreshScannedCode(4_102_444_800_000L)
+        assertTrue(isProtected() && button(R.string.connect).isEnabled)
+        button(R.string.scan_clear).performClick()
+        activity.refreshScannedCode(4_102_444_801_000L)
+        assertTrue(!isProtected() && !button(R.string.connect).isEnabled)
+
+        activity.acceptScannedCode(code)
+        field.setText("new link")
+        assertTrue(isProtected() && views.none { it.isShown && it.text.toString().contains("192.168.1.50") })
+        field.text.clear()
+        assertTrue(!isProtected() && !button(R.string.connect).isEnabled)
+        for (rejected in listOf("invalid", invitation(1))) {
+            activity.acceptScannedCode(code)
+            activity.acceptScannedCode(rejected)
+            assertTrue(!isProtected() && !button(R.string.connect).isEnabled)
+        }
+
+        // The collapsed Connection section now has a different, saved computer.
+        activity.applyDebugScreenshotScene("microphone")
+        fun reconnect() = views.single { it.isShown && it.text.toString() == RECONNECT_LABEL }
+        assertTrue(reconnect().isEnabled)
+        activity.acceptScannedCode(code)
+        assertTrue(button(R.string.connect).isEnabled)
+        activity.refreshScannedCode(4_102_444_800_000L)
+        assertTrue(!button(R.string.connect).isEnabled)
+        assertTrue(views.none { it.isShown && it.text.toString().contains("192.168.1.50") })
+        (button(R.string.connection_setup).parent as View).performClick()
+        button(R.string.scan_clear).performClick()
+        assertTrue(reconnect().isEnabled)
+    }
+
     @After
     fun tearDown() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -118,14 +188,30 @@ class PlayStoreScreenshotsTest {
     @Test
     fun setupGuideIsBundledWithBothTopics() {
         val guides = SetupGuide.load(InstrumentationRegistry.getInstrumentation().targetContext.assets)
-        val ids = listOf("en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja")
+        val ids = listOf(
+            "en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja",
+            "zh-Hans", "zh-Hant", "zh-Hant-HK", "hi", "bn", "ta", "te", "ko",
+            "fr", "it", "nl", "pl", "ru", "tr", "vi", "id",
+            "pt-PT", "uk", "th", "ms", "mr", "gu", "kn", "ml",
+            "ar", "he", "ro", "cs", "el", "hu", "sv", "da",
+        )
+        assertEquals(ids.sorted(), guides.map { it.id }.sorted())
         for (id in ids) {
             val guide = guides.single { it.id == id }
-            assertTrue(guide.listen.contains("Scan pairing QR"))
-            assertTrue(guide.listen.contains("Send microphone"))
+            assertEquals(id, id == "ar" || id == "he", guide.rightToLeft)
+            for (control in listOf("Desktop audio source", "LAN adapter", "Save settings", "Scan pairing QR",
+                "Send microphone", "Approve", "Undeafen")) {
+                assertTrue("$id listening guide omits $control", guide.listen.contains(control))
+            }
+            for (control in listOf("Stop host", "Phone microphone destination", "Save settings", "Reconnect", "Unmute")) {
+                assertTrue("$id microphone guide omits $control", guide.mic.contains(control))
+            }
+            assertTrue("$id mixes up the two controls", "Unmute" !in guide.listen && "Undeafen" !in guide.mic)
             assertTrue(guide.mic.indexOf("CABLE Input") in 0 until guide.mic.indexOf("CABLE Output"))
         }
-        assertTrue(guides.single { it.id == "es-AR" }.listen.contains("Tocá"))
+        val argentina = guides.single { it.id == "es-AR" }
+        assertTrue(argentina.listen.contains("Tocá") && argentina.listen.contains("Revisá"))
+        assertTrue(argentina.mic.contains("Hablá"))
     }
 
     @Test
@@ -207,6 +293,12 @@ class PlayStoreScreenshotsTest {
             shell("screencap -p $remotePath")
             val bytes = shell("stat -c %s $remotePath").trim().toLongOrNull() ?: 0L
             assertTrue("Expected non-empty PNG for $fileName, got $bytes bytes", bytes > 15_000L)
+        }
+
+        // Exercise the real input and buttons only after capture. No QR contents enter a PNG.
+        instrumentation.runOnMainSync {
+            launched.applyDebugScreenshotScene("connection")
+            checkScannedCode(launched)
         }
     }
 }

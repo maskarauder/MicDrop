@@ -23,7 +23,8 @@ internal object ConnectionSettingsDialog {
             setPadding(0, (12 * resources.displayMetrics.density).toInt(), 0, 0)
             body.addView(this)
         }
-        label("Saved for the next connection. Stop and Connect to apply. All times are in seconds; decimals are allowed.")
+        label("Changes apply on the next connection. If connected, tap Stop, then Reconnect. " +
+            "Use Connect for a new link. Times are in seconds and can include decimals.")
         if (group == ConnectionSettingsGroup.RECOVERY) {
             label("The desktop app must also be updated to extend its deadlines. Its missing-heartbeat limit follows the recovery window plus 5 seconds. A longer window waits for connectivity; Android still chooses when to leave Wi-Fi.")
         }

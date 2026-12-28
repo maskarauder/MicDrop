@@ -93,7 +93,7 @@ The wire schema and negative tests are documented there.
 
 - Each device has a persistent identity held in platform-protected storage where available. A friendly device name is only a label.
 - [LAN discovery](LAN_DISCOVERY.md) advertises only the selected endpoint, protocol versions and public host-key hint. Advertisements are unauthenticated and may be forged. Neither Android nor iPhone (`NWBrowser`) ever uses a discovery key as a TLS pin: each retains the saved host/phone keys, requires an explicit Connect and remembers a changed address only after authenticated playback. New hosts still need QR/manual enrollment and approval. The stable key hint makes a host recognizable to LAN observers; `--no-discovery` opts out. Foreground searches and result/watch counts are bounded.
-- First pairing uses a private invitation, displayed as both text and a terminal QR, containing a host identity fingerprint and a high-entropy, single-use secret. QR scanning and manual entry convey the exact same authenticated information; a bare address or guessable short PIN is insufficient. The bundled Android and iPhone (`AVCaptureSession`) scanners accept only pairing invitations and fill the input for explicit Connect. Camera permission is optional for manual entry, frames are not saved, and QR contents must not be included in reports or screenshots. Scanning does not approve a phone or start playback.
+- First pairing uses a private invitation, displayed as both text and a terminal QR, containing a host identity fingerprint and a high-entropy, single-use secret. QR scanning and manual entry convey the exact same authenticated information; a bare address or guessable short PIN is insufficient. The bundled Android and iPhone (`AVCaptureSession`) scanners accept only pairing invitations. The apps hold a validated scan in memory for explicit Connect, show only its address and discard the private link on expiry, clearing, replacement or backgrounding. Connect rechecks expiry before enrollment. Camera permission is optional for manual entry, frames are not saved, and QR contents must not be included in reports or screenshots. Scanning does not approve a phone or start playback.
 - Enrollment invitation lifetime: five minutes, with rate limits, explicit host approval, and immediate invalidation after successful pairing. A remotely conveyed invitation requires the same identity validation.
 - Paired keys are stored locally; revocation removes authorization and can terminate an active session. Changed identity requires re-pairing, not silent acceptance.
 - Bind each fresh session, requested directions, negotiation generation, and media certificate fingerprints to the paired identity. Reject replays and altered negotiation data.
@@ -220,6 +220,11 @@ Keep configuration and pairing identity across routine app upgrades; version mig
 For remote operation, operators should document the service's metadata, retention duration, deployment owner, and relay bandwidth costs before public deployment. The LAN feature remains usable without that service.
 
 ## Desktop update checks and verified Windows upgrades
+
+Turning off **Check for updates automatically** and saving cancels an automatic
+check in progress. A request already sent may have reached GitHub. A reply
+completed during the change can remove a withdrawn or replaced offer without
+announcing a new one. Manual checks and confirmed installs run independently.
 
 Desktop builds default to checking for newer stable releases at most once every 24 hours via a plain HTTPS GET request to `https://github.com/maskarauder/MicDrop/releases/latest/download/release-manifest.json` (`User-Agent: MicDrop`, no cookies, no user or device identifiers; users can disable automatic checks in **Options**). Redirects are restricted to HTTPS on an explicit GitHub Releases host allowlist, manifest responses are capped at 64 KiB, and only stable `X.Y.Z` release tags newer than the running version are surfaced.
 

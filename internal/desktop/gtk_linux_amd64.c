@@ -255,8 +255,6 @@ typedef struct {
   gboolean (*gtk_widget_translate_coordinates)(void* src_widget, void* dest_widget, gint src_x, gint src_y, gint* dest_x, gint* dest_y);
   void (*gtk_widget_draw)(void* widget, void* cr);
   void (*gtk_widget_destroy)(void* widget);
-  void (*gtk_widget_set_margin_start)(void* widget, gint margin);
-  void (*gtk_widget_set_margin_end)(void* widget, gint margin);
 
   void (*gtk_container_add)(void* container, void* widget);
   void (*gtk_container_check_resize)(void* container);
@@ -269,9 +267,6 @@ typedef struct {
   void (*gtk_scrolled_window_set_propagate_natural_width)(void* scrolled_window, gboolean propagate);
   void (*gtk_scrolled_window_set_propagate_natural_height)(void* scrolled_window, gboolean propagate);
 
-  void* (*gtk_overlay_new)(void);
-  void (*gtk_overlay_add_overlay)(void* overlay, void* widget);
-  void* (*gtk_drawing_area_new)(void);
 
   void* (*gtk_label_new)(const char* str);
   void (*gtk_label_set_text)(void* label, const char* str);
@@ -551,8 +546,6 @@ static int mdLoadGtkSymbols(char* err_buf, size_t err_cap) {
   LOAD_SYM(gtk, gtk_widget_translate_coordinates);
   LOAD_SYM(gtk, gtk_widget_draw);
   LOAD_SYM(gtk, gtk_widget_destroy);
-  LOAD_SYM(gtk, gtk_widget_set_margin_start);
-  LOAD_SYM(gtk, gtk_widget_set_margin_end);
   LOAD_SYM(gtk, gtk_container_add);
   LOAD_SYM(gtk, gtk_container_check_resize);
   LOAD_SYM(gtk, gtk_fixed_new);
@@ -562,9 +555,6 @@ static int mdLoadGtkSymbols(char* err_buf, size_t err_cap) {
   LOAD_SYM(gtk, gtk_scrolled_window_set_policy);
   LOAD_SYM(gtk, gtk_scrolled_window_set_propagate_natural_width);
   LOAD_SYM(gtk, gtk_scrolled_window_set_propagate_natural_height);
-  LOAD_SYM(gtk, gtk_overlay_new);
-  LOAD_SYM(gtk, gtk_overlay_add_overlay);
-  LOAD_SYM(gtk, gtk_drawing_area_new);
   LOAD_SYM(gtk, gtk_label_new);
   LOAD_SYM(gtk, gtk_label_set_text);
   LOAD_SYM(gtk, gtk_label_get_text);
@@ -1935,27 +1925,18 @@ int md_ui_add_control(int id, int kind, const char* title, int page, int x, int 
       break;
     }
     case MD_KIND_QR: {
-      void* overlay = gGtk.gtk_overlay_new();
-      void* area = gGtk.gtk_drawing_area_new();
-      gGtk.g_signal_connect_data(area, "draw", (GCallback)mdOnQrDraw, entry, NULL, 0);
-      gGtk.gtk_container_add(overlay, area);
-
-      void* placeholder = gGtk.gtk_label_new("Click Pair a phone to generate\na private QR code.");
-      gGtk.gtk_label_set_line_wrap(placeholder, 1);
-      gGtk.gtk_label_set_line_wrap_mode(placeholder, MD_PANGO_WRAP_WORD_CHAR);
-      gGtk.gtk_label_set_justify(placeholder, 2); // GTK_JUSTIFY_CENTER
-      gGtk.gtk_label_set_xalign(placeholder, 0.5f);
-      gGtk.gtk_label_set_yalign(placeholder, 0.5f);
-      gGtk.gtk_widget_set_margin_start(placeholder, 18);
-      gGtk.gtk_widget_set_margin_end(placeholder, 18);
-      mdAddClass(placeholder, "micdrop-hint");
-      gGtk.gtk_overlay_add_overlay(overlay, placeholder);
-
-      entry->widget = area;
-      entry->extra = placeholder;
-      entry->outer = mdWrapSlot(overlay, init_w, init_h);
-      gGtk.gtk_widget_set_no_show_all(placeholder, 1);
-      gGtk.gtk_widget_set_visible(placeholder, gApp.qr_surface == NULL ? 1 : 0);
+      // Paint the card before the label draws its text. A separate
+      // overlay can disappear in an offscreen GTK draw.
+      void* card = gGtk.gtk_label_new(text);
+      gGtk.gtk_label_set_line_wrap(card, 1);
+      gGtk.gtk_label_set_line_wrap_mode(card, MD_PANGO_WRAP_WORD_CHAR);
+      gGtk.gtk_label_set_justify(card, 2); // GTK_JUSTIFY_CENTER
+      gGtk.gtk_label_set_xalign(card, 0.5f);
+      gGtk.gtk_label_set_yalign(card, 0.5f);
+      mdAddClass(card, "micdrop-hint");
+      gGtk.g_signal_connect_data(card, "draw", (GCallback)mdOnQrDraw, entry, NULL, 0);
+      entry->widget = card;
+      entry->outer = mdWrapSlot(card, init_w, init_h);
       break;
     }
     default:
@@ -2122,6 +2103,7 @@ void md_ui_set_text(int id, const char* text) {
     case MD_KIND_LABEL:
     case MD_KIND_HINT:
     case MD_KIND_STATUS:
+    case MD_KIND_QR:
       gGtk.gtk_label_set_text(e->widget, s);
       break;
     case MD_KIND_BUTTON:
@@ -2153,6 +2135,7 @@ char* md_ui_copy_text(int id) {
     case MD_KIND_LABEL:
     case MD_KIND_HINT:
     case MD_KIND_STATUS:
+    case MD_KIND_QR:
       return mdDupStr(gGtk.gtk_label_get_text(e->widget));
     case MD_KIND_BUTTON:
     case MD_KIND_TAB:
@@ -2436,9 +2419,6 @@ void md_ui_set_qr_rgba(const uint8_t* rgba, int size_px) {
   gApp.qr_size = gApp.qr_surface != NULL ? size_px : 0;
   for (MdControlEntry* e = gApp.controls; e != NULL; e = e->next) {
     if (e->kind == MD_KIND_QR) {
-      if (e->extra != NULL) {
-        gGtk.gtk_widget_set_visible(e->extra, gApp.qr_surface == NULL ? 1 : 0);
-      }
       gGtk.gtk_widget_queue_draw(e->widget);
     }
   }

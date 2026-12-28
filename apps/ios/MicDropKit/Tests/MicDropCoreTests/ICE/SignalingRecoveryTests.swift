@@ -8,6 +8,137 @@ import XCTest
 final class SignalingRecoveryTests: XCTestCase {
     private let interrupted = ControlIOError(.transportClosed)
 
+    func testExpiryDuringRemovalSkipsReplacementAndCapsTheAddWait() throws {
+        let sdp =
+            "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=ice-ufrag:host\r\n"
+            + "a=candidate:old 1 udp 123 192.0.2.1 5000 typ host\r\n"
+        let candidate = ICECandidateWire(
+            mid: "0", index: 0, ufrag: "host", candidate: "candidate:new 1 udp 123 192.0.2.2 5001 typ host")
+        let snapshot = ContinuousExchange.Snapshot(generation: 0, revision: 1, ack: 0, candidates: [candidate])
+        for offset: Int64 in [-1, 0, 1] {
+            let recovery = LanRecovery(supported: true)
+            recovery.observe(healthy: false, now: 100)
+            let deadline = try XCTUnwrap(recovery.deadlineMs)
+            var now = deadline - 2
+            var calls: [String] = []
+            let ice = try ContinuousExchange(remoteDescription: sdp, relayOnly: false, generation: 0)
+            func apply() throws {
+                try ice.accept(
+                    snapshot,
+                    add: { _ in
+                        try recovery.applyICEChange(maximumMs: 8_000, now: { now }, checkpoint: {}) { budget in
+                            XCTAssertEqual(budget, 1)
+                            calls.append("add")
+                            return true
+                        }
+                    },
+                    remove: { _ in
+                        try recovery.applyICEChange(maximumMs: 8_000, now: { now }, checkpoint: {}) { _ in
+                            calls.append("remove")
+                            now = deadline + offset
+                            return true
+                        }
+                    })
+            }
+            if offset < 0 {
+                try apply()
+                try apply()
+                XCTAssertEqual(calls, ["remove", "add"])
+            } else {
+                XCTAssertThrowsError(try apply()) { XCTAssertEqual($0 as? RecoveryTimeout, .deadlineReached) }
+                XCTAssertEqual(calls, ["remove"])
+            }
+        }
+    }
+
+    func testStopAndExpiryTakePrecedenceOverCandidateRejection() throws {
+        for stop in [false, true] {
+            let recovery = LanRecovery(supported: true)
+            recovery.observe(healthy: false, now: 100)
+            var now: Int64 = 100
+            var stopped = false
+            let wait = SessionWorkerWait { stopped }
+            XCTAssertThrowsError(
+                try recovery.applyICEChange(maximumMs: 8_000, now: { now }, checkpoint: wait.checkpoint) { budget in
+                    XCTAssertEqual(budget, 8_000)
+                    now += recovery.limitMs
+                    stopped = stop
+                    return false
+                }
+            ) { error in
+                if stop {
+                    XCTAssertTrue(error is SessionStopped)
+                } else {
+                    XCTAssertEqual(error as? RecoveryTimeout, .deadlineReached)
+                }
+            }
+        }
+    }
+
+    func testQueuedCommandKeepsTheOriginalCutoffWhileRecoveryIsActive() throws {
+        let recovery = LanRecovery(supported: true)
+        XCTAssertNil(recovery.deadlineMs)
+        recovery.observe(healthy: true, now: 0)
+        recovery.observe(healthy: false, now: 100)
+        let queued = try XCTUnwrap(recovery.deadlineMs)
+        recovery.networkChanged(5_000)
+        recovery.observe(healthy: false, now: 26_000)
+        XCTAssertEqual(queued, 30_100)
+        XCTAssertEqual(queued, recovery.deadlineMs)
+        XCTAssertTrue(recovery.expired(queued))
+    }
+
+    func testLateStatusCannotDeliverSettingsOrConfirmRecovery() throws {
+        for supported in [false, true] {
+            for offset: Int64 in [-1, 0, 1] {
+                let recovery = LanRecovery(supported: supported)
+                recovery.observe(healthy: true, now: 0)
+                recovery.observe(healthy: false, now: 100)
+                let deadline = 100 + recovery.limitMs
+                var now = deadline - 2
+                var delivered = false
+                func round() throws {
+                    let command = try recovery.exchangeStatus(
+                        now: { now }, beforeRestart: {}, restore: { try recovery.accepted(now) },
+                        poll: {
+                            now = deadline + offset
+                            return "settings"
+                        })
+                    delivered = command == "settings"
+                }
+                if offset < 0 {
+                    try round()
+                    XCTAssertTrue(delivered)
+                    XCTAssertTrue(recovery.observe(healthy: true, now: now))
+                } else {
+                    XCTAssertThrowsError(try round()) {
+                        XCTAssertEqual($0 as? RecoveryTimeout, .deadlineReached)
+                    }
+                    XCTAssertFalse(delivered)
+                    XCTAssertTrue(recovery.expired(now))
+                }
+            }
+        }
+    }
+
+    func testTickAtRestartBoundaryReportsTimeoutInsteadOfAnInvalidGeneration() {
+        let recovery = LanRecovery(supported: true)
+        recovery.observe(healthy: true, now: 0)
+        recovery.networkChanged(100)
+        var now: Int64 = 100
+        func tick() -> Int64 {
+            defer { now += 1 }
+            return now
+        }
+        XCTAssertThrowsError(
+            try recovery.exchangeStatus(
+                now: tick, beforeRestart: { now = 30_099 },
+                restore: { if !recovery.expired(now) { try recovery.accepted(now) } },
+                poll: { XCTFail("late poll") })
+        ) { XCTAssertEqual($0 as? RecoveryTimeout, .deadlineReached) }
+        XCTAssertTrue(recovery.expired(now))
+    }
+
     func testFadedWifiWithoutCallbackCanRecoverTheSameSessionOnRendezvous() throws {
         let route = SignalingRoute(remote: true)
         try route.initial { true }

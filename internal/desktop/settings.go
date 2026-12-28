@@ -343,6 +343,10 @@ func ResolveSessionCapture(s Settings, devices []AudioDevice, loopback, micropho
 	return id, nil
 }
 
+func (s Settings) feedbackLoop(capture string) bool {
+	return s.MicrophoneDevice != "" && capture == s.MicrophoneDevice
+}
+
 func resolveDevices(s Settings, devices []AudioDevice, loopback, microphoneReturn bool) (string, error) {
 	for _, selection := range []struct {
 		id, name string
@@ -374,7 +378,7 @@ func resolveDevices(s Settings, devices []AudioDevice, loopback, microphoneRetur
 			}
 		}
 	}
-	if s.MicrophoneDevice != "" && capture == s.MicrophoneDevice {
+	if s.feedbackLoop(capture) {
 		return "", errors.New("desktop capture and microphone return must use different endpoints to avoid a feedback loop")
 	}
 	if len(s.DeviceAudio) > maxSavedDeviceAudio {

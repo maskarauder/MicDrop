@@ -52,7 +52,7 @@ type Resources struct {
 	Peer       rtc.Peer
 	Log        *diagnostics.Log
 	End        func(reason string, logError error, finalStatus *rtc.Status)
-	LogWarning func()
+	LogWarning func() // At most once per session, including failures detected during Close.
 }
 
 // OfferOptions are authenticated before resources are allocated. The SDK's
@@ -236,10 +236,11 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "No active session", 410)
 		return
 	}
-	s.serve(w, r)
-	if reason := s.EndReason(); reason != "" {
-		h.finish(current, reason)
+	reply := s.prepareReply(w, r)
+	if reply.endReason != "" {
+		h.finish(current, reply.endReason)
 	}
+	reply.send()
 }
 
 func (h *Host) offer(w http.ResponseWriter, r *http.Request, client string) {
@@ -387,15 +388,22 @@ func (h *Host) offer(w http.ResponseWriter, r *http.Request, client string) {
 	if version == 3 {
 		r.Header.Set("Authorization", "Bearer "+h.invitation)
 	}
-	s.serve(w, r)
-	if reason := s.EndReason(); reason != "" {
-		h.finish(current, reason)
-	} else if !s.claimedSession() {
+	reply := s.prepareReply(w, r)
+	if reply.endReason != "" {
+		h.finish(current, reply.endReason)
+	} else if !reply.claimed {
 		reason := "offer_failed"
 		if !h.now().Before(h.expires) {
 			reason = "invitation_expired"
 		}
 		h.finish(current, reason)
+	}
+	reply.send()
+}
+
+func (s *managedSession) warnIncompleteLog(closeErr error) {
+	if warn := s.resources.LogWarning; warn != nil && (closeErr != nil || s.resources.Log.Incomplete()) {
+		s.warn.Do(warn)
 	}
 }
 
@@ -403,6 +411,11 @@ func (h *Host) offer(w http.ResponseWriter, r *http.Request, client string) {
 // Stop's acknowledgment. Busy remains true until native release and log close.
 func (h *Host) finish(current *managedSession, reason string) {
 	current.finish.Do(func() {
+		// An upload can finish before the cleanup goroutine gets the lock.
+		// Mark teardown without waiting for a native operation to return.
+		if current.server != nil {
+			current.server.retiring.Store(true)
+		}
 		go func() {
 			if current.server != nil {
 				reason = current.server.end(reason)
@@ -420,6 +433,8 @@ func (h *Host) finish(current *managedSession, reason string) {
 				current.resources.Peer.Close()
 			}
 			err := current.resources.Log.Close(reason)
+			// A session can end before the next check or lose data while draining.
+			current.warnIncompleteLog(err)
 			if current.resources.End != nil {
 				current.resources.End(reason, err, finalStatus)
 			}
@@ -446,6 +461,13 @@ func (h *Host) SetHostAudioMute(client string, muted, deafened bool) error {
 // the authoritative applied state (never merely the optimistically saved
 // preference when an active session fails to apply one or both flags).
 func (h *Host) ApplyHostAudioMute(client string, muted, deafened bool) (HostAudioResult, error) {
+	return h.UpdateHostAudio(client, &muted, &deafened)
+}
+
+// UpdateHostAudio applies only the supplied controls. The desktop worker
+// runs commands in order for each phone. Resolve the other control here,
+// after any previous failure has rolled back that phone's preference.
+func (h *Host) UpdateHostAudio(client string, muted, deafened *bool) (HostAudioResult, error) {
 	if client == "" {
 		return HostAudioResult{}, nil
 	}
@@ -467,8 +489,14 @@ func (h *Host) ApplyHostAudioMute(client string, muted, deafened bool) (HostAudi
 	if h.hostAudioGen == nil {
 		h.hostAudioGen = make(map[string]uint64)
 	}
-	desired := HostAudioState{Muted: muted, Deafened: deafened}
-	if !muted && !deafened {
+	desired := h.hostAudio[client]
+	if muted != nil {
+		desired.Muted = *muted
+	}
+	if deafened != nil {
+		desired.Deafened = *deafened
+	}
+	if !desired.Muted && !desired.Deafened {
 		delete(h.hostAudio, client)
 	} else {
 		h.hostAudio[client] = desired
@@ -485,7 +513,7 @@ func (h *Host) ApplyHostAudioMute(client string, muted, deafened bool) (HostAudi
 	if s == nil {
 		return HostAudioResult{Applied: desired, Active: false}, nil
 	}
-	applied, stopped, stale, err := s.applyHostAudioMute(gen, muted, deafened)
+	applied, stopped, stale, err := s.applyHostAudioMute(gen, desired.Muted, desired.Deafened)
 	if stale {
 		h.mu.Lock()
 		revokedOrClosed := h.closed != "" || current.revoked || current.cancelled || h.active[client] != current || (h.authority != nil && !h.authority.Allowed(client))
@@ -587,13 +615,10 @@ func (h *Host) checkOne(cur *managedSession) (*SessionStatus, error) {
 	if status != nil {
 		cur.resources.Log.Host(*status)
 	}
-	if err == nil && cur.resources.LogWarning != nil {
-		if state := cur.resources.Log.State(); state == "full" || state == "unavailable" {
-			cur.warn.Do(cur.resources.LogWarning)
-		}
-	}
 	if err != nil {
 		h.finish(cur, cur.server.EndReason())
+	} else {
+		cur.warnIncompleteLog(nil)
 	}
 	if status == nil {
 		return nil, err

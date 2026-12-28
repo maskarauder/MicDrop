@@ -24,7 +24,7 @@ func (u *desktopWindow) selectedDeviceKey() string {
 
 func (u *desktopWindow) renderConnections(state Snapshot) {
 	u.saveDeviceAudio(state, u.closing)
-	selected := u.selectedDeviceKey()
+	selection := u.deviceSelection(state, u.selectedDeviceKey())
 	var display strings.Builder
 	connected, paused := 0, 0
 	for _, device := range state.Connections {
@@ -47,7 +47,6 @@ func (u *desktopWindow) renderConnections(state Snapshot) {
 	}
 	if display.String() != u.deviceDisplay {
 		u.deviceDisplay = display.String()
-		selection := u.deviceSelection(state, selected)
 		u.deviceKeys = nil
 		var labels []string
 		for _, device := range state.Connections {
@@ -58,7 +57,7 @@ func (u *desktopWindow) renderConnections(state Snapshot) {
 	}
 	u.closeRemovedPhoneEditor(state)
 	device, found := deviceByKey(state, u.selectedDeviceKey())
-	metrics := strings.ReplaceAll(u.deviceMetrics(device, found), "\r\n", "\n")
+	metrics := strings.ReplaceAll(u.deviceMetrics(state, device, found), "\r\n", "\n")
 	if uiTextAt(idDeviceMetrics) != metrics {
 		uiSetText(idDeviceMetrics, metrics)
 	}
@@ -268,7 +267,7 @@ func (u *desktopWindow) applyPhoneSetting() {
 	}
 	if err := u.controller.Command(command); err != nil {
 		e.validationMessage = err.Error()
-		u.updatePhoneEditor(state)
+		u.updatePhoneEditor(u.controller.Snapshot())
 		return
 	}
 	e.awaiting = true

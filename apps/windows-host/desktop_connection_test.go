@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/maskarauder/MicDrop/internal/desktop"
@@ -71,7 +72,7 @@ func TestDesktopRowCarriesTheOffersSettingsCapability(t *testing.T) {
 func TestDesktopWaitsForTheCurrentMediaRouteBeforeRestoring(t *testing.T) {
 	h := newDispatcherHarness(t, newDispatcherTestPeer(), nil)
 	defer h.stop()
-	settings, _ := connectWithPhoneSettings(t, h)
+	settings, _, _ := connectWithPhoneSettings(t, h)
 	phone := h.host.PhoneStatus()
 	row := desktopPhoneState(phone, nil)
 	h.ui.emit(desktop.Event{Kind: "phone_state", Session: phone.Session, PhoneKey: phone.Client, Connection: &row})
@@ -122,13 +123,13 @@ func TestDesktopRestartWithoutContinuousICEWaitsOnlyForAnswer(t *testing.T) {
 func TestDesktopSettingsDoNotCrossHostRestarts(t *testing.T) {
 	first := newDispatcherHarness(t, newDispatcherTestPeer(), nil)
 	t.Cleanup(first.stop)
-	settings, _ := connectWithPhoneSettings(t, first)
+	settings, _, _ := connectWithPhoneSettings(t, first)
 	old := first.host.PhoneStatus().Session
 	first.stop()
 
 	second := newDispatcherHarness(t, newDispatcherTestPeer(), nil)
 	defer second.stop()
-	_, poll := connectWithPhoneSettings(t, second)
+	_, poll, _ := connectWithPhoneSettings(t, second)
 	second.triggerCheck(nil)
 	current := second.waitRow(second.keyA, func(row desktop.DeviceConnection) bool { return row.Settings != nil }).Session
 	command := desktop.Command{Action: "phone_settings", Value: second.keyA, Session: old, Settings: &phonecontrol.Edit{
@@ -150,7 +151,7 @@ func TestDesktopSettingsDoNotCrossHostRestarts(t *testing.T) {
 	}
 }
 
-func connectWithPhoneSettings(t *testing.T, h *dispatcherHarness) (*phonecontrol.Snapshot, func() *phonecontrol.Update) {
+func connectWithPhoneSettings(t *testing.T, h *dispatcherHarness) (*phonecontrol.Snapshot, func() *phonecontrol.Update, string) {
 	t.Helper()
 	r := httptest.NewRequest("POST", "https://paired.test/offer", strings.NewReader(testDuplexOfferBody))
 	r.Header.Set("X-Test-Key", h.keyA)
@@ -182,13 +183,59 @@ func connectWithPhoneSettings(t *testing.T, h *dispatcherHarness) (*phonecontrol
 		return reply.Update
 	}
 	poll()
-	return settings, poll
+	return settings, poll, offer.Session
+}
+
+func TestDesktopExpiresCachedSettingsBetweenHostChecks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newDispatcherHarness(t, newDispatcherTestPeer(), nil)
+		defer h.stop()
+		settings, poll, token := connectWithPhoneSettings(t, h)
+		// A heartbeat without phone_control keeps the session alive.
+		time.Sleep(phonecontrol.CommandTimeout - time.Second)
+		r := httptest.NewRequest("GET", "https://paired.test/status", nil)
+		r.Header.Set("X-Test-Key", h.keyA)
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.host.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatal("heartbeat", w.Code)
+		}
+		publish := func() {
+			h.triggerCheck(nil)
+			synctest.Wait()
+		}
+		publish()
+		row, ok := h.row(h.keyA)
+		if !ok || row.State != "connected" || row.Settings == nil || !row.UpdatedAt.Equal(time.Now()) {
+			t.Fatal("expected fresh heartbeat with the original settings", row)
+		}
+		command := desktop.Command{Action: "phone_settings", Session: row.Session, Value: h.keyA,
+			Settings: &phonecontrol.Edit{BaseRevision: settings.Revision, Changes: map[string]json.RawMessage{"audio.fast_recovery": json.RawMessage("false")}}}
+
+		time.Sleep(time.Second) // No further watchdog event at the deadline.
+		if row, _ := h.row(h.keyA); row.Settings != nil || row.State != "connected" {
+			t.Error("expired fields remained visible on a healthy connection")
+		}
+		if err := h.controller.Command(command); err == nil {
+			t.Fatal("desktop sent an edit based on expired settings")
+		}
+		poll() // A new snapshot at the same revision restores editing.
+		publish()
+		if err := h.controller.Command(command); err != nil {
+			t.Fatal("fresh fields rejected", err)
+		}
+		synctest.Wait()
+		if update := poll(); update == nil || update.BaseRevision != settings.Revision {
+			t.Fatal("fresh edit did not reach the phone")
+		}
+	})
 }
 
 func TestDesktopSettingsKeepTheHostCommandIDAcrossDelayedStatus(t *testing.T) {
 	h := newDispatcherHarness(t, newDispatcherTestPeer(), nil)
 	defer h.stop()
-	settings, poll := connectWithPhoneSettings(t, h)
+	settings, poll, _ := connectWithPhoneSettings(t, h)
 	old := desktopPhoneState(h.host.PhoneStatus(), nil)
 	h.ui.emit(desktop.Event{Kind: "session_status", Session: old.Session, State: "connected"})
 	delayed := desktop.Event{Kind: "phone_state", Session: old.Session, Connection: &old}

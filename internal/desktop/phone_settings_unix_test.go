@@ -104,6 +104,41 @@ func checkReselectAfterFailedEdits(t *testing.T, uiDo func(func()), emit func(Ev
 	if !editable {
 		t.Fatal("a later report restored the queue error after Reload")
 	}
+
+	// The desktop can reject Apply before the host gets a command. Capture
+	// the immediate state before a periodic refresh can repair the display.
+	uiDo(func() {
+		c := activeWindow.controller
+		// Keep the test host running on its original channel so it cannot
+		// drain the full queue before the click.
+		full := make(chan Command, 1)
+		full <- Command{Action: "pair"}
+		c.mu.Lock()
+		commands := c.commands
+		c.commands = full
+		c.mu.Unlock()
+		defer func() {
+			c.mu.Lock()
+			c.commands = commands
+			c.mu.Unlock()
+		}()
+		triggerControlForTest(idPhoneFieldBool, 0)
+		triggerControlForTest(idPhoneSettingsApply, 0)
+		blocked = !uiIsEnabled(idPhoneSettingsApply) && uiIsEnabled(idPhoneSettingsReload) &&
+			strings.Contains(uiTextAt(idPhoneSettingsStatus), "Change not sent")
+	})
+	if !blocked {
+		t.Error("full desktop queue left Apply enabled or hid the failure")
+	}
+	selectPhone(1)
+	selectPhone(0)
+	uiDo(func() {
+		blocked = !uiIsEnabled(idPhoneSettingsApply) && strings.Contains(uiTextAt(idPhoneSettingsStatus), "Reload")
+		triggerControlForTest(idPhoneSettingsReload, 0)
+	})
+	if !blocked {
+		t.Error("switching rows hid the full queue failure")
+	}
 }
 
 // Both native desktops run this after unchecking the live setting, before Apply.
@@ -130,26 +165,35 @@ func checkPhoneDraftDuringReportGap(t *testing.T, uiDo func(func()), wait func(f
 		}
 	}
 	checkFields(true)
-	missing := copyConnection(phone)
-	missing.Settings, missing.UpdatedAt = nil, time.Now()
-	emit(Event{Kind: "phone_state", Session: 1, Connection: &missing})
-	wait(func() bool {
-		var waiting bool
-		uiDo(func() {
-			waiting = strings.Contains(uiTextAt(idPhoneSettingsStatus), "Waiting for the phone to share") &&
-				!uiIsEnabled(idPhoneSettingsApply) && !uiIsEnabled(idPhoneSettingsReload)
+	// The desktop can receive an already expired report before the host
+	// publishes a row with no fields. Both paths must preserve the draft.
+	for _, cached := range []bool{true, false} {
+		missing := copyConnection(phone)
+		missing.UpdatedAt = time.Now()
+		if cached {
+			missing.SettingsExpiresAt = missing.UpdatedAt
+		} else {
+			missing.Settings = nil
+		}
+		emit(Event{Kind: "phone_state", Session: 1, Connection: &missing})
+		wait(func() bool {
+			var waiting bool
+			uiDo(func() {
+				waiting = strings.Contains(uiTextAt(idPhoneSettingsStatus), "Waiting for the phone to share") &&
+					!uiIsEnabled(idPhoneSettingsApply) && !uiIsEnabled(idPhoneSettingsReload)
+			})
+			return waiting
 		})
-		return waiting
-	})
-	checkFields(false)
-	phone.UpdatedAt = time.Now()
-	emit(Event{Kind: "phone_state", Session: 1, Connection: &phone})
-	wait(func() bool {
-		var editable bool
-		uiDo(func() { editable = uiIsEnabled(idPhoneSettingsApply) })
-		return editable
-	})
-	checkFields(true)
+		checkFields(false)
+		phone.UpdatedAt = time.Now()
+		emit(Event{Kind: "phone_state", Session: 1, Connection: &phone})
+		wait(func() bool {
+			var editable bool
+			uiDo(func() { editable = uiIsEnabled(idPhoneSettingsApply) })
+			return editable
+		})
+		checkFields(true)
+	}
 	// The following Apply must still send the unsaved "false" value.
 }
 

@@ -40,10 +40,12 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         let callbacks: SessionCallbacks
         private(set) var closes: [StopReason] = []
         private(set) var outputEnabled: [Bool] = []
+        var onOutputChange: (() -> Void)?
         private(set) var muteRequests: [Bool] = []
         /// Every output switch forwarded to this worker (`setOutputSelection`, the gated route change).
         private(set) var selections: [OutputSelection] = []
         var desiredMuted = false
+        var protectSpeakerOnResume = false
         var headsetRecoveryPending = false
         var networkHeld = false
         var microphoneRecoveryPending = false
@@ -52,7 +54,10 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         init(_ callbacks: SessionCallbacks) { self.callbacks = callbacks }
         func start() {}
         func close(_ reason: StopReason) { closes.append(reason) }
-        func setOutputEnabled(_ enabled: Bool) { outputEnabled.append(enabled) }
+        func setOutputEnabled(_ enabled: Bool) {
+            outputEnabled.append(enabled)
+            onOutputChange?()
+        }
         func setOutputSelection(_ s: OutputSelection) { selections.append(s) }
         func setOutputFocus(_ p: OutputPause?) {}
         func setMicrophoneMuted(_ muted: Bool) {
@@ -75,6 +80,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         var configurations: [SessionConfiguration] = []
         /// Deliver a route change while the next audio activation is pending.
         var beforeActivationCompletes: (@MainActor () -> Void)?
+        var beforeOutputRefreshReturns: (@MainActor () -> Void)?
         /// Background tasks currently begun through the lease backend.
         var leases = 0
         /// `reloadKeepAlive` calls (one per new connection).
@@ -111,7 +117,10 @@ final class MicrophoneSessionControllerTests: XCTestCase {
                 clock: clock, permission: permission,
                 inputAvailable: { _ in true },
                 outputAvailable: { _, _ in true },
-                refreshOutput: { selection, _ in selection },
+                refreshOutput: { selection, _ in
+                    made.beforeOutputRefreshReturns?()
+                    return selection
+                },
                 loadPreferences: { store.load() },
                 updatePreferences: { change in _ = store.update(change) },
                 activateAudio: { _, completion in
@@ -857,6 +866,62 @@ final class MicrophoneSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testInputChangeDeadlineKeepsTheWorkerFailureOrReportsTimeoutWithStopFeedback() throws {
+        for reason in [StopReason.pause, .failure] {
+            for delay in [Int64(19_999), 20_000, 20_001] {
+                let made = Made()
+                let clock = Clock()
+                let controller = try makeController(made, clock: clock)
+                let worker = try connectPlaying(controller, made, mode: .duplex)
+                let token = try XCTUnwrap(controller.inputActionToken())
+                XCTAssertTrue(controller.switchInput(.builtIn, expectedToken: token))
+                clock.advance(delay)
+                let suffix = ReportText.StopConfirmation.retryOnConnect.suffix
+                let detail = reason == .failure ? "USB input failed.\nChoose a different microphone." : "Paused."
+                let end = StreamEnd(reason: reason, message: detail + suffix, diagnostics: "worker report")
+                worker.callbacks.onEnded(end)
+                if reason == .pause && delay < MicrophoneSessionController.inputChangeTimeoutMs {
+                    XCTAssertEqual(made.configurations.count, 2)
+                    XCTAssertEqual(made.configurations.last?.resume, .automatic)
+                    worker.callbacks.onEnded(end)
+                    XCTAssertEqual(made.configurations.count, 2)
+                    controller.stop()
+                } else {
+                    let expected = reason == .failure ? detail : MicrophoneStatusText.Messages.switchTimedOut
+                    XCTAssertEqual(controller.view.session.phase, .ended)
+                    XCTAssertEqual(controller.view.session.message, expected + suffix)
+                    XCTAssertEqual(controller.view.session.diagnostics, "worker report")
+                    XCTAssertNotNil(controller.view.session.failureId)
+                    XCTAssertFalse(controller.view.canResume)
+                    XCTAssertTrue(controller.view.muted)
+                    XCTAssertEqual(made.configurations.count, 1)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testInputChangePermissionLossKeepsTheStopWarningAndRequiresExplicitConnect() throws {
+        let made = Made()
+        let permission = Permission()
+        let controller = try makeController(made, permission: permission)
+        let worker = try connectPlaying(controller, made, mode: .microphone)
+        let token = try XCTUnwrap(controller.inputActionToken())
+        XCTAssertTrue(controller.switchInput(.builtIn, expectedToken: token))
+        permission.status = .denied
+        let suffix = ReportText.StopConfirmation.watchdog.suffix
+        worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused." + suffix, diagnostics: "report"))
+        XCTAssertEqual(controller.view.session.phase, .ended)
+        XCTAssertEqual(controller.view.session.message, MicrophoneStatusText.Messages.switchReconnectFailed + suffix)
+        XCTAssertEqual(controller.view.session.diagnostics, "report")
+        XCTAssertNotNil(controller.view.session.failureId)
+        XCTAssertFalse(controller.view.canResume)
+        XCTAssertTrue(controller.view.muted)
+        XCTAssertEqual(made.configurations.count, 1)
+        XCTAssertEqual(permission.requests, 0)
+    }
+
+    @MainActor
     func testStopDuringDuplexPauseCleanupPreservesConfirmationAndWorkerFailure() throws {
         for reason in [StopReason.focusTransient, .failure] {
             let made = Made()
@@ -928,6 +993,60 @@ final class MicrophoneSessionControllerTests: XCTestCase {
             policy.observe([.wired])
             XCTAssertFalse(policy.held)
             controller.stop()
+        }
+    }
+
+    @MainActor
+    func testDuplexReplacementUsesTheClosedWorkersHeadphoneRoute() throws {
+        enum Next: CaseIterable { case inputSwitch, focusReturn, resume }
+        enum Output: CaseIterable { case headphones, unchanged, speaker }
+        for next in Next.allCases {
+            for output in Output.allCases {
+                let made = Made()
+                let controller = try makeController(made)
+                let worker = try connectPlaying(controller, made, mode: .duplex)
+                controller.setMuted(true)
+                worker.callbacks.onMicrophoneState(true, false)
+                // The route callback has not reached the main queue when the worker closes.
+                worker.protectSpeakerOnResume = output != .unchanged
+                if output == .speaker { XCTAssertTrue(controller.setOutputSelection(.restored(.phone))) }
+                if next == .inputSwitch {
+                    let token = try XCTUnwrap(controller.inputActionToken())
+                    XCTAssertTrue(controller.switchInput(.builtIn, expectedToken: token))
+                    worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
+                } else {
+                    controller.handleInterruption(began: true, shouldResume: false)
+                    worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                    controller.handleInterruption(began: false, shouldResume: next == .focusReturn)
+                    if next == .resume { controller.resume() }
+                }
+                XCTAssertEqual(made.configurations.count, 2)
+                let replacement = try XCTUnwrap(made.configurations.last)
+                XCTAssertTrue(replacement.initiallyMicrophoneMuted)
+                XCTAssertTrue(replacement.initiallyOutputEnabled)
+                XCTAssertEqual(replacement.protectedDefaultSpeaker, output == .headphones, "\(next) \(output)")
+                controller.stop()
+            }
+        }
+    }
+
+    @MainActor
+    func testHeadphoneProtectionDoesNotAuthorizeDuplexResume() throws {
+        for revoked in [false, true] {
+            let made = Made()
+            let clock = Clock()
+            let permission = Permission()
+            let controller = try makeController(made, permission: permission, clock: clock)
+            let worker = try connectPlaying(controller, made, mode: .duplex)
+            worker.protectSpeakerOnResume = true
+            controller.handleInterruption(began: true, shouldResume: false)
+            worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+            if revoked { permission.status = .denied } else { clock.advance(300_000) }
+            controller.handleInterruption(began: false, shouldResume: true)
+            XCTAssertEqual(made.configurations.count, 1)
+            XCTAssertEqual(permission.requests, 0)
+            XCTAssertEqual(controller.view.session.phase, .ended)
+            XCTAssertTrue(controller.view.muted)
         }
     }
 
@@ -1228,6 +1347,35 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         controller.stop()
     }
 
+    @MainActor
+    func testDesktopUnmuteMustStillBeAllowedAfterChangingPlayback() throws {
+        for delay: Int64 in [0, 1, 2] {
+            let fixture = try PhoneControlFixture(self)
+            let made = Made()
+            let controller = try makeController(made)
+            let duplex = try connectPlaying(controller, made, mode: .duplex)
+            controller.setMuted(true)
+            duplex.callbacks.onMicrophoneState(true, false)
+            let adapter = fixture.adapter(binding: try Self.binding(made))
+            let command = PhoneControlFixture.command(
+                1, base: adapter.current().revision,
+                [
+                    (PhoneControlKeys.microphoneMuted, .bool(false)), (PhoneControlKeys.outputEnabled, .bool(false)),
+                    (PhoneControlKeys.fastRecovery, .bool(false)),
+                ])
+            duplex.onOutputChange = { fixture.clock.advance(delay) }
+            let deadline = fixture.clock.nowMs() + 1
+            adapter.receiveOnMain(command, deadlineMs: deadline)
+            adapter.receiveOnMain(command)  // A replay after recovery cannot retry the unmute.
+            XCTAssertEqual(duplex.outputEnabled, [false])
+            XCTAssertEqual(duplex.muteRequests, delay == 0 ? [true, false] : [true])
+            XCTAssertEqual(controller.view.muted, delay != 0)
+            XCTAssertEqual(fixture.writes.value, delay == 0 ? ["audio"] : [])
+            XCTAssertEqual(adapter.acknowledgment?.status, delay == 0 ? .applied : .rejected)
+            controller.stop()
+        }
+    }
+
     /// A live command requesting both outputEnabled and microphoneMuted when mute is unavailable (e.g. muted before
     /// the phone enabled capture) must fail before mutating outputEnabled.
     @MainActor
@@ -1278,6 +1426,67 @@ final class MicrophoneSessionControllerTests: XCTestCase {
             monitor: AudioSessionEventMonitor(center: NotificationCenter()),
             nowPlaying: NowPlayingPublisher(), commands: RemoteCommandRouter(),
             controlLog: controlLog)
+    }
+
+    @MainActor
+    func testDuplexResumeRechecksConsentAfterVerifyingTheRoute() throws {
+        for manual in [false, true] {
+            for delay: Int64 in [0, 1, 2] {
+                let made = Made()
+                let clock = Clock()
+                let controller = try makeController(made, clock: clock)
+                let first = try connectPlaying(controller, made, mode: .duplex)
+                controller.handleInterruption(began: true, shouldResume: false)
+                first.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                if manual { controller.handleInterruption(began: false, shouldResume: false) }
+
+                clock.advance(299_999)
+                var refreshed = false
+                made.beforeOutputRefreshReturns = {
+                    refreshed = true
+                    clock.advance(delay)
+                }
+                var activated = false
+                made.beforeActivationCompletes = { activated = true }
+                if manual {
+                    controller.resume()
+                } else {
+                    controller.handleInterruption(began: false, shouldResume: true)
+                }
+                XCTAssertTrue(refreshed)
+                XCTAssertEqual(activated, delay == 0)
+                if delay == 0 {
+                    XCTAssertEqual(made.configurations.count, 2)
+                    XCTAssertEqual(made.configurations.last?.resume, manual ? .manual : .focusRegain)
+                } else {
+                    XCTAssertEqual(made.configurations.count, 1)
+                    XCTAssertEqual(controller.view.session.phase, .ended)
+                    XCTAssertEqual(controller.view.session.message, MicrophoneStatusText.Messages.duplexPauseExpired)
+                    XCTAssertTrue(controller.view.muted)
+                    XCTAssertFalse(controller.view.canResume)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testLateDuplexCleanupNeverOffersResume() throws {
+        let made = Made()
+        let clock = Clock()
+        let controller = try makeController(made, clock: clock)
+        let first = try connectPlaying(controller, made, mode: .duplex)
+        controller.handleInterruption(began: true, shouldResume: false)
+        var phases: [SessionPhase] = []
+        let observation = controller.observe { phases.append($0.session.phase) }
+        defer { _ = observation }
+        phases.removeAll()
+        clock.advance(300_000)
+        first.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+        XCTAssertFalse(phases.contains(.interrupted))
+        XCTAssertFalse(phases.contains(.paused))
+        XCTAssertEqual(controller.view.session.phase, .ended)
+        XCTAssertEqual(controller.view.session.message, MicrophoneStatusText.Messages.duplexPauseExpired)
+        XCTAssertEqual(made.configurations.count, 1)
     }
 
     /// Returning to foreground after the 5-minute duplex interruption deadline elapsed while suspended must expire

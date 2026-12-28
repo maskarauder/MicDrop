@@ -15,6 +15,9 @@ internal object VoiceSessionBridge {
     private var playbackService: PlaybackService? = null
     private var microphoneService: MicrophoneService? = null
 
+    fun blockedByLock(context: Context, effect: VoiceCommandEffect): Boolean =
+        VoiceCommandPlanner.requiresUnlock(effect) && deviceLockedCheck(context)
+
     fun registerPlayback(service: PlaybackService) {
         playbackService = service
     }
@@ -31,11 +34,33 @@ internal object VoiceSessionBridge {
         if (microphoneService === service) microphoneService = null
     }
 
+    internal fun planForSession(
+        action: VoiceCommandAction, state: VoiceCommandState, restoredPlayback: Boolean, locked: Boolean
+    ): VoiceCommandPlan {
+        val requested = VoiceCommandPlanner.plan(action, state)
+        val effect = requested.effect
+        // A paused card can outlive PlaybackService. Its next onCreate reads the
+        // saved output choice. Keep the ticket, speaker protection and mic choice.
+        val plan = if (restoredPlayback && state.session.phase == SessionPhase.PAUSED &&
+            !state.microphone.ownsSession && effect is VoiceCommandEffect.SetOutputEnabled
+        ) {
+            val setting = if (effect.enabled) "enabled" else "disabled"
+            VoiceCommandPlan(
+                VoiceCommandEffect.UpdatePreferences(outputEnabled = effect.enabled, microphoneEnabled = null),
+                VoiceCommandOutcome(true, "Desktop audio is $setting. MicDrop is paused.")
+            )
+        } else requested
+        if (locked && plan.effect is VoiceCommandEffect.UpdatePreferences) {
+            return VoiceCommandPlan(null, VoiceCommandOutcome(false, "Unlock your phone first."))
+        }
+        return plan
+    }
+
     fun executeFromAppFunction(context: Context, action: VoiceCommandAction): VoiceCommandOutcome {
         val appContext = context.applicationContext ?: context
         val locked = deviceLockedCheck(appContext)
         if (locked && VoiceCommandPlanner.requiresUnlock(action)) {
-            return VoiceCommandOutcome(false, "Unlock your phone first.")
+            return unlockRequired()
         }
         // Cancel setup before reading service state. A permission or pairing callback
         // may be ready even when there is no service-owned session to stop yet.
@@ -45,6 +70,9 @@ internal object VoiceSessionBridge {
         val ticket = if (playback == null) PausedPlayback.ticket(appContext) else null
         val session = playback?.currentViewForVoice() ?: restoredPausedSession(appContext, ticket)
         val micView = microphone?.currentViewForVoice() ?: MicrophoneView()
+        if (action == VoiceCommandAction.PAUSE && !micView.ownsSession) {
+            (playback?.outputActionToken() ?: ticket?.id)?.let(handoff::cancelPlaybackResume)
+        }
         val preferences = AppAudioSettings.load(appContext)
         val saved = SavedConnections.get(appContext)
         val pairing = saved.isPairingForVoice()
@@ -63,16 +91,13 @@ internal object VoiceSessionBridge {
             hasSavedConnection = hasSavedOrLoading,
             busyConnecting = cancelledSetup || (action != VoiceCommandAction.STOP && pairing)
         )
-        val plan = VoiceCommandPlanner.plan(action, state)
+        val plan = planForSession(action, state, restoredPlayback = ticket != null, locked = locked)
         val effect = plan.effect ?: return plan.outcome
-        if (locked && effect is VoiceCommandEffect.UpdatePreferences) {
-            return VoiceCommandOutcome(false, "Unlock your phone first.")
-        }
         return when (effect) {
             VoiceCommandEffect.ConnectSaved -> {
                 val revision = saved.revisionForVoiceStart()
                     ?: return VoiceCommandOutcome(false, "MicDrop setup is in progress. Try again in a moment.")
-                launchForegroundCommand(appContext, VoiceCommandHandoff.Target.Saved(revision))
+                launchForegroundCommand(appContext, VoiceCommandHandoff.Target.Saved(VoiceStart(revision, preferences)))
             }
             VoiceCommandEffect.ResumeDuplex -> {
                 val token = microphone?.outputActionToken()
@@ -81,6 +106,7 @@ internal object VoiceSessionBridge {
             }
             VoiceCommandEffect.ResumePlayback -> {
                 if (playback != null) {
+                    if (blockedByLock(appContext, effect)) return unlockRequired()
                     playback.resumeFromVoice()
                     plan.outcome
                 } else {
@@ -107,6 +133,7 @@ internal object VoiceSessionBridge {
             }
             is VoiceCommandEffect.SetMicrophoneMuted -> {
                 if (microphone != null) {
+                    if (blockedByLock(appContext, effect)) return unlockRequired()
                     microphone.setMuted(effect.muted)
                     plan.outcome
                 } else {
@@ -114,6 +141,7 @@ internal object VoiceSessionBridge {
                 }
             }
             is VoiceCommandEffect.SetOutputEnabled -> {
+                if (blockedByLock(appContext, effect)) return unlockRequired()
                 when {
                     micView.ownsSession && microphone != null -> microphone.setOutputEnabled(effect.enabled)
                     playback != null -> playback.setOutputEnabled(effect.enabled)
@@ -123,6 +151,7 @@ internal object VoiceSessionBridge {
             }
             is VoiceCommandEffect.SetDeafened -> {
                 if (microphone != null) {
+                    if (blockedByLock(appContext, effect)) return unlockRequired()
                     microphone.setOutputEnabled(effect.outputEnabled)
                     effect.microphoneMuted?.let { microphone.setMuted(it) }
                     plan.outcome
@@ -131,6 +160,7 @@ internal object VoiceSessionBridge {
                 }
             }
             is VoiceCommandEffect.UpdatePreferences -> {
+                if (blockedByLock(appContext, effect)) return unlockRequired()
                 AppAudioSettings.update(appContext) { previous ->
                     previous.copy(
                         outputEnabled = effect.outputEnabled ?: previous.outputEnabled,
@@ -149,8 +179,11 @@ internal object VoiceSessionBridge {
         return lifecycle.view.copy(outputEnabled = AppAudioSettings.load(context).outputEnabled)
     }
 
+    private fun unlockRequired() = VoiceCommandOutcome(false, "Unlock your phone first.")
+
     private fun launchForegroundCommand(context: Context, target: VoiceCommandHandoff.Target): VoiceCommandOutcome {
         val action = target.action
+        if (deviceLockedCheck(context)) return unlockRequired()
         val id = handoff.begin(target)
         val intent = Intent(context, MainActivity::class.java)
             .putExtra(VoiceCommandHandoff.EXTRA_ID, id)

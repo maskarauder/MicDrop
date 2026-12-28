@@ -25,6 +25,7 @@ type DeviceConnection struct {
 	MetricsAt              time.Time
 	Metrics                ConnectionMetrics
 	Settings               *phonecontrol.Snapshot
+	SettingsExpiresAt      time.Time // Host deadline for fields cached across heartbeats.
 	SettingsSupported      bool
 	SettingsCommandID      string
 	SettingsPending        bool
@@ -57,8 +58,8 @@ func (c *Controller) applyDeviceAudioFields(key string, row DeviceConnection) De
 	if pending, ok := c.deviceAudioPending[key]; ok {
 		row.HostAudioPending = true
 		row.HostAudioDesired = pending.desired
-		row.HostAudioMutePending = pending.mute
-		row.HostAudioDeafenPending = pending.deafen
+		row.HostAudioMutePending = pending.muteID != 0
+		row.HostAudioDeafenPending = pending.deafenID != 0
 	} else {
 		row.HostAudioPending = false
 		row.HostAudioDesired = DeviceAudioState{}
@@ -66,6 +67,36 @@ func (c *Controller) applyDeviceAudioFields(key string, row DeviceConnection) De
 		row.HostAudioDeafenPending = false
 	}
 	return row
+}
+
+// Workers run in order per phone. A reply includes the host state through
+// its request ID, even when the worker combined two unstarted clicks. It may
+// confirm one button while a newer request is still changing the other.
+func (c *Controller) confirmEarlierButton(e Event) {
+	pending, ok := c.deviceAudioPending[e.PhoneKey]
+	if !ok || e.Audio == nil {
+		return
+	}
+	mute := pending.muteID != 0 && pending.muteID <= e.RequestID
+	deafen := pending.deafenID != 0 && pending.deafenID <= e.RequestID
+	if !mute && !deafen {
+		return // Both controls already settled or superseded.
+	}
+	applied := c.deviceAudio[e.PhoneKey]
+	if mute {
+		pending.muteID = 0
+		applied.Muted, pending.desired.Muted = e.Audio.Muted, e.Audio.Muted
+	}
+	if deafen {
+		pending.deafenID = 0
+		applied.Deafened, pending.desired.Deafened = e.Audio.Deafened, e.Audio.Deafened
+	}
+	c.deviceAudioPending[e.PhoneKey] = pending
+	c.setSavedDeviceAudioLocked(e.PhoneKey, applied)
+	c.setDeviceAudioLocked(e.PhoneKey, applied)
+	if e.Message != "" {
+		c.state.Message, c.state.replaceOnStop = e.Message, false
+	}
 }
 
 func (c *Controller) connection(key string) DeviceConnection {
@@ -116,6 +147,16 @@ func (row *DeviceConnection) clearSettingsCommand() {
 	row.SettingsMessage = ""
 	row.settingsQueueFailed = false
 	row.settingsReloaded = false
+}
+
+// An edit can fail to enter the desktop queue or the host's per-phone
+// queue. Neither failure has a command ID. Retire the previous reply.
+func (c *Controller) recordUnsentSettings(key, message string) {
+	row := c.connection(key)
+	row.clearSettingsCommand()
+	row.settingsQueueFailed = true
+	row.SettingsMessage = message
+	c.connections[key] = row
 }
 
 // Only an explicit Reload of a current report can clear an unconfirmed
@@ -225,9 +266,20 @@ func (c *Controller) syncPhones() {
 	}
 }
 
+// A heartbeat can refresh UpdatedAt without carrying settings. Only the
+// host settles a pending edit, even when its cached fields have expired.
+func (row DeviceConnection) settingsAt(now time.Time) *phonecontrol.Snapshot {
+	if !row.SettingsExpiresAt.IsZero() && !now.Before(row.SettingsExpiresAt) {
+		return nil
+	}
+	return row.Settings
+}
+
 func (c *Controller) connectionSnapshot() []DeviceConnection {
+	now := time.Now()
 	result := make([]DeviceConnection, 0, len(c.connections))
 	for _, value := range c.connections {
+		value.Settings = value.settingsAt(now)
 		result = append(result, copyConnection(value))
 	}
 	sort.Slice(result, func(i, j int) bool {

@@ -161,7 +161,50 @@ final class SessionPhoneControlStatusTests: XCTestCase {
         XCTAssertEqual(try Self.body(transport.statusRequests().last).keys, ["version", "phone_control"])
     }
 
-    /// A command is processed from any 200 (here a GET's), applied once however often the host repeats it, and
+    @MainActor
+    func testExpiredStatusDoesNotChangeLiveOrSavedSettings() throws {
+        let fixture = try PhoneControlFixture(self)
+        let transport = Transport { _ in Self.reply() }
+        let controller = try session(fixture, transport: transport, negotiated: true)
+        _ = try onWorker { try controller.sendStatus(report: nil, ice: nil, continuousICE: nil) }
+        let revision = try XCTUnwrap(try Self.body(transport.statusRequests().last).object("phone_control"))
+            .string("revision")
+        let command = PhoneControlFixture.command(
+            1, base: revision,
+            [
+                (PhoneControlAdapter.Key.outputEnabled, .bool(false)),
+                (PhoneControlAdapter.Key.fastRecovery, .bool(false)),
+            ])
+        let reply = Self.statusReply(carrying: command.value)
+        let start = fixture.clock.nowMs()
+        controller.lanRecovery.observe(healthy: true, now: start)
+        controller.lanRecovery.observe(healthy: false, now: start)
+        fixture.clock.advance(controller.lanRecovery.limitMs)
+        XCTAssertEqual(
+            try onWorker { try controller.processHostStatus(Self.exchange(reply), attemptedAt: start) }, .stop)
+        XCTAssertEqual(controller.failureEvidence?.code, .mediaRecoveryTimeout)
+        XCTAssertTrue(fixture.applied.value.isEmpty)
+        XCTAssertTrue(fixture.writes.value.isEmpty)
+        XCTAssertEqual(fixture.changes.value, 0)
+    }
+
+    @MainActor
+    func testCommandMustStillBeInTimeWhenItReachesTheMainActor() throws {
+        let fixture = try PhoneControlFixture(self)
+        let adapter = fixture.adapter()
+        let command = PhoneControlFixture.command(
+            1, base: adapter.current().revision, [(PhoneControlAdapter.Key.fastRecovery, .bool(false))])
+        let deadline = fixture.clock.nowMs() + 1
+        fixture.clock.advance(1)
+        adapter.receiveOnMain(command, deadlineMs: deadline)
+        XCTAssertTrue(fixture.writes.value.isEmpty)
+        XCTAssertNil(adapter.acknowledgment)
+        XCTAssertEqual(fixture.changes.value, 0)
+        adapter.receiveOnMain(command, deadlineMs: deadline + 1)
+        XCTAssertEqual(fixture.writes.value, ["audio"])
+    }
+
+    /// A command is processed from any timely 200 (here a GET's), applied once however often the host repeats it, and
     /// acknowledged in the next snapshot; a `phone_control_command` that is not an object is ignored.
     @MainActor
     func testCommandsFromAnyStatusReplyApplyOnceAndNonObjectsAreIgnored() throws {

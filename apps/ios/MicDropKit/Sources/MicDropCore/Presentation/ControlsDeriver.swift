@@ -207,16 +207,18 @@ public enum ControlsDeriver {
         r.fastRecoveryChecked = prefs.fastRecovery
         let resume = mic.canResume && input.microphoneAvailable && !setupPending
         r.resumeDuplex = resume
+        let scan = input.scanPreview?.endpoint
+        let expired = input.scanPreview == .expired
         r.connectEnabled =
             resume
-            || (idle && (!input.entered.isEmpty || input.saved.available)
-                && (!prefs.microphoneEnabled
+            || (idle && !expired && (scan != nil || !input.entered.isEmpty || input.saved.available)
+                && (!prefs.microphoneEnabled || scan != nil
                     || PairingInvitation.isPairingLink(input.entered) || input.microphoneAvailable))
         if resume {
             r.connectLabel = Strings.resumeDuplex
         } else if input.pendingConnect || input.pairingIntentPending || input.pendingMicrophone {
             r.connectLabel = Strings.connecting
-        } else if input.entered.isEmpty && input.saved.available {
+        } else if input.scanPreview == nil && input.entered.isEmpty && input.saved.available {
             r.connectLabel = Strings.reconnect
         } else {
             r.connectLabel = Strings.connect
@@ -234,7 +236,7 @@ public enum ControlsDeriver {
         r.savedMessage = input.saved.message
         r.savedPaired = input.saved.paired
         r.savedWorking = input.saved.working
-        r.emphasizeScanAction = !input.saved.available && isBlank(input.entered)
+        r.emphasizeScanAction = expired || (scan == nil && !input.saved.available && isBlank(input.entered))
         r.forgetEnabled = idle && input.saved.present
         r.cancelPairingVisible = input.saved.pairing
         r.cancelPairingEnabled = input.saved.pairing
@@ -261,20 +263,33 @@ public enum ControlsDeriver {
 
         // MARK: Section summaries (`MainActivity.kt:1379-1390`)
         // Advanced shows the saved recovery window (`ConnectionTimeout.seconds`), Diagnostics the app version.
-        let microphoneState: String
-        if r.micChecked {
-            microphoneState = microphonePaused ? Strings.microphonePaused : Strings.microphoneOn
+        // A checked preference survives Stop and can precede permission. Only show On for a live mic.
+        if !r.micChecked {
+            r.quickMicLabel = modeMicrophone ? Strings.quickMicMuted : Strings.quickMicOff
+            r.microphoneStateText = modeMicrophone ? Strings.microphoneMuted : Strings.microphoneOff
+        } else if !modeMicrophone {
+            r.quickMicLabel = setupPending ? Strings.quickMicPending : Strings.quickMicSelected
+            r.microphoneStateText = setupPending ? Strings.microphonePending : Strings.microphoneSelected
+        } else if microphonePaused {
+            r.quickMicLabel = Strings.quickMicPaused
+            r.microphoneStateText = Strings.microphonePaused
+        } else if mic.session.phase == .connecting || mic.changing {
+            r.quickMicLabel = Strings.quickMicStarting
+            r.microphoneStateText = Strings.microphoneStarting
         } else {
-            microphoneState = modeMicrophone ? Strings.microphoneMuted : Strings.microphoneOff
+            r.quickMicLabel = Strings.quickMicOn
+            r.microphoneStateText = Strings.microphoneOn
+            r.quickMicActive = true
         }
-        r.connectionSummary = firstLine(input.saved.message)
+        r.connectionSummary =
+            expired ? Strings.scanExpiredTitle : scan.map(Strings.scanTarget) ?? firstLine(input.saved.message)
         r.outputSummary =
             r.outputStateText + " · "
             + ((modeMicrophone && selection.kind.isBluetooth)
                 ? Strings.selectedHeadset
                 : (r.outputNeedsSelection ? Strings.chooseOutput : input.selectedOutput.kind.label))
         r.microphoneSummary =
-            microphoneState + " · "
+            r.microphoneStateText + " · "
             + (input.inputNeedsSelection ? Strings.microphoneInput : selection.kind.label)
         r.advancedSummary = Strings.advancedSummary(
             recoverySeconds: ConnectionPreferences.seconds(input.recoveryWindowMs))
@@ -287,15 +302,10 @@ public enum ControlsDeriver {
         r.quickListenActive = r.outputChecked && !showsPause
         r.quickListenLabel =
             !r.outputChecked ? Strings.quickListenOff : (showsPause ? Strings.quickListenPaused : Strings.quickListenOn)
-        r.quickMicActive = r.micChecked && !microphonePaused
-        if r.micChecked {
-            r.quickMicLabel = microphonePaused ? Strings.quickMicPaused : Strings.quickMicOn
-        } else {
-            r.quickMicLabel = modeMicrophone ? Strings.quickMicMuted : Strings.quickMicOff
-        }
         // Periodic diagnostics published as the message carry `" snapshot:"` (`MainActivity.kt:1330`).
         let message: String? = current.messageIsDiagnosticSnapshot ? nil : current.message
         let reconnectOffered = r.connectEnabled && r.connectLabel == Strings.reconnect
+        let idleNotice = input.idleMessage.map { idleStatus($0, reconnectOffered: reconnectOffered) }
         if input.local {
             r.statusText = Strings.statusProbeRunning
         } else if input.pendingMicrophone {
@@ -312,24 +322,38 @@ public enum ControlsDeriver {
                     hostMuted: current.hostMuted, hostDeafened: current.hostDeafened,
                     playbackActive: mode.hasPlayback && current.outputEnabled, microphoneActive: modeMicrophone)
                 : nil
+            let showVolumeHint =
+                r.statusTone == .connected && r.quickListenActive && !current.hostDeafened
+                && r.outputToggleEnabled && !input.volumeUsesVoiceStream && input.volumePercent == 0
             let lines: [String?] = [
                 current.destination,
                 current.networkStatus,
+                showVolumeHint ? Strings.mediaVolumeHint : nil,
                 hostNotice,
                 (mode.hasPlayback && current.outputEnabled) ? current.outputPauseDetail : nil,
-                input.idleMessage ?? (current.phase == .playing ? nil : shown),
+                idleNotice ?? (current.phase == .playing ? nil : shown),
             ]
             r.statusText = lines.compactMap { $0 }.filter { !isBlank($0) }.joined(separator: "\n")
-        } else if let idleMessage = input.idleMessage {
-            r.statusText = idleMessage
+        } else if let idleNotice {
+            r.statusText = idleNotice
         } else if current.phase == .ended {
-            r.statusText = message.map(firstLine) ?? Strings.statusStopped
+            r.statusText =
+                message.map {
+                    endedStatus($0, failed: current.failureId != nil, reconnectOffered: reconnectOffered)
+                } ?? Strings.statusStopped
         } else if input.saved.available {
             r.statusText = firstLine(input.saved.message)
         } else {
             r.statusText = Strings.statusNotPaired
         }
-        r.openSettingsVisible = input.settingsLinkSuggested
+        if input.scanPreview != nil, idle && input.idleMessage == nil {
+            r.statusTitle = expired ? Strings.scanExpiredTitle : Strings.scanReadyTitle
+            r.statusTone = expired ? .attention : .ready
+            r.statusText = scan.map(Strings.scanTarget) ?? Strings.scanExpired
+            r.openSettingsVisible = false
+        } else {
+            r.openSettingsVisible = input.settingsLinkSuggested
+        }
 
         // MARK: Diagnostics text
         // Kotlin `listOfNotNull(...).distinct()`: exact (UTF-16) equality, first occurrence kept.
@@ -340,6 +364,49 @@ public enum ControlsDeriver {
         let joined = details.joined(separator: "\n\n")
         r.diagnosticsText = isBlank(joined) ? Strings.noReport : joined
         return r
+    }
+
+    /// A new invitation still requires Connect even if another link is saved.
+    private static func idleStatus(_ message: String, reconnectOffered: Bool) -> String {
+        guard reconnectOffered, message == MicrophonePermissions.deniedText || message == Strings.connectStartFailed
+        else {
+            return message
+        }
+        return message.replacingOccurrences(of: Strings.connect, with: Strings.reconnect)
+    }
+
+    /// A single-line microphone exit can offer a retry even without a failure ID.
+    /// Match only the final instruction so that device names stay intact.
+    private static let retryPrompts = [
+        " Tap Connect when ready.",
+        " Tap Connect to start again.",
+        " Tap Connect after Windows finishes the session.",
+        " tap Connect again.",
+        " then tap Connect.",
+    ]
+
+    private static func retryHeadline(_ headline: String) -> String {
+        guard let prompt = retryPrompts.first(where: { headline.hasSuffix($0) }) else { return headline }
+        return String(headline.dropLast(prompt.count))
+            + prompt.replacingOccurrences(of: " Connect", with: " \(Strings.reconnect)")
+    }
+
+    /// The worker appends a Stop receipt to the failure text. Show only the two lines generated by
+    /// ConnectionFailure.describe. Keep the original message and receipt in Diagnostics.
+    private static func endedStatus(_ message: String, failed: Bool, reconnectOffered: Bool) -> String {
+        let headline = firstLine(message)
+        guard failed, headline.hasSuffix("]."), headline.contains(" failed ["),
+            let split = message.firstIndex(of: "\n")
+        else { return reconnectOffered ? retryHeadline(headline) : headline }
+        let detail = firstLine(String(message[message.index(after: split)...]))
+        // An identity upgrade needs a new invitation even if a previous link remains saved.
+        guard reconnectOffered, !headline.hasSuffix("[PAIRING_KEY_UPDATE].") else {
+            return headline + "\n" + detail
+        }
+        let shown =
+            detail.replacingOccurrences(of: " Connect ", with: " \(Strings.reconnect) ")
+            .replacingOccurrences(of: " Connect.", with: " \(Strings.reconnect).")
+        return headline + "\n" + shown
     }
 
     /// A paused playback session says that Play reconnects. Play is a media control; in the app the action that
@@ -361,7 +428,7 @@ public enum ControlsDeriver {
         if mode != nil && input.idleMessage != nil { return Strings.statusDeviceAttention }
         if mode != nil && current.phase == .playing { return Strings.statusConnected }
         if mode != nil { return current.phase.label }
-        if input.idleMessage != nil { return Strings.connectionNeedsAttention }
+        if input.idleMessage != nil || current.failureId != nil { return Strings.connectionNeedsAttention }
         if current.phase == .ended { return current.phase.label }
         return Strings.statusReady
     }
@@ -378,7 +445,7 @@ public enum ControlsDeriver {
         if mode != nil && input.idleMessage != nil { return .attention }
         if mode != nil && current.phase == .playing { return .connected }
         if mode != nil { return .ready }
-        if input.idleMessage != nil { return .attention }
+        if input.idleMessage != nil || current.failureId != nil { return .attention }
         return .ready
     }
 

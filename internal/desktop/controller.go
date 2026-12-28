@@ -14,12 +14,23 @@ import (
 	"github.com/maskarauder/MicDrop/internal/updater"
 )
 
+// A button updates one control even though Audio also carries the full
+// target for pending labels. Commands with no restriction set both.
+type AudioControl uint8
+
+const (
+	BothControls AudioControl = iota
+	MuteOnly
+	DeafenOnly
+)
+
 type Command struct {
 	Action, Value string
 	Session       uint64
 	RequestID     uint64
 	Settings      *phonecontrol.Edit
 	Audio         *DeviceAudioState
+	AudioOnly     AudioControl
 }
 type Phone struct{ Name, Key string }
 type Pending struct{ ID, Name, Key string }
@@ -73,6 +84,9 @@ type Snapshot struct {
 	unlistedSession bool
 	replaceOnStop   bool
 	logIncomplete   bool
+	// The window may miss a confirmation between two clicks. Keep the
+	// controller's last confirmed preferences for rows still in flight.
+	confirmedAudio map[string]DeviceAudioState
 }
 
 // Each desktop view retains its last footer when Message is empty. Mark
@@ -106,10 +120,8 @@ type sessionState struct {
 }
 
 type pendingDeviceAudio struct {
-	requestID uint64
-	desired   DeviceAudioState
-	mute      bool
-	deafen    bool
+	desired          DeviceAudioState
+	muteID, deafenID uint64
 }
 
 // Controller serializes host ownership. Stop cancels immediately, but a new
@@ -187,9 +199,28 @@ func (c *Controller) Snapshot() Snapshot {
 	defer c.mu.Unlock()
 	c.expireInvitationLocked()
 	s := c.state
+	// Replace only the scan prompt. A different phone may already be
+	// streaming, and a newer action error or session update takes priority.
+	if s.Phase == "ready" && s.Pending.ID != "" {
+		if s.SessionState == "" {
+			s.Status = "Check request ID"
+		}
+		if s.Message == invitationPrompt {
+			s.Message = "Approve only if the request IDs match. Otherwise choose Reject."
+			if s.needsPairingSlot() {
+				s.Message = PairingListFull
+			}
+		}
+	}
 	s.unlistedSession = len(c.unlisted) != 0
 	s.Phones = append([]Phone(nil), s.Phones...)
 	s.Connections = c.connectionSnapshot()
+	if len(c.deviceAudioPending) != 0 {
+		s.confirmedAudio = make(map[string]DeviceAudioState, len(c.deviceAudioPending))
+		for key := range c.deviceAudioPending {
+			s.confirmedAudio[key] = c.savedDeviceAudio[key]
+		}
+	}
 	return s
 }
 func (c *Controller) Notices() []Notice {
@@ -451,6 +482,10 @@ func (c *Controller) stopLocked() <-chan struct{} {
 func (c *Controller) Command(command Command) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.commandLocked(command)
+}
+
+func (c *Controller) commandLocked(command Command) error {
 	if c.state.Phase != "ready" {
 		return errors.New("start the host before managing phones")
 	}
@@ -459,7 +494,8 @@ func (c *Controller) Command(command Command) error {
 	case "pair":
 	case "phone_settings":
 		row, ok := c.connections[command.Value]
-		if !ok || row.Session == 0 || row.State != "connected" || row.UpdatedAt.IsZero() || time.Since(row.UpdatedAt) > 10*time.Second {
+		now := time.Now()
+		if !ok || row.Session == 0 || row.State != "connected" || !freshPhoneTime(row.UpdatedAt, now) {
 			return errors.New("connect the selected phone before changing its settings")
 		}
 		if command.Session != 0 && command.Session != row.Session {
@@ -472,13 +508,13 @@ func (c *Controller) Command(command Command) error {
 		if row.SettingsPending {
 			return errors.New("wait for the phone to confirm the previous change")
 		}
-		if row.needsSettingsReload() {
+		if row.needsSettingsReload() || row.queueErrorNeedsReload() {
 			return errors.New("reload the phone's settings before making another change")
 		}
 		if command.Settings == nil {
 			return errors.New("no phone settings changes were supplied")
 		}
-		if err := phonecontrol.ValidateEdit(row.Settings, *command.Settings); err != nil {
+		if err := phonecontrol.ValidateEdit(row.settingsAt(now), *command.Settings); err != nil {
 			return err
 		}
 		copy := *command.Settings
@@ -540,13 +576,15 @@ func (c *Controller) Command(command Command) error {
 					c.deviceAudioPending = make(map[string]pendingDeviceAudio)
 				}
 				applied := c.deviceAudio[command.Value]
-				prev := c.deviceAudioPending[command.Value]
-				c.deviceAudioPending[command.Value] = pendingDeviceAudio{
-					requestID: command.RequestID,
-					desired:   *command.Audio,
-					mute:      prev.mute || command.Audio.Muted != applied.Muted,
-					deafen:    prev.deafen || command.Audio.Deafened != applied.Deafened,
+				pending := c.deviceAudioPending[command.Value]
+				pending.desired = *command.Audio
+				if command.AudioOnly != DeafenOnly && (pending.muteID != 0 || pending.desired.Muted != applied.Muted) {
+					pending.muteID = command.RequestID
 				}
+				if command.AudioOnly != MuteOnly && (pending.deafenID != 0 || pending.desired.Deafened != applied.Deafened) {
+					pending.deafenID = command.RequestID
+				}
+				c.deviceAudioPending[command.Value] = pending
 				c.applyDeviceAudioToRowLocked(command.Value)
 			} else {
 				delete(c.deviceAudioPending, command.Value)
@@ -557,6 +595,11 @@ func (c *Controller) Command(command Command) error {
 		}
 		return nil
 	default:
+		if command.Action == "phone_settings" {
+			c.recordUnsentSettings(command.Value, "The desktop is busy.")
+			c.state.Revision++
+			return errors.New("reload the phone's settings before retrying the unsent change")
+		}
 		return errors.New("a phone operation is still pending; try again shortly")
 	}
 }
@@ -609,6 +652,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 			return
 		}
 		if e.RequestID != 0 && e.RequestID < c.deviceAudioLatest[e.PhoneKey] {
+			c.confirmEarlierButton(e)
 			return
 		}
 		if e.RequestID == 0 {
@@ -667,11 +711,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 		if c.removed(e.PhoneKey) {
 			return
 		}
-		row := c.connection(e.PhoneKey)
-		row.clearSettingsCommand()
-		row.settingsQueueFailed = true
-		row.SettingsMessage = e.Message
-		c.connections[e.PhoneKey] = row
+		c.recordUnsentSettings(e.PhoneKey, e.Message)
 	case "invitation":
 		c.closeInvitationLocked()
 		c.state.Link = e.Link
@@ -724,7 +764,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 			// that the editor waits for that report rather than asking for a
 			// phone update.
 			row.Mode, row.UpdatedAt, row.MetricsAt = "", time.Time{}, time.Time{}
-			row.Metrics, row.Settings = ConnectionMetrics{}, nil
+			row.Metrics, row.Settings, row.SettingsExpiresAt = ConnectionMetrics{}, nil, time.Time{}
 			c.connections[e.PhoneKey] = row
 		}
 		c.state.hostGuidance("Connecting to the phone…")

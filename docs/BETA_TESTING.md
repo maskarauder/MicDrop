@@ -95,8 +95,10 @@ developer certificate on the phone.
 
 Up to four paired phones can stream simultaneously from a desktop host (one
 session per phone), with independent server-side **Mute** and **Deafen** controls
-per device. Removing the selected phone closes its settings editor. Select a
-remaining phone in the device list before using its audio controls.
+per device. Select the second phone, then stop and start the host in the same
+window. Check that both controls still target that phone, even if another
+reconnects first. Removing the selected phone closes its settings editor.
+Select a phone in the device list to enable its audio controls again.
 
 On Windows and macOS
 (and Linux when a system tray host is active), closing the desktop window leaves
@@ -171,11 +173,14 @@ can add substantial delay outside MicDrop's network path.
   microphone** on the phone and grant microphone permission there. Use
   headphones and a private microphone test to avoid feedback or broadcasting
   test audio.
-- Check that microphone mute and Stop silence the receiving app. Try the
+- Check that muting the phone's microphone and tapping **Stop** each silence
+  that phone's voice. You may still hear other unmuted phones. Try the
   built-in phone microphone before a Bluetooth headset microphone.
 - Try desktop phone settings only after enabling the phone's
   **Advanced → Allow computer to change phone settings**. This is off by default.
-  Settings marked for the next connection require Stop/Connect. On iPhone, iOS
+  Change a setting marked for the next connection. Check the desktop reply,
+  tap **Stop** on the phone, then **Reconnect** to the saved PC. Confirm the
+  new value. A live setting should work without a restart. On iPhone, iOS
   does not expose remote system-volume control or LE Audio microphone input, and
   wired device selections without persistent OS identifiers are not saved across
   app relaunches.
@@ -209,9 +214,16 @@ Send the maintainer:
 - The corresponding desktop connection log from **Open logs**, if logging was
   enabled. Logging can be configured under Options before starting the host.
 
-Review reports before sharing. Send them privately; do not include pairing
-links, QR images, credentials, or private audio recordings. A screenshot is
-helpful for layout or unclear wording, with private information removed.
+After you tap **Stop**, copy the report before you reconnect or run a
+local audio test. Look for the **Windows Stop** line. **Acknowledged**
+means the computer replied to Stop. The optional diagnostics can still
+be rejected. **Not confirmed** means the phone stopped locally without
+receiving confirmation. If cleanup was interrupted, the result may be
+unknown. If storage failed, closing the app can lose the latest report.
+
+Review reports before sharing. Send them privately and leave out pairing
+links, QR images, credentials, and private audio recordings. A screenshot
+with private information removed can help explain unclear wording or layout.
 
 ## Updates, removal, and source
 

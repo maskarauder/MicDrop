@@ -28,6 +28,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
         private(set) var selections: [OutputSelection] = []
         /// Whether a reported output selection belongs to this worker (`matchesOutputSelection`).
         var outputSelectionMatches = false
+        var protectSpeakerOnResume = false
         init(_ callbacks: SessionCallbacks) { self.callbacks = callbacks }
         func start() {}
         func close(_ reason: StopReason) { closes.append(reason) }
@@ -37,7 +38,9 @@ final class PlaybackSessionControllerTests: XCTestCase {
         func setMicrophoneMuted(_ muted: Bool) { XCTFail("playback has no microphone") }
         var microphoneMuteRequested: Bool { true }
         func matchesOutputSelection(_ s: OutputSelection) -> Bool { outputSelectionMatches }
-        func matchesOutputState(pause: OutputPause?, protectedSpeaker: Bool) -> Bool { false }
+        func matchesOutputState(pause: OutputPause?, protectedSpeaker: Bool) -> Bool {
+            closes.isEmpty && protectedSpeaker == protectSpeakerOnResume
+        }
         func mediaOutputBecomingNoisy() -> Bool { false }
         func outputSwitchPending() -> Bool { false }
         func expireBackgroundSetup() {}
@@ -48,6 +51,8 @@ final class PlaybackSessionControllerTests: XCTestCase {
         /// Every worker configuration, in Connect order.
         var configurations: [SessionConfiguration] = []
         var store: AudioPreferencesStore?
+        var directory: URL?
+        var tickets: PausedPlaybackStore?
         var denyBackgroundStart = false
         var duringLookup: (@MainActor () -> Void)?
         var duringActivation: (@MainActor () -> Void)?
@@ -75,18 +80,36 @@ final class PlaybackSessionControllerTests: XCTestCase {
     /// which the Connect passes as the UI does (`MainViewModel.swift:865`).
     @MainActor
     private func connectedController(_ made: Made, outputEnabled: Bool = true) throws -> PlaybackSessionController {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
-            "MicDropTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
-        let link = try Self.pairedLink()
+        let controller = try makeController(made, outputEnabled: outputEnabled)
+        controller.connect(
+            text: try Self.pairedLink(), fastRecovery: true, baseline: nil, reconnect: false,
+            outputEnabled: outputEnabled, outputSelection: OutputSelection())
+        XCTAssertEqual(made.configurations.count, 1)
+        return controller
+    }
+
+    /// Reusing the directory with new stores models relaunch without sharing either store's in-memory cache.
+    @MainActor
+    private func makeController(_ made: Made, outputEnabled: Bool = true) throws -> PlaybackSessionController {
+        let directory =
+            made.directory
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent(
+                "MicDropTests-\(UUID().uuidString)", isDirectory: true)
         let store = AudioPreferencesStore(directory: directory)
-        store.update { previous in
-            var next = previous
-            next.outputEnabled = outputEnabled
-            return next
+        if made.directory == nil {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+            made.directory = directory
+            store.update { previous in
+                var next = previous
+                next.outputEnabled = outputEnabled
+                return next
+            }
         }
+        let link = try Self.pairedLink()
         made.store = store
+        let tickets = PausedPlaybackStore(directory: directory)
+        made.tickets = tickets
         let lease = BackgroundExecutionLease.Backend(
             begin: { _, expire in
                 made.expireLease = expire
@@ -95,7 +118,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
         let dependencies = PlaybackSessionController.Dependencies(
             arbiter: AudioSessionArbiter(owner: AudioSessionOwner()),
             preferences: store,
-            pausedPlayback: PausedPlaybackStore(directory: directory),
+            pausedPlayback: tickets,
             controlLog: ControlEventLog(clock: made.clock), clock: made.clock,
             makeReceiver: { configuration, callbacks in
                 let receiver = Receiver(callbacks)
@@ -119,12 +142,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
                 completion(.success(AudioSessionArbiter.Activation(id: .max, plan: plan)))
             },
             advancedAudio: { AdvancedAudioPreferences() })
-        let controller = PlaybackSessionController(dependencies: dependencies)
-        controller.connect(
-            text: link, fastRecovery: true, baseline: nil, reconnect: false, outputEnabled: store.load().outputEnabled,
-            outputSelection: OutputSelection())
-        XCTAssertEqual(made.configurations.count, 1)
-        return controller
+        return PlaybackSessionController(dependencies: dependencies)
     }
 
     /// The newest worker, after it reported PLAYING (the session is resumable from here).
@@ -255,11 +273,134 @@ final class PlaybackSessionControllerTests: XCTestCase {
         controller.stop()
     }
 
+    @MainActor
+    func testRestoredCardProtectsTheSpeakerOnPlayAndSamePCReconnect() throws {
+        enum Evidence: CaseIterable { case none, unpluggedDuringPause, firstRoute, playing, interrupted, speakerChosen }
+        for evidence in Evidence.allCases {
+            for reconnect in [false, true] {
+                let made = Made()
+                let original = try connectedController(made)
+                let worker = try XCTUnwrap(made.receivers.last)
+                worker.protectSpeakerOnResume = evidence == .firstRoute
+                worker.callbacks.onPhase(.playing)
+                switch evidence {
+                case .firstRoute: break
+                case .playing:
+                    worker.protectSpeakerOnResume = true
+                    worker.callbacks.onOutputState(nil, true)
+                case .interrupted:
+                    original.interruptionBegan()
+                    worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                    original.outputDeviceUnavailable()
+                case .none, .unpluggedDuringPause, .speakerChosen:
+                    pauseAndEnd(original, worker)
+                    if evidence != .none { original.outputDeviceUnavailable() }
+                    if evidence == .speakerChosen {
+                        XCTAssertTrue(original.setOutputSelection(.restored(.phone)))
+                        XCTAssertTrue(original.setOutputSelection(OutputSelection()))
+                    }
+                }
+                let restored = try makeController(made)
+                XCTAssertEqual(restored.view.phase, .paused)
+                XCTAssertEqual(made.configurations.count, 1, "launch must not start playback")
+                if reconnect {
+                    restored.connect(
+                        text: try Self.pairedLink(), fastRecovery: true, baseline: nil, reconnect: true,
+                        outputEnabled: true, outputSelection: restored.view.outputSelection)
+                } else {
+                    restored.playFromMediaControls()
+                    waitUntil { made.configurations.count == 2 }
+                }
+                let next = try XCTUnwrap(made.configurations.last)
+                XCTAssertEqual(next.resume, reconnect ? nil : .manual)
+                let policy = DefaultOutputPolicy(next.outputSelection, protectedSpeaker: next.protectedDefaultSpeaker)
+                policy.observe([.phone])
+                XCTAssertEqual(policy.held, evidence != .none && evidence != .speakerChosen, "\(evidence) \(reconnect)")
+                policy.observe([.wired])
+                XCTAssertFalse(policy.held)
+                restored.stop()
+            }
+        }
+    }
+
+    @MainActor
+    func testPauseBeforeQueuedRouteCallbackUsesTheLastWorkerRoute() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        let worker = try playing(made)
+        worker.protectSpeakerOnResume = true
+        controller.interruptionBegan()
+        worker.callbacks.onOutputState(nil, false)
+        worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+        controller.interruptionEnded(shouldResume: true)
+        XCTAssertEqual(made.configurations.count, 2)
+        XCTAssertTrue(try XCTUnwrap(made.configurations.last).protectedDefaultSpeaker)
+        controller.stop()
+    }
+
+    @MainActor
+    func testTerminationSnapshotsOnceAndHonorsANewerUnplugDuringTeardown() throws {
+        for pausing in [false, true] {
+            let made = Made()
+            let controller = try connectedController(made, outputEnabled: false)
+            let worker = try playing(made)
+            if pausing {
+                controller.pause()
+                controller.outputDeviceUnavailable()
+            } else {
+                worker.protectSpeakerOnResume = true
+            }
+            controller.applicationWillTerminate()
+            let restored = try makeController(made)
+            restored.playFromMediaControls()
+            waitUntil { made.configurations.count == 2 }
+            let next = try XCTUnwrap(made.configurations.last)
+            XCTAssertTrue(next.protectedDefaultSpeaker)
+            XCTAssertFalse(next.initiallyOutputEnabled)
+            restored.stop()
+        }
+    }
+
+    @MainActor
+    func testLateUnplugNeverReplacesOrRecreatesAnotherTicket() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        let worker = try playing(made)
+        let tickets = try XCTUnwrap(made.tickets)
+        controller.pause()
+        tickets.clear()
+        controller.outputDeviceUnavailable()
+        worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
+        XCTAssertNil(tickets.ticket())
+        let other = ResumeTicket(id: "replacement", link: try Self.pairedLink(), fast: true)
+        tickets.save(other)
+        controller.outputDeviceUnavailable()
+        XCTAssertEqual(tickets.ticket(), other)
+        controller.playFromMediaControls()
+        XCTAssertFalse(controller.presentation.playWhenReady)
+        XCTAssertEqual(tickets.ticket(), other)
+        XCTAssertEqual(made.configurations.count, 1)
+    }
+
+    func testSpeakerProtectionRoundTripsAndOlderTicketsStillDecode() throws {
+        let old = Data(#"{"id":"card","digest":"test","fast":false}"#.utf8)
+        let expected = ResumeTicket(id: "card", digest: "test", fast: false)
+        XCTAssertEqual(PausedPlaybackStore.decode(old), expected)
+        XCTAssertEqual(try JSONDecoder().decode(ResumeTicket.self, from: old), expected)
+        var updated = expected
+        updated.protectDefaultSpeaker = true
+        let encoded = try PausedPlaybackStore.encode(updated)
+        XCTAssertEqual(PausedPlaybackStore.decode(encoded), updated)
+        XCTAssertEqual(try JSONDecoder().decode(ResumeTicket.self, from: encoded), updated)
+        let invalid = Data(#"{"id":"card","digest":"test","protectDefaultSpeaker":1}"#.utf8)
+        XCTAssertNil(PausedPlaybackStore.decode(invalid))
+    }
+
     // MARK: - Resume hint
 
     @MainActor
     func testPendingMediaPlayCanBeCancelledBeforeTheSavedLinkReturns() throws {
-        enum Event: CaseIterable { case toggle, interruption, leaseExpiry }
+        enum Event: CaseIterable { case toggle, voicePause, interruption, leaseExpiry }
         for event in Event.allCases {
             let made = Made()
             let controller = try connectedController(made)
@@ -275,6 +416,12 @@ final class PlaybackSessionControllerTests: XCTestCase {
                 made.duringLookup = nil
                 switch event {
                 case .toggle: controller.toggleFromMediaControls()
+                case .voicePause:
+                    let state = VoiceCommandState(session: controller.commandView)
+                    XCTAssertNil(VoiceCommandPlanner.plan(.resume, state: state).effect)
+                    let plan = VoiceCommandPlanner.plan(.pause, state: state)
+                    XCTAssertEqual(plan.effect, .pausePlayback)
+                    if plan.effect == .pausePlayback { controller.pause() }
                 case .interruption: controller.interruptionBegan()
                 case .leaseExpiry: made.expireLease?()
                 }
@@ -292,6 +439,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
             XCTAssertEqual(controller.token, pausedToken)
             XCTAssertEqual(controller.view.phase, .paused)
             XCTAssertFalse(controller.presentation.playWhenReady)
+            XCTAssertEqual(controller.commandView.phase, .paused)
             XCTAssertEqual(made.configurations.count, 1, "\(event) must prevent a stale resume")
             XCTAssertNil(made.expireLease)
             controller.playFromMediaControls()
@@ -472,6 +620,35 @@ final class PlaybackSessionControllerTests: XCTestCase {
                 XCTAssertEqual(made.configurations.last?.resume, .manual)
             } else {
                 XCTAssertEqual(made.configurations.map(\.resume), [nil, .focusRegain])
+            }
+            controller.stop()
+        }
+    }
+
+    @MainActor
+    func testPublishingInterruptedCardCanUseTheLastMomentOfAutomaticResume() throws {
+        for delay in [Int64(0), 1, 2] {
+            let made = Made()
+            let controller = try connectedController(made)
+            let worker = try playing(made)
+            let observation = controller.observe { view in
+                if view.phase == .interrupted { made.clock.advance(delay) }
+            }
+            defer { observation.cancel() }
+            controller.interruptionBegan()
+            made.clock.advance(PlaybackSessionController.interruptionWindowMs - 1)
+            controller.interruptionEnded(shouldResume: true)
+            let suffix = ReportText.StopConfirmation.retryOnConnect.suffix
+            worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused." + suffix))
+            if delay == 0 {
+                XCTAssertEqual(made.configurations.map(\.resume), [nil, .focusRegain])
+            } else {
+                XCTAssertEqual(controller.view.phase, .paused)
+                XCTAssertEqual(controller.view.message, SessionLifecycle.Messages.paused + suffix)
+                XCTAssertEqual(made.configurations.count, 1)
+                controller.playFromMediaControls()
+                waitUntil { made.configurations.count == 2 }
+                XCTAssertEqual(made.configurations.last?.resume, .manual)
             }
             controller.stop()
         }

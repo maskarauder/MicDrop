@@ -14,6 +14,31 @@ class PhoneControlTest {
         commandId: String = id): Map<String, Any?> = mapOf("id" to commandId,
         "base_revision" to current.revision, "changes" to changes)
 
+    @Test fun inconsistentVolumeIsOmittedWithoutInventingALevelOrDroppingTheReply() {
+        val volume = snapshot().settings.single { it.key == "live.volume" }
+        val voice = volume.copy(label = "Android voice volume", minimum = 1, maximum = 5)
+        assertNull(readPhoneVolume { null }) // fixed volume
+        assertNull(readPhoneVolume { throw IllegalStateException("route changed") })
+        for (field in listOf(voice.copy(value = 0), voice.copy(value = 6), voice.copy(maximum = 0))) {
+            assertNull(readPhoneVolume { field })
+        }
+        for (field in listOf(volume.copy(value = 0), voice.copy(value = 1), voice.copy(value = 5))) {
+            assertEquals(field, readPhoneVolume { field })
+        }
+
+        val original = snapshot()
+        val gap = original.copy(settings = original.settings.filterNot { it.key == "live.volume" } +
+            listOfNotNull(readPhoneVolume { voice.copy(value = 0) }))
+        val edit = command(original, mapOf("live.volume" to 4))
+        val session = PhoneControlSession()
+        val ack = session.receive(edit, { gap }) { fail("stale volume edit applied") }
+        assertEquals("rejected", ack?.status)
+        val delivery = PhoneSnapshotDelivery()
+        assertNotNull(delivery.accept(delivery.prepare(original, null, 0)))
+        assertEquals(gap.fields(ack), delivery.accept(delivery.prepare(gap, ack, 100)))
+        assertEquals(original.fields(ack), delivery.accept(delivery.prepare(original, ack, 200)))
+    }
+
     @Test fun lateReadAfterTimeoutDoesNotSuppressTheNextHeartbeat() {
         val delivery = PhoneSnapshotDelivery()
         val value = snapshot()
@@ -82,10 +107,36 @@ class PhoneControlTest {
             calls++; current = snapshot(value = changes["audio.fast_recovery"] as Boolean)
         }
         assertEquals("applied", first?.status)
-        assertTrue(first?.message?.contains("Stop and Connect") == true)
+        assertTrue(first?.message?.contains("tap Stop, then $RECONNECT_LABEL") == true)
         assertEquals(first, session.receive(update, { current }) { calls++ })
         assertEquals(1, calls)
         assertEquals(first?.fields(), current.fields(session.acknowledgment)["ack"])
+    }
+
+    @Test fun onlyAnEditWithPendingSettingsAsksForAnotherConnection() {
+        val current = snapshot()
+        fun reply(patch: Map<String, Any>) = PhoneControlSession().receive(command(current, patch), { current }) {}
+        val live = mapOf("live.volume" to 4)
+        assertEquals("Live settings requested.", reply(live)?.message)
+        val mixed = reply(live + ("audio.fast_recovery" to false))
+        assertEquals("applied", mixed?.status)
+        assertEquals("Saved. On the phone, tap Stop, then Reconnect to apply pending settings. Use Connect for a new link.",
+            mixed?.message)
+    }
+
+    @Test fun updateLimitNamesTheSavedPcButtonWithoutForgettingAnEarlierReply() {
+        val current = snapshot()
+        val session = PhoneControlSession()
+        fun edit(index: Int) = command(current, mapOf("live.volume" to 4), index.toString(16).padStart(32, '0'))
+        var calls = 0
+        repeat(1024) { session.receive(edit(it), { current }) { calls++ } }
+        val limit = session.receive(edit(1024), { current }) { calls++ }
+        assertEquals("rejected", limit?.status)
+        assertEquals("Settings update limit reached. On the phone, tap Stop, then Reconnect. Use Connect for a new link.",
+            limit?.message)
+        val replay = session.receive(edit(0), { current }) { calls++ }
+        assertEquals("Live settings requested.", replay?.message)
+        assertEquals(1024, calls)
     }
 
     @Test fun permissionAndCapabilityChangesInvalidateTheEditorRevision() {

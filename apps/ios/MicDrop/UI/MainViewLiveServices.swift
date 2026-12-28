@@ -58,6 +58,7 @@ extension MainViewDependencies {
             discovery: LanDiscovery.shared,
             clearPausedPlayback: { PausedPlaybackStore.shared.clear() },
             storedStreamReport: { StoredReports.stream() },
+            streamCopies: StoredReports.copies,
             latestCrashReport: { await CrashDiagnostics.latest() },
             copyToPasteboard: { text in
                 // `.localOnly`: private diagnostics never sync through Universal Clipboard.
@@ -180,6 +181,8 @@ extension MainViewDependencies {
     final class SystemPermissionGateway: PermissionGateway {
         init() {}
 
+        var protectedDataAvailable: Bool { UIApplication.shared.isProtectedDataAvailable }
+
         var recordPermission: MicrophonePermissions.Status {
             switch AVAudioApplication.shared.recordPermission {
             case .granted: return .granted
@@ -254,9 +257,10 @@ extension MainViewDependencies {
             }
         }
 
-        /// `Int((outputVolume * 100).rounded())`.
-        nonisolated static func percent(_ volume: Float) -> Int {
-            Int((volume * 100).rounded())
+        /// Keep exact silence distinct from low, nonzero levels in both the label and the status card.
+        nonisolated static func percent(_ volume: Float) -> Int? {
+            guard (0...1).contains(volume) else { return nil }
+            return volume == 0 ? 0 : max(1, Int((volume * 100).rounded()))
         }
 
         func volumeDidChange() {

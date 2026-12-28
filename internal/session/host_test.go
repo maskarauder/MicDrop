@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -83,6 +84,35 @@ func hostAnswer(t *testing.T, h *Host, token string) {
 	t.Helper()
 	if w := hostCall(h, "POST", "/answer", token, `{"version":2,"sdp":"answer"}`); w.Code != 200 {
 		t.Fatalf("answer: %d", w.Code)
+	}
+}
+
+func TestSessionWarnsOnceWhenLogFailsBeforeFirstCheck(t *testing.T) {
+	log, _, err := diagnostics.CreateInDirectory(t.TempDir(), diagnostics.DesktopCapture, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close("test")
+	var warnings atomic.Int32
+	var closeErr error
+	h := NewHost(reusableToken, time.Now().Add(time.Hour), func(time.Time, OfferOptions) (Resources, error) {
+		return Resources{
+			Log: log, Peer: &cyclePeer{},
+			LogWarning: func() { warnings.Add(1) },
+			End:        func(_ string, err error, _ *rtc.Status) { closeErr = err },
+		}, nil
+	})
+	defer h.Close("test")
+	token, cur := hostClaim(t, h)
+	// Force a JSON write failure in a synthetic status without filling the disk.
+	invalid := math.NaN()
+	log.Host(rtc.Status{TargetBitrate: &invalid})
+	if w := hostCall(h, "POST", "/stop", token, "{}"); w.Code != 200 {
+		t.Fatalf("logging failure interfered with Stop: %d", w.Code)
+	}
+	waitSession(t, cur)
+	if closeErr == nil || warnings.Load() != 1 {
+		t.Fatalf("close error = %v, warnings = %d", closeErr, warnings.Load())
 	}
 }
 

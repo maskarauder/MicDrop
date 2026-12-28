@@ -2,11 +2,80 @@ package diagnostics
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 )
+
+// Retention needs a finalized file and the writer's active registration gone.
+// Close bounds audio shutdown at two seconds, even if the filesystem is still
+// syncing. Wait only in these tests, then check the writer's final result.
+func closeRetentionLog(log *Log) error {
+	err := log.Close("test")
+	if err == nil {
+		return nil
+	}
+	select {
+	case <-log.done:
+		return log.Close("test")
+	case <-time.After(8 * time.Second):
+		return err
+	}
+}
+
+type slowRetentionWriter struct {
+	memoryLog
+	delay time.Duration
+	err   error
+}
+
+func (w *slowRetentionWriter) Close() error {
+	time.Sleep(w.delay)
+	return w.err
+}
+
+func TestRetentionWaitsForTheWriterButStillReportsFailureAndStalls(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		delay    time.Duration
+		closeErr error
+		wantWait time.Duration
+		wantErr  bool
+	}{
+		{"slow", 3 * time.Second, nil, 3 * time.Second, false},
+		{"failed", 3 * time.Second, errors.New("close failed"), 3 * time.Second, true},
+		{"stalled", time.Minute, nil, 10 * time.Second, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				log := newLog(&slowRetentionWriter{delay: tc.delay, err: tc.closeErr}, maxLogBytes, start)
+				defer func() { <-log.done }() // Let the simulated stall finish after the assertions.
+				err := closeRetentionLog(log)
+				if elapsed := time.Since(start); elapsed != tc.wantWait {
+					t.Fatalf("unexpected wait: %v", elapsed)
+				}
+				if (err != nil) != tc.wantErr {
+					t.Fatalf("unexpected close result: %v", err)
+				}
+			})
+		})
+	}
+}
+
+func TestLogCloseStillBoundsShutdownDuringSlowFinalization(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		log := newLog(&slowRetentionWriter{delay: time.Minute}, maxLogBytes, start)
+		defer func() { <-log.done }()
+		if err := log.Close("test"); err == nil || time.Since(start) != 2*time.Second {
+			t.Fatalf("expected a shutdown timeout after two seconds, got %v after %v", err, time.Since(start))
+		}
+	})
+}
 
 func TestRetentionKeepsNewestConnectionsAndProtectsActiveAndUnrelatedFiles(t *testing.T) {
 	dir := t.TempDir()
@@ -16,7 +85,7 @@ func TestRetentionKeepsNewestConnectionsAndProtectsActiveAndUnrelatedFiles(t *te
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := log.Close("test"); err != nil {
+		if err := closeRetentionLog(log); err != nil {
 			t.Fatal(err)
 		}
 		paths = append(paths, path)
@@ -52,7 +121,7 @@ func TestRetentionKeepsNewestConnectionsAndProtectsActiveAndUnrelatedFiles(t *te
 			t.Fatal("removed symbolic link", err)
 		}
 	}
-	if err := active.Close("test"); err != nil {
+	if err := closeRetentionLog(active); err != nil {
 		t.Fatal(err)
 	}
 	if err := pruneLogs(context.Background(), dir, 2); err != nil {
@@ -71,16 +140,20 @@ func TestRetentionUsesConnectionOrderWithinOneSecond(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = old.Close("test") })
+		t.Cleanup(func() {
+			if err := closeRetentionLog(old); err != nil {
+				t.Error(err)
+			}
+		})
 		recent, recentPath, err := CreateInDirectory(dir, PhoneMicrophone, start.Add(900*time.Millisecond))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := recent.Close("test"); err != nil {
+		if err := closeRetentionLog(recent); err != nil {
 			t.Fatal(err)
 		}
 		if !active {
-			if err := old.Close("test"); err != nil {
+			if err := closeRetentionLog(old); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -107,7 +180,7 @@ func TestRetentionWaitsForCompleteActiveLogHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := old.Close("test"); err != nil {
+	if err := closeRetentionLog(old); err != nil {
 		t.Fatal(err)
 	}
 	// The async writer registers before its first write. A full disk can
@@ -194,7 +267,7 @@ func TestRetentionProtectsReplacementAfterScan(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := log.Close("test"); err != nil {
+		if err := closeRetentionLog(log); err != nil {
 			t.Fatal(err)
 		}
 		if i == 0 {
@@ -224,7 +297,9 @@ func TestRetentionUnlimitedAndCancellationDoNotDelete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	log.Close("test")
+	if err := closeRetentionLog(log); err != nil {
+		t.Fatal(err)
+	}
 	if err := pruneLogs(context.Background(), dir, 0); err != nil {
 		t.Fatal(err)
 	}

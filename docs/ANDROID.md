@@ -77,8 +77,12 @@ MicDrop supports voice controls and launcher shortcuts on Android:
   **Pause** applies to listen-only playback sessions (during duplex sessions,
   use Mute, Deafen, or Stop). Audio-enabling AppFunctions (**Connect**,
   **Resume**, **Unmute**, **Undeafen**) require an unlocked phone, and idle
-  preference changes are rejected while locked; **Stop**, **Pause**, **Mute**,
-  and **Deafen** stay usable on active sessions while locked. Starting a new
+  preference changes are rejected while locked. **Stop**, **Pause**, **Mute**,
+  and **Deafen** stay usable on active sessions while locked. If Android has
+  closed the playback service but kept the paused media card, unlock the phone
+  before changing its audio setting. **Deafen** and **Undeafen** then change
+  only the saved desktop audio choice. The session stays paused and the
+  microphone setting is unchanged. Starting a new
   connection or resuming a duplex session opens MicDrop in the foreground and
   honors all existing pairing and permission checks. Unauthenticated external
   or launcher-shortcut intents only accept the four static shortcuts
@@ -94,8 +98,9 @@ MicDrop supports voice controls and launcher shortcuts on Android:
 
 [Advanced settings](ADVANCED_SETTINGS.md) covers remote/LAN ordering, timeouts,
 buffer/jitter-hold recovery, microphone processing, and desktop control
-permission. Most connection settings
-are saved for the next explicit Stop/Connect. Desktop-originated changes require
+permission. Most connection settings take effect the next time you start a
+session. Tap **Stop**, then **Reconnect** for a saved computer. Use **Connect**
+for a new link. Desktop-originated changes require
 the phone's **Allow computer to change phone settings** opt-in. Neither the
 desktop host nor saved preferences can grant Android permissions.
 
@@ -105,13 +110,13 @@ capture in the session and while microphone (and, for a Bluetooth input,
 Bluetooth) permission is granted; a Mute tapped while connecting withholds it
 until one unmute on the phone. A host Unmute or **Play desktop audio**
 change lasts only for the current session, while a host Mute is saved like
-the phone's own. **Keep microphone active while muted** is read once at
-the explicit Connect, so a desktop edit waits for the next Connect. A desktop
+the phone's own. **Keep microphone active while muted** is read once when
+you start a new session, so a desktop edit waits for the next one. A desktop
 media-output choice applies at once during playback and during duplex with the
 phone, wired or USB microphone, through the same verified switch as the app's
 own chooser; with a Bluetooth headset microphone it is held and saved for a
 later switch to another input, and in a microphone-only session it is saved for
-the next Connect. Details and the desktop editor's messages are in the
+the next connection. Details and the desktop editor's messages are in the
 [phone settings exchange](PHONE_CONTROL_V1.md) and the
 [Windows desktop guide](WINDOWS_DESKTOP.md#persistent-device-status-and-phone-settings).
 

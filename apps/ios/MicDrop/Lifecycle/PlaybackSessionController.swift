@@ -216,6 +216,7 @@ final class PlaybackSessionController {
         if let ticket = dependencies.pausedPlayback.ticket() {
             lifecycle.restorePause(ticket.id)
             fast = ticket.fast
+            protectedDefaultSpeaker = ticket.protectDefaultSpeaker && !outputSelection.explicit
         }
         publish()
     }
@@ -247,12 +248,16 @@ final class PlaybackSessionController {
     var token: String? { lifecycle.token }
 
     /// During a saved-link lookup the ticket stays paused until it is verified, but the user has
-    /// already pressed Play. Show Connecting so a second headset click cancels that request.
-    var nowPlayingState: NowPlayingPublisher.PlaybackState {
+    /// already pressed Play. Both a headset toggle and a spoken Pause must cancel that request.
+    var commandView: SessionView {
         var mediaView = view
         if playLookup != nil && mediaView.phase == .paused { mediaView.phase = .connecting }
-        return NowPlayingPublisher.PlaybackState(
-            view: mediaView, token: lifecycle.token,
+        return mediaView
+    }
+
+    var nowPlayingState: NowPlayingPublisher.PlaybackState {
+        NowPlayingPublisher.PlaybackState(
+            view: commandView, token: lifecycle.token,
             automatic: lifecycle.resumeOnFocus, queued: lifecycle.playAfterPause)
     }
 
@@ -330,7 +335,7 @@ final class PlaybackSessionController {
             stopSession(id, reason: .failure)
             return
         }
-        guard playLookup == nil else { return }
+        guard ticket.id == id, playLookup == nil else { return }
         let lookupID = UUID()
         playLookup = lookupID
         let task = Task { @MainActor [weak self] in
@@ -392,6 +397,7 @@ final class PlaybackSessionController {
         if selection.kind == .phone { protectedDefaultSpeaker = false }
         if selection.explicit { outputPause = nil }
         dependencies.preferences.rememberOutput(refreshed)
+        updateTicketProtection()
         record(ControlEventLog.Event.outputSelected(selection.kind))
         receiver?.setOutputSelection(refreshed)
         publish()
@@ -451,6 +457,7 @@ final class PlaybackSessionController {
         }
         if followsDefault {
             protectedDefaultSpeaker = true
+            updateTicketProtection()
             record(ControlEventLog.Event.defaultOutputWaiting)
             return
         }
@@ -504,9 +511,8 @@ final class PlaybackSessionController {
         cancelLookups()
         cancelInterruptionDeadline()
         guard lifecycle.view.busy, let id = lifecycle.token else { return }
-        let live = receiver
-        live?.close(.service)
-        _ = live?.awaitRemoteStop(timeoutMs: nil)
+        closeForResumption(.service, alreadyPausing: lifecycle.view.phase == .pausing)
+        _ = receiver?.awaitRemoteStop(timeoutMs: nil)
         lifecycle.stopping(id)
         lifecycle.finish(id, message: SessionLifecycle.Messages.serviceEnded)
         receiver = nil
@@ -745,6 +751,7 @@ final class PlaybackSessionController {
         else { return }
         outputPause = pause
         protectedDefaultSpeaker = protectedSpeaker
+        updateTicketProtection()
         publish()
     }
 
@@ -826,19 +833,23 @@ final class PlaybackSessionController {
             return
         }
         let wasWaiting = lifecycle.resumeOnFocus
+        let alreadyPausing = lifecycle.view.phase == .pausing
         guard lifecycle.pause(id, automatic: automatic) else { return }
         record(automatic ? ControlEventLog.Event.automaticResumeArmed : ControlEventLog.Event.manualPause)
-        receiver?.close(reason)
         if lifecycle.resumeOnFocus && !wasWaiting { armInterruptionDeadline() }
         if !lifecycle.resumeOnFocus { cancelInterruptionDeadline() }
+        closeForResumption(reason, alreadyPausing: alreadyPausing)
         publish()
-        if receiver == nil { completePause(id) }
+        if receiver == nil { completePause() }
     }
 
     /// `resumeInterrupted`: INTERRUPTED only; `manual_resume` / `focus_resume`; `beginConnection(link, fast, keepFocus:
     /// !userRequested, reconnect: true, resume: SessionResume.resumed(userRequested:))` (`PlaybackService.kt:372`).
     private func resumeInterrupted(userRequested: Bool) {
         guard lifecycle.view.phase == .interrupted, let text = link else { return }
+        // Publishing the interrupted card runs observers synchronously. A queued focus gain
+        // may have expired since the worker finished.
+        if !userRequested && expireInterruptionIfNeeded() { return }
         record(userRequested ? ControlEventLog.Event.manualResume : ControlEventLog.Event.focusResume)
         cancelInterruptionDeadline()
         beginConnection(
@@ -882,7 +893,7 @@ final class PlaybackSessionController {
         let endedWithFailure = lifecycle.view.failureId != nil
         record(endedWithFailure ? ControlEventLog.Event.streamFailed : ControlEventLog.Event.streamClosed)
         if pausing {
-            completePause(id)
+            completePause()
             return
         }
         releaseTransport()
@@ -893,9 +904,9 @@ final class PlaybackSessionController {
     }
 
     /// `completePause`: INTERRUPTED keeps link, noisy arming and the activation handle and resumes now if focus already
-    /// returned; PAUSED saves the ticket, releases the transport and either starts the queued Play (`reconnect: true,
+    /// returned; PAUSED keeps the ticket, releases the transport and either starts the queued Play (`reconnect: true,
     /// resuming: true`, `PlaybackService.kt:409`) or publishes the retained card.
-    private func completePause(_ id: String) {
+    private func completePause() {
         if lifecycle.view.phase == .interrupted {
             publish()
             if lifecycle.focusReturned { resumeInterrupted(userRequested: false) }
@@ -903,7 +914,6 @@ final class PlaybackSessionController {
         }
         guard lifecycle.view.phase == .paused, let text = link else { return }
         let recovery = fast
-        saveTicket(id)
         let queued = lifecycle.playAfterPause
         releaseTransport()
         link = nil
@@ -930,10 +940,29 @@ final class PlaybackSessionController {
 
     // MARK: - Ticket and media-Play lookup
 
-    /// `ResumeTicket(id, fingerprint(link), fast)`.
+    /// Mute before taking the worker snapshot. A second close must not undo a newer unplug during teardown.
+    private func closeForResumption(_ reason: StopReason, alreadyPausing: Bool) {
+        guard let receiver else { return }
+        receiver.close(reason)
+        guard resumable, !alreadyPausing else { return }
+        if !outputSelection.explicit { protectedDefaultSpeaker = receiver.protectSpeakerOnResume }
+        updateTicketProtection()
+    }
+
+    private func updateTicketProtection() {
+        guard lifecycle.view.canSetOutput, let id = lifecycle.token else { return }
+        dependencies.pausedPlayback.updateSpeakerProtection(
+            id: id, protect: protectedDefaultSpeaker && !outputSelection.explicit)
+    }
+
     private func saveTicket(_ id: String) {
         guard let text = link else { return }
-        dependencies.pausedPlayback.save(ResumeTicket(id: id, link: text, fast: fast))
+        // PLAYING and the first output callback can reach the main queue in either order.
+        if let receiver { protectedDefaultSpeaker = receiver.protectSpeakerOnResume }
+        let ticket = ResumeTicket(
+            id: id, link: text, fast: fast,
+            protectDefaultSpeaker: protectedDefaultSpeaker && !outputSelection.explicit)
+        dependencies.pausedPlayback.save(ticket)
     }
 
     /// `loadSaved(ticket)`: waits for the saved store (s), then requires the stored ticket id to be unchanged, a saved

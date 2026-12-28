@@ -23,6 +23,7 @@ type desktopStream struct {
 	Commands    <-chan desktop.Command
 	Emit        func(desktop.Event)
 	DeviceAudio map[string]session.HostAudioState
+	Interface   string
 }
 
 func (d *desktopStream) emit(event desktop.Event) {
@@ -74,7 +75,14 @@ func (d *desktopStream) command(command desktop.Command, manager *pairing.Manage
 			d.emit(desktop.Event{Kind: "device_audio", PhoneKey: command.Value, RequestID: command.RequestID, Message: err.Error()})
 			return
 		}
-		res, applyErr := control.ApplyHostAudioMute(command.Value, command.Audio.Muted, command.Audio.Deafened)
+		muted, deafened := &command.Audio.Muted, &command.Audio.Deafened
+		switch command.AudioOnly {
+		case desktop.MuteOnly:
+			deafened = nil
+		case desktop.DeafenOnly:
+			muted = nil
+		}
+		res, applyErr := control.UpdateHostAudio(command.Value, muted, deafened)
 		if res.Stale {
 			return
 		}
@@ -101,7 +109,7 @@ func (d *desktopStream) command(command desktop.Command, manager *pairing.Manage
 			// The manager is authoritative if the displayed list was stale.
 			err = errors.New(desktop.PairingListFull)
 		} else if err == nil {
-			d.emit(desktop.Event{Kind: "pairing_closed", Message: "Phone approved. Connect from the phone when ready."})
+			d.emit(desktop.Event{Kind: "pairing_closed", Message: "Phone approved. If the phone stays idle, tap Reconnect there."})
 		}
 	case "reject":
 		err = manager.Reject(command.Value)
@@ -233,7 +241,9 @@ func desktopBackend(directory string) desktop.Backend {
 				}
 			}
 			output := &desktopErrors{}
-			code := runStreamControlled(ctx, args, io.Discard, output, &desktopStream{Commands: commands, Emit: emit, DeviceAudio: initialAudio})
+			code := runStreamControlled(ctx, args, io.Discard, output, &desktopStream{
+				Commands: commands, Emit: emit, DeviceAudio: initialAudio, Interface: network.Interface,
+			})
 			if code != 0 {
 				return fmt.Errorf("host stopped: %s", strings.TrimSpace(output.String()))
 			}

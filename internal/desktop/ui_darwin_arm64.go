@@ -29,7 +29,6 @@ import (
 
 	"github.com/maskarauder/MicDrop/internal/updater"
 	"github.com/maskarauder/MicDrop/internal/version"
-	qrcode "github.com/skip2/go-qrcode"
 )
 
 const (
@@ -133,6 +132,8 @@ type desktopWindow struct {
 	phoneKeys                  []string
 	phoneDisplay               string
 	deviceKeys                 []string
+	deviceListSeen             bool
+	restartDeviceKey           string
 	deviceDisplay              string
 	audioRetry                 time.Time
 	phoneEditor                *phoneSettingsEditor
@@ -576,7 +577,7 @@ func (u *desktopWindow) build() error {
 	button(idApprove, "Approve", C.MD_STYLE_PRIMARY, 2, 34, 508, 110)
 	button(idReject, "Reject", C.MD_STYLE_DESTRUCTIVE, 2, 156, 508, 110)
 	section("Pairing invitation", 2, -282, 208, 248, 24)
-	add(idQR, C.MD_KIND_QR, "", 2, -282, 236, 248, 248)
+	add(idQR, C.MD_KIND_QR, qrPlaceholder, 2, -282, 236, 248, 248)
 	button(idCopy, "Copy pairing link", C.MD_STYLE_DEFAULT, 2, -282, 494, 248)
 	add(idExpiry, C.MD_KIND_HINT, "Pairing is closed.", 2, -282, 532, 248, 22)
 
@@ -946,10 +947,11 @@ func (u *desktopWindow) tick() {
 	for _, id := range []int{idPair, idRemove, idPhoneList} {
 		uiEnabled(id, ready && !u.closing)
 	}
+	view := pairingView{link: state.Link, pending: state.Pending}
 	canDecide := ready && state.Pending.ID != "" && !u.closing
 	uiEnabled(idApprove, canDecide && !state.needsPairingSlot())
 	uiEnabled(idReject, canDecide)
-	uiEnabled(idCopy, state.Link != "" && !u.closing)
+	uiEnabled(idCopy, view.offersLink() && !u.closing)
 
 	if uiTextAt(idStatus) != state.Status {
 		uiSetText(idStatus, state.Status)
@@ -998,14 +1000,11 @@ func (u *desktopWindow) tick() {
 	if uiTextAt(idPending) != pending {
 		uiSetText(idPending, pending)
 	}
-	if state.Link != u.pairing.link {
-		u.qr = nil
-		if state.Link != "" {
-			code, err := qrcode.New(state.Link, qrcode.Low)
-			if err == nil {
-				u.qr = code.Bitmap()
-			}
-		}
+	if view != u.pairing {
+		u.pairing = view
+		var hint string
+		u.qr, hint = view.qrDisplay()
+		uiSetText(idQR, hint)
 		if pixels, size := renderQRBitmapRGBA(u.qr, 520); len(pixels) > 0 && size > 0 {
 			C.md_ui_set_qr_rgba((*C.uint8_t)(unsafe.Pointer(&pixels[0])), C.int(size))
 		} else {
@@ -1013,7 +1012,6 @@ func (u *desktopWindow) tick() {
 		}
 	}
 
-	u.pairing = pairingView{link: state.Link, pending: state.Pending}
 	expiry := "Pairing is closed."
 	if state.Link != "" {
 		expiry = "Private · expires in " + strconv.Itoa(max(0, int(time.Until(state.Expires).Seconds()))) + " seconds"
@@ -1114,13 +1112,7 @@ func (u *desktopWindow) action(id int) {
 		if u.busy || state.Phase != "stopped" {
 			return
 		}
-		if err := u.save(); err != nil {
-			u.showErr(err)
-			return
-		}
-		if err := u.controller.Start(u.settings); err != nil {
-			u.showErr(err)
-		}
+		u.showErr(u.startHost())
 	case idStop:
 		u.controller.Stop()
 	case idSave:

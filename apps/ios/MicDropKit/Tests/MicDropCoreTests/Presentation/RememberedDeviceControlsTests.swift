@@ -249,12 +249,13 @@ final class RememberedDeviceControlsTests: XCTestCase {
         XCTAssertEqual(
             Strings.routePickerPinnedCaption,
             "While a session or setup is in progress, a selected output ignores the system picker. "
-                + "Tap Stop to use it; your choice stays saved. After choosing your device, tap Connect explicitly. "
+                + "Tap Stop to use it. Your choice stays saved. After choosing your device, tap Reconnect for a "
+                + "saved PC or Connect for a new link. "
                 + "Microphone capture will not restart automatically.")
         XCTAssertEqual(
             Strings.routePickerHeadsetCaption,
             "The selected headset microphone owns the audio route, and the system picker would move it. "
-                + "Tap Stop to use the picker, then tap Connect explicitly.")
+                + "Tap Stop to use the picker. Then tap Reconnect for a saved PC or Connect for a new link.")
         XCTAssertEqual(
             Strings.routePickerUnavailablePinCaption,
             "The selected output is not the current iPhone output. "

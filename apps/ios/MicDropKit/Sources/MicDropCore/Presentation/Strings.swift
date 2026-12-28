@@ -71,7 +71,8 @@ public enum Strings {
     /// of `device_picker_stops_session` (`strings.xml:39`, D042).
     public static let routePickerPinnedCaption =
         "While a session or setup is in progress, a selected output ignores the system picker. "
-        + "Tap Stop to use it; your choice stays saved. After choosing your device, tap Connect explicitly. "
+        + "Tap Stop to use it. Your choice stays saved. After choosing your device, tap Reconnect for a "
+        + "saved PC or Connect for a new link. "
         + "Microphone capture will not restart automatically."
     /// iOS caption while no session is retained and a pinned output is the current route: the picker stays
     /// enabled without changing or erasing the remembered device (D042).
@@ -87,13 +88,14 @@ public enum Strings {
     /// choice would move it. Mode-neutral, because a microphone-only session has no playback.
     public static let routePickerHeadsetCaption =
         "The selected headset microphone owns the audio route, and the system picker would move it. "
-        + "Tap Stop to use the picker, then tap Connect explicitly."
+        + "Tap Stop to use the picker. Then tap Reconnect for a saved PC or Connect for a new link."
     /// `playback_volume` (32), ADAPTED: volume label fallback and slider accessibility label.
     public static let playbackVolume = "Playback volume"
     /// `media_volume` (33), ADAPTED to a percentage.
     public static func mediaVolume(percent: Int) -> String { "Media volume · \(percent)%" }
     /// `voice_volume` (34), ADAPTED to a percentage.
     public static func voiceVolume(percent: Int) -> String { "Headset voice volume · \(percent)%" }
+    public static let mediaVolumeHint = "Media volume is at zero. Press Volume Up on your phone."
     public static let microphoneInput = "Choose microphone input"  // (35)
     /// `selected_microphone` (36).
     public static func selectedMicrophone(_ title: String) -> String { "Microphone input: \(title)" }
@@ -121,7 +123,7 @@ public enum Strings {
         "Desktop audio was not enabled when this session started. Stop, enable audio, and reconnect to listen."
     // (43)
     public static let microphoneHelp =
-        "Mute your microphone during a session, or choose whether to include it next time you tap Connect."
+        "Mute your microphone during a session, or choose whether to include it the next time you connect."
     public static let microphonePausedHelp = "This setting takes effect when listening and talking resume."
     public static let microphoneHeadsetRecoveryHelp = "This setting takes effect when your headset reconnects."
     public static let microphoneNetworkRecoveryHelp = "This setting takes effect when the microphone reconnects."
@@ -135,6 +137,9 @@ public enum Strings {
     public static let audioSilenced = "Audio silenced"  // (49)
     public static let audioPaused = "Audio paused"  // (50)
     public static let microphoneOn = "Microphone on"  // (51)
+    public static let microphoneSelected = "Microphone selected for the next connection"
+    public static let microphonePending = "Microphone setup pending"
+    public static let microphoneStarting = "Microphone starting"
     public static let microphonePaused = "Microphone paused"
     public static let microphoneMuted = "Microphone muted"  // (52)
     public static let microphoneOff = "Microphone off"  // (53)
@@ -142,6 +147,9 @@ public enum Strings {
     public static let quickListenPaused = "Listen · Paused"
     public static let quickListenOff = "Listen · Off"
     public static let quickMicOn = "Mic · On"
+    public static let quickMicSelected = "Mic · Selected"
+    public static let quickMicPending = "Mic · Pending"
+    public static let quickMicStarting = "Mic · Starting"
     public static let quickMicPaused = "Mic · Paused"
     public static let quickMicMuted = "Mic · Muted"
     public static let quickMicOff = "Mic · Off"
@@ -183,7 +191,14 @@ public enum Strings {
     public static let scanComplete = "Pairing invitation scanned. Tap Connect."  // (72)
     /// `scan_ready` (73).
     public static func scanReady(host: String, port: Int) -> String {
-        "Scanned computer at \(host):\(port). Tap Connect, then approve the request on your computer."
+        "Scanned computer at \(host):\(port). Tap Connect. Approve on the computer only if both request IDs match."
+    }
+    public static let clearScannedCode = "Clear scanned code"
+    public static let scanReadyTitle = "Ready to pair"
+    public static let scanExpiredTitle = "Pairing code expired"
+
+    public static func scanTarget(_ endpoint: LANEndpoint) -> String {
+        "Scanned computer at \(endpoint). Tap Connect."
     }
     public static let copyDiagnostics = "Copy last stream report"  // (74)
     public static let copyCrashDiagnostics = "Copy crash report"  // (75)
@@ -305,7 +320,8 @@ public enum Strings {
     public static let allowWindowsSettingsDetails =
         "While connected, your paired computer can adjust Audio and Advanced preferences, audio output, Play "
         + "desktop audio, and microphone mute. Pairing and microphone consent stay on this iPhone. An audio output "
-        + "change applies at once when desktop audio uses media output; other changes apply after Stop and Connect. "
+        + "change applies at once when desktop audio uses media output. To apply settings marked for the next "
+        + "connection, tap Stop, then Reconnect. Use Connect for a new link. "
         + "Your computer can unmute the microphone only after it has been on during this connection and while "
         + "microphone access is allowed; while MicDrop is in the background, only if it was kept active while muted. "
         + "iOS does not let apps set the iPhone volume. These controls are unavailable while paused or disconnected."

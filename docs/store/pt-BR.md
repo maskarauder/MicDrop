@@ -41,13 +41,13 @@ fones,ouvido,headset,ouvir,computador,notebook,som,voz,conversa,compartilhar
 ```text
 Ouça o som do computador nos fones conectados ao celular, mesmo com a tela bloqueada. Ao assistir a um vídeo em grupo, cada pessoa pode usar os próprios fones. Um PC transmite o áudio para até quatro celulares ao mesmo tempo por Wi-Fi.
 
-A interface está em inglês.
+Os guias de áudio e microfone estão em português do Brasil e funcionam sem internet. Os controles estão em inglês. Em Connection setup, abra o guia abaixo de Scan pairing QR e escolha Português (Brasil).
 
 O que você precisa
 Instale o aplicativo gratuito do MicDrop para Windows 11 x64 no computador. Ele está em maskarauder.com/micdrop/. Conecte o celular à mesma rede local. O PC pode usar um cabo de rede. Para ouvir, você não precisa instalar um driver de áudio extra. O microfone começa desligado.
 
 Como parear cada celular
-No computador, abra Phones e selecione Pair a phone. Leia o código QR com o MicDrop e toque em Connect. Confira se os códigos de identificação são iguais antes de aprovar a solicitação no computador. Da próxima vez, toque em Reconnect.
+No computador, selecione a saída de som em Audio e sua rede local em Connection. Salve, clique em Start host e abra Phones → Pair a phone. Leia o código com o MicDrop e toque em Connect. Só clique em Approve no computador se os identificadores da solicitação forem iguais nas duas telas. Da próxima vez, toque em Reconnect.
 
 Quer falar também?
 Use o microfone do celular ou do headset para conversar ou gravar enquanto ouve. Para isso, instale um cabo de áudio virtual à parte no PC. No computador, você pode silenciar o microfone ou a reprodução de cada celular de forma independente. Os microfones ativos são combinados em uma única entrada de áudio.

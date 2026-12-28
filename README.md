@@ -9,7 +9,11 @@ Listening needs the free desktop app and a phone app. The store apps are
 one-time purchases. Microphone return needs a [virtual audio cable](docs/VIRTUAL_AUDIO_CABLE.md).
 Linux x64 and Apple Silicon macOS 14.2+ desktop and CLI hosts are experimental.
 
-[Guía para compartir el audio de tu compu en varios celus · Español (Argentina)](docs/es-AR/COMPARTIR_AUDIO.md)
+[Keep listening away from your desk](docs/LISTEN_AWAY_FROM_DESK.md) to follow
+a tutorial or hear an export finish while your phone is locked.
+
+**Español (Argentina)** · [Escuchá la compu desde otra habitación](docs/es-AR/ESCUCHAR_LA_COMPU.md)
+· [Compartí el audio en varios celus](docs/es-AR/COMPARTIR_AUDIO.md)
 
 **[Official Website](https://maskarauder.com/micdrop/)** · **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)** · **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)** · **[Latest Releases](https://github.com/maskarauder/MicDrop/releases)** · **[Setup & Audio Guides](https://maskarauder.com/guides/)** · **[Audio Tools](https://maskarauder.com/tools/)** · **[Privacy Policy](https://maskarauder.com/micdrop/privacy/)**
 
@@ -35,10 +39,18 @@ especially welcome (see
   Shortcuts on iPhone (`Connect`, `Stop`, `Pause`, `Resume`, `Mute`, `Unmute`,
   `Deafen`, `Undeafen`) and via app-icon launcher shortcuts, Google Assistant
   Routines (`shortcuts.xml`), and Android 16+ AppFunctions on Android.
-- **Optional remote access:** Connect away from home through a self-hosted
-  rendezvous and TURN relay service when you need it.
+- **Optional remote access:** [Connect away from home](docs/REMOTE_ACCESS.md)
+  with a self-hosted rendezvous service. A TURN relay carries audio when
+  a direct path fails or relay-only mode is enabled.
 
 ## Download & Quick Start
+
+**Can I listen with just my PC and phone?** On your home network you can
+use the phone speaker or headphones. Before buying, check that the Windows
+app you want to hear plays through a working audio output. MicDrop copies
+sound from that output. It doesn't add a playback device to Windows or
+silence PC speakers already in use. Some
+[protected audio](docs/PLATFORM_AUDIO.md#windows-host) may be unavailable.
 
 Install MicDrop on Android from **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)**
 or on iPhone from the **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)**
@@ -73,11 +85,16 @@ sideloadable developer mobile builds) from the **[Releases page](https://github.
    ([iPhone streaming guide](https://maskarauder.com/guides/stream-pc-audio-to-iphone/)).
    *(Developers and advanced users can also sideload the free matching `.apk` or
    unsigned `.ipa` from GitHub Releases.)*
-3. **Pair your phone:** Open the **Phones** tab and click **Pair a phone** in
-   the desktop app, scan the QR code (or paste the link) on your phone, verify
-   the request ID, and click **Approve** on your computer.
-4. **Connect:** Tap **Connect** on your phone to start listening to desktop
-   audio.
+3. **Start the host and request pairing.** Put both devices on the same home
+   network. In **Audio**, select the output you hear. In **Connection**, select
+   your LAN adapter, save and click **Start host**. Open **Phones → Pair a phone**.
+   On your phone, turn on **Play desktop audio** and leave **Send microphone**
+   off. Scan the QR in MicDrop or paste the private link, then tap **Connect**.
+4. **Compare the request IDs.** The computer replaces the QR with a request ID.
+   Click **Approve** only if it matches the one on the phone. Otherwise choose
+   **Reject**. Play audio on the computer and start with the phone volume low.
+   If the phone saved the pairing but stayed idle, tap **Reconnect**. Use
+   **Reconnect** next time too.
    - **Using your phone as a desktop microphone?** Follow
      [how to use your phone as a Windows microphone](https://maskarauder.com/guides/use-phone-as-windows-microphone/)
      and set up a [virtual audio cable or sink](docs/VIRTUAL_AUDIO_CABLE.md)

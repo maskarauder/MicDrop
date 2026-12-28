@@ -2,6 +2,7 @@ package com.maskarauder.micdrop
 
 import org.junit.Assert.*
 import org.junit.Test
+import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
@@ -26,6 +27,38 @@ class SessionWorkerWaitTest {
             worker.join(1000)
             assertFalse(worker.isAlive)
         }
+    }
+
+    @Test fun expiredSessionCannotDispatchNativeWorkOrAcceptALateCallback() {
+        val waits = SessionWorkerWait(Thread.currentThread()) { false }
+        val deadlines = ConnectionPreferences().negotiated(true, 0, 0, 0, 0)
+        var now = 45000L
+        var calls = 0
+        fun answer(duration: Long) = waits.awaitCallback<String>({ deadlines.budget(5000, now, 0, null) }) {
+            calls++
+            now += duration
+            it.complete("answer")
+        }
+        assertThrows(SocketTimeoutException::class.java) { answer(0) }
+        assertEquals(0, calls)
+        now = 44999
+        assertEquals("answer", answer(0))
+        assertThrows(SocketTimeoutException::class.java) { answer(1) }
+        assertEquals(2, calls)
+    }
+
+    @Test fun stopDuringNativeDispatchTakesPriorityOverACompletedCallbackAndTimeout() {
+        val stopped = AtomicBoolean(false)
+        val waits = SessionWorkerWait(Thread.currentThread()) { stopped.get() }
+        assertThrows(InterruptedException::class.java) {
+            waits.awaitCallback<String>({ if (stopped.get()) throw SocketTimeoutException() else 5000L }) {
+                stopped.set(true)
+                waits.cancel()
+                assertFalse(Thread.currentThread().isInterrupted)
+                it.complete("late")
+            }
+        }
+        assertFalse(Thread.currentThread().isInterrupted)
     }
 
     @Test fun stopBeforeTheOwnerStartsCannotCreateNativeResources() {

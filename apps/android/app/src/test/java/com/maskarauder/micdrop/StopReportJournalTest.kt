@@ -6,6 +6,49 @@ import java.io.File
 import java.nio.file.Files
 
 class StopReportJournalTest {
+    @Test fun stopReceiptSurvivesAnInterruptedCleanupAndARejectedDiagnosticUpload() {
+        val rejected = "Windows terminal diagnostics: rejected; retained in Android copy report"
+        for (success in listOf(true, false)) {
+            val records = mutableListOf<String>()
+            val journal = StopReportJournal("synthetic") { records.add(it) }
+            fun save(ack: Boolean?) = journal.terminalSnapshot(rejected, true, false, ack)
+            save(null)
+            journal.checkpoint("windows_stop")
+            assertTrue(records.last().contains("Windows Stop: unknown"))
+            val expected = if (success) "Windows Stop: acknowledged" else "Windows Stop: not confirmed"
+            val result = SessionShutdown.complete({
+                if (!success) throw java.io.IOException("private response text")
+                true
+            }, { confirmed ->
+                save(confirmed)
+                journal.checkpoint("peer_dispose")
+                assertTrue(records.last().contains(expected))
+                assertTrue(records.last().contains("Worker cleanup: not confirmed complete"))
+            })
+            assertEquals(success, result)
+            save(result)
+            journal.completed()
+            assertEquals(listOf(expected), journal.text().lines().filter { it.startsWith("Windows Stop:") })
+            assertTrue(records.last().contains(rejected))
+            assertFalse(records.last().contains("private response text"))
+            assertEquals(journal.text(), records.last())
+        }
+    }
+
+    @Test fun pendingOffersAndSkippedRequestsAreNotAcknowledgedSessionStops() {
+        val journal = StopReportJournal("synthetic") {}
+        journal.snapshot("Measurements")
+        assertFalse(journal.text().contains("Windows Stop:"))
+        journal.terminalSnapshot("Measurements", false, false, false)
+        assertTrue(journal.text().contains("Windows Stop: not sent (no session token)"))
+        journal.terminalSnapshot("Measurements", false, true, false)
+        assertTrue(journal.text().contains("Windows Stop: pending offer cancellation not confirmed"))
+        journal.terminalSnapshot("x".repeat(50 * 1024), false, true, true)
+        assertTrue(journal.text().contains("Windows Stop: pending offer cancelled"))
+        assertFalse(journal.text().contains("Windows Stop: acknowledged"))
+        assertEquals(48 * 1024, journal.text().substringAfter("\n\n").length)
+    }
+
     @Test fun desktopOverridesFollowTheActiveAudioDirections() {
         fun notices(mode: StreamMode, output: Boolean = true, muted: Boolean = true, deafened: Boolean = true) =
             streamReportText("measurements", mode, output, muted, deafened, "signaling")
