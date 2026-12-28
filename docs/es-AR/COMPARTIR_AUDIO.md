@@ -55,17 +55,18 @@ por separado. La app gratuita de la compu admite **hasta cuatro celus a la vez**
 3. En el celu, dejá **Play desktop audio** activado y **Send microphone**
    apagado. En el iPhone, permití el acceso a la red local.
 4. En la compu, abrí **Phones → Pair a phone**. En el celu, tocá
-   **Scan pairing QR**, escaneá el código y tocá **Connect**. Compará los
-   identificadores de la solicitud en las dos pantallas. Aprobala en la
-   compu solo si coinciden.
+   **Scan pairing QR**, escaneá el código y tocá **Connect**. Dejá MicDrop
+   abierto. Compará los identificadores de la solicitud en las dos pantallas.
+   Aprobala en la compu solo si coinciden. Si en **Paired computer** figura
+   esta compu, pero el celu sigue sin conectarse, tocá **Reconnect**.
 5. Bajá el volumen del celu y abrí la [prueba de sonido estéreo](https://maskarauder.com/tools/stereo-test/)
    **en el navegador de la compu**. Probá el auricular izquierdo y el derecho.
    Si abrís la prueba en el celu, no vas a saber si está llegando el audio de la PC.
 
 ## Sumá otro celular sin desconectar el primero
 
-Dejá el primer celu reproduciendo el audio. Volvé a **Phones → Pair a phone**
-en la compu y generá otro código. Repetí los pasos 3 a 5 con el segundo celu.
+Dejá el primer celu reproduciendo el audio. Repetí los pasos 3 a 5
+para cada celu que falte vincular.
 Cada uno necesita su propio QR y su propia aprobación. Mantené los códigos
 y los enlaces de vinculación en privado.
 
@@ -85,8 +86,9 @@ tocá **Reconnect** en los que ya estén vinculados.
 
 ## ¿Por qué se escucha en un solo celu?
 
-- **Uno solo muestra Connected.** Generá un QR nuevo para cada celu. Si no
-  se conectan, revisá [la red local](https://maskarauder.com/guides/micdrop-connection-troubleshooting/).
+- **Uno solo muestra Connected.** Si el otro celu ya tiene guardada esta
+  compu, probá primero con **Reconnect**. Si sigue sin conectarse,
+  revisá [la red local](https://maskarauder.com/guides/micdrop-connection-troubleshooting/).
   La PC puede recordar 16 celulares, pero solo cuatro pueden transmitir a la vez.
 - **Los dos muestran Connected.** En el que no se escucha, fijate si aparece
   **Deafened by computer**. Revisá **Play desktop audio**, la salida elegida y

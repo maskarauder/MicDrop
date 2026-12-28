@@ -54,8 +54,10 @@ separately. The free PC app handles up to **four phones at once**.
 3. On the phone, leave **Play desktop audio** on and **Send microphone** off.
    On iPhone, allow local network access.
 4. On the PC, open **Phones → Pair a phone**. Tap **Scan pairing QR** on
-   the phone or paste the private pairing link. Tap **Connect**. Compare the
-   request IDs on both screens and approve on the PC only if they match.
+   the phone or paste the private pairing link. Tap **Connect** and keep
+   MicDrop open. Compare the request IDs on both screens and approve on the
+   PC only if they match. If **Paired computer** shows this PC but the phone
+   stays idle, tap **Reconnect**.
 5. Start with the phone volume low. Play the
    [left and right stereo test](https://maskarauder.com/tools/stereo-test/)
    in the **PC browser**. Check both sides of the headphones connected to
@@ -63,9 +65,9 @@ separately. The free PC app handles up to **four phones at once**.
 
 ## Add another phone without disconnecting the first
 
-Leave the first phone playing. Open **Phones → Pair a phone** again for a
-fresh QR code. Repeat steps 3–5 on the second phone. Each phone needs its
-own approval. Keep codes and links private even after use.
+Leave the first phone playing. Repeat steps 3–5 for each unpaired phone.
+Each needs its own QR code and approval. Keep codes and links private
+even after use.
 
 Check the active count on the PC. Select the second phone and choose
 **Deafen**. Its audio should go quiet while the first phone keeps playing.
@@ -82,8 +84,8 @@ Next time, use **Reconnect** on each saved phone.
 
 ## Why can only one phone hear my PC?
 
-- **Only one phone shows Connected.** Use a separate invitation for each new
-  phone. If discovery fails, use the QR code and check the
+- **Only one phone shows Connected.** If the other phone already has this PC
+  saved, try **Reconnect** first. If it still won't connect, check the
   [local network checklist](https://maskarauder.com/guides/micdrop-connection-troubleshooting/).
   The Windows host can remember 16 phones, but only four can stream at once.
 - **Both phones show Connected.** If one works, start on the silent phone.
