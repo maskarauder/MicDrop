@@ -30,6 +30,9 @@ from windows_payload import PORTABLE, INSTALLER_ONLY
 SHA = r"[0-9a-f]{40}"
 DIGEST = r"[0-9a-f]{64}"
 IOS_BUNDLE_ID = "com.maskarauder.micdrop"
+# Installed desktop clients validate every stable release asset, including mobile
+# packages, before selecting a download. See MaxAssetBytes in internal/updater.
+MAX_UPDATER_ASSET_BYTES = 128 * 1024 * 1024
 
 
 def digest(path):
@@ -741,6 +744,23 @@ def _verified_build_manifests(api, by_name, prefix, run, identity, *, include_io
     return builds
 
 
+def _release_files(assets, *, stable):
+    files = []
+    for asset in sorted(assets, key=lambda a: a["name"]):
+        checksum = asset.get("digest")
+        if (asset.get("state") != "uploaded" or not isinstance(checksum, str)
+                or not re.fullmatch("sha256:" + DIGEST, checksum)):
+            raise ValueError("Release asset is incomplete or has no SHA-256 digest")
+        size = asset.get("size")
+        if type(size) is not int or size <= 0:
+            raise ValueError(f"Invalid release asset size for {asset['name']}: {size!r}")
+        if stable and size > MAX_UPDATER_ASSET_BYTES:
+            raise ValueError(f"Release asset size for {asset['name']} exceeds the desktop updater limit "
+                             f"of {MAX_UPDATER_ASSET_BYTES} bytes")
+        files.append({"name": asset["name"], "bytes": size, "sha256": checksum[7:]})
+    return files
+
+
 def finish(api, release_id, run, identity, notes, output):
     release = owned_draft(api, release_id, run, identity)
     prefix = "MicDrop-" + identity["version"]
@@ -769,13 +789,8 @@ def finish(api, release_id, run, identity, notes, output):
     include_ios = optional_ios <= names
     packaged = required | (optional_ios if include_ios else set())
     by_name = {a["name"]: a for a in assets}
-    files = []
-    for asset in sorted(assets, key=lambda a: a["name"]):
-        if asset["name"] not in packaged:
-            continue
-        if asset.get("state") != "uploaded" or not re.fullmatch("sha256:" + DIGEST, asset.get("digest", "")):
-            raise ValueError("Release asset is incomplete or has no SHA-256 digest")
-        files.append({"name": asset["name"], "bytes": asset["size"], "sha256": asset["digest"][7:]})
+    stable = "-" not in identity["version"]
+    files = _release_files((by_name[name] for name in packaged), stable=stable)
     builds = _verified_build_manifests(api, by_name, prefix, run, identity, include_ios=include_ios)
     complete_body = release_body(run, identity, notes, True, builds=builds)
     if release["body"] not in {release_body(run, identity, notes, False), complete_body}:
@@ -789,7 +804,13 @@ def finish(api, release_id, run, identity, notes, output):
     sums.write_text("".join(f"{f['sha256']}  {f['name']}\n" for f in files)
                     + f"{digest(manifest)}  release-manifest.json\n", encoding="utf-8")
     upload(api, release_id, run, identity, sums)
-    owned_draft(api, release_id, run, identity)
+    # Uploads can take time. Recheck the whole draft before marking it verified.
+    expected = files + [{"name": p.name, "bytes": p.stat().st_size, "sha256": digest(p)} for p in (manifest, sums)]
+    current = _release_files(api.listing(f"/releases/{release_id}/assets"), stable=stable)
+    if current != sorted(expected, key=lambda a: a["name"]):
+        raise ValueError("Draft assets changed during finalization")
+    if owned_draft(api, release_id, run, identity)["body"] != release["body"]:
+        raise ValueError("Draft notes changed during finalization")
     # GitHub resets a draft's pending tag to untagged-* if an update omits it.
     # Never change publication state, including if a human publishes during this request.
     updated = api.request("PATCH", f"/releases/{release_id}", {

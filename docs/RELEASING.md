@@ -199,6 +199,13 @@ running-app upgrade, launch, repair and uninstall with normal protection enabled
   choose a new version; the workflow does neither automatically.
 - Do not edit the generated release notes until assembly finishes. Finalization
   refuses to overwrite notes edited by a reviewer.
+- If the asset check fails during finalization, compare the draft files with
+  the original build before retrying. The final check covers names, sizes
+  and digests, including the manifest and checksums. Keep the draft unchanged
+  through the last update. GitHub handles these as separate requests.
+- Keep each file in a stable release at or below 128 MiB. The desktop
+  updater validates every entry, including phone packages, before it
+  selects the download for this computer.
 - Retained `*-retained` Actions artifacts expire after 14 days on GitHub. Missing
   or checksum-mismatched files fail the workflow; it does not fall back to a newer
   or older package.
