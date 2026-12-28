@@ -771,8 +771,14 @@ internal class StreamReceiver(
                     publishedHostMuted = hostMuted; publishedHostDeafened = hostDeafened
                     onHostAudioState(hostMuted, hostDeafened)
                 }
-                if (iceUpdate != null) acceptTrickle(host.getJSONObject("ice"), connection)
-                if (continuousUpdate != null) acceptContinuous(host.getJSONObject("continuous_ice"), connection)
+                try {
+                    if (iceUpdate != null) acceptTrickle(host.getJSONObject("ice"), connection)
+                    if (continuousUpdate != null) acceptContinuous(host.getJSONObject("continuous_ice"), connection)
+                } catch (_: LanRecovery.DeadlineReached) {
+                    failMediaRecovery()
+                    break
+                }
+                if (closed.get() || endExpiredRecovery()) break
                 if (body != null && delivery.enabled) {
                     delivery.acknowledge(host.optString("report_log"), host.optLong("report_sequence", -1), requireNotNull(uploading).sequence)
                 }
@@ -1837,7 +1843,7 @@ internal class StreamReceiver(
             TrickleCandidate(c.getString("mid"), c.getInt("index"), c.getString("ufrag"), c.getString("candidate"))
         }
         requireNotNull(trickle).accept(TrickleDelta(update.getInt("ack"), update.getInt("offset"), candidates,
-            update.getBoolean("complete"))) { c -> connection.addIceCandidate(IceCandidate(c.mid, c.index, c.candidate)) }
+            update.getBoolean("complete"))) { c -> applyIceChange(connection, c, remove = false) }
     }
 
     private fun acceptContinuous(update: JSONObject, connection: PeerConnection) {
@@ -1849,8 +1855,18 @@ internal class StreamReceiver(
         } }
         requireNotNull(continuous).accept(IceSnapshot(update.getLong("generation"), update.getLong("revision"),
             update.getLong("ack"), candidates, update.getInt("version")),
-            add = { c -> connection.addIceCandidate(IceCandidate(c.mid, c.index, c.candidate)) },
-            remove = { c -> connection.removeIceCandidates(arrayOf(IceCandidate(c.mid, c.index, c.candidate))); true })
+            add = { c -> applyIceChange(connection, c, remove = false) },
+            remove = { c -> applyIceChange(connection, c, remove = true) })
+    }
+
+    private fun applyIceChange(connection: PeerConnection, candidate: TrickleCandidate, remove: Boolean): Boolean {
+        val ice = IceCandidate(candidate.mid, candidate.index, candidate.candidate)
+        return lanRecovery.applyIceChange(android.os.SystemClock::elapsedRealtime, workerWait::checkpoint) {
+            if (remove) {
+                connection.removeIceCandidates(arrayOf(ice))
+                true
+            } else connection.addIceCandidate(ice)
+        }
     }
 
     private fun copyReport(snapshot: String) = streamReportText(snapshot, mode, outputEnabled(),

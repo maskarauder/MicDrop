@@ -126,6 +126,20 @@ public final class LanRecovery: CustomStringConvertible, CustomReflectable {
         active && remaining(now) == 0
     }
 
+    /// A candidate may finish after the deadline, even when the native call reports a rejection.
+    /// Check Stop first, and give each completion wait only the time remaining in this episode.
+    public func applyICEChange(
+        maximumMs: Int, now: () -> Int64, checkpoint: () throws -> Void, change: (Int) -> Bool
+    ) throws -> Bool {
+        try checkpoint()
+        let budget = active ? min(maximumMs, Int(clamping: remaining(now()))) : maximumMs
+        guard budget > 0 else { throw RecoveryTimeout.deadlineReached }
+        let accepted = change(budget)
+        try checkpoint()
+        if expired(now()) { throw RecoveryTimeout.deadlineReached }
+        return accepted
+    }
+
     /// A taken network handoff (step 2): opens/keeps the episode and requests a restart.
     public func networkChanged(_ now: Int64) {
         if !supported || !established || expired(now) { return }

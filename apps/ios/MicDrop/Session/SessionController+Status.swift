@@ -263,8 +263,14 @@ extension SessionController {
             publishedHostDeafened = host.hostDeafened
             emitHostAudioState(muted: host.hostMuted, deafened: host.hostDeafened)
         }
-        if exchange.sentTrickle { try acceptTrickle(host.requireICE()) }
-        if exchange.sentContinuous { try acceptContinuous(host.requireContinuousICE()) }
+        do {
+            if exchange.sentTrickle { try acceptTrickle(host.requireICE()) }
+            if exchange.sentContinuous { try acceptContinuous(host.requireContinuousICE()) }
+        } catch let error as RecoveryTimeout where error == .deadlineReached {
+            failMediaRecovery()
+            return .stop
+        }
+        if isClosed || endExpiredRecovery() { return .stop }
         if exchange.sentReport, let uploaded = exchange.uploaded, delivery?.enabled == true {
             delivery?.acknowledge(status: host.reportLog, sequence: host.reportSequence, expected: uploaded.sequence)
         }

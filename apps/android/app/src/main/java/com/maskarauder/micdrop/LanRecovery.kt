@@ -54,6 +54,19 @@ internal class LanRecovery(val supported: Boolean,
 
     class DeadlineReached : java.net.SocketTimeoutException("Media recovery deadline reached")
 
+    // A batch is validated together, but each native change can take the
+    // remaining time. Never interrupt JNI or start another change after Stop.
+    fun applyIceChange(now: () -> Long, checkpoint: () -> Unit, change: () -> Boolean): Boolean {
+        fun checkActive() {
+            checkpoint()
+            if (expired(now())) throw DeadlineReached()
+        }
+        checkActive()
+        val accepted = change()
+        checkActive()
+        return accepted
+    }
+
     // A known handoff already authorizes recovery of this established session.
     // Do not spend a fresh tunneled status round trip before its restart, or
     // insert reporting/sleep between the accepted answer and its confirmation.

@@ -305,6 +305,12 @@ store. An earlier change can already have taken effect when the phone
 rejects the rest of a command. Reload the settings to see the current values.
 Healthy sessions have no recovery deadline.
 
+Each phone checks for Stop and expiry before and after each native ICE
+addition or removal in a status reply. On iPhone the wait for a candidate
+completion is capped by the time left in recovery. Neither phone can undo
+a change that already started. If the window closes, the phone abandons the
+batch, reports a recovery timeout and closes the session. Stop takes priority.
+
 The iPhone sends its typed diagnostic snapshot under the same legacy `android`
 member of POST `/status`; that key is a wire contract, not a platform claim.
 
