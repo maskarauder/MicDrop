@@ -41,6 +41,7 @@ struct SetupGuideView: View {
             }
             .tint(Theme.accent)
             .environment(\.locale, Locale(identifier: guide.id))
+            .environment(\.layoutDirection, guide.rightToLeft ? .rightToLeft : .leftToRight)
         }
     }
 }

@@ -124,10 +124,12 @@ class PlayStoreScreenshotsTest {
             "zh-Hans", "zh-Hant", "zh-Hant-HK", "hi", "bn", "ta", "te", "ko",
             "fr", "it", "nl", "pl", "ru", "tr", "vi", "id",
             "pt-PT", "uk", "th", "ms", "mr", "gu", "kn", "ml",
+            "ar", "he", "ro", "cs", "el", "hu", "sv", "da",
         )
         assertEquals(ids.sorted(), guides.map { it.id }.sorted())
         for (id in ids) {
             val guide = guides.single { it.id == id }
+            assertEquals(id, id == "ar" || id == "he", guide.rightToLeft)
             for (control in listOf("Desktop audio source", "LAN adapter", "Save settings", "Scan pairing QR",
                 "Send microphone", "Approve", "Undeafen")) {
                 assertTrue("$id listening guide omits $control", guide.listen.contains(control))

@@ -680,5 +680,181 @@
       "പെയർ ചെയ്ത ഫോൺ ഇപ്പോൾ കണക്‌റ്റ് ചെയ്‌തിട്ടുണ്ടെങ്കിൽ Stop ടാപ്പ് ചെയ്യുക. Send microphone ഓണാക്കി Reconnect ടാപ്പ് ചെയ്യുക. മൈക്ക് ഉപയോഗിക്കാൻ അനുമതി നൽകുക. സംസാരിച്ച് പിസിയിലെ ആപ്പിൽ ശബ്ദനില കാണിക്കുന്ന മീറ്റർ ശ്രദ്ധിക്കുക. അത് ചലിക്കുന്നില്ലെങ്കിൽ പിസിയിൽ ഫോൺ തിരഞ്ഞെടുത്ത് Unmute കാണുന്നുണ്ടോ എന്ന് നോക്കുക.",
       "മറ്റുള്ളവർ നിങ്ങളുടെ ശബ്ദം കേൾക്കണമെങ്കിൽ മാത്രം Unmute ക്ലിക്ക് ചെയ്യുക. എല്ലാ ഫോണുകളിലെയും സജീവമായ മൈക്കുകളിൽ നിന്നുള്ള ശബ്ദം പിസി ഒന്നിച്ചു ചേർക്കും. നിങ്ങളുടെ ഫോണിൽ നിന്നുള്ള ശബ്ദം അയയ്‌ക്കുന്നത് നിർത്താൻ Stop ടാപ്പ് ചെയ്യുക."
     ]
+  },
+  {
+    "id": "ar",
+    "name": "العربية",
+    "languages": "اللغات",
+    "automatic": "استخدام لغة الهاتف",
+    "listenTitle": "الاستماع على الهاتف",
+    "micTitle": "إعداد ميكروفون للكمبيوتر",
+    "listen": [
+      "1. ثبّت تطبيق MicDrop المجاني للكمبيوتر على جهاز يعمل بنظام Windows 11 x64. صِل هاتفك بالشبكة المنزلية نفسها. يمكن توصيل الكمبيوتر بكابل إيثرنت.",
+      "2. على الكمبيوتر، افتح Audio → Desktop audio source واختر المخرج الذي تسمع منه الصوت. اختر شبكتك المنزلية في Connection → LAN adapter. انقر على Save settings ثم على Start host. افتح Phones → Pair a phone.",
+      "3. على الهاتف، فعّل Play desktop audio واترك Send microphone متوقفًا. اضغط على Scan pairing QR وامسح الرمز ثم اضغط على Connect. على جهاز iPhone، اسمح بالوصول إلى الشبكة المحلية. لا تنقر على Approve على الكمبيوتر إلا إذا تطابق معرّف الطلب على الشاشتين.",
+      "4. اخفض مستوى الصوت أولًا ثم شغّل مقطعًا على الكمبيوتر. يمكنك توصيل ما يصل إلى أربعة هواتف. أنشئ رمز QR جديدًا لكل هاتف. استخدم سماعات الرأس إذا لاحظت فرقًا في التوقيت بين الهواتف.",
+      "لا تسمع شيئًا؟ تحقّق من مستوى صوت الوسائط ومخرج الصوت في الهاتف. اختر الهاتف على الكمبيوتر. إذا ظهر زر Undeafen، فانقر عليه لإعادة الصوت. إذا انتهت صلاحية الرمز، افتح Phones → Pair a phone مجددًا."
+    ],
+    "mic": [
+      "لا تحتاج إلى كابل للاستماع. لإرسال صوتك إلى تطبيق في ويندوز، ثبّت كابل صوت افتراضيًا بشكل منفصل. استخدم سماعات الرأس لتجنّب الصفير.",
+      "لتغيير إعدادات الصوت على الكمبيوتر، انقر أولًا على Stop host إذا كانت الخدمة تعمل. سيؤدي ذلك إلى فصل جميع الهواتف. افتح Audio → Phone microphone destination واختر جهاز تشغيل الصوت الخاص بالكابل، وهو CABLE Input عند استخدام VB-CABLE. انقر على Save settings ثم على Start host.",
+      "في تطبيق المحادثة أو التسجيل، اختر الطرف الآخر للكابل، أي CABLE Output، ليكون الميكروفون. اترك خيار مراقبة صوت الإدخال متوقفًا.",
+      "على الهاتف المقترن، اضغط على Stop إذا كنت متصلًا. فعّل Send microphone ثم اضغط على Reconnect واسمح بالوصول إلى الميكروفون. تكلّم وراقب مؤشر الصوت في تطبيق الكمبيوتر. إذا لم يتحرك، اختر الهاتف على الكمبيوتر وتحقّق من ظهور زر Unmute.",
+      "لا تنقر على Unmute إلا إذا أردت أن يسمع الآخرون صوتك. يمزج الكمبيوتر الصوت من جميع ميكروفونات الهواتف النشطة. اضغط على Stop على هاتفك لإنهاء البث منه."
+    ]
+  },
+  {
+    "id": "he",
+    "name": "עברית",
+    "languages": "שפות",
+    "automatic": "שימוש בשפת הטלפון",
+    "listenTitle": "האזנה בטלפון",
+    "micTitle": "הגדרת מיקרופון למחשב",
+    "listen": [
+      "1. מתקינים את היישום החינמי של MicDrop במחשב עם Windows 11 x64. מחברים את הטלפון לאותה רשת ביתית. אפשר לחבר את המחשב בכבל רשת.",
+      "2. במחשב פותחים את Audio → Desktop audio source ובוחרים ביציאה שדרכה שומעים את הצליל. בוחרים את החיבור לרשת הביתית תחת Connection → LAN adapter. לוחצים על Save settings ואז על Start host. פותחים את Phones → Pair a phone.",
+      "3. בטלפון מפעילים את Play desktop audio ומשאירים את Send microphone כבוי. מקישים על Scan pairing QR, סורקים את הקוד ומקישים על Connect. במכשיר iPhone מאפשרים גישה לרשת המקומית. לוחצים על Approve במחשב רק אם מזהה הבקשה זהה בשני המסכים.",
+      "4. מתחילים בעוצמת שמע נמוכה ומפעילים קטע שמע במחשב. אפשר לחבר עד ארבעה טלפונים. יוצרים קוד QR חדש לכל טלפון. אם שומעים הפרשי תזמון בין הטלפונים, כדאי להשתמש באוזניות.",
+      "אין קול? בודקים את עוצמת השמע של המדיה ואת יציאת השמע בטלפון. בוחרים את הטלפון במחשב. אם מופיע הכפתור Undeafen, לוחצים עליו כדי לשמוע שוב. אם תוקף הקוד פג, פותחים שוב את Phones → Pair a phone."
+    ],
+    "mic": [
+      "להאזנה אין צורך בכבל. כדי להעביר את הקול ליישום במחשב, מתקינים בנפרד כבל שמע וירטואלי. מומלץ להשתמש באוזניות כדי למנוע צפצופים.",
+      "לפני שמשנים את הגדרות השמע במחשב, לוחצים על Stop host אם השירות פועל. הפעולה מנתקת את כל הטלפונים. פותחים את Audio → Phone microphone destination ובוחרים בהתקן ההשמעה של הכבל. אם משתמשים בכבל של VB-CABLE, בוחרים באפשרות CABLE Input. לוחצים על Save settings ואז על Start host.",
+      "ביישום השיחות או ההקלטה בוחרים בקצה השני של הכבל, שנקרא CABLE Output, בתור המיקרופון. משאירים את ניטור הקלט כבוי.",
+      "בטלפון שכבר צומד למחשב מקישים על Stop אם החיבור פעיל. מפעילים את Send microphone, מקישים על Reconnect ומאפשרים גישה למיקרופון. מדברים ובודקים את מד העוצמה ביישום שבמחשב. אם המד לא זז, בוחרים את הטלפון במחשב ובודקים אם מופיע הכפתור Unmute.",
+      "לוחצים על Unmute רק כשרוצים שישמעו אתכם. המחשב משלב את השמע מכל המיקרופונים הפעילים של הטלפונים. כדי להפסיק את השידור מהטלפון שלכם, מקישים בו על Stop."
+    ]
+  },
+  {
+    "id": "ro",
+    "name": "Română",
+    "languages": "Limbi",
+    "automatic": "Folosește limba telefonului",
+    "listenTitle": "Ascultă pe telefon",
+    "micTitle": "Folosește telefonul ca microfon pentru PC",
+    "listen": [
+      "1. Instalează aplicația gratuită MicDrop pe PC-ul cu Windows 11 x64. Conectează telefonul la aceeași rețea de acasă. PC-ul poate fi conectat prin cablu Ethernet.",
+      "2. Pe PC, la Audio → Desktop audio source, alege ieșirea prin care auzi sunetul. La Connection → LAN adapter, alege conexiunea la rețeaua de acasă. Apasă pe Save settings, apoi pe Start host. Deschide Phones → Pair a phone.",
+      "3. Pe telefon, activează Play desktop audio și lasă Send microphone dezactivat. Atinge Scan pairing QR, scanează codul și atinge Connect. Pe iPhone, permite accesul la rețeaua locală. Apasă pe Approve pe PC doar dacă identificatorul cererii este același pe ambele ecrane.",
+      "4. Începe cu volumul redus și pornește redarea pe PC. Poți conecta până la patru telefoane. Generează un cod QR nou pentru fiecare. Folosește căști dacă auzi un decalaj între telefoane.",
+      "Nu auzi nimic? Verifică volumul pentru conținut media și ieșirea audio a telefonului. Selectează telefonul pe PC. Dacă apare Undeafen, apasă pe el pentru a restabili sunetul. Dacă a expirat codul, deschide din nou Phones → Pair a phone."
+    ],
+    "mic": [
+      "Pentru a asculta nu ai nevoie de cablu. Pentru a transmite vocea către o aplicație Windows, instalează separat un cablu audio virtual. Folosește căști pentru a evita microfonia.",
+      "Înainte de a schimba setările audio pe PC, apasă pe Stop host dacă serviciul rulează. Se vor deconecta toate telefoanele. La Audio → Phone microphone destination, alege dispozitivul de redare al cablului (CABLE Input pentru VB-CABLE). Apasă pe Save settings, apoi pe Start host.",
+      "În aplicația de apeluri sau de înregistrare, alege celălalt capăt al cablului (CABLE Output) ca microfon. Lasă dezactivată monitorizarea intrării.",
+      "Pe telefonul asociat, atinge Stop dacă ești conectat. Activează Send microphone, atinge Reconnect și permite accesul la microfon. Vorbește și urmărește indicatorul de nivel din aplicația de pe PC. Dacă nu se mișcă, selectează telefonul pe PC și verifică dacă apare Unmute.",
+      "Apasă pe Unmute doar dacă vrei să ți se audă vocea. PC-ul combină sunetul de la toate microfoanele active ale telefoanelor. Atinge Stop pe telefon pentru a încheia transmisia ta."
+    ]
+  },
+  {
+    "id": "cs",
+    "name": "Čeština",
+    "languages": "Jazyky",
+    "automatic": "Použít jazyk telefonu",
+    "listenTitle": "Poslech na telefonu",
+    "micTitle": "Nastavení mikrofonu pro počítač",
+    "listen": [
+      "1. Na počítač s Windows 11 x64 nainstalujte bezplatnou aplikaci MicDrop. Telefon připojte ke stejné domácí síti. Počítač může být připojený síťovým kabelem.",
+      "2. Na počítači v nabídce Audio → Desktop audio source vyberte výstup, ze kterého slyšíte zvuk. V nabídce Connection → LAN adapter vyberte připojení k domácí síti. Klikněte na Save settings a pak na Start host. Otevřete Phones → Pair a phone.",
+      "3. Na telefonu zapněte Play desktop audio a nechte Send microphone vypnuté. Klepněte na Scan pairing QR, naskenujte kód a klepněte na Connect. Pokud používáte iPhone, povolte přístup k místní síti. Na počítači klikněte na Approve jen tehdy, když se identifikátory požadavku na obou obrazovkách shodují.",
+      "4. Začněte s nízkou hlasitostí a něco si na počítači pusťte. Připojit můžete až čtyři telefony. Pro každý vytvořte nový QR kód. Pokud mezi telefony slyšíte zpoždění, použijte sluchátka.",
+      "Neslyšíte nic? Zkontrolujte hlasitost médií a zvukový výstup telefonu. Na počítači vyberte daný telefon. Pokud se zobrazí Undeafen, kliknutím zvuk obnovíte. Pokud už kód neplatí, znovu otevřete Phones → Pair a phone."
+    ],
+    "mic": [
+      "K poslechu kabel nepotřebujete. Chcete-li posílat hlas do aplikace ve Windows, nainstalujte si zvlášť virtuální zvukový kabel. Používejte sluchátka, aby nevznikala zpětná vazba.",
+      "Pokud je přenos spuštěný, před změnou nastavení zvuku na počítači klikněte na Stop host. Odpojí se všechny telefony. V nabídce Audio → Phone microphone destination vyberte přehrávací zařízení kabelu (u VB-CABLE je to CABLE Input). Klikněte na Save settings a potom na Start host.",
+      "V aplikaci pro hovory nebo nahrávání vyberte jako mikrofon druhý konec kabelu (CABLE Output). Odposlech vstupu nechte vypnutý.",
+      "Pokud je spárovaný telefon připojený, klepněte na něm na Stop. Zapněte Send microphone, klepněte na Reconnect a povolte přístup k mikrofonu. Mluvte a sledujte ukazatel úrovně zvuku v aplikaci na počítači. Pokud se nehýbe, vyberte na počítači telefon a podívejte se, zda je k dispozici Unmute.",
+      "Na Unmute klikněte jen tehdy, když chcete, aby vás bylo slyšet. Počítač smíchá zvuk ze všech aktivních mikrofonů telefonů. Přenos ze svého telefonu ukončíte klepnutím na Stop."
+    ]
+  },
+  {
+    "id": "el",
+    "name": "Ελληνικά",
+    "languages": "Γλώσσες",
+    "automatic": "Χρήση γλώσσας τηλεφώνου",
+    "listenTitle": "Ακρόαση στο τηλέφωνο",
+    "micTitle": "Ρύθμιση μικροφώνου για τον υπολογιστή",
+    "listen": [
+      "1. Εγκαταστήστε τη δωρεάν εφαρμογή MicDrop στον υπολογιστή με Windows 11 x64. Συνδέστε το τηλέφωνο στο ίδιο οικιακό δίκτυο. Ο υπολογιστής μπορεί να συνδεθεί με καλώδιο Ethernet.",
+      "2. Στον υπολογιστή, στο Audio → Desktop audio source, επιλέξτε την έξοδο από την οποία ακούτε τον ήχο. Στο Connection → LAN adapter επιλέξτε τη σύνδεση στο οικιακό δίκτυο. Κάντε κλικ στο Save settings και μετά στο Start host. Ανοίξτε το Phones → Pair a phone.",
+      "3. Στο τηλέφωνο ενεργοποιήστε το Play desktop audio και αφήστε απενεργοποιημένο το Send microphone. Πατήστε Scan pairing QR, σαρώστε τον κωδικό και πατήστε Connect. Αν έχετε iPhone, επιτρέψτε την πρόσβαση στο τοπικό δίκτυο. Κάντε κλικ στο Approve στον υπολογιστή μόνο αν το αναγνωριστικό του αιτήματος είναι ίδιο και στις δύο οθόνες.",
+      "4. Ξεκινήστε με χαμηλή ένταση και βάλτε κάτι να παίξει στον υπολογιστή. Μπορείτε να συνδέσετε έως τέσσερα τηλέφωνα. Δημιουργήστε νέο κωδικό QR για κάθε τηλέφωνο. Αν ακούτε διαφορά στον χρονισμό, χρησιμοποιήστε ακουστικά.",
+      "Δεν ακούτε ήχο; Ελέγξτε την ένταση πολυμέσων και την έξοδο ήχου του τηλεφώνου. Επιλέξτε το τηλέφωνο στον υπολογιστή. Αν εμφανίζεται το Undeafen, κάντε κλικ για να επανέλθει ο ήχος. Αν έληξε ο κωδικός, ανοίξτε ξανά το Phones → Pair a phone."
+    ],
+    "mic": [
+      "Για ακρόαση δεν χρειάζεστε καλώδιο. Για να στείλετε τη φωνή σας σε μια εφαρμογή των Windows, εγκαταστήστε ξεχωριστά ένα εικονικό καλώδιο ήχου. Χρησιμοποιήστε ακουστικά για να αποφύγετε τον μικροφωνισμό.",
+      "Πριν αλλάξετε τις ρυθμίσεις ήχου στον υπολογιστή, κάντε κλικ στο Stop host αν η υπηρεσία εκτελείται. Θα αποσυνδεθούν όλα τα τηλέφωνα. Στο Audio → Phone microphone destination επιλέξτε τη συσκευή αναπαραγωγής του καλωδίου (CABLE Input για το VB-CABLE). Κάντε κλικ στο Save settings και μετά στο Start host.",
+      "Στην εφαρμογή κλήσεων ή εγγραφής επιλέξτε ως μικρόφωνο το άλλο άκρο του καλωδίου (CABLE Output). Αφήστε απενεργοποιημένη την παρακολούθηση της εισόδου.",
+      "Αν το συζευγμένο τηλέφωνο είναι συνδεδεμένο, πατήστε Stop. Ενεργοποιήστε το Send microphone, πατήστε Reconnect και επιτρέψτε την πρόσβαση στο μικρόφωνο. Μιλήστε και κοιτάξτε την ένδειξη στάθμης στην εφαρμογή του υπολογιστή. Αν δεν κινείται, επιλέξτε το τηλέφωνο στον υπολογιστή και δείτε αν εμφανίζεται το Unmute.",
+      "Κάντε κλικ στο Unmute μόνο αν θέλετε να ακούγεται η φωνή σας. Ο υπολογιστής συνδυάζει τον ήχο από όλα τα ενεργά μικρόφωνα των τηλεφώνων. Πατήστε Stop στο τηλέφωνό σας για να σταματήσετε τη δική σας μετάδοση."
+    ]
+  },
+  {
+    "id": "hu",
+    "name": "Magyar",
+    "languages": "Nyelvek",
+    "automatic": "A telefon nyelvének használata",
+    "listenTitle": "Hallgatás a telefonon",
+    "micTitle": "Mikrofon beállítása a számítógéphez",
+    "listen": [
+      "1. Telepítsd az ingyenes MicDrop alkalmazást a Windows 11 x64 rendszert futtató számítógépre. A telefont csatlakoztasd ugyanahhoz az otthoni hálózathoz. A számítógép hálózati kábellel is csatlakozhat.",
+      "2. A számítógépen az Audio → Desktop audio source menüben válaszd ki azt a kimenetet, amelyen a hangot hallod. A Connection → LAN adapter menüben válaszd az otthoni hálózati kapcsolatot. Kattints a Save settings, majd a Start host gombra. Nyisd meg a Phones → Pair a phone menüpontot.",
+      "3. A telefonon kapcsold be a Play desktop audio lehetőséget, a Send microphone maradjon kikapcsolva. Koppints a Scan pairing QR gombra, olvasd be a kódot, majd koppints a Connect gombra. Ha iPhone készüléked van, engedélyezd a helyi hálózat elérését. Csak akkor kattints a számítógépen az Approve gombra, ha a kérés azonosítója mindkét képernyőn megegyezik.",
+      "4. Kezdd alacsony hangerővel, és indíts el valamit a számítógépen. Legfeljebb négy telefont csatlakoztathatsz. Mindegyikhez hozz létre új QR-kódot. Ha a telefonok hangja elcsúszik egymáshoz képest, használjatok fejhallgatót.",
+      "Nincs hang? Ellenőrizd a telefon médiahangerejét és hangkimenetét. A számítógépen válaszd ki a telefont. Ha megjelenik az Undeafen gomb, kattints rá a hang visszakapcsolásához. Ha a kód lejárt, nyisd meg újra a Phones → Pair a phone menüpontot."
+    ],
+    "mic": [
+      "A hallgatáshoz nem kell kábel. Ha egy Windows-alkalmazásba szeretnéd továbbítani a hangod, külön telepíts egy virtuális hangkábelt. A gerjedés elkerüléséhez használj fejhallgatót.",
+      "Ha a szolgáltatás fut, a számítógép hangbeállításainak módosítása előtt kattints a Stop host gombra. Ezzel az összes telefon kapcsolata megszakad. Az Audio → Phone microphone destination menüben válaszd ki a kábel lejátszóeszközét (VB-CABLE esetén CABLE Input). Kattints a Save settings, majd a Start host gombra.",
+      "A híváshoz vagy hangfelvételhez használt alkalmazásban a kábel másik végét (CABLE Output) válaszd ki mikrofonként. A bemeneti hang visszahallgatását hagyd kikapcsolva.",
+      "Ha a párosított telefon csatlakoztatva van, koppints rajta a Stop gombra. Kapcsold be a Send microphone lehetőséget, koppints a Reconnect gombra, és engedélyezd a mikrofon használatát. Beszélj, és figyeld a jelszintet a számítógépes alkalmazásban. Ha a jelző nem mozdul, válaszd ki a telefont a számítógépen, és nézd meg, látható-e az Unmute gomb.",
+      "Csak akkor kattints az Unmute gombra, ha szeretnéd, hogy halljanak. A számítógép összekeveri az összes aktív telefonmikrofon hangját. A saját átviteled leállításához koppints a telefonodon a Stop gombra."
+    ]
+  },
+  {
+    "id": "sv",
+    "name": "Svenska",
+    "languages": "Språk",
+    "automatic": "Använd telefonens språk",
+    "listenTitle": "Lyssna i telefonen",
+    "micTitle": "Ställ in en mikrofon för datorn",
+    "listen": [
+      "1. Installera gratisappen MicDrop på datorn med Windows 11 x64. Anslut telefonen till samma hemnätverk. Datorn kan vara ansluten med nätverkskabel.",
+      "2. På datorn väljer du den utgång du hör ljudet från under Audio → Desktop audio source. Välj anslutningen till hemnätverket under Connection → LAN adapter. Klicka på Save settings och sedan på Start host. Öppna Phones → Pair a phone.",
+      "3. Slå på Play desktop audio i telefonen och låt Send microphone vara avstängt. Tryck på Scan pairing QR, skanna koden och tryck på Connect. På iPhone behöver du tillåta åtkomst till det lokala nätverket. Klicka på Approve på datorn bara om förfrågans ID är samma på båda skärmarna.",
+      "4. Börja med låg volym och spela upp något på datorn. Du kan ansluta upp till fyra telefoner. Skapa en ny QR-kod för varje telefon. Använd hörlurar om ljudet från telefonerna inte är i takt.",
+      "Inget ljud? Kontrollera medievolymen och ljudutgången på telefonen. Välj telefonen på datorn. Om du ser Undeafen klickar du där för att få tillbaka ljudet. Om koden har gått ut öppnar du Phones → Pair a phone igen."
+    ],
+    "mic": [
+      "Du behöver ingen kabel för att lyssna. För att skicka din röst till ett Windows-program behöver du installera en virtuell ljudkabel separat. Använd hörlurar för att undvika rundgång.",
+      "Om värdprogrammet är igång klickar du först på Stop host innan du ändrar ljudinställningarna på datorn. Då kopplas alla telefoner från. Välj kabelns uppspelningsenhet under Audio → Phone microphone destination (CABLE Input för VB-CABLE). Klicka på Save settings och sedan på Start host.",
+      "Välj kabelns andra ände (CABLE Output) som mikrofon i programmet för samtal eller inspelning. Låt medhörningen vara avstängd.",
+      "Tryck på Stop om den parkopplade telefonen är ansluten. Slå på Send microphone, tryck på Reconnect och tillåt åtkomst till mikrofonen. Prata och titta på nivåmätaren i programmet på datorn. Om mätaren inte rör sig väljer du telefonen på datorn och ser efter om Unmute visas.",
+      "Klicka bara på Unmute om du vill höras. Datorn blandar ljudet från alla aktiva telefonmikrofoner. Tryck på Stop på din telefon för att avsluta din överföring."
+    ]
+  },
+  {
+    "id": "da",
+    "name": "Dansk",
+    "languages": "Sprog",
+    "automatic": "Brug telefonens sprog",
+    "listenTitle": "Lyt på telefonen",
+    "micTitle": "Konfigurer en mikrofon til computeren",
+    "listen": [
+      "1. Installer den gratis MicDrop-app på din computer med Windows 11 x64. Slut telefonen til det samme hjemmenetværk. Computeren kan være tilsluttet med et netværkskabel.",
+      "2. Vælg den udgang, du hører lyden fra, under Audio → Desktop audio source på computeren. Vælg forbindelsen til dit hjemmenetværk under Connection → LAN adapter. Klik på Save settings og derefter på Start host. Åbn Phones → Pair a phone.",
+      "3. Slå Play desktop audio til på telefonen, og lad Send microphone være slået fra. Tryk på Scan pairing QR, scan koden, og tryk på Connect. På iPhone skal du give adgang til det lokale netværk. Klik kun på Approve på computeren, hvis anmodningens id er det samme på begge skærme.",
+      "4. Start med lav lydstyrke, og afspil noget på computeren. Du kan tilslutte op til fire telefoner. Opret en ny QR-kode til hver telefon. Brug hovedtelefoner, hvis lyden fra telefonerne er forskudt.",
+      "Ingen lyd? Tjek telefonens medielydstyrke og lydudgang. Vælg telefonen på computeren. Hvis du ser Undeafen, skal du klikke der for at få lyden tilbage. Hvis koden er udløbet, skal du åbne Phones → Pair a phone igen."
+    ],
+    "mic": [
+      "Du behøver ikke et kabel for at lytte. Hvis du vil sende din stemme til et Windows-program, skal du installere et virtuelt lydkabel separat. Brug hovedtelefoner for at undgå, at lyden går i selvsving.",
+      "Hvis værten kører, skal du klikke på Stop host, før du ændrer lydindstillingerne på computeren. Det afbryder forbindelsen til alle telefoner. Vælg kablets afspilningsenhed under Audio → Phone microphone destination (CABLE Input for VB-CABLE). Klik på Save settings og derefter på Start host.",
+      "Vælg den anden ende af kablet (CABLE Output) som mikrofon i dit opkalds- eller optageprogram. Lad medhør være slået fra.",
+      "Tryk på Stop på den parrede telefon, hvis der er forbindelse. Slå Send microphone til, tryk på Reconnect, og giv adgang til mikrofonen. Tal, og hold øje med niveaumåleren i programmet på computeren. Hvis den ikke bevæger sig, skal du vælge telefonen på computeren og se efter Unmute.",
+      "Klik kun på Unmute, hvis du vil kunne høres. Computeren blander lyden fra alle aktive telefonmikrofoner. Tryk på Stop på din telefon for at afslutte din egen transmission."
+    ]
   }
 ]

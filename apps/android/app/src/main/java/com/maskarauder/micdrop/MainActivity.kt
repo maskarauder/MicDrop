@@ -786,7 +786,12 @@ open class MainActivity : ComponentActivity() {
             picker.text = getString(R.string.setup_guide_label, guide.languages, guide.name)
             instructions.text = if (microphone) guide.mic else guide.listen
             val locale = java.util.Locale.forLanguageTag(guide.id)
-            for (view in listOf(toggle, picker, instructions)) view.textLocale = locale
+            // The reader can switch directions without changing the rest of the app.
+            for (view in listOf(toggle, picker, instructions)) {
+                view.textLocale = locale
+                view.textDirection = if (guide.rightToLeft) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+                view.textAlignment = View.TEXT_ALIGNMENT_TEXT_START
+            }
         }
     }
     private fun showDialog(dialog: AlertDialog) {

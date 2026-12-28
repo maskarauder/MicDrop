@@ -66,6 +66,14 @@ class SetupGuideTest {
             "gu" to listOf("gu", "gu-IN", "gu-GB"),
             "kn" to listOf("kn", "kn-IN", "kn-Knda-IN"),
             "ml" to listOf("ml", "ml-IN", "ml-AE"),
+            "ar" to listOf("ar", "ar-SA", "ar-EG", "ar-MA", "ar-AE-u-nu-latn"),
+            "he" to listOf("he", "he-IL", "iw", "iw-IL", "he-US"),
+            "ro" to listOf("ro", "ro-RO", "ro-MD"),
+            "cs" to listOf("cs", "cs-CZ"),
+            "el" to listOf("el", "el-GR", "el-CY"),
+            "hu" to listOf("hu", "hu-HU"),
+            "sv" to listOf("sv", "sv-FI", "sv-SE"),
+            "da" to listOf("da", "da-DK"),
         )
         val packaged = available + cases.keys
         for ((id, tags) in cases) {

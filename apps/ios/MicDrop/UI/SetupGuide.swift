@@ -13,6 +13,8 @@ struct SetupGuide: Decodable, Identifiable {
     let listen: [String]
     let mic: [String]
 
+    var rightToLeft: Bool { id == "ar" || id == "he" }
+
     static let guides: [SetupGuide] = {
         guard let url = Bundle.main.url(forResource: "micdrop-setup", withExtension: "json"),
             let data = try? Data(contentsOf: url),
@@ -41,9 +43,11 @@ struct SetupGuide: Decodable, Identifiable {
             if script == "Hant" || region == "TW" || region == "MO" { return "zh-Hant" }
             return "zh-Hans"
         case "in": return "id"
+        case "iw": return "he"
         case "en", "de", "ja", "hi", "bn", "ta", "te", "ko",
             "fr", "it", "nl", "pl", "ru", "tr", "vi", "id",
-            "uk", "th", "ms", "mr", "gu", "kn", "ml":
+            "uk", "th", "ms", "mr", "gu", "kn", "ml",
+            "ar", "he", "ro", "cs", "el", "hu", "sv", "da":
             return code
         default: return nil
         }

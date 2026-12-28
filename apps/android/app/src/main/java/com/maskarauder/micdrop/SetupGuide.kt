@@ -22,6 +22,8 @@ internal data class SetupGuide(
     val listen: String,
     val mic: String,
 ) {
+    val rightToLeft: Boolean get() = id == "ar" || id == "he"
+
     companion object {
         fun language(locale: Locale): String? = when (locale.language) {
             "es" -> when (locale.country) {
@@ -37,11 +39,13 @@ internal data class SetupGuide(
                 locale.script == "Hant" || locale.country == "TW" || locale.country == "MO" -> "zh-Hant"
                 else -> "zh-Hans"
             }
-            // Older Android versions can report Indonesian as "in" from Locale.getLanguage().
+            // Locale.getLanguage() may return legacy codes for Indonesian and Hebrew.
             "in" -> "id"
+            "iw" -> "he"
             "en", "de", "ja", "hi", "bn", "ta", "te", "ko",
             "fr", "it", "nl", "pl", "ru", "tr", "vi", "id",
-            "uk", "th", "ms", "mr", "gu", "kn", "ml" -> locale.language
+            "uk", "th", "ms", "mr", "gu", "kn", "ml",
+            "ar", "he", "ro", "cs", "el", "hu", "sv", "da" -> locale.language
             else -> null
         }
 

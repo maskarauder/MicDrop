@@ -51,6 +51,14 @@ final class SetupGuideTests: XCTestCase {
             "gu": ["gu", "gu-IN", "gu-GB"],
             "kn": ["kn", "kn-IN", "kn-Knda-IN"],
             "ml": ["ml", "ml-IN", "ml-AE"],
+            "ar": ["ar", "ar-SA", "ar-EG", "ar-MA", "ar-AE-u-nu-latn"],
+            "he": ["he", "he-IL", "iw", "iw-IL", "he-US"],
+            "ro": ["ro", "ro-RO", "ro-MD"],
+            "cs": ["cs", "cs-CZ"],
+            "el": ["el", "el-GR", "el-CY"],
+            "hu": ["hu", "hu-HU"],
+            "sv": ["sv", "sv-FI", "sv-SE"],
+            "da": ["da", "da-DK"],
         ]
         for (id, tags) in cases {
             for tag in tags {
@@ -92,7 +100,8 @@ final class SetupGuideTests: XCTestCase {
             (["fi-FI", "zh-Hans-HK", "zh-Hant-HK"], "zh-Hans"),
             (["en-IN", "hi-IN"], "en"),
             (["fi-TW", "en-US", "ko-KR"], "en"),
-            (["fi-FI", "sv-SE"], "en"),
+            (["fi-FI", "sv-SE"], "sv"),
+            (["fi-FI", "ur-PK"], "en"),
             ([], "en"),
         ]
         for (languages, expected) in cases {
@@ -118,6 +127,7 @@ final class SetupGuideTests: XCTestCase {
             "zh-Hans", "zh-Hant", "zh-Hant-HK", "hi", "bn", "ta", "te", "ko",
             "fr", "it", "nl", "pl", "ru", "tr", "vi", "id",
             "pt-PT", "uk", "th", "ms", "mr", "gu", "kn", "ml",
+            "ar", "he", "ro", "cs", "el", "hu", "sv", "da",
         ]
         XCTAssertEqual(SetupGuide.guides.map(\.id).sorted(), ids.sorted())
         for code in ids {
@@ -126,6 +136,7 @@ final class SetupGuideTests: XCTestCase {
             let matches = SetupGuide.guides.filter { $0.id == code }
             XCTAssertEqual(matches.count, 1)
             let entry = try XCTUnwrap(matches.first)
+            XCTAssertEqual(entry.rightToLeft, code == "ar" || code == "he", code)
             let listen = entry.listen.joined()
             let mic = entry.mic.joined()
             for control in [
