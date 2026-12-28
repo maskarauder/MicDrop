@@ -884,9 +884,10 @@ open class MainActivity : ComponentActivity() {
         microphone?.removeObserver(microphoneObserver); microphone = null
         if (microphoneBound) { unbindService(microphoneConnection); microphoneBound = false }
         if (::invitationInput.isInitialized) invitationInput.text.clear()
-        clearPendingMicrophone()
+        pendingMicrophoneText = null; microphonePermissionReady = false
         pendingInputChoice = null; inputChoiceReady = false
         pendingOutputPermission = null; outputPermissionReady = false
+        pendingVoiceStart = null
         super.onStop()
     }
 
