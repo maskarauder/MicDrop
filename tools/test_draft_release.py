@@ -5,10 +5,12 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
 import urllib.error
+from urllib.parse import urlsplit
 import zipfile
 
 import draft_release as release
@@ -211,6 +213,23 @@ class DraftReleaseTests(unittest.TestCase):
             self.assertEqual(set(archive.namelist()), {"MicDrop.exe", "micdrop_rtc.dll", "README.md", "BETA_TESTING.md",
                 "LICENSE", "NOTICE", "WEBRTC-NOTICE.txt", "WEBRTC-VERSIONS.txt",
                 "QR-CODE-NOTICE.txt", "DISCOVERY-NOTICES.txt", "WEBSOCKET-NOTICE.txt"})
+
+    def test_windows_help_does_not_link_to_unbundled_guides(self):
+        # Both Windows packages flatten docs/ into the application directory.
+        # Relative links in the shipped help must work without a source checkout.
+        repository = "https://github.com/maskarauder/MicDrop/blob/main/"
+        for name, source in release.PORTABLE.items():
+            if not name.endswith(".md"):
+                continue
+            text = (release.ROOT / source).read_text(encoding="utf-8")
+            for link in re.findall(r"\]\(([^)\s]+)\)", text):
+                with self.subTest(document=name, link=link):
+                    target = urlsplit(link)
+                    if not target.scheme and target.path:
+                        self.assertIn(target.path.removeprefix("./"), release.PORTABLE)
+                    elif link.startswith(repository):
+                        path = target.path.removeprefix(urlsplit(repository).path)
+                        self.assertTrue((release.ROOT / path).is_file(), path)
 
     def test_windows_authenticode_signatures_are_inspected(self):
         self.windows()

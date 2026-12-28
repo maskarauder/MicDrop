@@ -87,9 +87,12 @@ sideloadable developer mobile builds) from the **[Releases page](https://github.
 ### Setup in 4 Steps
 
 1. **Install or launch on your computer:**
-   - **Windows 11:** Run the [setup installer][windows-setup] (or extract the entire [portable ZIP][windows-zip]) and
-     launch **MicDrop** from the Start menu or system tray
-     ([Windows guide](docs/WINDOWS_DESKTOP.md)).
+   - **Windows 11 x64** · Run the [setup installer][windows-setup] and open
+     **MicDrop** from the Start menu ([Windows guide](docs/WINDOWS_DESKTOP.md)).
+   - **Windows 11 x64 portable** · Choose **Exit** in any running copy so you
+     don't reopen the old window. Extract the entire [portable ZIP][windows-zip]
+     to a fresh folder. Open `MicDrop.exe` in the new folder. Check
+     that the title bar shows the version in the ZIP filename.
    - **macOS 14.2+ (Apple Silicon):** Open **MicDrop.app** (or run
      `./micdrop-host desktop` from the CLI; [macOS guide](docs/MACOS_DESKTOP.md)).
    - **Linux (x64):** Run `./micdrop-host desktop` (or

@@ -24,13 +24,18 @@ open **MicDrop** from Start. Setup installs to `%LOCALAPPDATA%\Programs\MicDrop`
 It does not require an administrator, install a driver, enable startup, or change
 firewall policy. The optional desktop shortcut is off by default.
 
-Alternatively, extract the entire `MicDrop-<version>-windows-x64-portable.zip`
-to a writable folder and open **MicDrop.exe**. Keep its DLL and notices
-together. Extract each update to a fresh folder so files from old portable
-packages do not linger. The developer console program `windows-host.exe` is not
-needed for normal use.
+For portable use, extract the entire `MicDrop-<version>-windows-x64-portable.zip`
+to a fresh, writable folder for each version. Keep the DLL and notices with
+the app. If another copy is running, choose **Exit** first. Closing the window
+can leave MicDrop in the tray, so launching it again brings back the old copy.
+Open **MicDrop.exe** in the new folder. Check that the title bar shows the
+version in the ZIP filename.
 
-Closing the app window leaves it running in the tray. Use **Exit** to stop it.
+If you used sign-in startup and want to keep it after moving to a new folder,
+enable **Options → Start host when I sign in to Windows** in the new copy.
+Otherwise Windows can still launch the old one.
+
+The developer console program `windows-host.exe` is not needed for normal use.
 Only one host may use the same identity store at a time. On a trusted home
 network, allow `MicDrop.exe` through Windows Firewall for the **Private** profile
 when prompted. A rule for an old portable path does not cover the installed app.

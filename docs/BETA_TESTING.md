@@ -164,12 +164,12 @@ can add substantial delay outside MicDrop's network path.
 ## Optional second session
 
 - Test phone microphone return or duplex only after setting up a virtual audio
-  cable or sink on your computer (such as VB-CABLE on Windows, BlackHole 2ch on
-  macOS, or a PipeWire/PulseAudio virtual sink on Linux; see
-  [virtual audio cable setup](VIRTUAL_AUDIO_CABLE.md)). MicDrop does not include
-  a virtual audio driver. Select the virtual cable's playback endpoint in
-  MicDrop (for example **CABLE Input** on Windows) and its recording endpoint in
-  the receiving app (for example **CABLE Output** on Windows). Enable **Send
+  cable or sink on your computer, such as VB-CABLE on Windows, BlackHole 2ch on
+  macOS, or a PipeWire/PulseAudio virtual sink on Linux. See the
+  [virtual audio cable setup guide](https://github.com/maskarauder/MicDrop/blob/main/docs/VIRTUAL_AUDIO_CABLE.md).
+  MicDrop does not include a virtual audio driver. In MicDrop, select the cable's
+  playback endpoint (**CABLE Input** for VB-CABLE). In the receiving app, choose
+  the recording endpoint (**CABLE Output** for VB-CABLE). Enable **Send
   microphone** on the phone and grant microphone permission there. Use
   headphones and a private microphone test to avoid feedback or broadcasting
   test audio.
@@ -188,10 +188,11 @@ can add substantial delay outside MicDrop's network path.
   - **iPhone (Siri & Apple Shortcuts):** Try `"Connect MicDrop"`, `"Mute MicDrop"`, `"Deafen MicDrop"`, `"Undeafen MicDrop"`, `"Pause MicDrop"` (listen-only), `"Resume MicDrop"`, and `"Stop MicDrop"`. Verify that `Stop`/`Pause`/`Mute`/`Deafen` run in the background without opening MicDrop, while `Connect`/`Resume`/`Unmute`/`Undeafen` require unlocking the iPhone and open MicDrop in the foreground.
   - **Android (launcher shortcuts & Android 16+ AppFunctions):** Long-press the MicDrop app icon to test **Connect** (verifying the in-app confirmation prompt before starting audio/mic), **Stop**, **Mute**, and **Deafen**. On Android 16+, optionally verify registered AppFunctions via `adb shell cmd app_function list-app-functions` and confirm locked-screen requests block audio-enabling commands while active-session Stop/Mute/Deafen still work.
 - Test remote access only after configuring a self-hosted rendezvous/TURN
-  service (see [remote access](REMOTE_ACCESS.md)). Local-network playback does
-  not need it.
+  service. See the [remote access guide](https://github.com/maskarauder/MicDrop/blob/main/docs/REMOTE_ACCESS.md).
+  Local-network playback does not need it.
 
-On experimental macOS, the [manual shutdown regression check](MACOS_DESKTOP.md#optional-manual-shutdown-regression-check)
+On experimental macOS, the
+[manual shutdown regression check](https://github.com/maskarauder/MicDrop/blob/main/docs/MACOS_DESKTOP.md#optional-manual-shutdown-regression-check)
 covers quitting while a native alert or picker is open.
 
 Hardware you do not have can be marked skipped. Classic Bluetooth microphone
