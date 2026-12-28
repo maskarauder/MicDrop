@@ -187,7 +187,12 @@ class PlayStoreScreenshotsTest {
 
     @Test
     fun setupGuideIsBundledWithBothTopics() {
-        val guides = SetupGuide.load(InstrumentationRegistry.getInstrumentation().targetContext.assets)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val guides = SetupGuide.load(context.assets)
+        fun path(section: Int, control: Int) = "${context.getString(section)} → ${context.getString(control)}"
+        val audioPath = path(R.string.audio_output, R.string.enable_audio)
+        val micPath = path(R.string.microphone, R.string.enable_microphone)
+        val scanPath = path(R.string.connection_setup, R.string.scan_pairing)
         val ids = listOf(
             "en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja",
             "zh-Hans", "zh-Hant", "zh-Hant-HK", "hi", "bn", "ta", "te", "ko",
@@ -199,11 +204,12 @@ class PlayStoreScreenshotsTest {
         for (id in ids) {
             val guide = guides.single { it.id == id }
             assertEquals(id, id == "ar" || id == "he", guide.rightToLeft)
-            for (control in listOf("Desktop audio source", "LAN adapter", "Save settings", "Scan pairing QR",
-                "Send microphone", "Approve", "Undeafen")) {
+            for (control in listOf("Desktop audio source", "LAN adapter", "Save settings",
+                audioPath, micPath, scanPath, "Approve", "Undeafen")) {
                 assertTrue("$id listening guide omits $control", guide.listen.contains(control))
             }
-            for (control in listOf("Stop host", "Phone microphone destination", "Save settings", "Reconnect", "Unmute")) {
+            for (control in listOf("Stop host", "Phone microphone destination", "Save settings",
+                micPath, "Reconnect", "Unmute")) {
                 assertTrue("$id microphone guide omits $control", guide.mic.contains(control))
             }
             assertTrue("$id mixes up the two controls", "Unmute" !in guide.listen && "Undeafen" !in guide.mic)

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import MicDropCore
 import XCTest
 
 @testable import MicDrop
@@ -122,6 +123,9 @@ final class SetupGuideTests: XCTestCase {
     }
 
     func testPackagedGuidesKeepButtonNamesAndCableDirections() throws {
+        let audioPath = "\(SettingsSectionID.output.title) → \(Strings.enableAudio)"
+        let micPath = "\(SettingsSectionID.microphone.title) → \(Strings.enableMicrophone)"
+        let scanPath = "\(SettingsSectionID.connection.title) → \(Strings.scanPairing)"
         let ids = [
             "en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja",
             "zh-Hans", "zh-Hant", "zh-Hant-HK", "hi", "bn", "ta", "te", "ko",
@@ -140,12 +144,14 @@ final class SetupGuideTests: XCTestCase {
             let listen = entry.listen.joined()
             let mic = entry.mic.joined()
             for control in [
-                "Desktop audio source", "LAN adapter", "Save settings", "Scan pairing QR",
-                "Send microphone", "Approve", "Undeafen",
+                "Desktop audio source", "LAN adapter", "Save settings",
+                audioPath, micPath, scanPath, "Approve", "Undeafen",
             ] {
                 XCTAssertTrue(listen.contains(control), "\(code) listening guide omits \(control)")
             }
-            for control in ["Stop host", "Phone microphone destination", "Save settings", "Reconnect", "Unmute"] {
+            for control in [
+                "Stop host", "Phone microphone destination", "Save settings", micPath, "Reconnect", "Unmute",
+            ] {
                 XCTAssertTrue(mic.contains(control), "\(code) microphone guide omits \(control)")
             }
             XCTAssertFalse(listen.contains("Unmute"))
