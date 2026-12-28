@@ -471,17 +471,16 @@ func (h *Host) UpdateHostAudio(client string, muted, deafened *bool) (HostAudioR
 	if client == "" {
 		return HostAudioResult{}, nil
 	}
-	if h.authority != nil && !h.authority.Allowed(client) {
-		return HostAudioResult{}, errors.New("that phone is no longer approved")
-	}
 	h.mu.Lock()
 	if h.closed != "" {
+		applied := h.hostAudio[client]
 		h.mu.Unlock()
-		return HostAudioResult{}, errors.New("host is stopped")
+		return HostAudioResult{Applied: applied}, errors.New("host is stopped")
 	}
 	if h.authority != nil && !h.authority.Allowed(client) {
+		applied := h.hostAudio[client]
 		h.mu.Unlock()
-		return HostAudioResult{}, errors.New("that phone is no longer approved")
+		return HostAudioResult{Applied: applied}, errors.New("that phone is no longer approved")
 	}
 	if h.hostAudio == nil {
 		h.hostAudio = make(map[string]HostAudioState)
