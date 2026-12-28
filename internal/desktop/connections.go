@@ -32,6 +32,7 @@ type DeviceConnection struct {
 	SettingsMessage        string
 	settingsQueueFailed    bool
 	settingsReloaded       bool
+	settingsAcked          bool
 }
 
 func copyNumber(value *float64) *float64 {
@@ -279,6 +280,7 @@ func (c *Controller) connectionSnapshot() []DeviceConnection {
 	now := time.Now()
 	result := make([]DeviceConnection, 0, len(c.connections))
 	for _, value := range c.connections {
+		value.settingsAcked = value.settingsAcknowledged()
 		value.Settings = value.settingsAt(now)
 		result = append(result, copyConnection(value))
 	}

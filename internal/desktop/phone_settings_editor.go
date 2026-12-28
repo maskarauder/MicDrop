@@ -21,7 +21,7 @@ func (device DeviceConnection) settingsAcknowledged() bool {
 
 func (device DeviceConnection) needsSettingsReload() bool {
 	return !device.SettingsPending && !device.settingsReloaded &&
-		device.SettingsCommandID != "" && !device.settingsAcknowledged()
+		device.SettingsCommandID != "" && !device.settingsAcknowledged() && !device.settingsAcked
 }
 
 // An unsent edit has no command ID to match. Keep the error in the
@@ -59,6 +59,12 @@ func (e *phoneSettingsEditor) finishEdit(device DeviceConnection) bool {
 		return false
 	}
 	if device.SettingsPending {
+		return false
+	}
+	// Cached phone fields can expire after the phone already acknowledged the
+	// command. Keep awaiting until a fresh report arrives instead of marking
+	// the edit failed with the phone's success message.
+	if device.Settings == nil && device.settingsAcked {
 		return false
 	}
 	e.awaiting = false
