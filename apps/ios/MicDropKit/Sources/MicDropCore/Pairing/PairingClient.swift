@@ -46,8 +46,23 @@ public struct PairingClient: Sendable {
     public struct Timing: Sendable {
         /// Monotonic milliseconds that advance during sleep (Android `elapsedRealtime`).
         public var monotonicNowMs: @Sendable () -> Int64
-        /// Wall-clock Unix seconds (expiry checks).
-        public var wallNowSeconds: @Sendable () -> Int64
+        /// Whole-second test clocks still work. Live timing also accounts for the fractional
+        /// second before expiry. Replacing the clock must replace both readings.
+        public var wallNowSeconds: @Sendable () -> Int64 {
+            didSet { wallNowMs = nil }
+        }
+        var wallNowMs: (@Sendable () -> Int64)?
+
+        fileprivate func timeLeft(until expiresAt: Int64) -> Int64 {
+            guard let wallNowMs else {
+                return PairingClient.windowMs(expiresAt: expiresAt, wallNowSeconds: wallNowSeconds())
+            }
+            // PairingInvitation validates expiresAt against UnixTime.maxExpiry.
+            let delta = (expiresAt * 1_000).subtractingReportingOverflow(wallNowMs())
+            if delta.overflow { return PairingClient.maxWindowMs }
+            return min(PairingClient.maxWindowMs, max(0, delta.partialValue))
+        }
+
         /// Cancellable sleep; throws `CancellationError` when the task is cancelled.
         public var sleepMs: @Sendable (Int64) async throws -> Void
         /// Waits out the approval time left for one LAN `/pair` request (`sendWithinWindow`); cancelled when
@@ -72,13 +87,15 @@ public struct PairingClient: Sendable {
             try await Task.sleep(nanoseconds: UInt64(max(0, milliseconds)) * 1_000_000)
         }
 
-        /// Production timing: `clock.nowMs()` (app `SystemMonotonicClock`), `UnixTime.now()`, `Task.sleep` for poll
-        /// delays and request deadlines.
+        /// Use Unix milliseconds for the last partial second, a monotonic cap that includes
+        /// device sleep, and cancellable waits for poll delays and request deadlines.
         public static func live(clock: any MonotonicClock) -> Timing {
-            Timing(
+            var timing = Timing(
                 monotonicNowMs: { clock.nowMs() },
                 wallNowSeconds: { UnixTime.now() },
                 sleepMs: taskSleepMs, awaitDeadlineMs: taskSleepMs)
+            timing.wallNowMs = { Int64((Date().timeIntervalSince1970 * 1_000).rounded(.down)) }
+            return timing
         }
     }
 
@@ -167,27 +184,26 @@ public struct PairingClient: Sendable {
         attempt: PairingAttempt, progress: @escaping @Sendable (String) -> Void
     ) async throws -> ConnectionLink {
         try attempt.checkpoint()
-        let wall = timing.wallNowSeconds()
-        guard !invitation.isExpired(now: wall) else { throw Failure.invitationExpired }
+        let start = timing.monotonicNowMs()
+        let window = timing.timeLeft(until: invitation.expiresAt)
+        guard window > 0 else { throw Failure.invitationExpired }
         let connection = try invitation.connection(clientKey: clientKey)
         let linkTransport = try makeTransport(connection)
-        let start = timing.monotonicNowMs()
-        let window = Self.windowMs(expiresAt: invitation.expiresAt, wallNowSeconds: wall)
         let body = Self.requestBody(secret: invitation.secret, label: label)
         // Use elapsed time rather than adding a deadline to an injected Int64 clock.
-        func remaining() -> Int64 {
+        @Sendable func remaining() -> Int64 {
             let elapsed = timing.monotonicNowMs().subtractingReportingOverflow(start)
             guard !elapsed.overflow else { return 0 }
-            return window - min(window, max(0, elapsed.partialValue))
+            let budget = window - min(window, max(0, elapsed.partialValue))
+            return min(budget, timing.timeLeft(until: invitation.expiresAt))
         }
         // A remote link polls the verified LAN host first (branch `PairingClient.kt:72-77`).
         var local: LocalRoute?
         if connection.remote != nil, remaining() > 0, let route = makeLocalRoute?(connection) {
-            let timeout = Int(min(Self.lanProbeTimeoutMs, max(1, remaining())))
-            local = try await probe(route, timeoutMs: timeout, attempt: attempt) ? route : nil
+            local = try await probe(route, remaining: remaining, attempt: attempt) ? route : nil
         }
         var lastRetry: Error?
-        while remaining() > 0 && !invitation.isExpired(now: timing.wallNowSeconds()) {
+        polls: while remaining() > 0 {
             try attempt.checkpoint()
             let endLease = await iterationLease()
             let transport = local?.transport ?? linkTransport
@@ -196,19 +212,19 @@ public struct PairingClient: Sendable {
             do {
                 try attempt.checkpoint()
                 // The background lease may suspend: never dispatch an expired invitation.
-                guard remaining() > 0, !invitation.isExpired(now: timing.wallNowSeconds()) else {
-                    throw HTTPFailure(410)
-                }
                 let request = Self.request(body: body)
-                let timeoutMs = Self.requestTimeoutMs(remainingMs: remaining(), remote: tunnelled)
                 let response: ControlResponse
                 if tunnelled {
+                    let left = remaining()
+                    guard left > 0 else { throw HTTPFailure(410) }
+                    let timeoutMs = Self.requestTimeoutMs(remainingMs: left, remote: true)
                     response = try await transport.send(request, timeoutMs: timeoutMs) { handle in
                         attempt.register(closer: { handle.cancel() })
                     }
+                    guard remaining() > 0 else { throw HTTPFailure(410) }
                 } else {
                     response = try await sendWithinWindow(
-                        request, over: transport, timeoutMs: timeoutMs, windowMs: remaining(), attempt: attempt)
+                        request, over: transport, remaining: remaining, attempt: attempt)
                 }
                 try attempt.checkpoint()
                 reply = .success(try Self.decodeReply(response.body))
@@ -223,11 +239,13 @@ public struct PairingClient: Sendable {
                 return connection
             case .success(.pending(let requestID)):
                 lastRetry = nil
+                guard remaining() > 0 else { break polls }
                 progress(Self.pendingText(requestID))
             case .failure(let error):
                 if PairingFailureText.isCancellation(error) { throw CancellationError() }
                 guard PairingFailureText.isRetryable(error) else { throw error }
                 lastRetry = error
+                guard remaining() > 0 else { break polls }
                 progress(Self.retryProgressText(for: error))
                 // Enrollment receipts are idempotent for this phone and secret: switch to
                 // rendezvous and retry without the poll delay (branch `PairingClient.kt:129-132`).
@@ -236,9 +254,10 @@ public struct PairingClient: Sendable {
                     continue
                 }
             }
-            guard remaining() > 0, !invitation.isExpired(now: timing.wallNowSeconds()) else { break }
-            let delay = Self.sleepMs(remainingMs: remaining())
-            let sleep = Task { try await timing.sleepMs(delay) }
+            let sleep = Task {
+                let left = remaining()
+                if left > 0 { try await timing.sleepMs(Self.sleepMs(remainingMs: left)) }
+            }
             attempt.register(closer: { sleep.cancel() })
             do {
                 try await withTaskCancellationHandler {
@@ -260,12 +279,14 @@ public struct PairingClient: Sendable {
 
     /// One TLS-only probe of the pinned LAN host (branch `PairingClient.kt:72-77`): sends no
     /// invitation secret. An I/O-class failure is an unavailable LAN; cancellation always wins.
-    private func probe(_ route: LocalRoute, timeoutMs: Int, attempt: PairingAttempt) async throws -> Bool {
+    private func probe(_ route: LocalRoute, remaining: () -> Int64, attempt: PairingAttempt) async throws -> Bool {
         try attempt.checkpoint()
         let endLease = await iterationLease()
         let verdict: Result<Bool, Error>
         do {
             try attempt.checkpoint()
+            let timeoutMs = Int(min(Self.lanProbeTimeoutMs, remaining()))
+            guard timeoutMs > 0 else { throw HTTPFailure(410) }
             let reachable = try await route.probe.reachable(timeoutMs: timeoutMs) { handle in
                 attempt.register(closer: { handle.cancel() })
             }
@@ -287,15 +308,15 @@ public struct PairingClient: Sendable {
     }
 
     /// One LAN `/pair` request (a LAN link, or the verified LAN host of a remote link) bounded by the approval
-    /// time left, `windowMs`. `LanControlTransport` ends a request only at `min(t, connect cap) + t` (up to
-    /// 10 s here), which can outlast a short window, so the first of the reply, `timing.awaitDeadlineMs(windowMs)`
-    /// and Stop wins. Expiry cancels the request's handle and task and throws `ControlIOError(.timedOut)`
-    /// (retryable: the loop then finds no time left and ends with HTTP 410). Stop (`attempt.cancel()` or task
+    /// time left. `LanControlTransport` ends a request only at `min(t, connect cap) + t` (up to
+    /// 10 s here), which can outlast a short window, so the first of an in-time reply, the deadline
+    /// and Stop wins. The deadline cancels an outstanding request and ends enrollment with HTTP 410.
+    /// A reply already past expiry also ends enrollment, even when the timer runs late. Stop (`attempt.cancel()` or task
     /// cancellation) throws `CancellationError`. A transport result that arrives first, such as a paired-TLS trust
     /// failure, keeps its classification; a late reply or error is ignored. The tunnelled path needs no wrapper:
     /// its whole exchange is already capped at the time left (`requestTimeoutMs`).
     private func sendWithinWindow(
-        _ request: ControlRequest, over transport: any ControlTransport, timeoutMs: Int, windowMs: Int64,
+        _ request: ControlRequest, over transport: any ControlTransport, remaining: @escaping @Sendable () -> Int64,
         attempt: PairingAttempt
     ) async throws -> ControlResponse {
         let race = WindowedRequest()
@@ -308,9 +329,14 @@ public struct PairingClient: Sendable {
                         do {
                             // Stop or expiry before the task ran: the invitation secret is never sent.
                             try Task.checkCancellation()
+                            let left = remaining()
+                            guard left > 0 else { throw HTTPFailure(410) }
+                            let timeoutMs = Self.requestTimeoutMs(remainingMs: left, remote: false)
                             let response = try await transport.send(request, timeoutMs: timeoutMs) { handle in
                                 race.attach(handle)
                             }
+                            // A delayed timer task must not let an expired approval win the race.
+                            guard remaining() > 0 else { throw HTTPFailure(410) }
                             race.complete(.success(response))
                         } catch {
                             race.complete(.failure(error))
@@ -318,7 +344,10 @@ public struct PairingClient: Sendable {
                     })
                 race.track(
                     Task {
-                        do { try await timing.awaitDeadlineMs(windowMs) } catch { return }
+                        let left = remaining()
+                        if left > 0 {
+                            do { try await timing.awaitDeadlineMs(left) } catch { return }
+                        }
                         race.abandon(ControlIOError(.timedOut))
                     })
             }

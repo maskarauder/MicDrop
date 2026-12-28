@@ -225,6 +225,156 @@ final class PairingClientTests: XCTestCase {
         }
     }
 
+    func testTheReplyCannotWinAfterExpiryEvenWhenTheTimerIsDelayed() async throws {
+        for remote in [false, true] {
+            for state in [Self.pending, Self.approved] {
+                let clock = Clock()
+                let ended = Locked(0)
+                let messages = Locked<[String]>([])
+                let transport = Transport { _, _, _ in
+                    // The transport finishes at expiry before the timer task gets to run.
+                    clock.milliseconds.value = 1_000
+                    return state
+                }
+                let client = PairingClient(
+                    makeTransport: { _ in transport }, timing: clock.timing,
+                    iterationLease: { { ended.withLock { $0 += 1 } } })
+                do {
+                    _ = try await client.enroll(
+                        invitation(expiry: 1_001, remote: remote), clientKey: Self.key, label: "iPhone",
+                        attempt: PairingAttempt(), progress: { text in messages.withLock { $0.append(text) } })
+                    XCTFail("An approval delivered at expiry must be ignored")
+                } catch { XCTAssertEqual(error as? HTTPFailure, HTTPFailure(410)) }
+                XCTAssertEqual(ended.value, 1)
+                XCTAssertTrue(messages.value.isEmpty)
+                XCTAssertTrue(clock.sleeps.value.isEmpty)
+            }
+        }
+    }
+
+    func testProbeRechecksTimeAfterBeginningBackgroundWork() async throws {
+        for delay: Int64 in [999, 1_000] {
+            let clock = Clock()
+            let timeouts = Locked<[Int]>([])
+            let ended = Locked(0)
+            let unused = Transport { _, _, _ in
+                XCTFail("No poll after the window")
+                return Self.approved
+            }
+            let client = PairingClient(
+                makeTransport: { _ in unused }, timing: clock.timing,
+                iterationLease: {
+                    clock.milliseconds.value = delay
+                    return { ended.withLock { $0 += 1 } }
+                },
+                makeLocalRoute: { _ in
+                    PairingClient.LocalRoute(
+                        probe: Probe { timeout in
+                            timeouts.withLock { $0.append(timeout) }
+                            clock.milliseconds.value = 1_000
+                            return false
+                        }, transport: unused)
+                })
+            do {
+                _ = try await client.enroll(
+                    invitation(expiry: 1_001, remote: true), clientKey: Self.key, label: "iPhone",
+                    attempt: PairingAttempt(), progress: { _ in })
+                XCTFail("Expected expiry")
+            } catch { XCTAssertEqual(error as? HTTPFailure, HTTPFailure(410)) }
+            XCTAssertEqual(ended.value, 1)
+            XCTAssertEqual(timeouts.value, delay == 999 ? [1] : [])
+        }
+    }
+
+    func testTransportSetupCountsAgainstTheFiveMinuteLimit() async throws {
+        let clock = Clock()
+        let client = PairingClient(
+            makeTransport: { _ in
+                clock.milliseconds.value = 300_000
+                return Transport { _, _, _ in
+                    XCTFail("Setup used the entire budget")
+                    return Self.approved
+                }
+            }, timing: clock.timing)
+        do {
+            _ = try await client.enroll(
+                invitation(expiry: 2_000), clientKey: Self.key, label: "iPhone",
+                attempt: PairingAttempt(), progress: { _ in })
+            XCTFail("Expected expiry")
+        } catch { XCTAssertEqual(error as? HTTPFailure, HTTPFailure(410)) }
+    }
+
+    func testApprovalBeforeExpirySurvivesSlowBackgroundCleanup() async throws {
+        for remote in [false, true] {
+            let clock = Clock()
+            let client = PairingClient(
+                makeTransport: { _ in
+                    Transport { _, _, _ in
+                        clock.milliseconds.value = 999
+                        return Self.approved
+                    }
+                }, timing: clock.timing,
+                iterationLease: { { clock.milliseconds.value = 1_500 } })
+            _ = try await client.enroll(
+                invitation(expiry: 1_001, remote: remote), clientKey: Self.key, label: "iPhone",
+                attempt: PairingAttempt(), progress: { _ in })
+            XCTAssertEqual(clock.milliseconds.value, 1_500)
+        }
+    }
+
+    func testSubsecondExpiryAndWallClockChangesCannotExtendAPoll() async throws {
+        for clockMovedBack in [false, true] {
+            let elapsed = Locked<Int64>(0)
+            let wall = Locked<Int64>(1_000_983)
+            var timing = PairingClient.Timing(
+                monotonicNowMs: { elapsed.value }, wallNowSeconds: { wall.value / 1_000 },
+                sleepMs: { _ in XCTFail("Expired polls must not sleep") })
+            timing.wallNowMs = { wall.value }
+            let client = PairingClient(
+                makeTransport: { _ in
+                    Transport { _, timeout, _ in
+                        XCTAssertEqual(timeout, 17)
+                        wall.value = clockMovedBack ? 900_000 : 1_001_000
+                        elapsed.value = clockMovedBack ? 17 : 1
+                        return Self.approved
+                    }
+                }, timing: timing)
+            do {
+                _ = try await client.enroll(
+                    invitation(expiry: 1_001, remote: true), clientKey: Self.key, label: "iPhone",
+                    attempt: PairingAttempt(), progress: { _ in })
+                XCTFail("The first clock to reach expiry must end the window")
+            } catch { XCTAssertEqual(error as? HTTPFailure, HTTPFailure(410)) }
+        }
+    }
+
+    func testLateLeaseCleanupDropsStaleUpdatesButKeepsTheLocalNetworkFailure() async throws {
+        for denied in [true, false] {
+            let clock = Clock()
+            let client = PairingClient(
+                makeTransport: { _ in
+                    Transport { _, _, _ in
+                        if denied { throw ControlIOError(.localNetworkDenied) }
+                        return Self.pending
+                    }
+                }, timing: clock.timing,
+                iterationLease: { { clock.milliseconds.value = 1_001 } })
+            do {
+                _ = try await client.enroll(
+                    invitation(expiry: 1_001), clientKey: Self.key, label: "iPhone",
+                    attempt: PairingAttempt(), progress: { _ in XCTFail("Stale progress after expiry") })
+                XCTFail("Expected the window to end")
+            } catch {
+                if denied {
+                    XCTAssertTrue(PairingFailureText.isLocalNetworkDenied(error))
+                } else {
+                    XCTAssertEqual(error as? HTTPFailure, HTTPFailure(410))
+                }
+            }
+            XCTAssertTrue(clock.sleeps.value.isEmpty)
+        }
+    }
+
     func testRemoteTimeoutAndReturnedRoute() async throws {
         let observed = Locked<Int?>(nil)
         let transport = Transport { _, timeout, _ in
@@ -389,7 +539,7 @@ final class PairingClientTests: XCTestCase {
         XCTAssertEqual(clock.milliseconds.value, 3_000, "ended with the window, not at the transport's 6 s")
         XCTAssertEqual(deadlines.value, [3_000])
         XCTAssertEqual(clock.sleeps.value, [], "no poll after the window")
-        XCTAssertEqual(texts.value, [PairingClient.retryText])
+        XCTAssertTrue(texts.value.isEmpty, "no promise to retry when the window is over")
         XCTAssertEqual(handle.value?.isCancelled, true, "expiry cancels the in-flight request")
 
         // The late reply, an approval, arrives after enrollment ended and changes nothing.
