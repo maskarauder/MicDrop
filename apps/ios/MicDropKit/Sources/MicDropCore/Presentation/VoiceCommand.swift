@@ -109,6 +109,14 @@ public struct VoiceCommandPlan: Equatable, Sendable {
 public enum VoiceCommandPlanner {
     /// Computes the effect and spoken response for `action` given `state`.
     public static func plan(_ action: VoiceCommandAction, state: VoiceCommandState) -> VoiceCommandPlan {
+        // Pairing approval continues the original Connect using the latest preferences.
+        // An Unmute or Undeafen during setup could add a mic to a listen-only request.
+        if state.busyConnecting, [.connect, .resume, .unmute, .undeafen].contains(action) {
+            return VoiceCommandPlan(
+                effect: nil,
+                outcome: VoiceCommandOutcome(
+                    performed: false, message: "MicDrop setup is in progress. Try again in a moment."))
+        }
         switch action {
         case .connect, .resume:
             return planConnect(state)
@@ -128,12 +136,6 @@ public enum VoiceCommandPlanner {
     }
 
     private static func planConnect(_ state: VoiceCommandState) -> VoiceCommandPlan {
-        if state.busyConnecting {
-            return VoiceCommandPlan(
-                effect: nil,
-                outcome: VoiceCommandOutcome(
-                    performed: false, message: "MicDrop setup is in progress. Try again in a moment."))
-        }
         if state.microphone.canResume {
             return VoiceCommandPlan(
                 effect: .resumeDuplex,
