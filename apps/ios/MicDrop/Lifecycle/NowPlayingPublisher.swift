@@ -130,13 +130,15 @@ final class NowPlayingPublisher {
         guard !mixable else { return nil }
         let live: Set<SessionPhase> = [.connecting, .playing, .recovering, .routeRecovering, .switching]
         // The link can reach Playing before capture and shared headset playback resume.
-        // Keep Pause available during recovery. Independent playback may already be audible.
-        let listening = view.mode == .duplex && view.session.outputEnabled && !view.playbackHeld
-        let held = phase == .playing && view.microphoneHeld && !listening
+        // Independent playback can continue unless the PC silences it. Only local mute or a
+        // microphone hold stops sending, even if the PC discards the incoming audio.
+        let outputOn = view.mode == .duplex && view.session.outputEnabled
+        let listening = outputOn && !view.playbackHeld && !view.session.hostDeafened
+        let held = !listening && (view.microphoneHeld || (outputOn && view.muted && !view.changing))
         return Card(
             title: title,
             artist: detail,
-            album: held ? Strings.audioPaused : phase.label,
+            album: phase == .playing && held ? Strings.audioPaused : phase.label,
             rate: live.contains(phase) ? 1 : 0,
             contentIdentifier: "live/microphone")
     }
