@@ -278,7 +278,7 @@ func (u *desktopWindow) applyPhoneSetting() {
 	command := Command{Action: "phone_settings", Value: e.key, Session: e.session, Settings: &phonecontrol.Edit{BaseRevision: e.snapshot.Revision, Changes: map[string]json.RawMessage{field.Key: value}}}
 	if err := u.controller.Command(command); err != nil {
 		e.validationMessage = err.Error()
-		u.updatePhoneEditor(state)
+		u.updatePhoneEditor(u.controller.Snapshot())
 		return
 	}
 	e.awaiting = true

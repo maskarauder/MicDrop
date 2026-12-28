@@ -118,6 +118,16 @@ func (row *DeviceConnection) clearSettingsCommand() {
 	row.settingsReloaded = false
 }
 
+// An edit can fail to enter the desktop queue or the host's per-phone
+// queue. Neither failure has a command ID. Retire the previous reply.
+func (c *Controller) recordUnsentSettings(key, message string) {
+	row := c.connection(key)
+	row.clearSettingsCommand()
+	row.settingsQueueFailed = true
+	row.SettingsMessage = message
+	c.connections[key] = row
+}
+
 // Only an explicit Reload of a current report can clear an unconfirmed
 // edit. Keep that decision with the phone until the next edit or session.
 func (c *Controller) reloadPhoneSettings(key string) (DeviceConnection, bool) {

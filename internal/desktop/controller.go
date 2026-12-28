@@ -472,7 +472,7 @@ func (c *Controller) Command(command Command) error {
 		if row.SettingsPending {
 			return errors.New("wait for the phone to confirm the previous change")
 		}
-		if row.needsSettingsReload() {
+		if row.needsSettingsReload() || row.queueErrorNeedsReload() {
 			return errors.New("reload the phone's settings before making another change")
 		}
 		if command.Settings == nil {
@@ -557,6 +557,11 @@ func (c *Controller) Command(command Command) error {
 		}
 		return nil
 	default:
+		if command.Action == "phone_settings" {
+			c.recordUnsentSettings(command.Value, "The desktop is busy.")
+			c.state.Revision++
+			return errors.New("reload the phone's settings before retrying the unsent change")
+		}
 		return errors.New("a phone operation is still pending; try again shortly")
 	}
 }
@@ -667,11 +672,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 		if c.removed(e.PhoneKey) {
 			return
 		}
-		row := c.connection(e.PhoneKey)
-		row.clearSettingsCommand()
-		row.settingsQueueFailed = true
-		row.SettingsMessage = e.Message
-		c.connections[e.PhoneKey] = row
+		c.recordUnsentSettings(e.PhoneKey, e.Message)
 	case "invitation":
 		c.closeInvitationLocked()
 		c.state.Link = e.Link
