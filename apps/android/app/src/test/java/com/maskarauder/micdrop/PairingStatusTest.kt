@@ -44,4 +44,26 @@ class PairingStatusTest {
         assertEquals("Newer", empty.idleMessageAfter(failed, "Newer"))
         assertEquals(reason, empty.failedPairing(8, reason).idleMessageAfter(failed, "Newer"))
     }
+
+    @Test fun cancellingReplacementKeepsReconnectTargetWithoutStartingAudio() {
+        val target = "Paired computer: 192.0.2.10:8443"
+        val notice = "Pairing cancelled."
+        val saved = SavedConnectionView("$target\nSaved for this phone.", available = true, present = true,
+            working = false, paired = true, pairingSuccessId = 3)
+        val restored = saved.cancelledPairing(notice)
+        assertEquals(target, restored.message.lineSequence().first())
+        assertTrue(restored.message.endsWith(notice))
+        assertTrue(restored.available && restored.paired && !restored.working)
+        assertEquals(0L, restored.pairingSuccessId)
+        assertNull(restored.pairingFailure)
+        val intent = PairingConnectIntent().apply { begin(7) }
+        assertFalse(intent.take(restored.pairingSuccessId, restored.working, restored.available, true))
+        assertFalse(intent.pending)
+        val first = empty.cancelledPairing(notice)
+        assertEquals(notice, first.message)
+        assertFalse(first.available)
+
+        val legacy = saved.copy(message = "Saved computer: 192.0.2.10:8443\nLink expires later.", paired = false)
+        assertEquals(legacy.message + "\n" + notice, legacy.cancelledPairing(notice).message)
+    }
 }

@@ -35,6 +35,13 @@ internal data class SavedConnectionView(val message: String = "Loading saved con
         current == previous.pairingFailure?.detail -> null
         else -> current
     }
+
+    // The first line identifies the computer Reconnect will use. Only decorate
+    // a restored, usable connection, never the pending approval or its request ID.
+    fun cancelledPairing(notice: String): SavedConnectionView = copy(
+        message = if (available) "$message\n$notice" else notice,
+        pairingFailure = null, pairingSuccessId = 0,
+    )
 }
 
 // One process-wide queue serializes Keystore and AtomicFile operations. UI state
@@ -264,7 +271,7 @@ internal class SavedConnections private constructor(context: Context) {
                     val restored = previous?.let { savedView(it) } ?: SavedConnectionView(
                         "No saved connection. Scan a QR code or paste a pairing link.", present = true, working = false)
                     if (failed && !attempt.cancelled.get()) publish(restored.failedPairing(operation, message))
-                    else publish(restored.copy(message = applicationContext.getString(R.string.pairing_cancelled)))
+                    else publish(restored.cancelledPairing(applicationContext.getString(R.string.pairing_cancelled)))
                 }
             }
         }

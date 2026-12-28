@@ -61,6 +61,13 @@ public struct SavedConnectionView: Equatable, Sendable {
         return current == previous.pairingFailure?.detail ? nil : current
     }
 
+    mutating func cancelledPairing() {
+        // Reconnect and the collapsed section use the first line of the restored view.
+        message = available ? message + "\n" + Messages.pairingCancelled : Messages.pairingCancelled
+        pairingFailure = nil
+        pairingSuccessID = 0
+    }
+
     /// Verbatim store messages (`SavedConnections.kt`).
     public enum Messages {
         public static let loading = "Loading saved connection…"

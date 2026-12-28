@@ -426,7 +426,7 @@ public final class SavedConnectionStore {
             if failed && !attempt.isCancelled {
                 result.failedPairing(id: operation, reason: message)
             } else {
-                result.message = SavedConnectionView.Messages.pairingCancelled
+                result.cancelledPairing()
             }
             publish(result)
         }

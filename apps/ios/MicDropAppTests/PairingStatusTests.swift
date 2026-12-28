@@ -83,6 +83,37 @@
         }
 
         @MainActor
+        func testCancelledReplacementShowsTheSavedTargetAndCancellationTogether() {
+            let saved = Saved()
+            let model = model(saved)
+            let target = "Paired computer: 192.0.2.10:8443"
+            saved.view = SavedConnectionView(message: "Request ID: 0123456789ab", working: true, pairing: true)
+            var restored = SavedConnectionView(
+                message: target + "\nSaved for this phone.", available: true, present: true,
+                working: false, paired: true, pairingSuccessID: 3)
+            restored.cancelledPairing()
+            saved.view = restored
+            XCTAssertEqual(model.render.connectionSummary, target)
+            XCTAssertEqual(model.render.statusText, target)
+            XCTAssertEqual(model.render.connectLabel, Strings.reconnect)
+            XCTAssertTrue(model.render.savedMessage.hasSuffix(PairingFailureText.cancelled))
+            XCTAssertFalse(model.render.savedMessage.contains("0123456789ab"))
+            XCTAssertNil(restored.pairingFailure)
+            XCTAssertEqual(restored.pairingSuccessID, 0)
+
+            let legacyTarget = "Saved computer: 192.0.2.10:8443\nLink expires later."
+            var legacy = SavedConnectionView(message: legacyTarget, available: true, present: true, working: false)
+            legacy.cancelledPairing()
+            XCTAssertEqual(legacy.message, legacyTarget + "\n" + PairingFailureText.cancelled)
+
+            var first = SavedConnectionView(message: SavedConnectionView.Messages.noSavedConnection, working: false)
+            first.cancelledPairing()
+            saved.view = first
+            XCTAssertEqual(model.render.savedMessage, PairingFailureText.cancelled)
+            XCTAssertFalse(model.render.connectEnabled)
+        }
+
+        @MainActor
         func testNewConnectReplacesLocalNetworkGuidanceAndSettingsLink() {
             let saved = Saved()
             let model = model(saved)
