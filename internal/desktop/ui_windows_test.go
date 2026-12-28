@@ -71,13 +71,13 @@ func TestWindowsDesktopControls(t *testing.T) {
 	started := make(chan func(Event), 1)
 	phoneEdits := make(chan Command, 4)
 	deviceAudio := make(chan Command, 8)
-	hostDone := make(chan struct{})
+	hostDone := make(chan struct{}, 1)
 	finished := make(chan error, 1)
 	backend := Backend{
 		Run: func(ctx context.Context, _ Settings, commands <-chan Command, emit func(Event)) error {
 			emit(Event{Kind: "ready", Message: "LAN control ready (test host)"})
 			started <- emit
-			defer close(hostDone)
+			defer func() { hostDone <- struct{}{} }()
 			for {
 				select {
 				case <-ctx.Done():
@@ -703,6 +703,40 @@ func TestWindowsDesktopControls(t *testing.T) {
 		if got, err := LoadSettings(directory); err != nil || got.SaveLogs || got.LogRetention != 3 {
 			t.Fatalf("saving with logs off: logs=%t limit=%d error=%v", got.SaveLogs, got.LogRetention, err)
 		}
+	}
+
+	// The remaining phone was explicitly selected before Stop. A different
+	// phone can reconnect first while the new host is still loading approvals.
+	send(hwnd, 0x111, uintptr(idPhones), 0)
+	send(hwnd, 0x111, uintptr(idStart), 0)
+	select {
+	case emit = <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("host did not restart")
+	}
+	list := child(idDeviceList)
+	selected := func() int32 { return int32(send(list, 0x188, 0, 0)) } // LB_GETCURSEL
+	wait(func() bool { return send(list, 0x18B, 0, 0) == 0 })          // LB_GETCOUNT
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: phoneKey})
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+	send(hwnd, 0x113, 1, 0) // render the partial list
+	if send(list, 0x18B, 0, 0) != 1 || selected() != -1 ||
+		themeEnabled(child(idDeviceMute)) || themeEnabled(child(idDeviceDeafen)) {
+		t.Fatal("audio controls targeted the first phone to reconnect")
+	}
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: phoneKey, Name: "Pixel"}, {Key: otherKey, Name: "Second phone"}}})
+	send(hwnd, 0x113, 1, 0)
+	if selected() != 1 || !themeEnabled(child(idDeviceMute)) || !themeEnabled(child(idDeviceDeafen)) {
+		t.Fatal("the selected phone did not regain its audio controls")
+	}
+	send(hwnd, 0x111, uintptr(idDeviceDeafen), 0)
+	select {
+	case cmd := <-deviceAudio:
+		if cmd.Value != otherKey || cmd.Audio == nil || !cmd.Audio.Deafened || cmd.Audio.Muted {
+			t.Fatalf("wrong Deafen command after restart: %+v", cmd)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("missing Deafen after restart")
 	}
 }
 
