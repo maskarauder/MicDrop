@@ -9,8 +9,36 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/maskarauder/MicDrop/internal/desktop"
 	"github.com/maskarauder/MicDrop/internal/pairing"
 )
+
+func TestDesktopPairRapidClicksKeepFirstCode(t *testing.T) {
+	manager, err := pairing.New(&qrTestStore{}, strings.Repeat("a", 64), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codes []desktop.Event
+	ui := desktopStream{Emit: func(e desktop.Event) {
+		if e.Kind == "invitation" {
+			codes = append(codes, e)
+		}
+	}}
+	// Both actions were queued before the UI could show the first result.
+	for range 2 {
+		ui.command(desktop.Command{Action: "pair"}, manager, nil, "192.168.1.2", 9844, nil)
+	}
+	if len(codes) != 1 || codes[0].Link == "" || codes[0].WindowID == 0 {
+		t.Fatalf("two clicks generated %d invitations", len(codes))
+	}
+	// A deliberate replacement may also be clicked twice. Both refer to the same old code.
+	for range 2 {
+		ui.command(desktop.Command{Action: "pair", WindowID: codes[0].WindowID}, manager, nil, "192.168.1.2", 9844, nil)
+	}
+	if len(codes) != 2 || codes[0].Link == codes[1].Link || codes[1].WindowID == codes[0].WindowID {
+		t.Fatal("replacing a visible code did not generate exactly one new invitation")
+	}
+}
 
 // Android's independent ZXing decoder consumes this exact terminal fixture.
 // Its public test values are synthetic and never authorize a running host.

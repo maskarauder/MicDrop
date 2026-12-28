@@ -30,6 +30,37 @@ func (v pairingView) canDecide(state Snapshot) bool {
 	return v.link != "" && v.link == state.Link && v.pending.ID != "" && v.pending == state.Pending
 }
 
+// Pair a phone replaces a live invitation, including a phone waiting for approval.
+// Take a copy before opening the native dialog: its event loop can redraw u.pairing.
+func (u *desktopWindow) pairPhone(state Snapshot) error {
+	view := pairingView{link: state.Link, pending: state.Pending}
+	if view.link != "" {
+		if view != u.pairing {
+			return nil // Refresh the unseen invitation or request before asking.
+		}
+		prompt := "Replace the pairing code? The current QR code and any copies of the link will stop working."
+		if view.pending.ID != "" {
+			prompt = "Replace the pairing code and cancel request " + view.pending.ID + "? The phone will need the new QR code or link."
+		}
+		if !u.askConfirm(prompt) || u.closing || u.destroyed {
+			return nil
+		}
+	}
+	return u.controller.pairIfCurrent(view)
+}
+
+// A request can arrive during confirmation. Check the displayed code and request
+// in the same critical section as the nonblocking enqueue, never during the prompt.
+func (c *Controller) pairIfCurrent(view pairingView) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.expireInvitationLocked()
+	if view.link != c.state.Link || view.pending != c.state.Pending {
+		return nil
+	}
+	return c.commandLocked(Command{Action: "pair"})
+}
+
 // qrDisplay supplies either an invitation bitmap or the text in its place.
 // Only show the host-generated request ID here, never the supplied phone name.
 func (v pairingView) qrDisplay() ([][]bool, string) {

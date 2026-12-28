@@ -95,13 +95,17 @@ func (d *desktopStream) command(command desktop.Command, manager *pairing.Manage
 		return
 	case "pair":
 		var invitation pairing.Invitation
-		invitation, err = manager.Open(host, port)
+		var windowID uint64
+		invitation, windowID, err = manager.OpenIfCurrent(host, port, command.WindowID, command.Value)
+		if errors.Is(err, pairing.ErrRequest) {
+			return // A newer code or phone request already has its own UI update.
+		}
 		if err == nil {
 			link := invitation.Link()
 			if format != nil {
 				link = format(link)
 			}
-			d.emit(desktop.Event{Kind: "invitation", Link: link, Expires: time.Unix(invitation.ExpiresAt, 0)})
+			d.emit(desktop.Event{Kind: "invitation", Link: link, Expires: time.Unix(invitation.ExpiresAt, 0), WindowID: windowID})
 		}
 	case "approve":
 		err = manager.Approve(command.Value)

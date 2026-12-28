@@ -1383,7 +1383,7 @@ func (u *desktopWindow) action(id int) {
 			check(u.controls[idStartup].handle, actual)
 		}
 	case idPair:
-		u.showErr(u.controller.Command(Command{Action: "pair"}))
+		u.showErr(u.pairPhone(state))
 	case idApprove, idReject:
 		if !u.pairing.canDecide(state) {
 			break // Refresh the displayed request before accepting a new click.

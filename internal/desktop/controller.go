@@ -28,6 +28,7 @@ type Command struct {
 	Action, Value string
 	Session       uint64
 	RequestID     uint64
+	WindowID      uint64 // Local invitation generation. Never enqueue the private link.
 	Settings      *phonecontrol.Edit
 	Audio         *DeviceAudioState
 	AudioOnly     AudioControl
@@ -46,6 +47,7 @@ type Event struct {
 	State             string
 	Link              string
 	Expires           time.Time
+	WindowID          uint64
 	Pending           Pending
 	Phones            []Phone
 	Connection        *DeviceConnection
@@ -132,6 +134,7 @@ type Controller struct {
 	backend            Backend
 	state              Snapshot
 	generation         uint64
+	windowID           uint64
 	cancel             context.CancelFunc
 	done               chan struct{}
 	commands           chan Command
@@ -175,6 +178,7 @@ func (s Snapshot) logWarning() string {
 }
 
 func (c *Controller) closeInvitationLocked() {
+	c.windowID = 0
 	c.state.Link = ""
 	c.state.Expires = time.Time{}
 	c.state.Pending = Pending{}
@@ -482,6 +486,9 @@ func (c *Controller) stopLocked() <-chan struct{} {
 func (c *Controller) Command(command Command) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if command.Action == "pair" {
+		c.expireInvitationLocked()
+	}
 	return c.commandLocked(command)
 }
 
@@ -492,6 +499,7 @@ func (c *Controller) commandLocked(command Command) error {
 	var settingsSession *sessionState
 	switch command.Action {
 	case "pair":
+		command.WindowID, command.Value = c.windowID, c.state.Pending.ID
 	case "phone_settings":
 		row, ok := c.connections[command.Value]
 		now := time.Now()
@@ -714,6 +722,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 		c.recordUnsentSettings(e.PhoneKey, e.Message)
 	case "invitation":
 		c.closeInvitationLocked()
+		c.windowID = e.WindowID
 		c.state.Link = e.Link
 		c.state.Expires = e.Expires
 		c.state.hostGuidance(invitationPrompt)

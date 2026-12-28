@@ -63,6 +63,7 @@ type Manager struct {
 	store     Storage
 	state     state
 	window    *Invitation
+	windowID  uint64
 	pending   *Pending
 	broken    bool
 	now       func() time.Time
@@ -113,6 +114,34 @@ func New(store Storage, hostKey string, onPending func(Pending)) (*Manager, erro
 func (m *Manager) Open(host string, port int) (Invitation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.openLocked(host, port)
+}
+
+// OpenIfCurrent is for queued desktop actions. Zero expects no live window.
+// Check both the window and any request here: the phone can reach the manager
+// before the desktop event loop processes its pending notification.
+func (m *Manager) OpenIfCurrent(host string, port int, windowID uint64, requestID string) (Invitation, uint64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var current uint64
+	var pending string
+	if m.live() {
+		current = m.windowID
+		if m.pending != nil {
+			pending = m.pending.ID
+		}
+	}
+	if current != windowID || pending != requestID {
+		return Invitation{}, 0, ErrRequest
+	}
+	i, err := m.openLocked(host, port)
+	if err != nil {
+		return Invitation{}, 0, err
+	}
+	return i, m.windowID, nil
+}
+
+func (m *Manager) openLocked(host string, port int) (Invitation, error) {
 	ip := net.ParseIP(host)
 	if m.broken || ip == nil || ip.To4() == nil || !ip.IsPrivate() || port < 1 || port > 65535 {
 		return Invitation{}, ErrState
@@ -122,6 +151,7 @@ func (m *Manager) Open(host string, port int) (Invitation, error) {
 		return Invitation{}, ErrState
 	}
 	i := Invitation{ip.String(), port, m.state.Host, base64.RawURLEncoding.EncodeToString(secret[:]), m.now().Add(5 * time.Minute).Unix()}
+	m.windowID++
 	m.window, m.pending = &i, nil
 	return i, nil
 }

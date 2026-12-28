@@ -104,6 +104,49 @@ func approve(t *testing.T, m *Manager, cert tls.Certificate) Invitation {
 	return i
 }
 
+func TestOpenIfCurrentPreservesAnIncomingRequestBeforeTheUISeesIt(t *testing.T) {
+	m := testManager(t, &memoryStore{})
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	const host = "192.168.1.2"
+	code, window, err := m.OpenIfCurrent(host, 9844, 0, "")
+	if err != nil || window == 0 {
+		t.Fatal("first code", err)
+	}
+	if w := enrollment(t, m, testCertificate(t, true), code.Secret); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	pending, ok := m.Pending()
+	if !ok {
+		t.Fatal("expected a pending phone")
+	}
+	for _, stale := range []struct {
+		window uint64
+		id     string
+	}{{0, ""}, {window, ""}, {window, "old"}, {window + 1, pending.ID}} {
+		if _, _, err := m.OpenIfCurrent(host, 9844, stale.window, stale.id); !errors.Is(err, ErrRequest) {
+			t.Fatal("stale replace", err)
+		}
+		if got, ok := m.Pending(); !ok || got != pending {
+			t.Fatal("replacement cancelled a request that the user did not confirm")
+		}
+	}
+	next, nextWindow, err := m.OpenIfCurrent(host, 9844, window, pending.ID)
+	if err != nil || nextWindow == window || next.Secret == code.Secret || next.ExpiresAt != code.ExpiresAt {
+		t.Fatal("two codes in the same second must be distinct", err)
+	}
+	if _, ok := m.Pending(); ok {
+		t.Fatal("confirmed replacement kept a waiting request")
+	}
+	now = time.Unix(next.ExpiresAt, 0)
+	if _, _, err := m.OpenIfCurrent(host, 9844, nextWindow, ""); !errors.Is(err, ErrRequest) {
+		t.Fatal("expired confirmation", err)
+	}
+	if _, _, err := m.OpenIfCurrent(host, 9844, 0, ""); err != nil {
+		t.Fatal("fresh action after expiry", err)
+	}
+}
+
 func TestEnrollmentApprovalSingleUseRecoveryAndRevocation(t *testing.T) {
 	storage := &memoryStore{}
 	m := testManager(t, storage)
