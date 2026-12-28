@@ -33,6 +33,12 @@ func TestWindowsSessionEndingsFitTheMessageLine(t *testing.T) {
 	widest := int32(0)
 	messages := maps.Clone(sessionEndings)
 	messages["audio_session_lost (capture)"] = captureFailureMessage
+	// A failed setup can replace the generic ending with device-specific advice.
+	for _, s := range []Settings{{CaptureDevice: "missing"}, {MicrophoneDevice: "missing"}} {
+		if err := ValidateDevices(s, nil); err != nil {
+			messages[err.Error()] = SessionSetupMessage(err)
+		}
+	}
 	for reason, text := range messages {
 		units, err := syscall.UTF16FromString(text)
 		if err != nil {

@@ -328,7 +328,8 @@ type audioSelectionError struct {
 func (e *audioSelectionError) Error() string { return e.cause }
 
 // SessionSetupMessage is for the desktop after a phone fails to connect.
-// The host stays up for other phones, so the Audio controls are locked.
+// Audio controls are locked while the host serves other phones. The last
+// error remains visible after Stop and Refresh, even if a device came back.
 // Startup checks and the CLI use the ordinary error instead.
 func SessionSetupMessage(err error) string {
 	var selection *audioSelectionError
@@ -357,7 +358,7 @@ func ResolveSessionCapture(s Settings, devices []AudioDevice, loopback, micropho
 	if id == "" {
 		return "", &audioSelectionError{
 			cause:        "no default audio output is available; select an output and reconnect",
-			whileRunning: "No default output. Set one on this computer, then reconnect from the phone.",
+			whileRunning: "No default output was found. Set one on this computer, then reconnect.",
 		}
 	}
 	return id, nil
@@ -388,7 +389,7 @@ func resolveDevices(s Settings, devices []AudioDevice, loopback, microphoneRetur
 		if !found {
 			return "", &audioSelectionError{
 				cause:        fmt.Sprintf("the selected %s is unavailable; refresh and explicitly select a replacement", selection.name),
-				whileRunning: selection.label + " missing. Restore it or pick another via Stop host → Audio → Refresh devices.",
+				whileRunning: selection.label + " was missing. Restore it or Stop host (if running) → Audio → Refresh devices.",
 			}
 		}
 	}
@@ -402,7 +403,7 @@ func resolveDevices(s Settings, devices []AudioDevice, loopback, microphoneRetur
 		}
 	}
 	if s.feedbackLoop(capture) {
-		hint := "To avoid feedback, use Stop host → Audio and choose different devices."
+		hint := "To avoid feedback, Stop host if running, then choose different devices in Audio."
 		if s.CaptureDevice == "" {
 			hint = "To avoid feedback, change this computer’s default output, then reconnect from the phone."
 		}

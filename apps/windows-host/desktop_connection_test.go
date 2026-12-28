@@ -408,10 +408,11 @@ func TestDesktopAudioRecoveryMatchesTheFailedRoute(t *testing.T) {
 		device             desktop.AudioDevice
 		want               []string
 	}{
-		{"no default", "", "", desktop.AudioDevice{ID: "speaker"}, []string{"default output", "computer", "reconnect"}},
-		{"missing cable", "", "cable", desktop.AudioDevice{ID: "speaker", Default: true}, []string{"microphone", "Stop host", "Audio", "Refresh devices"}},
+		{"no default", "", "", desktop.AudioDevice{ID: "speaker"}, []string{"default output was found", "computer", "reconnect"}},
+		{"missing output", "unplugged", "", desktop.AudioDevice{ID: "speaker"}, []string{"Desktop audio source was missing", "Restore it", "Stop host", "if running", "Refresh devices"}},
+		{"missing cable", "", "cable", desktop.AudioDevice{ID: "speaker", Default: true}, []string{"microphone destination was missing", "Restore it", "Stop host", "if running", "Audio", "Refresh devices"}},
 		{"default became cable", "", "cable", desktop.AudioDevice{ID: "cable", Default: true}, []string{"feedback", "default output", "reconnect"}},
-		{"same explicit device", "cable", "cable", desktop.AudioDevice{ID: "cable"}, []string{"feedback", "Stop host", "Audio"}},
+		{"same explicit device", "cable", "cable", desktop.AudioDevice{ID: "cable"}, []string{"feedback", "Stop host", "if running", "Audio"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := desktop.Settings{CaptureDevice: tc.capture, MicrophoneDevice: tc.mic}
