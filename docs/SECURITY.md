@@ -221,6 +221,11 @@ For remote operation, operators should document the service's metadata, retentio
 
 ## Desktop update checks and verified Windows upgrades
 
+Turning off **Check for updates automatically** and saving cancels an automatic
+check in progress. A request already sent may have reached GitHub. A reply
+completed during the change can remove a withdrawn or replaced offer without
+announcing a new one. Manual checks and confirmed installs run independently.
+
 Desktop builds default to checking for newer stable releases at most once every 24 hours via a plain HTTPS GET request to `https://github.com/maskarauder/MicDrop/releases/latest/download/release-manifest.json` (`User-Agent: MicDrop`, no cookies, no user or device identifiers; users can disable automatic checks in **Options**). Redirects are restricted to HTTPS on an explicit GitHub Releases host allowlist, manifest responses are capped at 64 KiB, and only stable `X.Y.Z` release tags newer than the running version are surfaced.
 
 Updates never download or install silently in the background and never interrupt an active phone session. On macOS, Linux, and portable/unsigned Windows copies, the update banner opens the verified GitHub Release tag URL in the user's browser. On installed, Authenticode-signed Windows copies, startup eligibility checks verify the running executable offline (`WTD_REVOKE_NONE` with cache-only retrieval so startup emits no unsolicited CRL/OCSP traffic). Clicking **Install update** requires explicit confirmation, rejects non-newer versions fail-closed, downloads the installer, opens it with a read-only lock (`FILE_SHARE_READ` + `FILE_FLAG_OPEN_REPARSE_POINT`, rejecting reparse points and directories) held across `CreateProcessW` launch, and verifies all of the following directly from that locked handle before launching: exact byte length and SHA-256 digest matching `release-manifest.json`, a valid Windows Authenticode code-signing trust chain (`WinVerifyTrustEx` bound to the open file handle with online chain revocation checking and non-CA code-signing leaf EKU), and an exact DER `Subject` DN match against the Authenticode publisher certificate of the currently running `MicDrop.exe`.
