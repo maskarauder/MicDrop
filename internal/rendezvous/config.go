@@ -120,15 +120,38 @@ func validICEURL(raw string, turn bool) bool {
 		return false
 	}
 	host, port, err := net.SplitHostPort(u.Opaque)
-	p, e := strconv.Atoi(port)
-	if err != nil || e != nil || p < 1 || p > 65535 || host == "" || len(host) > 253 {
+	// Phones parse the port as decimal digits only. strconv.Atoi also accepts a
+	// leading '+', which Android's URI parser and the iPhone ICE parser reject.
+	if err != nil || !decimalPort(port) || host == "" || len(host) > 253 {
 		return false
+	}
+	p, e := strconv.Atoi(port)
+	if e != nil || p < 1 || p > 65535 {
+		return false
+	}
+	// Brackets are only valid around an IPv6 literal. SplitHostPort strips them,
+	// so "[192.0.2.1]" and "[relay.example]" would otherwise pass ParseIP or
+	// hostname validation even though both phones reject them.
+	if strings.HasPrefix(u.Opaque, "[") {
+		return strings.Contains(host, ":") && net.ParseIP(host) != nil
 	}
 	if net.ParseIP(host) != nil {
 		return true
 	}
 	for _, label := range strings.Split(host, ".") {
 		if len(label) < 1 || len(label) > 63 || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") || strings.Trim(strings.ToLower(label), "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+			return false
+		}
+	}
+	return true
+}
+
+func decimalPort(port string) bool {
+	if port == "" {
+		return false
+	}
+	for i := 0; i < len(port); i++ {
+		if port[i] < '0' || port[i] > '9' {
 			return false
 		}
 	}

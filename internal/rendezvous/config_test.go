@@ -56,6 +56,56 @@ func TestConfigRejectsUnsafeOrUnboundedConfiguration(t *testing.T) {
 	}
 }
 
+func TestICEURLsRejectPortsAndBracketedHostsPhonesCannotParse(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	accepted := []string{
+		"stun:relay.example:3478",
+		"stun:relay.example:03478",
+		"stun:192.0.2.1:3478",
+		"stun:[::1]:3478",
+		"stun:[2001:db8::1]:03478",
+		"turn:relay.example:3478?transport=udp",
+		"turns:[::1]:5349?transport=tcp",
+	}
+	rejected := []string{
+		"stun:relay.example:+3478",
+		"stun:[::1]:+3478",
+		"stun:[192.0.2.1]:3478",
+		"stun:[relay.example]:3478",
+		"turn:[192.0.2.1]:3478?transport=udp",
+		"turns:[192.0.2.1]:5349?transport=tcp",
+	}
+	check := func(raw string, want bool) {
+		t.Helper()
+		turn := strings.HasPrefix(raw, "turn:") || strings.HasPrefix(raw, "turns:")
+		server := ICEServer{URLs: []string{raw}}
+		if turn {
+			server.Username = "user"
+			server.Credential = "pass"
+		}
+		cfg := ICEConfiguration{Version: 1, ExpiresAt: now.Add(CredentialLifetime).Unix(), Servers: []ICEServer{server}}
+		err := cfg.Validate(now, false)
+		if (err == nil) != want {
+			t.Fatalf("ICE response %q accepted=%v, want %v (%v)", raw, err == nil, want, err)
+		}
+		c := testConfig()
+		if turn {
+			c.TURN = &TURNConfig{URLs: []string{raw}, SharedSecret: NewToken()}
+		} else {
+			c.STUNURLs = []string{raw}
+		}
+		if err := c.Validate(); (err == nil) != want {
+			t.Fatalf("rendezvous config %q accepted=%v, want %v (%v)", raw, err == nil, want, err)
+		}
+	}
+	for _, raw := range accepted {
+		check(raw, true)
+	}
+	for _, raw := range rejected {
+		check(raw, false)
+	}
+}
+
 func TestBucketRefillDoesNotAccumulateUnboundedCredit(t *testing.T) {
 	b := newBucket(2, 1)
 	now := timeFixture()
