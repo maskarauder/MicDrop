@@ -5,6 +5,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OutputPermissionsTest {
+    @Test fun aDelayedGrantKeepsTheOriginalComputerAndBothDirections() {
+        for (listen in listOf(true, false)) for (mic in listOf(true, false)) {
+            val shown = AudioPreferences(outputEnabled = listen, microphoneEnabled = mic)
+            val consent = ConnectionConsent(4, shown)
+            assertNull(consent.refusal(4, shown.copy(fastRecovery = false, noiseReduction = true), locked = false))
+            assertNotNull(consent.refusal(4, shown.copy(microphoneEnabled = !mic), locked = false))
+            assertNotNull(consent.refusal(4, shown.copy(outputEnabled = !listen), locked = false))
+            assertNotNull(consent.refusal(5, shown, locked = false))
+            val voice = ConnectionConsent(4, shown, VoiceStart(4, shown))
+            assertEquals("Unlock your phone first.", voice.refusal(4, shown, locked = true))
+            assertNull(consent.refusal(4, shown, locked = true))
+        }
+    }
+
     @Test fun eachExplicitBluetoothProfileRequestsOnlyNearbyDevices() {
         for (kind in listOf(OutputKind.BLUETOOTH, OutputKind.LE, OutputKind.HEARING_AID)) {
             assertEquals(listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN), OutputPermissions.required(kind))

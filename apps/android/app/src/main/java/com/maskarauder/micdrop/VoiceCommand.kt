@@ -54,7 +54,7 @@ internal data class VoiceStart(val revision: Long, val output: Boolean, val micr
         locked -> "Unlock your phone first."
         revision != currentRevision -> "The saved computer changed. Try again."
         output != current.outputEnabled || microphone != current.microphoneEnabled ->
-            "Audio settings changed. Check your choices and try Connect again."
+            "Audio settings changed. Check your choices and try again."
         else -> null
     }
 }
@@ -124,7 +124,16 @@ internal object VoiceCommandPlanner {
         VoiceCommandEffect.Stop, VoiceCommandEffect.PausePlayback -> false
     }
 
-    fun plan(action: VoiceCommandAction, state: VoiceCommandState): VoiceCommandPlan = when (action) {
+    fun plan(action: VoiceCommandAction, state: VoiceCommandState): VoiceCommandPlan {
+        // A pending pairing or grant must not acquire a new audio direction
+        // from an idle command. Mute, Deafen and retained controls still work.
+        if (state.busyConnecting && !state.session.retained && !state.microphone.ownsSession &&
+            (action == VoiceCommandAction.UNMUTE || action == VoiceCommandAction.UNDEAFEN))
+            return VoiceCommandPlan(null, VoiceCommandOutcome(false, "MicDrop setup is in progress. Try again in a moment."))
+        return planCommand(action, state)
+    }
+
+    private fun planCommand(action: VoiceCommandAction, state: VoiceCommandState): VoiceCommandPlan = when (action) {
         VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME -> planConnect(state)
         VoiceCommandAction.PAUSE -> planPause(state)
         VoiceCommandAction.STOP -> planStop(state)
