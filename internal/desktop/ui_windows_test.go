@@ -100,6 +100,7 @@ func TestWindowsDesktopControls(t *testing.T) {
 	}
 	directory := t.TempDir()
 	settings := Defaults()
+	settings.Interface = "Test LAN" // A selected adapter for the fake host.
 	settings.Notifications = false
 	settings.Remote = true // Render a checked, locked option through the fake backend.
 	if err := SaveSettings(directory, settings); err != nil {

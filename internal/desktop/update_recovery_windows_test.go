@@ -622,6 +622,7 @@ func TestFailedInstallWaitsBeforeItPutsTheHostBack(t *testing.T) {
 // Its tests answer the message boxes the way a user would.
 type installWindow struct {
 	t         *testing.T
+	directory string
 	hwnd      uintptr
 	runs      chan Settings // Settings of every host run, in order.
 	outcomes  chan error    // How the running install ends.
@@ -682,7 +683,9 @@ func newInstallWindow(t *testing.T) *installWindow {
 		},
 	}
 	directory := t.TempDir()
+	w.directory = directory
 	settings := Defaults()
+	settings.Interface = "Test LAN"
 	settings.Notifications = false
 	if err := SaveSettings(directory, settings); err != nil {
 		t.Fatal(err)
