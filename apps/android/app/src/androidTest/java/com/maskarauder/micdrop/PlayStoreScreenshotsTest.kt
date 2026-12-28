@@ -13,6 +13,7 @@ import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -118,14 +119,30 @@ class PlayStoreScreenshotsTest {
     @Test
     fun setupGuideIsBundledWithBothTopics() {
         val guides = SetupGuide.load(InstrumentationRegistry.getInstrumentation().targetContext.assets)
-        val ids = listOf("en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja")
+        val ids = listOf(
+            "en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja",
+            "zh-Hans", "zh-Hant", "zh-Hant-HK", "hi", "bn", "ta", "te", "ko",
+            "fr", "it", "nl", "pl", "ru", "tr", "vi", "id",
+            "pt-PT", "uk", "th", "ms", "mr", "gu", "kn", "ml",
+            "ar", "he", "ro", "cs", "el", "hu", "sv", "da",
+        )
+        assertEquals(ids.sorted(), guides.map { it.id }.sorted())
         for (id in ids) {
             val guide = guides.single { it.id == id }
-            assertTrue(guide.listen.contains("Scan pairing QR"))
-            assertTrue(guide.listen.contains("Send microphone"))
+            assertEquals(id, id == "ar" || id == "he", guide.rightToLeft)
+            for (control in listOf("Desktop audio source", "LAN adapter", "Save settings", "Scan pairing QR",
+                "Send microphone", "Approve", "Undeafen")) {
+                assertTrue("$id listening guide omits $control", guide.listen.contains(control))
+            }
+            for (control in listOf("Stop host", "Phone microphone destination", "Save settings", "Reconnect", "Unmute")) {
+                assertTrue("$id microphone guide omits $control", guide.mic.contains(control))
+            }
+            assertTrue("$id mixes up the two controls", "Unmute" !in guide.listen && "Undeafen" !in guide.mic)
             assertTrue(guide.mic.indexOf("CABLE Input") in 0 until guide.mic.indexOf("CABLE Output"))
         }
-        assertTrue(guides.single { it.id == "es-AR" }.listen.contains("Tocá"))
+        val argentina = guides.single { it.id == "es-AR" }
+        assertTrue(argentina.listen.contains("Tocá") && argentina.listen.contains("Revisá"))
+        assertTrue(argentina.mic.contains("Hablá"))
     }
 
     @Test
