@@ -524,7 +524,6 @@ class MicrophoneService : Service() {
         val failed = result.reason == StopReason.FAILURE || switchExpired
         val pausing = state.view.phase == SessionPhase.PAUSING && !failed
         val message = if (switchExpired) "Microphone change timed out. Capture stayed stopped. Tap Connect when ready."
-            else if (pausing) duplexPausedMessage(state.resumeOnFocus)
             else result.message
         if (!state.finish(id, message, failed, end.diagnostics)) return
         receiver = null; changing = false
