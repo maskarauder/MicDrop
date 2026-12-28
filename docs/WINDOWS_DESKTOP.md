@@ -150,8 +150,12 @@ waiting for the host to confirm, the row shows a pending tag (`[Muting…]`,
 `[Unmuting…]`, `[Deafening…]`, `[Undeafening…]`, or `[Updating…]`) and the
 toggled button reads **Updating…**. Confirmed active states appear as `[Muted]`
 and `[Deafened]` tags in the device list and persist in `desktop-v1.json` across
-restarts (offline or stopped toggles persist immediately; failed active updates
-roll back to the truthful applied state and display the error). Updated Android
+restarts. Offline or stopped toggles persist immediately. If an active update
+fails, the host reports the error and restores the controls it actually applied.
+
+You can press the other button while an update is pending. If **Unmute** fails,
+a queued **Deafen** keeps the microphone muted, including on the next connection.
+The same rule applies to **Mute** after a failed **Undeafen**. Updated Android
 and iPhone apps display **Muted by computer**, **Deafened by computer**, or
 **Muted and deafened by computer** in the status card while active.
 

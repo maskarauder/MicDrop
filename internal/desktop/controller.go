@@ -14,12 +14,23 @@ import (
 	"github.com/maskarauder/MicDrop/internal/updater"
 )
 
+// A button updates one control even though Audio also carries the full
+// target for pending labels. Commands with no restriction set both.
+type AudioControl uint8
+
+const (
+	BothControls AudioControl = iota
+	MuteOnly
+	DeafenOnly
+)
+
 type Command struct {
 	Action, Value string
 	Session       uint64
 	RequestID     uint64
 	Settings      *phonecontrol.Edit
 	Audio         *DeviceAudioState
+	AudioOnly     AudioControl
 }
 type Phone struct{ Name, Key string }
 type Pending struct{ ID, Name, Key string }

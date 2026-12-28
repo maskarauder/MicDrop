@@ -70,7 +70,15 @@ func (c *Controller) queueAudioToggle(key string, updated DeviceAudioState, togg
 	if !toggleDeafen {
 		updated.Deafened = current.Deafened
 	}
-	return c.commandLocked(Command{Action: "device_audio", Value: key, Audio: &updated})
+	// A previous command can also fail after dispatch. Keep which button
+	// was pressed so the worker can use the settled value of the other one.
+	button := BothControls
+	if toggleMute && !toggleDeafen {
+		button = MuteOnly
+	} else if toggleDeafen && !toggleMute {
+		button = DeafenOnly
+	}
+	return c.commandLocked(Command{Action: "device_audio", Value: key, Audio: &updated, AudioOnly: button})
 }
 
 // Actions such as Stop and Exit get a final save attempt even if a recent

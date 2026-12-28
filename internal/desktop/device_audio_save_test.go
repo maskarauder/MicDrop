@@ -145,12 +145,47 @@ func TestDeviceAudioToggleKeepsPendingIntent(t *testing.T) {
 		if cmd.Audio == nil || *cmd.Audio != want {
 			t.Fatalf("got %+v, want %+v", cmd.Audio, want)
 		}
+		if (mute && cmd.AudioOnly != MuteOnly) || (!mute && cmd.AudioOnly != DeafenOnly) {
+			t.Fatalf("single-button intent lost: mute=%v command=%+v", mute, cmd)
+		}
 		return cmd
 	}
 	first := click(true, DeviceAudioState{Muted: true})
 	click(false, DeviceAudioState{Muted: true, Deafened: true})
 	emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: first.RequestID, Audio: first.Audio})
 	click(true, DeviceAudioState{Deafened: true})
+}
+
+func TestQueuedButtonSavesTheHostResultAfterDisconnect(t *testing.T) {
+	key := strings.Repeat("b", 64)
+	c, emit, commands := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: key}}})
+	c.SyncDeviceAudio(key, DeviceAudioState{Muted: true})
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: key})
+	u := desktopWindow{controller: c, settings: Defaults(), directory: t.TempDir()}
+	u.syncConfirmedDeviceAudio(c.Snapshot())
+	for _, mute := range []bool{true, false} {
+		state := c.Snapshot()
+		if err := u.changeDeviceAudio(state.Phase, state.Connections[0], mute, !mute); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := <-commands, <-commands
+	if second.AudioOnly != DeafenOnly || second.Audio.Muted || !second.Audio.Deafened {
+		t.Fatalf("expected Deafen during pending Unmute, got %+v", second)
+	}
+	emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: first.RequestID, Audio: &DeviceAudioState{Muted: true}, Message: "Update failed."})
+	emit(Event{Kind: "session_end", Session: 1, Message: "microphone_bridge_failed"})
+	u.syncConfirmedDeviceAudio(c.Snapshot())
+	if settings, err := LoadSettings(u.directory); err != nil || settings.DeviceAudio[key] != (DeviceAudioState{Muted: true}) {
+		t.Fatalf("saved an unconfirmed change: %+v, %v", settings.DeviceAudio, err)
+	}
+	applied := DeviceAudioState{Muted: true, Deafened: true}
+	emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: second.RequestID, Audio: &applied})
+	u.syncConfirmedDeviceAudio(c.Snapshot())
+	if settings, err := LoadSettings(u.directory); err != nil || settings.DeviceAudio[key] != applied {
+		t.Fatalf("lost confirmed controls after disconnect: %+v, %v", settings.DeviceAudio, err)
+	}
 }
 
 func TestOfflineAudioQueueRejectionLeavesSettingsUntouched(t *testing.T) {

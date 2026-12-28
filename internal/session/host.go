@@ -446,6 +446,13 @@ func (h *Host) SetHostAudioMute(client string, muted, deafened bool) error {
 // the authoritative applied state (never merely the optimistically saved
 // preference when an active session fails to apply one or both flags).
 func (h *Host) ApplyHostAudioMute(client string, muted, deafened bool) (HostAudioResult, error) {
+	return h.UpdateHostAudio(client, &muted, &deafened)
+}
+
+// UpdateHostAudio applies only the supplied controls. The desktop worker
+// runs commands in order for each phone. Resolve the other control here,
+// after any previous failure has rolled back that phone's preference.
+func (h *Host) UpdateHostAudio(client string, muted, deafened *bool) (HostAudioResult, error) {
 	if client == "" {
 		return HostAudioResult{}, nil
 	}
@@ -467,8 +474,14 @@ func (h *Host) ApplyHostAudioMute(client string, muted, deafened bool) (HostAudi
 	if h.hostAudioGen == nil {
 		h.hostAudioGen = make(map[string]uint64)
 	}
-	desired := HostAudioState{Muted: muted, Deafened: deafened}
-	if !muted && !deafened {
+	desired := h.hostAudio[client]
+	if muted != nil {
+		desired.Muted = *muted
+	}
+	if deafened != nil {
+		desired.Deafened = *deafened
+	}
+	if !desired.Muted && !desired.Deafened {
 		delete(h.hostAudio, client)
 	} else {
 		h.hostAudio[client] = desired
@@ -485,7 +498,7 @@ func (h *Host) ApplyHostAudioMute(client string, muted, deafened bool) (HostAudi
 	if s == nil {
 		return HostAudioResult{Applied: desired, Active: false}, nil
 	}
-	applied, stopped, stale, err := s.applyHostAudioMute(gen, muted, deafened)
+	applied, stopped, stale, err := s.applyHostAudioMute(gen, desired.Muted, desired.Deafened)
 	if stale {
 		h.mu.Lock()
 		revokedOrClosed := h.closed != "" || current.revoked || current.cancelled || h.active[client] != current || (h.authority != nil && !h.authority.Allowed(client))
