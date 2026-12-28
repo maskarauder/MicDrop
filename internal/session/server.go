@@ -4,6 +4,7 @@
 package session
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
@@ -91,7 +92,36 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.limits.leave()
-	s.serve(w, r)
+	s.prepareReply(w, r).send()
+}
+
+// Encode one bounded control response while the session is locked. A slow
+// reply must not block Mute, Stop or watchdog checks on the same session.
+type sessionReply struct {
+	bytes.Buffer
+	dest      http.ResponseWriter
+	status    int
+	endReason string
+	claimed   bool
+}
+
+func (reply *sessionReply) Header() http.Header  { return reply.dest.Header() }
+func (reply *sessionReply) WriteHeader(code int) { reply.status = code }
+
+func (reply *sessionReply) send() {
+	if reply.status != 0 {
+		reply.dest.WriteHeader(reply.status)
+	}
+	_, _ = reply.WriteTo(reply.dest)
+}
+
+func (s *Server) prepareReply(w http.ResponseWriter, r *http.Request) *sessionReply {
+	reply := &sessionReply{dest: w}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.serveLocked(reply, r)
+	reply.endReason, reply.claimed = s.endReason, s.claimed
+	return reply
 }
 
 // Body reads and native operations both hold the session lock, keeping the
@@ -109,10 +139,8 @@ func (s *Server) sessionExpired(w http.ResponseWriter, now time.Time) bool {
 	return true
 }
 
-// serve runs after the listener's transport and rate checks.
-func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// serveLocked runs after the listener's transport and rate checks.
+func (s *Server) serveLocked(w http.ResponseWriter, r *http.Request) {
 	if s.stopped {
 		http.Error(w, "Session ended", 410)
 		return
@@ -513,6 +541,11 @@ func readJSON(w http.ResponseWriter, r *http.Request, value any) bool {
 	return readJSONLimit(w, r, value, MaxBody)
 }
 func readJSONLimit(w http.ResponseWriter, r *http.Request, value any, limit int64) bool {
+	// MaxBytesReader needs the original net/http writer to mark an
+	// oversized request's connection for closure.
+	if reply, ok := w.(*sessionReply); ok {
+		w = reply.dest
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -532,12 +565,6 @@ func (s *Server) EndReason() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.endReason
-}
-
-func (s *Server) claimedSession() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.claimed
 }
 
 func (s *Server) hasSession(auth string) bool {

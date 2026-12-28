@@ -73,3 +73,88 @@ func TestResponseEncodingFailureDoesNotSendSuccessOrPartialJSON(t *testing.T) {
 		t.Fatal("encoding failure must be a generic error, not successful or partial JSON")
 	}
 }
+
+// A phone can lose its network after sending a request, leaving the
+// handler blocked in the underlying transport until the write deadline.
+type stalledReply struct {
+	*httptest.ResponseRecorder
+	entered, release chan struct{}
+}
+
+func (w *stalledReply) Write(data []byte) (int, error) {
+	close(w.entered)
+	<-w.release
+	return w.ResponseRecorder.Write(data)
+}
+
+func TestStalledReplyDoesNotDelayAudioShutdown(t *testing.T) {
+	for _, action := range []string{"mute-and-stop", "watchdog", "stop-reply"} {
+		t.Run(action, func(t *testing.T) {
+			h, peer, _ := microphoneHost(t)
+			now := time.Now()
+			h.now = func() time.Time { return now }
+			token, current := microphoneClaim(t, h)
+			if microphoneCall(h, "phone", "/answer", token, `{"version":3,"sdp":"answer"}`).Code != 200 ||
+				microphoneCall(h, "phone", "/microphone", token, `{"version":3,"muted":false}`).Code != 200 || peer.status.MicrophoneMuted {
+				t.Fatal("microphone setup")
+			}
+			r := httptest.NewRequest("GET", "https://paired.test/status", nil)
+			if action == "stop-reply" {
+				r = httptest.NewRequest("POST", "https://paired.test/stop", strings.NewReader(`{}`))
+			}
+			r.Header.Set("X-Test-Verified-Identity", "phone")
+			r.Header.Set("Authorization", "Bearer "+token)
+			w := &stalledReply{httptest.NewRecorder(), make(chan struct{}), make(chan struct{})}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				h.ServeHTTP(w, r)
+			}()
+			defer func() {
+				close(w.release)
+				<-done
+				if w.Code != http.StatusOK || !json.Valid(w.Body.Bytes()) || w.Header().Get("Content-Length") != fmt.Sprint(w.Body.Len()) {
+					t.Errorf("stalled response changed: code %d, length %d", w.Code, w.Body.Len())
+				}
+			}()
+			select {
+			case <-w.entered:
+			case <-done:
+				t.Fatal("handler returned without writing a reply")
+			case <-time.After(2 * time.Second):
+				t.Fatal("reply never reached the writer")
+			}
+			reason := "receiver_stop"
+			switch action {
+			case "mute-and-stop":
+				muted := make(chan error, 1)
+				go func() { muted <- h.SetHostAudioMute("phone", true, false) }()
+				select {
+				case err := <-muted:
+					if err != nil || !peer.status.MicrophoneMuted {
+						t.Fatalf("mute failed: %v", err)
+					}
+				case <-time.After(2 * time.Second):
+					t.Fatal("desktop Mute waited for the status reply")
+				}
+				if microphoneCall(h, "phone", "/stop", token, `{}`).Code != 200 {
+					t.Fatal("Stop failed")
+				}
+			case "watchdog":
+				reason = "receiver_timeout"
+				now = now.Add(current.server.heartbeatLimit() + time.Millisecond)
+				if err := h.StartChecks(false, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			waitSession(t, current)
+			if peer.closes.Load() != 1 || current.server.EndReason() != reason {
+				t.Fatal("audio was not released exactly once with the expected reason")
+			}
+			// A stalled response must not retain the slot or affect a reconnect.
+			if w := microphoneCall(h, "phone", "/offer", "", `{"version":3}`); w.Code != 200 {
+				t.Fatal("slot not released", w.Code)
+			}
+		})
+	}
+}
