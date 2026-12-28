@@ -206,6 +206,28 @@ internal data class MediaPresentation(val visible: Boolean, val playWhenReady: B
 }
 
 internal object SessionShutdown {
+    // A LAN-only Stop has no fallback route. Keep the offer cancellation policy.
+    fun localLimitMs(total: Int, path: String, remote: Boolean, lanStop: Int): Int =
+        if (path == "/stop" && !remote) total else minOf(total, lanStop * 3 / 4)
+
+    fun remainingMs(total: Int, requested: Int, started: Long, now: Long): Int {
+        val remaining = total - (now - started).coerceAtLeast(0)
+        if (remaining <= 0) throw java.net.SocketTimeoutException("Control request deadline reached")
+        return minOf(requested.toLong(), remaining).toInt()
+    }
+
+    // The plain Stop after a diagnostics rejection shares the first request's
+    // start time. Every transport and probe deducts time from that same budget.
+    fun <T> sendStop(hasDiagnostics: Boolean, now: () -> Long, send: (plain: Boolean, started: Long) -> T): T {
+        val started = now()
+        return try {
+            send(false, started)
+        } catch (error: HttpFailure) {
+            if (!hasDiagnostics || error.status !in listOf(400, 413, 422)) throw error
+            send(true, started)
+        }
+    }
+
     // Caller has already muted local output. Remote notification must precede
     // peer destruction so a normal Stop does not race the host's ICE watchdog.
     fun complete(notifyRemote: () -> Boolean, releaseMedia: () -> Unit): Boolean {

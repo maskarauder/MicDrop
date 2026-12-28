@@ -315,6 +315,60 @@ final class SessionRoutingTests: XCTestCase {
         XCTAssertEqual(local.timeouts.value, [1_500])
     }
 
+    func testLANStopAndPlainRetryShareTheFullConfiguredBudget() throws {
+        let link = try ConnectionLink(
+            version: .paired, endpoint: LANEndpoint(host: "192.168.1.2", port: 8443), token: "",
+            pin: Array(repeating: 1, count: 32), expiresAt: 0, clientKey: String(repeating: "a", count: 64),
+            remote: nil)
+        for elapsed: Int64 in [0, 1_750, 2_000, 2_001] {
+            let clock = Clock()
+            let local = Transport { request, _ in
+                let body = try XCTUnwrap(request.body)
+                let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+                if fields["diagnostics"] != nil {
+                    clock.advance(elapsed)
+                    throw HTTPFailure(413)
+                }
+                return Self.response()
+            }
+            let remote = Transport { _, _ in throw Failure.unexpectedNative }
+            let controller = try session(local: local, remote: remote, clock: clock, link: link)
+            controller.sessionToken = Self.token
+            controller.includeConnection = true
+            controller.terminalEvidence = controller.captureTerminalEvidence(reason: .user, stamp: nil)
+            controller.close(.user)
+            if elapsed < 2_000 {
+                XCTAssertTrue(try controller.notifyRemoteStop(reason: .user))
+                XCTAssertEqual(local.timeouts.value, [2_000, 2_000 - Int(elapsed)])
+            } else {
+                XCTAssertThrowsError(try controller.notifyRemoteStop(reason: .user))
+                XCTAssertEqual(local.timeouts.value, [2_000])
+            }
+            XCTAssertTrue(controller.terminalDelivery.hasPrefix("rejected"))
+            XCTAssertTrue(remote.requests.value.isEmpty)
+        }
+    }
+
+    func testRemoteStopDoesNotRestartTheClockAfterDiagnosticsRejection() throws {
+        let clock = Clock()
+        let local = Transport { _, _ in throw Failure.unexpectedNative }
+        let remote = Transport { _, _ in
+            if clock.nowMs() == 1_000 {
+                clock.advance(2_800)
+                throw HTTPFailure(422)
+            }
+            return Self.response()
+        }
+        let controller = try session(local: local, remote: remote, clock: clock)
+        controller.sessionToken = Self.token
+        controller.includeConnection = true
+        controller.terminalEvidence = controller.captureTerminalEvidence(reason: .user, stamp: nil)
+        controller.close(.user)
+        XCTAssertTrue(try controller.notifyRemoteStop(reason: .user))
+        XCTAssertEqual(remote.timeouts.value, [3_000, 2_200])
+        XCTAssertTrue(local.requests.value.isEmpty)
+    }
+
     func testRejectedDeadlineNegotiationStillRetainsTokenForStop() throws {
         let local = Transport { _, _ in Self.response() }
         let remote = Transport { _, _ in Self.response() }

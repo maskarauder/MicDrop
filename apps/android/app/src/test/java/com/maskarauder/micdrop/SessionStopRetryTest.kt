@@ -5,6 +5,43 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionStopRetryTest {
+    @Test fun diagnosticFallbackUsesOnlyTheTimeLeftForStop() {
+        for (status in listOf(400, 413, 422)) for (elapsed in listOf(0L, 1999L, 2000L, 2001L)) {
+            var now = 100L
+            val sent = mutableListOf<Pair<Boolean, Int>>()
+            var released = false
+            val acknowledged = SessionShutdown.complete({
+                SessionShutdown.sendStop(true, { now }) { plain, start ->
+                    val limit = SessionShutdown.localLimitMs(2000, "/stop", remote = false, lanStop = 2000)
+                    sent += plain to SessionShutdown.remainingMs(2000, limit, start, now)
+                    if (!plain) { now += elapsed; throw HttpFailure(status) }
+                    true
+                }
+            }, { released = true })
+            val expected = mutableListOf(false to 2000)
+            if (elapsed < 2000) expected += true to (2000 - elapsed.toInt())
+            assertEquals(expected, sent)
+            assertEquals(elapsed < 2000, acknowledged)
+            assertTrue(released)
+        }
+    }
+
+    @Test fun aRemoteStopStillReservesFallbackTimeAndDoesNotReplayOtherErrors() {
+        assertEquals(1500, SessionShutdown.localLimitMs(5000, "/stop", remote = true, lanStop = 2000))
+        assertEquals(500, SessionShutdown.localLimitMs(500, "/stop", remote = true, lanStop = 2000))
+        assertEquals(1500, SessionShutdown.localLimitMs(5000, "/cancel-offer", remote = false, lanStop = 2000))
+        for ((diagnostics, status) in listOf(true to 409, true to 500, false to 400, false to 413, false to 422)) {
+            var sends = 0
+            assertThrows(HttpFailure::class.java) {
+                SessionShutdown.sendStop<Unit>(diagnostics, { 0 }) { _, _ ->
+                    sends++
+                    throw HttpFailure(status)
+                }
+            }
+            assertEquals(1, sends)
+        }
+    }
+
     @Test fun lostStopDuringRecoveryIsRetriedBeforeAnotherOfferAndOnlyOnceAcknowledged() {
         val retry = SessionStopRetry()
         val old = retry.remember("host-and-phone", "old-session", "user_stop", 1000)
