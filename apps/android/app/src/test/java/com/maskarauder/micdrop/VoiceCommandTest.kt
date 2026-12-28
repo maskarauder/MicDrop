@@ -8,6 +8,25 @@ import org.junit.Test
 
 class VoiceCommandTest {
     @Test
+    fun shortcutConfirmationAndPermissionWaitsKeepBothAudioChoices() {
+        val choices = listOf(true, false)
+        for (mic in choices) for (listen in choices) {
+            val prefs = AudioPreferences(outputEnabled = listen, microphoneEnabled = mic)
+            val expected = VoiceStart(7, prefs)
+            val prompt = expected.prompt()
+            assertEquals(!mic && !listen, prompt.contains("both off"))
+            assertEquals(mic, prompt.contains("phone microphone"))
+            for (nextMic in choices) for (nextListen in choices) {
+                val next = prefs.copy(outputEnabled = nextListen, microphoneEnabled = nextMic)
+                assertEquals(next == prefs, expected.refusal(7, next, locked = false) == null)
+                assertEquals("Unlock your phone first.", expected.refusal(7, next, locked = true))
+                assertTrue(expected.refusal(8, next, locked = false) != null)
+            }
+            assertNull(expected.refusal(7, prefs.copy(fastRecovery = !prefs.fastRecovery), locked = false))
+        }
+    }
+
+    @Test
     fun checkTheFinalEffectIfThePhoneLocksWhileTheCommandIsWaiting() {
         for (effect in listOf(
             VoiceCommandEffect.ConnectSaved,
