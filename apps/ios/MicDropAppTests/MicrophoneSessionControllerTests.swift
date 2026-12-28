@@ -1397,7 +1397,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
 
     @MainActor
     private func makeCoordinator(
-        microphone: MicrophoneSessionController, clock: Clock, store: AudioPreferencesStore
+        microphone: MicrophoneSessionController, clock: Clock, store: AudioPreferencesStore, listener: Made? = nil
     ) throws -> SessionCoordinator {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
             "MicDropCoordinatorTests-\(UUID().uuidString)", isDirectory: true)
@@ -1411,10 +1411,16 @@ final class MicrophoneSessionControllerTests: XCTestCase {
                 preferences: store,
                 pausedPlayback: PausedPlaybackStore(directory: directory),
                 controlLog: controlLog, clock: clock,
-                makeReceiver: { _, _ in fatalError("unexpected playback receiver") },
+                makeReceiver: { configuration, callbacks in
+                    guard let listener else { fatalError("unexpected playback receiver") }
+                    let receiver = Receiver(callbacks)
+                    listener.receivers.append(receiver)
+                    listener.configurations.append(configuration)
+                    return receiver
+                },
                 outputAvailable: { _ in true },
                 outputRefresh: { $0 },
-                loadSavedLink: { nil }, rememberLink: { _ in },
+                loadSavedLink: { listener?.configurations.first?.linkText }, rememberLink: { _ in },
                 makeLease: { name, onExpire in BackgroundExecutionLease(name: name, backend: lease, onExpire: onExpire)
                 },
                 prepareAudio: { plan, completion in
@@ -1426,6 +1432,44 @@ final class MicrophoneSessionControllerTests: XCTestCase {
             monitor: AudioSessionEventMonitor(center: NotificationCenter()),
             nowPlaying: NowPlayingPublisher(), commands: RemoteCommandRouter(),
             controlLog: controlLog)
+    }
+
+    /// A headset toggle follows the button shown before the command wakes the app. A timeout
+    /// processed by that same command must not turn the request to stay paused into Play.
+    @MainActor
+    func testHeadsetToggleKeepsInterruptedPlaybackPausedAcrossTheDeadline() throws {
+        for delay: Int64 in [-1, 0, 1] {
+            for closing in [false, true] {
+                let made = Made()
+                let clock = Clock()
+                let microphone = try makeController(made, clock: clock)
+                let coordinator = try makeCoordinator(
+                    microphone: microphone, clock: clock, store: try XCTUnwrap(made.store), listener: made)
+                let playback = coordinator.playback
+                playback.connect(
+                    text: try Self.pairedLink(), fastRecovery: true, baseline: nil, reconnect: false,
+                    outputEnabled: true, outputSelection: OutputSelection())
+                let worker = try XCTUnwrap(made.receivers.first)
+                worker.callbacks.onPhase(.playing)
+                playback.interruptionBegan()
+                let end = StreamEnd(reason: .focusTransient, message: "Paused.")
+                if !closing { worker.callbacks.onEnded(end) }
+                XCTAssertTrue(playback.presentation.suppressed)
+                XCTAssertTrue(playback.presentation.playWhenReady)
+
+                clock.advance(PlaybackSessionController.interruptionWindowMs + delay)
+                XCTAssertEqual(coordinator.togglePlayPauseCommand(), .success)
+                XCTAssertFalse(playback.presentation.playWhenReady)
+                if closing { worker.callbacks.onEnded(end) }
+                playback.interruptionEnded(shouldResume: true)
+                XCTAssertEqual(playback.commandView.phase, .paused)
+                XCTAssertEqual(made.configurations.count, 1)
+
+                XCTAssertEqual(coordinator.togglePlayPauseCommand(), .success)
+                XCTAssertEqual(playback.commandView.phase, .connecting)
+                playback.stop()
+            }
+        }
     }
 
     @MainActor

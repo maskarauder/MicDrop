@@ -75,10 +75,12 @@ final class SessionCoordinator {
     /// - route change, noisy (`RouteChange.isNoisy`): `route_old_device_unavailable`, then the owner's
     /// noisy rule (playback; microphone).
     /// - media services reset: `media_services_reset`, media-reset handling.
-    /// Checks both controllers' monotonic 5-minute pause/interruption deadlines (timers cannot fire while suspended).
-    private func expireDeadlines() {
-        playback.expireInterruptionIfNeeded()
+    /// Checks both deadlines after suspension. Returns true if this check just paused playback.
+    @discardableResult
+    private func expireDeadlines() -> Bool {
+        let playbackExpired = playback.expireInterruptionIfNeeded()
         microphone.expirePauseIfNeeded()
+        return playbackExpired
     }
 
     func handle(_ event: AudioSessionEventMonitor.Event) {
@@ -159,10 +161,12 @@ final class SessionCoordinator {
 
     /// Headset/AirPods click: `presentation.playWhenReady` → pause, else play.
     func togglePlayPauseCommand() -> MPRemoteCommandHandlerStatus {
-        expireDeadlines()
+        let playbackExpired = expireDeadlines()
         if microphoneOwnsSession { return .commandFailed }
         guard playback.token != nil else { return .noActionableNowPlayingItem }
-        playback.toggleFromMediaControls()
+        // The interrupted card showed Pause. If this click woke the app after the deadline,
+        // expiry already paused it. Only a subsequent click on the paused card should play.
+        if !playbackExpired { playback.toggleFromMediaControls() }
         return .success
     }
 
