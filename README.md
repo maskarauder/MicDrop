@@ -5,6 +5,17 @@ Listen through your headphones, use the phone as a wireless PC microphone,
 or do both. You can [share PC audio with up to four phones](docs/SHARE_PC_AUDIO.md)
 at once, including a mix of Android phones and iPhones.
 
+**[Download the free Windows 11 x64 installer (.exe)][windows-setup]**
+· [v0.1.8 release notes](https://github.com/maskarauder/MicDrop/releases/tag/v0.1.8)
+· [Latest release and other downloads](https://github.com/maskarauder/MicDrop/releases/latest)
+
+**Get the phone app** · [Android 12+ arm64 on Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)
+· [iOS 17+ on the App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)
+· [Pair your phone](#setup-in-4-steps)
+
+[windows-setup]: https://github.com/maskarauder/MicDrop/releases/download/v0.1.8/MicDrop-0.1.8-windows-x64-setup.exe
+[windows-zip]: https://github.com/maskarauder/MicDrop/releases/download/v0.1.8/MicDrop-0.1.8-windows-x64-portable.zip
+
 Listening needs the free desktop app and a phone app. The store apps are
 one-time purchases. Microphone return needs a [virtual audio cable](docs/VIRTUAL_AUDIO_CABLE.md).
 Linux x64 and Apple Silicon macOS 14.2+ desktop and CLI hosts are experimental.
@@ -15,14 +26,9 @@ a tutorial or hear an export finish while your phone is locked.
 **Español (Argentina)** · [Escuchá la compu desde otra habitación](docs/es-AR/ESCUCHAR_LA_COMPU.md)
 · [Compartí el audio en varios celus](docs/es-AR/COMPARTIR_AUDIO.md)
 
-**[Official Website](https://maskarauder.com/micdrop/)** · **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)** · **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)** · **[Latest Releases](https://github.com/maskarauder/MicDrop/releases)** · **[Setup & Audio Guides](https://maskarauder.com/guides/)** · **[Audio Tools](https://maskarauder.com/tools/)** · **[Privacy Policy](https://maskarauder.com/micdrop/privacy/)**
+**[Official Website](https://maskarauder.com/micdrop/)** · **[Setup & Audio Guides](https://maskarauder.com/guides/)** · **[Audio Tools](https://maskarauder.com/tools/)** · **[Privacy Policy](https://maskarauder.com/micdrop/privacy/)**
 
-**Current release (`v0.1.8`):** Windows 11, Android ([Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)),
-and iPhone ([App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593))
-are publicly released. Linux x64 and Apple Silicon macOS 14.2+ desktop/CLI hosts
-remain **experimental** — physical Apple Silicon Mac hardware feedback is
-especially welcome (see
-[macOS desktop](docs/MACOS_DESKTOP.md#hardware-testing-status--feedback-wanted)).
+Feedback from [Apple Silicon Mac testers](docs/MACOS_DESKTOP.md#hardware-testing-status--feedback-wanted) is welcome.
 
 ## Features
 
@@ -60,7 +66,7 @@ sideloadable developer mobile builds) from the **[Releases page](https://github.
 
 | Platform | Download | Notes |
 | --- | --- | --- |
-| **Windows 11 (x64)** | `MicDrop-*-windows-x64-setup.exe` or `MicDrop-*-windows-x64-portable.zip` | Per-user installer ([guide](docs/WINDOWS_INSTALLER.md)) or portable ZIP (Authenticode-signed; see release notes) |
+| **Windows 11 (x64)** | [Setup installer (.exe)][windows-setup] or [portable ZIP][windows-zip] | [Install for your Windows account](docs/WINDOWS_INSTALLER.md) or extract the entire ZIP. Check signing details in the release notes. |
 | **Android 12+ (arm64)** | [Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop) *(or `MicDrop-*-android-arm64-dev.apk`)* | Paid convenience build on Google Play (`com.maskarauder.micdrop`, automatic updates); free development APK on GitHub Releases (`com.maskarauder.micdrop.dev`, [guide](docs/ANDROID.md)) |
 | **iPhone (iOS 17+ arm64)** | [App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593) *(or `MicDrop-*-ios-arm64-unsigned.ipa`)* | Paid convenience build on the App Store (`MicDrop Audio`, automatic updates); free unsigned IPA on GitHub Releases for Apple ID self-signing ([guide](docs/DEVELOPMENT.md#install-on-iphone)) |
 | **macOS 14.2+ (Apple Silicon arm64)** | `MicDrop-*-macos-arm64-app.zip` or `MicDrop-*-macos-arm64-host.tar.gz` | **Experimental** AppKit `MicDrop.app` & CLI host ([guide](docs/MACOS_DESKTOP.md); Developer ID signed & Apple-notarized); Apple Silicon hardware feedback welcome |
@@ -69,7 +75,7 @@ sideloadable developer mobile builds) from the **[Releases page](https://github.
 ### Setup in 4 Steps
 
 1. **Install or launch on your computer:**
-   - **Windows 11:** Run the setup installer (or extract the portable ZIP) and
+   - **Windows 11:** Run the [setup installer][windows-setup] (or extract the entire [portable ZIP][windows-zip]) and
      launch **MicDrop** from the Start menu or system tray
      ([Windows guide](docs/WINDOWS_DESKTOP.md)).
    - **macOS 14.2+ (Apple Silicon):** Open **MicDrop.app** (or run
