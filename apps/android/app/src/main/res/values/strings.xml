@@ -54,6 +54,8 @@
   <string name="playback_volume">Android playback volume</string>
   <string name="media_volume">Media volume · %1$d / %2$d</string>
   <string name="voice_volume">Headset voice volume · %1$d / %2$d</string>
+  <string name="volume_unavailable">Android volume is unavailable. Check the volume on your device.</string>
+  <string name="volume_fixed">Android keeps the playback volume fixed on this device.</string>
   <string name="microphone_input">Choose microphone input</string>
   <string name="selected_microphone">Microphone input: %1$s</string>
   <string name="le_stereo">LE Audio stereo playback (experimental)</string>

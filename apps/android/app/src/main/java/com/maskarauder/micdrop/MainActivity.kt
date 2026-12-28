@@ -26,6 +26,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -78,6 +79,9 @@ open class MainActivity : ComponentActivity() {
         MicrophoneService.lastView.session.outputSelection else PlaybackService.lastView.outputSelection
     private lateinit var volume: SeekBar
     private lateinit var volumeLabel: TextView
+    private val playbackVolume = PlaybackVolume()
+    private var volumeAllowed = true
+    private var volumeOutput: OutputSelection? = null
     private lateinit var connectionSection: SettingsSection
     private lateinit var outputSection: SettingsSection
     private lateinit var microphoneSection: SettingsSection
@@ -172,7 +176,10 @@ open class MainActivity : ComponentActivity() {
     private val inputDevices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) { refreshInputControls() }
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) { refreshInputControls() }
-        private fun refreshInputControls() { if (screenVisible) updateControls() }
+        private fun refreshInputControls() {
+            playbackVolume.interruptTouch()
+            if (screenVisible) updateControls()
+        }
     }
     private var receivedMicrophoneView = false
     private var pendingMicrophoneText: String? = null
@@ -546,12 +553,26 @@ open class MainActivity : ComponentActivity() {
         outputDeviceButton = button(R.string.choose_output) { selectOutput() }
         outputSettingsButton = button(R.string.more_bluetooth_devices) { showBluetoothDeviceHelp() }
         volumeLabel = help()
-        volume = SeekBar(this).apply {
+        volume = object : SeekBar(this@MainActivity) {
+            // Inside the ScrollView, Android can defer onStartTrackingTouch
+            // until the finger lifts. Bind the gesture at the initial press.
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                val action = event.actionMasked
+                if (action == MotionEvent.ACTION_DOWN) playbackVolume.startTouch()
+                val handled = super.dispatchTouchEvent(event)
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL ||
+                    (action == MotionEvent.ACTION_DOWN && !handled)) playbackVolume.finishTouch()
+                return handled
+            }
+        }.apply {
             minHeight = dp(48); contentDescription = getString(R.string.playback_volume)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
                     if (fromUser) {
-                        runCatching { audioManager.setStreamVolume(volumeControlStream, value, 0) }
+                        val level = readVolume()
+                        if (screenResumed && playbackVolume.canSet(level, value) && level != null) {
+                            runCatching { audioManager.setStreamVolume(level.stream, value, 0) }
+                        }
                         updateVolume()
                     }
                 }
@@ -921,6 +942,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         screenResumed = false
+        playbackVolume.interruptTouch()
         handler.removeCallbacks(voiceCommandRunner)
         pendingVoiceCommand = null
         dismissVoiceConfirmDialog()
@@ -2067,8 +2089,7 @@ open class MainActivity : ComponentActivity() {
                 else getString(if (mode?.microphone == true && selection.kind.bluetooth) R.string.next_media_output
                     else R.string.selected_output, outputTitle) +
                     (if (!OutputDevices.available(this, selectedOutput)) " (unavailable)" else "")
-            volume.isEnabled = (mode?.playback ?: true) && current.phase != SessionPhase.STOPPING
-            updateVolume()
+            updateVolume((mode?.playback ?: true) && current.phase != SessionPhase.STOPPING)
 
             // Only retained duplex pauses offer Resume. Recovery resumes on its own.
             val duplexPaused = microphoneView.canResume
@@ -2268,14 +2289,35 @@ open class MainActivity : ComponentActivity() {
         applyButtonIcon(view, iconRes, iconColor)
     }
 
-    private fun updateVolume() {
-        runCatching {
-            volume.min = audioManager.getStreamMinVolume(volumeControlStream)
-            volume.max = audioManager.getStreamMaxVolume(volumeControlStream)
-            volume.progress = audioManager.getStreamVolume(volumeControlStream)
-            volumeLabel.text = getString(if (volumeControlStream == AudioManager.STREAM_VOICE_CALL)
-                R.string.voice_volume else R.string.media_volume, volume.progress, volume.max)
-        }.onFailure { volume.isEnabled = false; volumeLabel.setText(R.string.playback_volume) }
+    private fun readVolume(): PlaybackVolume.Level? = try {
+        val stream = volumeControlStream
+        PlaybackVolume.Level(stream, audioManager.getStreamMinVolume(stream), audioManager.getStreamMaxVolume(stream),
+            audioManager.getStreamVolume(stream), audioManager.isVolumeFixed).takeIf { it.valid }
+    } catch (_: RuntimeException) {
+        null
+    }
+
+    private fun updateVolume(allowed: Boolean = volumeAllowed) {
+        volumeAllowed = allowed
+        if (volumeOutput != selectedOutput) {
+            volumeOutput = selectedOutput
+            playbackVolume.interruptTouch()
+        }
+        val level = readVolume()
+        volume.isEnabled = playbackVolume.display(level, allowed)
+        // SeekBar clamps each bound against the other one. Lower the old
+        // minimum first only if it would block the incoming maximum.
+        if (volume.min > (level?.maximum ?: 0)) volume.min = 0
+        volume.max = level?.maximum ?: 0
+        volume.min = level?.minimum ?: 0
+        volume.progress = level?.value ?: 0
+        volumeLabel.text = when {
+            level == null -> getString(R.string.volume_unavailable)
+            !level.adjustable -> getString(R.string.volume_fixed)
+            else -> getString(if (level.stream == AudioManager.STREAM_VOICE_CALL)
+                R.string.voice_volume else R.string.media_volume, level.value, level.maximum)
+        }
+        volume.stateDescription = if (level?.adjustable == true) null else volumeLabel.text
     }
 
     private fun outputStateResource(current: SessionView, mode: StreamMode?): Int = when {
