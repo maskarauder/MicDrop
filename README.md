@@ -24,7 +24,7 @@ Linux x64 and Apple Silicon macOS 14.2+ desktop and CLI hosts are experimental.
 a tutorial or hear an export finish while your phone is locked.
 
 **Already wearing earbuds?** Leave them connected to your phone.
-Keep **Listen** on and **Mic** off when you [pair your phone with the PC](#setup-in-4-steps).
+To listen without sending your voice, check for **Listen · On** and **Mic · Off**.
 
 <p align="center">
   <a href="docs/images/windows-desktop/audio.png"><img width="51%" src="docs/images/windows-desktop/audio.png" alt="Windows 11 Audio tab with a test phone connected and the default Windows output selected"></a>
