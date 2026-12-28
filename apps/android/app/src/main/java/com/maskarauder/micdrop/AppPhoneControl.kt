@@ -22,7 +22,22 @@ internal data class PhoneLiveSettings(val volumeStream: Int, val outputEnabled: 
     val microphoneMuted: Boolean? = null, val output: OutputSelection? = null, val outputLive: Boolean = false)
 internal class PhoneControlBinding(val current: () -> PhoneLiveSettings?,
     val apply: (Map<String, Any>) -> Unit, val changed: () -> Unit,
-    val applyOutput: ((OutputSelection) -> Unit)? = null)
+    val applyOutput: ((OutputSelection) -> Unit)? = null) {
+    fun applyToggles(changes: Map<String, Any>, requireSession: () -> PhoneLiveSettings) {
+        val muted = changes["live.microphone_muted"] as? Boolean
+        (changes["live.output_enabled"] as? Boolean)?.let { enabled ->
+            val live = requireSession()
+            check(live.outputEnabled != null && (muted == null || live.microphoneMuted != null))
+            apply(mapOf("live.output_enabled" to enabled))
+        }
+        // Playback can block while requesting audio focus. Check the session
+        // again before forwarding a microphone change from the same command.
+        if (muted != null) {
+            check(requireSession().microphoneMuted != null)
+            apply(mapOf("live.microphone_muted" to muted))
+        }
+    }
+}
 internal enum class OutputRoute { NONE, LIVE, SAVE }
 
 // A Windows media-output choice uses the session's own verified switch. A
@@ -222,8 +237,12 @@ internal class AppPhoneControl(private val context: Context, private val binding
     private fun expired(deadlineMs: Long?) = deadlineMs != null && android.os.SystemClock.elapsedRealtime() >= deadlineMs
 
     private fun apply(changes: Map<String, Any>, deadlineMs: Long?) {
-        val live = binding.current() ?: throw IllegalStateException("Session ended")
-        check(!closed() && AppPhoneControlSettings.enabled(context) && !expired(deadlineMs))
+        fun requireSession(): PhoneLiveSettings {
+            val live = checkNotNull(binding.current()) { "Session ended" }
+            check(!closed() && AppPhoneControlSettings.enabled(context) && !expired(deadlineMs))
+            return live
+        }
+        val live = requireSession()
         // Schema/revision was checked immediately before this main-thread call.
         // No local activity/service edit can interleave with the complete patch.
         val input = (changes["audio.input"] as? String)?.let { requireNotNull(inputs[it]) }
@@ -242,27 +261,38 @@ internal class AppPhoneControl(private val context: Context, private val binding
             switchOutput = output?.takeIf { route == OutputRoute.LIVE }?.let { selected ->
                 { requireNotNull(binding.applyOutput)(selected) }
             },
-            stillAvailable = {
-                check(!closed() && AppPhoneControlSettings.enabled(context) && binding.current() != null && !expired(deadlineMs))
-            },
+            stillAvailable = { requireSession() },
             applyVolume = { volumeChange?.apply {
-                check(!closed() && AppPhoneControlSettings.enabled(context) &&
-                    binding.current()?.volumeStream == live.volumeStream && !expired(deadlineMs))
+                check(requireSession().volumeStream == live.volumeStream)
             } },
             restoreVolume = { previous -> volumeChange?.restore(previous) },
-            applyOtherLive = { binding.apply(changes.filterKeys { it.startsWith("live.") && it != "live.volume" }) },
+            applyOtherLive = { binding.applyToggles(changes, ::requireSession) },
         )
-        AppAudioSettings.update(context) { previous -> previous.copy(
-            fastRecovery = changes["audio.fast_recovery"] as? Boolean ?: previous.fastRecovery,
-            adaptiveJitterHold = changes["audio.adaptive_jitter_hold"] as? Boolean ?: previous.adaptiveJitterHold,
-            echoCancellation = changes["audio.echo_cancellation"] as? Boolean ?: previous.echoCancellation,
-            noiseReduction = changes["audio.noise_reduction"] as? Boolean ?: previous.noiseReduction,
-            keepMicrophoneActive = changes["audio.keep_microphone_active"] as? Boolean ?: previous.keepMicrophoneActive,
-            leStereo = changes["audio.le_stereo"] as? Boolean ?: previous.leStereo) }
-        input?.let { AppAudioSettings.selectInput(context, it.copy(leStereo = AppAudioSettings.load(context).leStereo)) }
+        if (changes.keys.any { it.startsWith("audio.") && it != "audio.input" && it != "audio.output" }) {
+            AppAudioSettings.update(context) { previous ->
+                requireSession()
+                previous.copy(
+                    fastRecovery = changes["audio.fast_recovery"] as? Boolean ?: previous.fastRecovery,
+                    adaptiveJitterHold = changes["audio.adaptive_jitter_hold"] as? Boolean ?: previous.adaptiveJitterHold,
+                    echoCancellation = changes["audio.echo_cancellation"] as? Boolean ?: previous.echoCancellation,
+                    noiseReduction = changes["audio.noise_reduction"] as? Boolean ?: previous.noiseReduction,
+                    keepMicrophoneActive = changes["audio.keep_microphone_active"] as? Boolean ?: previous.keepMicrophoneActive,
+                    leStereo = changes["audio.le_stereo"] as? Boolean ?: previous.leStereo)
+            }
+        }
+        input?.let {
+            val selection = it.copy(leStereo = AppAudioSettings.load(context).leStereo)
+            requireSession()
+            AppAudioSettings.selectInput(context, selection)
+        }
         // The session's output switch already saved its choice like a local one.
-        output?.takeIf { route == OutputRoute.SAVE }?.let { AppAudioSettings.selectOutput(context, it) }
+        output?.takeIf { route == OutputRoute.SAVE }?.let {
+            requireSession()
+            AppAudioSettings.selectOutput(context, it)
+        }
+        if (changes.keys.none { it.startsWith("advanced.") }) return
         val previous = AppConnectionSettings.load(context)
+        requireSession()
         AppConnectionSettings.save(context, previous.copy(
             initialOrder = (changes["advanced.initial_order"] as? String)?.let { ConnectionOrder.valueOf(it) } ?: previous.initialOrder,
             recoveryOrder = (changes["advanced.recovery_order"] as? String)?.let { ConnectionOrder.valueOf(it) } ?: previous.recoveryOrder,

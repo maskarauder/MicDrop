@@ -425,8 +425,8 @@ final class PhoneControlAdapter: @unchecked Sendable {
     ///    applied or written);
     /// 3. A session output goes through the controller first. A refusal leaves playback and microphone mute
     ///    untouched. For a live switch the worker keeps audio gated until it verifies the route.
-    /// 4. Recheck the session and opt-in before applying live values through the controller.
-    /// 5. Recheck before writing the affected stores. Only microphone-only sessions save an output here.
+    /// 4. Recheck the session, opt-in and recovery budget between playback and mute.
+    /// 5. Recheck before each affected store. Only microphone-only sessions save an output here.
     /// Any throw becomes a `rejected` acknowledgment.
     @MainActor
     private func apply(_ changes: [String: PhoneSetting.Value], deadlineMs: Int64?) throws {
@@ -491,12 +491,19 @@ final class PhoneControlAdapter: @unchecked Sendable {
                 savedOutput = output
             }
         }
-        let live = PhoneLiveSettings(
-            outputEnabled: changes[Key.outputEnabled]?.boolValue,
-            microphoneMuted: changes[Key.microphoneMuted]?.boolValue)
-        if live != PhoneLiveSettings() {
-            _ = try requireSession()
-            try binding.apply(live)
+        let muted = changes[Key.microphoneMuted]?.boolValue
+        if let enabled = changes[Key.outputEnabled]?.boolValue {
+            let session = try requireSession()
+            guard session.outputEnabled != nil, muted == nil || session.microphoneMuted != nil else {
+                throw ApplyFailure("live setting unavailable")
+            }
+            try binding.apply(PhoneLiveSettings(outputEnabled: enabled))
+        }
+        // Changing playback can block. Do not send Unmute on the strength of
+        // permission and time checked before the playback call.
+        if let muted {
+            guard try requireSession().microphoneMuted != nil else { throw ApplyFailure("mute unavailable") }
+            try binding.apply(PhoneLiveSettings(microphoneMuted: muted))
         }
         _ = try requireSession()
 
@@ -506,8 +513,14 @@ final class PhoneControlAdapter: @unchecked Sendable {
             noiseReduction: changes[Key.noiseReduction]?.boolValue,
             input: input, output: savedOutput)
         if audio != AudioPreferencesStore.Edit() { try environment.saveAudio(audio) }
-        if let connection { try environment.saveConnection(connection) }
-        if let advanced { try environment.saveAdvanced(advanced) }
+        if let connection {
+            _ = try requireSession()
+            try environment.saveConnection(connection)
+        }
+        if let advanced {
+            _ = try requireSession()
+            try environment.saveAdvanced(advanced)
+        }
     }
 
     // MARK: - Savable selections

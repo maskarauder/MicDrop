@@ -4,6 +4,59 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PhoneLiveApplyTest {
+    @Test fun playbackMayUseUpTheLastMillisecondBeforeUnmute() {
+        val recovery = LanRecovery(false)
+        recovery.observe(false, 0)
+        for (delay in listOf(0L, 1L, 2L)) {
+            val events = mutableListOf<String>()
+            var now = 9999L
+            val binding = PhoneControlBinding(
+                current = { PhoneLiveSettings(3, outputEnabled = false, microphoneMuted = true) },
+                apply = { changes ->
+                    if ("live.output_enabled" in changes) { events += "playback"; now += delay }
+                    if ("live.microphone_muted" in changes) events += "unmute"
+                },
+                changed = {},
+            )
+            val changes = mapOf("live.microphone_muted" to false, "live.output_enabled" to true)
+            fun requireSession(): PhoneLiveSettings {
+                check(!recovery.expired(now))
+                return checkNotNull(binding.current())
+            }
+            val command = {
+                PhoneLiveApply.apply(
+                    switchOutput = null, stillAvailable = { requireSession() },
+                    applyVolume = { 3 }, restoreVolume = { events += "restore:$it" },
+                    applyOtherLive = { binding.applyToggles(changes, ::requireSession) },
+                )
+            }
+            if (delay == 0L) {
+                command()
+                assertEquals(listOf("playback", "unmute"), events)
+            } else {
+                assertThrows(IllegalStateException::class.java) { command() }
+                assertEquals(listOf("playback", "restore:3"), events)
+            }
+        }
+    }
+
+    @Test fun unavailableMuteRejectsBothTogglesBeforePlaybackOrOnlyTheRemainingEdit() {
+        for (initiallyAvailable in listOf(false, true)) {
+            var available = initiallyAvailable
+            val applied = mutableListOf<String>()
+            val binding = PhoneControlBinding(
+                current = { PhoneLiveSettings(3, outputEnabled = false, microphoneMuted = true.takeIf { available }) },
+                apply = { applied.addAll(it.keys); available = false },
+                changed = {},
+            )
+            val changes = mapOf("live.microphone_muted" to false, "live.output_enabled" to true)
+            assertThrows(IllegalStateException::class.java) {
+                binding.applyToggles(changes) { checkNotNull(binding.current()) }
+            }
+            assertEquals(if (initiallyAvailable) listOf("live.output_enabled") else emptyList<String>(), applied)
+        }
+    }
+
     @Test fun aVolumeServiceFailureAfterTheWriteRestoresOnlyTheRequestedLevel() {
         for (failSetter in listOf(false, true)) {
             var level = 3
