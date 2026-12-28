@@ -95,7 +95,8 @@
         init(
             launch: ScreenshotLaunch,
             revision: String = BuildInfo.current.revision,
-            versionName: String = BuildInfo.current.versionName
+            versionName: String = BuildInfo.current.versionName,
+            savedOverride: (any SavedConnectionStoring)? = nil
         ) {
             self.launch = launch
 
@@ -166,7 +167,7 @@
             let dependencies = MainViewDependencies(
                 playback: playback,
                 microphone: microphone,
-                saved: saved,
+                saved: savedOverride ?? saved,
                 settings: settings,
                 outputs: outputs,
                 inputs: inputs,
@@ -282,6 +283,7 @@
         func connection() -> String? { record }
         func pair(_ text: String, label: String) throws -> Int64? { nil }
         func cancelPairing() {}
+        func dismissPairingFailure() {}
         func forget() {}
         func updateAddress(host: String, port: Int) throws {}
     }

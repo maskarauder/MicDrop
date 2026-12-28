@@ -19,7 +19,23 @@ import javax.crypto.SecretKey
 internal data class SavedConnectionView(val message: String = "Loading saved connection…",
     val available: Boolean = false, val present: Boolean = false, val working: Boolean = true,
     val pairing: Boolean = false, val paired: Boolean = false, val needsForget: Boolean = false,
-    val pairingFailureId: Long = 0, val pairingSuccessId: Long = 0)
+    val pairingFailure: PairingFailure? = null, val pairingSuccessId: Long = 0) {
+    // Keep the connection description separate. Reconnect may still target the old computer.
+    data class PairingFailure(val id: Long, val detail: String)
+
+    fun failedPairing(id: Long, reason: String): SavedConnectionView {
+        val detail = if (available) "$reason\nReconnect still uses the previously saved computer." else reason
+        return copy(pairingFailure = PairingFailure(id, detail), pairingSuccessId = 0)
+    }
+
+    fun idleMessageAfter(previous: SavedConnectionView, current: String?): String? = when {
+        pairing -> null
+        pairingFailure?.id == previous.pairingFailure?.id -> current
+        pairingFailure != null -> pairingFailure.detail
+        current == previous.pairingFailure?.detail -> null
+        else -> current
+    }
+}
 
 // One process-wide queue serializes Keystore and AtomicFile operations. UI state
 // and observer callbacks stay on main; no Activity or service is retained by IO.
@@ -129,14 +145,22 @@ internal class SavedConnections private constructor(context: Context) {
         return operation
     }
 
+    // A new connection attempt owns its status, even if it fails before playback starts.
+    fun dismissPairingFailure() {
+        if (view.pairingFailure != null) publish(view.copy(pairingFailure = null))
+    }
+
     // Called only after the stream first reaches Playing. A rejected link never
     // replaces the last successful one. Legacy v1 links are intentionally unsaved.
     fun remember(text: String) {
         if (LanInvitation.parse(text).version < 2 || pairingAttempt != null) return
         val normalized = text.trim()
-        if (link == normalized && !view.working) return
+        if (link == normalized && !view.working) {
+            dismissPairingFailure()
+            return
+        }
         val operation = ++revision
-        publish(view.copy(working = true))
+        publish(view.copy(working = true, pairingFailure = null))
         worker.execute {
             val saved = try {
                 writeLink(normalized)
@@ -191,8 +215,9 @@ internal class SavedConnections private constructor(context: Context) {
     fun pair(text: String, label: String): Long? {
         if (view.working) return null
         if (view.needsForget) {
-            publish(view.copy(message = "The saved connection or identity is unreadable. Tap Forget before pairing again.",
-                pairingFailureId = ++revision)); return null
+            publish(view.failedPairing(++revision,
+                "The saved connection or identity is unreadable. Tap Forget before pairing again."))
+            return null
         }
         val invitation = PairingInvitation.parse(text)
         require(!invitation.expired())
@@ -200,7 +225,7 @@ internal class SavedConnections private constructor(context: Context) {
         val operation = ++revision
         val attempt = PairingAttempt(); pairingAttempt = attempt
         publish(view.copy(message = "Connecting securely to your computer for pairing…", working = true, pairing = true,
-            pairingFailureId = 0, pairingSuccessId = 0))
+            pairingFailure = null, pairingSuccessId = 0))
         worker.execute {
             var record: String? = null
             var failed = false
@@ -210,7 +235,8 @@ internal class SavedConnections private constructor(context: Context) {
                 previous?.let { validateSaved(it) } // Missing paired keys require explicit Forget, never silent replacement.
                 val identity = AndroidIdentity.ensure()
                 val connection = PairingClient.enroll(applicationContext, invitation, identity, label, attempt) { progress -> main.post {
-                    if (operation == revision && !attempt.cancelled.get()) publish(view.copy(message = progress))
+                    if (operation == revision && pairingAttempt === attempt && !attempt.cancelled.get())
+                        publish(view.copy(message = progress))
                 } }
                 attempt.check()
                 val value = connection.pairedRecord()
@@ -234,16 +260,20 @@ internal class SavedConnections private constructor(context: Context) {
                 if (completed != null) {
                     link = completed
                     publish(savedView(completed).copy(pairingSuccessId = if (!attempt.cancelled.get()) operation else 0))
+                } else {
+                    val restored = previous?.let { savedView(it) } ?: SavedConnectionView(
+                        "No saved connection. Scan a QR code or paste a pairing link.", present = true, working = false)
+                    if (failed && !attempt.cancelled.get()) publish(restored.failedPairing(operation, message))
+                    else publish(restored.copy(message = applicationContext.getString(R.string.pairing_cancelled)))
                 }
-                else publish((previous?.let { savedView(it) } ?: SavedConnectionView(present = true, working = false))
-                    .copy(message = message, pairingFailureId = if (failed && !attempt.cancelled.get()) operation else 0))
             }
         }
         return operation
     }
 
     fun cancelPairing() {
-        pairingAttempt?.cancel()
+        val attempt = pairingAttempt ?: return
+        attempt.cancel()
         publish(view.copy(message = "Cancelling pairing…"))
     }
 

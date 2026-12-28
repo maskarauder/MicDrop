@@ -203,6 +203,7 @@ final class MainViewModel {
         sessionView = dependencies.playback.view
         micView = dependencies.microphone.view
         savedView = dependencies.saved.view
+        idleMessage = savedView.pairingFailure?.detail
         // Remembered devices are only candidates: `derive()` reports them unavailable, and Connect refuses them,
         // until the current route resolves the same identity. Nothing here starts audio or capture.
         var output = micView.ownsSession ? micView.session.outputSelection : sessionView.outputSelection
@@ -712,7 +713,9 @@ final class MainViewModel {
 
     /// Saved store observer (`MainActivity.kt:95-103`).
     private func savedChanged(_ view: SavedConnectionView) {
-        let newFailure = view.pairingFailureID != 0 && view.pairingFailureID != savedView.pairingFailureID
+        let newFailure = view.pairingFailure != nil && view.pairingFailure?.id != savedView.pairingFailure?.id
+        idleMessage = view.idleMessage(after: savedView, current: idleMessage)
+        if newFailure { failureNeedsSettings = false }
         savedView = view
         if view.available && !invitationPrompt.isEmpty { invitationPrompt = "" }
         derive()
@@ -785,8 +788,7 @@ final class MainViewModel {
         let selection = micView.ownsSession ? micView.input : selectedMicrophone
         let current = (micView.ownsSession || showingMicrophone) ? micView.session : sessionView
         let localNetworkBlocked =
-            current.message.contains(Self.localNetworkMarker)
-            || savedView.message.contains(Self.localNetworkMarker)
+            !savedView.pairing && (idleMessage ?? current.message).contains(Self.localNetworkMarker)
         let capabilities = inputs.processingCapabilities
         let input = ControlsInput(
             prefs: prefs,
@@ -874,6 +876,7 @@ final class MainViewModel {
             derive()
             return
         }
+        saved.dismissPairingFailure()
         invitationPrompt = ""
         clearDiscovery()
         scanStatus = ""
