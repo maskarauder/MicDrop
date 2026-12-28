@@ -1117,8 +1117,12 @@ open class MainActivity : ComponentActivity() {
         val dialog = AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage(prompt)
-            .setPositiveButton(buttonLabel) { _, _ ->
-                if (isFinishing || isDestroyed) return@setPositiveButton
+            .setPositiveButton(buttonLabel) { clicked, _ ->
+                // Android posts the click and dismissal separately. Stop, a replacement
+                // dialog or onPause can invalidate a click already on the main queue.
+                if (!screenResumed || !screenVisible || isFinishing || isDestroyed ||
+                    clicked !== voiceConfirmDialog || clicked !== activeDialog) return@setPositiveButton
+                voiceConfirmDialog = null
                 updateControls()
                 if (effect != VoiceCommandEffect.ConnectSaved && VoiceSessionBridge.blockedByLock(this, effect)) {
                     showVoiceFeedback("Unlock your phone first.")
