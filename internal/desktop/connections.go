@@ -25,6 +25,7 @@ type DeviceConnection struct {
 	MetricsAt              time.Time
 	Metrics                ConnectionMetrics
 	Settings               *phonecontrol.Snapshot
+	SettingsExpiresAt      time.Time // Host deadline for fields cached across heartbeats.
 	SettingsSupported      bool
 	SettingsCommandID      string
 	SettingsPending        bool
@@ -225,9 +226,20 @@ func (c *Controller) syncPhones() {
 	}
 }
 
+// A heartbeat can refresh UpdatedAt without carrying settings. Only the
+// host settles a pending edit, even when its cached fields have expired.
+func (row DeviceConnection) settingsAt(now time.Time) *phonecontrol.Snapshot {
+	if !row.SettingsExpiresAt.IsZero() && !now.Before(row.SettingsExpiresAt) {
+		return nil
+	}
+	return row.Settings
+}
+
 func (c *Controller) connectionSnapshot() []DeviceConnection {
+	now := time.Now()
 	result := make([]DeviceConnection, 0, len(c.connections))
 	for _, value := range c.connections {
+		value.Settings = value.settingsAt(now)
 		result = append(result, copyConnection(value))
 	}
 	sort.Slice(result, func(i, j int) bool {

@@ -54,7 +54,7 @@ func freshPhoneTime(value, now time.Time) bool {
 }
 
 func phoneSettingsAvailable(device DeviceConnection, now time.Time) bool {
-	return device.State == "connected" && device.Settings != nil && freshPhoneTime(device.UpdatedAt, now)
+	return device.State == "connected" && device.settingsAt(now) != nil && freshPhoneTime(device.UpdatedAt, now)
 }
 
 // phoneSettingsUnavailableMessage is "" while settings can be edited. Only the

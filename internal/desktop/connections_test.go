@@ -220,6 +220,42 @@ func TestNativeConnectingStateSuspendsOnlyThatPhonesEditor(t *testing.T) {
 	}
 }
 
+func TestSettingsDeadlineIsIndependentOfHeartbeatAndOtherPhones(t *testing.T) {
+	c, emit, _ := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Name: "A", Key: "a"}, {Name: "B", Key: "b"}}})
+	now := time.Now()
+	rtt := 12.0
+	row := DeviceConnection{Key: "a", State: "connected", UpdatedAt: now.Add(-time.Second), SettingsSupported: true,
+		Settings: controlSnapshot(), SettingsExpiresAt: now, MetricsAt: now, Metrics: ConnectionMetrics{RTTMS: &rtt}}
+	if !phoneSettingsAvailable(row, now.Add(-time.Nanosecond)) || phoneSettingsAvailable(row, now) ||
+		!strings.Contains(phoneSettingsUnavailableMessage(row, true, now), "Waiting for the phone to share") {
+		t.Fatal("cached editor did not switch to waiting at the deadline")
+	}
+	for i, key := range []string{"a", "b"} {
+		id := uint64(i + 1)
+		emit(Event{Kind: "session_begin", Session: id, PhoneKey: key})
+		emit(Event{Kind: "session_status", Session: id, State: "connected"})
+		report := row
+		report.Key = key
+		if key == "b" {
+			report.SettingsExpiresAt = now.Add(phonecontrol.CommandTimeout)
+		}
+		emit(Event{Kind: "phone_state", Session: id, Connection: &report})
+	}
+	if _, ok := c.reloadPhoneSettings("a"); ok {
+		t.Fatal("reloaded expired settings")
+	}
+	if _, ok := c.reloadPhoneSettings("b"); !ok {
+		t.Fatal("one expired phone prevented another from reloading")
+	}
+	row.SettingsCommandID, row.SettingsPending = strings.Repeat("a", 32), true
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &row})
+	got := c.Snapshot().Connections[0]
+	if got.Settings != nil || !got.SettingsPending || got.SettingsCommandID != row.SettingsCommandID || got.Metrics.RTTMS == nil {
+		t.Fatal("expiry should hide only the fields and preserve the pending edit and metrics")
+	}
+}
+
 func TestPhoneSettingsCommandRequiresFreshSelectedSessionAndCopiesPatch(t *testing.T) {
 	c, emit, input := testController(t, nil)
 	emit(Event{Kind: "phones", Phones: []Phone{{Name: "Pixel", Key: "pixel"}}})
@@ -596,7 +632,8 @@ func TestNewSessionWaitsForItsOwnPhoneReport(t *testing.T) {
 	}
 	rtt := 12.0
 	report := func(key string) *DeviceConnection {
-		return &DeviceConnection{Key: key, UpdatedAt: time.Now(), MetricsAt: time.Now(), Metrics: ConnectionMetrics{RTTMS: &rtt}, Settings: controlSnapshot(), SettingsSupported: true}
+		return &DeviceConnection{Key: key, UpdatedAt: time.Now(), MetricsAt: time.Now(), Metrics: ConnectionMetrics{RTTMS: &rtt},
+			Settings: controlSnapshot(), SettingsExpiresAt: time.Now().Add(phonecontrol.CommandTimeout), SettingsSupported: true}
 	}
 	emit(Event{Kind: "phones", Phones: []Phone{{Name: "Pixel", Key: "pixel"}, {Name: "Other phone", Key: "other"}}})
 	for i, key := range []string{"pixel", "other"} {
@@ -615,7 +652,7 @@ func TestNewSessionWaitsForItsOwnPhoneReport(t *testing.T) {
 	if pixel.Session != 3 || pixel.Name != "Pixel" || !pixel.HostMuted || !pixel.SettingsSupported {
 		t.Fatalf("the new session lost the phone's name, mute or settings support: %+v", pixel)
 	}
-	if pixel.Settings != nil || !pixel.UpdatedAt.IsZero() || !pixel.MetricsAt.IsZero() || pixel.Metrics.RTTMS != nil || phoneSettingsAvailable(pixel, time.Now()) {
+	if pixel.Settings != nil || !pixel.SettingsExpiresAt.IsZero() || !pixel.UpdatedAt.IsZero() || !pixel.MetricsAt.IsZero() || pixel.Metrics.RTTMS != nil || phoneSettingsAvailable(pixel, time.Now()) {
 		t.Fatalf("the new session shows the last one's report: %+v", pixel)
 	}
 	edit := phonecontrol.Edit{BaseRevision: controlSnapshot().Revision, Changes: map[string]json.RawMessage{"audio.fast_recovery": json.RawMessage("false")}}

@@ -130,26 +130,35 @@ func checkPhoneDraftDuringReportGap(t *testing.T, uiDo func(func()), wait func(f
 		}
 	}
 	checkFields(true)
-	missing := copyConnection(phone)
-	missing.Settings, missing.UpdatedAt = nil, time.Now()
-	emit(Event{Kind: "phone_state", Session: 1, Connection: &missing})
-	wait(func() bool {
-		var waiting bool
-		uiDo(func() {
-			waiting = strings.Contains(uiTextAt(idPhoneSettingsStatus), "Waiting for the phone to share") &&
-				!uiIsEnabled(idPhoneSettingsApply) && !uiIsEnabled(idPhoneSettingsReload)
+	// The desktop can receive an already expired report before the host
+	// publishes a row with no fields. Both paths must preserve the draft.
+	for _, cached := range []bool{true, false} {
+		missing := copyConnection(phone)
+		missing.UpdatedAt = time.Now()
+		if cached {
+			missing.SettingsExpiresAt = missing.UpdatedAt
+		} else {
+			missing.Settings = nil
+		}
+		emit(Event{Kind: "phone_state", Session: 1, Connection: &missing})
+		wait(func() bool {
+			var waiting bool
+			uiDo(func() {
+				waiting = strings.Contains(uiTextAt(idPhoneSettingsStatus), "Waiting for the phone to share") &&
+					!uiIsEnabled(idPhoneSettingsApply) && !uiIsEnabled(idPhoneSettingsReload)
+			})
+			return waiting
 		})
-		return waiting
-	})
-	checkFields(false)
-	phone.UpdatedAt = time.Now()
-	emit(Event{Kind: "phone_state", Session: 1, Connection: &phone})
-	wait(func() bool {
-		var editable bool
-		uiDo(func() { editable = uiIsEnabled(idPhoneSettingsApply) })
-		return editable
-	})
-	checkFields(true)
+		checkFields(false)
+		phone.UpdatedAt = time.Now()
+		emit(Event{Kind: "phone_state", Session: 1, Connection: &phone})
+		wait(func() bool {
+			var editable bool
+			uiDo(func() { editable = uiIsEnabled(idPhoneSettingsApply) })
+			return editable
+		})
+		checkFields(true)
+	}
 	// The following Apply must still send the unsaved "false" value.
 }
 

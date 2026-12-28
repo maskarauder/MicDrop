@@ -459,7 +459,8 @@ func (c *Controller) Command(command Command) error {
 	case "pair":
 	case "phone_settings":
 		row, ok := c.connections[command.Value]
-		if !ok || row.Session == 0 || row.State != "connected" || row.UpdatedAt.IsZero() || time.Since(row.UpdatedAt) > 10*time.Second {
+		now := time.Now()
+		if !ok || row.Session == 0 || row.State != "connected" || !freshPhoneTime(row.UpdatedAt, now) {
 			return errors.New("connect the selected phone before changing its settings")
 		}
 		if command.Session != 0 && command.Session != row.Session {
@@ -478,7 +479,7 @@ func (c *Controller) Command(command Command) error {
 		if command.Settings == nil {
 			return errors.New("no phone settings changes were supplied")
 		}
-		if err := phonecontrol.ValidateEdit(row.Settings, *command.Settings); err != nil {
+		if err := phonecontrol.ValidateEdit(row.settingsAt(now), *command.Settings); err != nil {
 			return err
 		}
 		copy := *command.Settings
@@ -724,7 +725,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 			// that the editor waits for that report rather than asking for a
 			// phone update.
 			row.Mode, row.UpdatedAt, row.MetricsAt = "", time.Time{}, time.Time{}
-			row.Metrics, row.Settings = ConnectionMetrics{}, nil
+			row.Metrics, row.Settings, row.SettingsExpiresAt = ConnectionMetrics{}, nil, time.Time{}
 			c.connections[e.PhoneKey] = row
 		}
 		c.state.hostGuidance("Connecting to the phone…")
