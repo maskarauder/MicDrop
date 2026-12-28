@@ -54,7 +54,7 @@ func TestRetentionProtectsLiveLogThroughAnotherDirectoryName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := newer.Close("test"); err != nil {
+	if err := closeRetentionLog(newer); err != nil {
 		t.Fatal(err)
 	}
 	// Ensure the old log has a recognizable header before pruning. Another
@@ -79,7 +79,7 @@ func TestRetentionProtectsLiveLogThroughAnotherDirectoryName(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal("active log was removed", err)
 	}
-	if err := old.Close("test"); err != nil {
+	if err := closeRetentionLog(old); err != nil {
 		t.Fatal(err)
 	}
 	if err := pruneLogs(context.Background(), alias, 1); err != nil {
@@ -96,7 +96,7 @@ func TestRetentionSkipsSymlinksAtOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := log.Close("test"); err != nil {
+	if err := closeRetentionLog(log); err != nil {
 		t.Fatal(err)
 	}
 	_, scanned := sessionLogStart(target)
