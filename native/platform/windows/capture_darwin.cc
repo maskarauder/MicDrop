@@ -93,14 +93,20 @@ bool valid_utf8(const char* text, size_t max_bytes_with_nul) {
       i += 2;
     } else if ((b0 & 0xF0) == 0xE0) {
       if (i + 2 >= max_bytes_with_nul) return false;
-      const uint8_t b1 = bytes[i + 1], b2 = bytes[i + 2];
-      if ((b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80) return false;
+      const uint8_t b1 = bytes[i + 1];
+      if ((b1 & 0xC0) != 0x80) return false;
+      const uint8_t b2 = bytes[i + 2];
+      if ((b2 & 0xC0) != 0x80) return false;
       if ((b0 == 0xE0 && b1 < 0xA0) || (b0 == 0xED && b1 >= 0xA0)) return false;
       i += 3;
     } else if ((b0 & 0xF8) == 0xF0) {
       if (b0 > 0xF4 || i + 3 >= max_bytes_with_nul) return false;
-      const uint8_t b1 = bytes[i + 1], b2 = bytes[i + 2], b3 = bytes[i + 3];
-      if ((b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 || (b3 & 0xC0) != 0x80) return false;
+      const uint8_t b1 = bytes[i + 1];
+      if ((b1 & 0xC0) != 0x80) return false;
+      const uint8_t b2 = bytes[i + 2];
+      if ((b2 & 0xC0) != 0x80) return false;
+      const uint8_t b3 = bytes[i + 3];
+      if ((b3 & 0xC0) != 0x80) return false;
       if ((b0 == 0xF0 && b1 < 0x90) || (b0 == 0xF4 && b1 >= 0x90)) return false;
       i += 4;
     } else {

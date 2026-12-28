@@ -1,8 +1,14 @@
 #include "capture.h"
 #include "bridge.h"
+#include "pulse_status.h"
 #include "wasapi_tuning.h"
 #include <cstdio>
+#include <cstring>
 #include <limits>
+#if !defined(_WIN32)
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 static int pull(void*, float*, uint32_t) { return 1; }
 static uint64_t gate(void*) { return 0; }
@@ -67,6 +73,80 @@ static bool test_wasapi_tuning_contracts() {
   return ok;
 }
 
+static bool test_pulse_status_contracts() {
+  using micdrop::pulse::ClassifyListCallback;
+  using micdrop::pulse::ListStep;
+  using micdrop::pulse::StreamOpStatus;
+
+  StreamOpStatus pending{};
+  bool ok = !pending.Succeeded();
+  StreamOpStatus rejected{};
+  rejected.OnDone(0);
+  ok = ok && rejected.invoked && !rejected.Succeeded();
+  StreamOpStatus accepted{};
+  accepted.OnDone(1);
+  ok = ok && accepted.invoked && accepted.Succeeded();
+
+  ok = ok && ClassifyListCallback(-1, false) == ListStep::kError;
+  ok = ok && ClassifyListCallback(-1, true) == ListStep::kError;
+  ok = ok && ClassifyListCallback(1, false) == ListStep::kEnd;
+  ok = ok && ClassifyListCallback(0, false) == ListStep::kEnd;
+  ok = ok && ClassifyListCallback(0, true) == ListStep::kItem;
+  return ok;
+}
+
+#if !defined(_WIN32)
+static bool test_utf8_guard_page_contracts() {
+  const long page_long = ::sysconf(_SC_PAGESIZE);
+  if (page_long <= 0) return false;
+  const size_t page_size = static_cast<size_t>(page_long);
+  void* mapping = ::mmap(
+      nullptr, 2 * page_size, PROT_READ | PROT_WRITE,
+#ifdef MAP_ANONYMOUS
+      MAP_PRIVATE | MAP_ANONYMOUS,
+#else
+      MAP_PRIVATE | MAP_ANON,
+#endif
+      -1, 0);
+  if (mapping == MAP_FAILED) return false;
+  if (::mprotect(static_cast<char*>(mapping) + page_size, page_size, PROT_NONE) != 0) {
+    ::munmap(mapping, 2 * page_size);
+    return false;
+  }
+
+  auto* cancel = mdw_cancel_create();
+  if (!cancel) {
+    ::munmap(mapping, 2 * page_size);
+    return false;
+  }
+
+  // Truncated multi-byte UTF-8 sequences whose NUL sits on the last byte before
+  // a PROT_NONE guard page must be rejected without reading past the NUL.
+  struct Case {
+    const char* bytes;
+    size_t len_with_nul;
+  };
+  const Case cases[] = {
+      {"\xE2", 2},
+      {"\xF0", 2},
+      {"\xF0\x90", 3},
+  };
+  bool ok = true;
+  for (const auto& c : cases) {
+    char* ptr = static_cast<char*>(mapping) + page_size - c.len_with_nul;
+    std::memcpy(ptr, c.bytes, c.len_with_nul);
+    mdw_bridge_report bridge{};
+    mdw_error error{};
+    const int rc = mdw_bridge_live(ptr, cancel, &bridge, pull, gate, applied, status, &error);
+    ok = ok && rc == 1;
+  }
+
+  mdw_cancel_free(cancel);
+  ::munmap(mapping, 2 * page_size);
+  return ok;
+}
+#endif
+
 int main() {
   mdw_error error{};
   mdw_report report{};
@@ -94,6 +174,10 @@ int main() {
   ok = ok && mdw_recording_size(nullptr) == 0 && mdw_recording_data(nullptr) == nullptr;
   ok = ok && mdw_devices_count(nullptr) == 0 && mdw_devices_get(nullptr, 0) == nullptr;
   ok = ok && test_wasapi_tuning_contracts();
+  ok = ok && test_pulse_status_contracts();
+#if !defined(_WIN32)
+  ok = ok && test_utf8_guard_page_contracts();
+#endif
   if (!ok) std::fprintf(stderr, "Windows capture ownership/argument/tuning contract failed\n");
   return ok ? 0 : 1;
 }

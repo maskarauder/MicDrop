@@ -5,6 +5,7 @@
 #include "bridge.h"
 #include "bridge_signal.h"
 #include "capture_timing.h"
+#include "pulse_status.h"
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -77,14 +78,20 @@ bool valid_utf8(const char* text, size_t max_bytes_with_nul) {
       i += 2;
     } else if ((b0 & 0xF0) == 0xE0) {
       if (i + 2 >= max_bytes_with_nul) return false;
-      const uint8_t b1 = bytes[i + 1], b2 = bytes[i + 2];
-      if ((b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80) return false;
+      const uint8_t b1 = bytes[i + 1];
+      if ((b1 & 0xC0) != 0x80) return false;
+      const uint8_t b2 = bytes[i + 2];
+      if ((b2 & 0xC0) != 0x80) return false;
       if ((b0 == 0xE0 && b1 < 0xA0) || (b0 == 0xED && b1 >= 0xA0)) return false;
       i += 3;
     } else if ((b0 & 0xF8) == 0xF0) {
       if (b0 > 0xF4 || i + 3 >= max_bytes_with_nul) return false;
-      const uint8_t b1 = bytes[i + 1], b2 = bytes[i + 2], b3 = bytes[i + 3];
-      if ((b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 || (b3 & 0xC0) != 0x80) return false;
+      const uint8_t b1 = bytes[i + 1];
+      if ((b1 & 0xC0) != 0x80) return false;
+      const uint8_t b2 = bytes[i + 2];
+      if ((b2 & 0xC0) != 0x80) return false;
+      const uint8_t b3 = bytes[i + 3];
+      if ((b3 & 0xC0) != 0x80) return false;
       if ((b0 == 0xF0 && b1 < 0x90) || (b0 == 0xF4 && b1 >= 0x90)) return false;
       i += 4;
     } else {
@@ -513,6 +520,16 @@ struct PulseSession {
       if (api.mainloop_iterate(loop, 1, nullptr) < 0) fail_throw(kErrFail, label);
     }
   }
+
+  bool wait_stream_op(
+      pa_operation* op, micdrop::pulse::StreamOpStatus& op_status, mdw_cancel* cancel, const char* label) {
+    if (!wait_operation(op, cancel, label)) return false;
+    if (!op_status.Succeeded()) {
+      const int err = api.context_errno(context);
+      fail_throw(err ? -err : kErrFail, label);
+    }
+    return true;
+  }
 };
 
 struct StreamGuard {
@@ -561,6 +578,7 @@ struct SinkListQuery {
   std::string default_sink;
   std::vector<mdw_device> devices;
   const char* error_label = nullptr;
+  int32_t error_code = 0;
 };
 
 void fill_device_entry(const char* id, const char* description, const std::string& default_name, mdw_device& out) {
@@ -573,14 +591,24 @@ void fill_device_entry(const char* id, const char* description, const std::strin
 
 void on_sink_list(pa_context*, const pa_sink_info* info, int eol, void* userdata) {
   auto* query = static_cast<SinkListQuery*>(userdata);
-  if (eol > 0 || !info || query->error_label) return;
+  const auto step = micdrop::pulse::ClassifyListCallback(eol, info != nullptr);
+  if (step == micdrop::pulse::ListStep::kError) {
+    if (!query->error_label) {
+      query->error_code = kErrFail;
+      query->error_label = "Audio server failed while enumerating output endpoints";
+    }
+    return;
+  }
+  if (step != micdrop::pulse::ListStep::kItem || query->error_label) return;
   try {
     mdw_device dev{};
     fill_device_entry(info->name, info->description, query->default_sink, dev);
     query->devices.push_back(dev);
   } catch (const Failure& f) {
+    query->error_code = f.code;
     query->error_label = f.operation;
   } catch (...) {
+    query->error_code = kErrFail;
     query->error_label = "Store output endpoint description";
   }
 }
@@ -605,11 +633,20 @@ struct SourceListQuery {
   std::string default_source;
   std::vector<mdw_device> devices;
   const char* error_label = nullptr;
+  int32_t error_code = 0;
 };
 
 void on_source_list(pa_context*, const pa_source_info* info, int eol, void* userdata) {
   auto* query = static_cast<SourceListQuery*>(userdata);
-  if (eol > 0 || !info || query->error_label) return;
+  const auto step = micdrop::pulse::ClassifyListCallback(eol, info != nullptr);
+  if (step == micdrop::pulse::ListStep::kError) {
+    if (!query->error_label) {
+      query->error_code = kErrFail;
+      query->error_label = "Audio server failed while enumerating recording endpoints";
+    }
+    return;
+  }
+  if (step != micdrop::pulse::ListStep::kItem || query->error_label) return;
   // Exclude hardware sink monitor loopbacks when listing recording inputs, matching
   // how Linux conferencing/recording apps enumerate microphone endpoints; virtual
   // remap/duplex sources have monitor_of_sink == PA_INVALID_INDEX.
@@ -619,8 +656,10 @@ void on_source_list(pa_context*, const pa_source_info* info, int eol, void* user
     fill_device_entry(info->name, info->description, query->default_source, dev);
     query->devices.push_back(dev);
   } catch (const Failure& f) {
+    query->error_code = f.code;
     query->error_label = f.operation;
   } catch (...) {
+    query->error_code = kErrFail;
     query->error_label = "Store recording endpoint description";
   }
 }
@@ -719,7 +758,11 @@ void on_stream_underflow(pa_stream*, void* userdata) {
   count->fetch_add(1, std::memory_order_relaxed);
 }
 
-void on_stream_op_done(pa_stream*, int, void*) {}
+void on_stream_op_done(pa_stream*, int success, void* userdata) {
+  if (auto* status = static_cast<micdrop::pulse::StreamOpStatus*>(userdata)) {
+    status->OnDone(success);
+  }
+}
 
 int run_capture_stream(
     const char* endpoint_id,
@@ -974,11 +1017,11 @@ extern "C" int mdw_devices_list(mdw_devices** out, mdw_error* error) {
     const auto& api = load_pulse();
     PulseSession session(api);
     const auto defaults = query_defaults(session, nullptr);
-    SinkListQuery query{defaults.sink, {}, nullptr};
+    SinkListQuery query{defaults.sink, {}, nullptr, 0};
     session.wait_operation(
         api.context_get_sink_info_list(session.context, on_sink_list, &query),
         nullptr, "Enumerate output audio sinks");
-    if (query.error_label) fail_throw(kErrInvalidArg, query.error_label);
+    if (query.error_label) fail_throw(query.error_code ? query.error_code : kErrFail, query.error_label);
     auto result = std::make_unique<mdw_devices>();
     result->items = std::move(query.devices);
     *out = result.release();
@@ -1000,11 +1043,11 @@ extern "C" int mdw_input_devices_list(mdw_devices** out, mdw_error* error) {
     const auto& api = load_pulse();
     PulseSession session(api);
     const auto defaults = query_defaults(session, nullptr);
-    SourceListQuery query{defaults.source, {}, nullptr};
+    SourceListQuery query{defaults.source, {}, nullptr, 0};
     session.wait_operation(
         api.context_get_source_info_list(session.context, on_source_list, &query),
         nullptr, "Enumerate recording audio sources");
-    if (query.error_label) fail_throw(kErrInvalidArg, query.error_label);
+    if (query.error_label) fail_throw(query.error_code ? query.error_code : kErrFail, query.error_label);
     auto result = std::make_unique<mdw_devices>();
     result->items = std::move(query.devices);
     *out = result.release();
@@ -1179,9 +1222,10 @@ extern "C" int mdw_bridge_check(
       report->stream_latency_100ns = static_cast<int64_t>(latency_usec * 10);
     }
 
-    if (!session.wait_operation(
-            api.stream_drain(stream.stream, on_stream_op_done, nullptr),
-            cancel, "Drain bridge playback stream")) {
+    micdrop::pulse::StreamOpStatus drain_status{};
+    if (!session.wait_stream_op(
+            api.stream_drain(stream.stream, on_stream_op_done, &drain_status),
+            drain_status, cancel, "Drain bridge playback stream")) {
       return 2;
     }
 
@@ -1286,9 +1330,10 @@ extern "C" int mdw_bridge_live(
 
     uint64_t revision = gate(context);
     write_frames(report.buffer_frames);
-    if (!session.wait_operation(
-            api.stream_cork(stream.stream, 0, on_stream_op_done, nullptr),
-            cancel, "Uncork microphone cable renderer")) {
+    micdrop::pulse::StreamOpStatus start_status{};
+    if (!session.wait_stream_op(
+            api.stream_cork(stream.stream, 0, on_stream_op_done, &start_status),
+            start_status, cancel, "Uncork microphone cable renderer")) {
       return 2;
     }
     applied(context, revision);
@@ -1304,21 +1349,24 @@ extern "C" int mdw_bridge_live(
 
       const uint64_t current = gate(context);
       if (current != revision) {
-        if (!session.wait_operation(
-                api.stream_cork(stream.stream, 1, on_stream_op_done, nullptr),
-                cancel, "Stop microphone cable for mute change")) {
+        micdrop::pulse::StreamOpStatus cork_status{};
+        if (!session.wait_stream_op(
+                api.stream_cork(stream.stream, 1, on_stream_op_done, &cork_status),
+                cork_status, cancel, "Stop microphone cable for mute change")) {
           return 2;
         }
-        if (!session.wait_operation(
-                api.stream_flush(stream.stream, on_stream_op_done, nullptr),
-                cancel, "Discard queued microphone audio")) {
+        micdrop::pulse::StreamOpStatus flush_status{};
+        if (!session.wait_stream_op(
+                api.stream_flush(stream.stream, on_stream_op_done, &flush_status),
+                flush_status, cancel, "Discard queued microphone audio")) {
           return 2;
         }
         revision = current;
         write_frames(report.buffer_frames);
-        if (!session.wait_operation(
-                api.stream_cork(stream.stream, 0, on_stream_op_done, nullptr),
-                cancel, "Restart microphone cable after mute change")) {
+        micdrop::pulse::StreamOpStatus uncork_status{};
+        if (!session.wait_stream_op(
+                api.stream_cork(stream.stream, 0, on_stream_op_done, &uncork_status),
+                uncork_status, cancel, "Restart microphone cable after mute change")) {
           return 2;
         }
         applied(context, revision);
