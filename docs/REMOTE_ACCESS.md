@@ -227,8 +227,12 @@ renewed Caddy certificates, follow [the systemd installation guide](SERVICE_DEPL
    Windows alone does not update an older saved connection on the phone.
 
 Both endpoints cache issued credentials in memory and refresh before subsequent
-ICE gathering/restarts when a minute or less remains. Refresh failures do not
-fall back to expired credentials or public default servers. Coturn allocation
+ICE gathering/restarts when a minute or less remains. A clock correction
+cannot extend the original cache lifetime. Each device also stops reusing
+the result nine minutes after starting the request, even if its clock runs
+behind the service. This preserves a minute of the ten-minute lifetime.
+It does not interrupt an active stream. Refresh failures do not fall back
+to expired credentials or public default servers. Coturn allocation
 renewal beyond the ten-minute credential lifetime and fresh-allocation recovery
 after a coturn interruption have been verified on Android; credential values are
 not logged. Deterministic contracts cover bounded credential validation and

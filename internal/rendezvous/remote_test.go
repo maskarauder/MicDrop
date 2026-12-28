@@ -85,6 +85,72 @@ func TestICECacheUsesBoundedFreshCredentials(t *testing.T) {
 	}
 }
 
+func TestICECacheRefreshesBeforeServerLifetimeElapses(t *testing.T) {
+	// A client clock one minute behind is within the allowed skew. At
+	// 9m30s the client sees 90 seconds left, but TURN sees only 30.
+	now := time.Unix(1_800_000_000, 0)
+	requests := 0
+	client := &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+		requests++
+		body, _ := json.Marshal(ICEConfiguration{
+			Version: 1, ExpiresAt: now.Add(CredentialLifetime + time.Minute).Unix(),
+			Servers: []ICEServer{{URLs: []string{"turn:relay.example.test:3478?transport=udp"}, Username: "user", Credential: "test"}},
+		})
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(body)))}, nil
+	})}
+	config := remoteFixture(testConfig(), "https://relay.example.test")
+	config.ForceRelay = true
+	cache := NewICECache(config, client)
+	cache.now = func() time.Time { return now }
+	start := now
+	for _, check := range []struct {
+		elapsed time.Duration
+		want    int
+	}{
+		{0, 1}, {9*time.Minute - time.Millisecond, 1},
+		{9 * time.Minute, 2}, {9*time.Minute + 30*time.Second, 2},
+	} {
+		now = start.Add(check.elapsed)
+		if _, err := cache.Get(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if requests != check.want {
+			t.Errorf("after %v got %d fetches, want %d", check.elapsed, requests, check.want)
+		}
+	}
+}
+
+func TestICECacheDoesNotRestoreAnEntryAfterAFailedRefresh(t *testing.T) {
+	start := time.Unix(1_800_000_000, 0)
+	now, requests := start, 0
+	client := &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+		requests++
+		if requests == 2 {
+			return nil, errors.New("interrupted refresh")
+		}
+		body, _ := json.Marshal(ICEConfiguration{Version: 1, ExpiresAt: now.Add(CredentialLifetime).Unix()})
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(body)))}, nil
+	})}
+	cache := NewICECache(remoteFixture(testConfig(), "https://relay.example.test"), client)
+	cache.now = func() time.Time { return now }
+	if _, err := cache.Get(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	now = start.Add(9 * time.Minute)
+	if _, err := cache.Get(context.Background()); err == nil || requests != 2 {
+		t.Fatal("refresh should have failed")
+	}
+	// A time correction cannot bring back a discarded response during cooldown.
+	now = now.Add(-time.Second)
+	if _, err := cache.Get(context.Background()); err == nil || requests != 2 {
+		t.Fatal("old entry was reused or refresh retried too early")
+	}
+	now = now.Add(4 * time.Second)
+	if _, err := cache.Get(context.Background()); err != nil || requests != 3 {
+		t.Fatal("recovery after cooldown failed")
+	}
+}
+
 func TestICEExpiryOutsideTheWindowIsPutDownToTheClock(t *testing.T) {
 	// The service stamps its own time plus CredentialLifetime. Shift only this side's clock.
 	stamped := time.Unix(1_800_000_000, 0)

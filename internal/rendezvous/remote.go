@@ -87,6 +87,7 @@ type ICECache struct {
 	config      RemoteConfig
 	client      *http.Client
 	value       ICEConfiguration
+	refreshAt   time.Time
 	nextAttempt time.Time
 	clock       bool // the last refresh failed with ErrICEClock
 	now         func() time.Time
@@ -107,9 +108,13 @@ func (c *ICECache) Get(ctx context.Context) (ICEConfiguration, error) {
 		clock = time.Now
 	}
 	now := clock()
-	if now.Add(time.Minute).Unix() < c.value.ExpiresAt {
+	if now.Before(c.refreshAt) && now.Add(time.Minute).Unix() < c.value.ExpiresAt &&
+		c.value.ExpiresAt <= now.Add(CredentialLifetime+time.Minute).Unix() {
 		return c.value, nil
 	}
+	// Do not revive an expired entry if the clock moves back during a
+	// failed refresh. The retry gate is independent of the cached value.
+	c.value, c.refreshAt = ICEConfiguration{}, time.Time{}
 	if now.Before(c.nextAttempt) {
 		if c.clock {
 			return ICEConfiguration{}, ErrICEClock
@@ -170,6 +175,14 @@ func (c *ICECache) Get(ctx context.Context) (ICEConfiguration, error) {
 			return ICEConfiguration{}, ErrICEClock
 		}
 		return ICEConfiguration{}, errors.New("invalid remote ICE configuration (forced relay requires TURN)")
+	}
+	// Retain Go's monotonic readings. A wall-clock correction must not
+	// extend the original usable lifetime. Issuance is after request start,
+	// so this also keeps a minute in reserve when our clock runs behind.
+	usable := time.Duration(value.ExpiresAt-finished.Unix())*time.Second - time.Minute
+	c.refreshAt = finished.Add(usable)
+	if limit := now.Add(CredentialLifetime - time.Minute); limit.Before(c.refreshAt) {
+		c.refreshAt = limit
 	}
 	c.value = value
 	return value, nil

@@ -12,6 +12,20 @@ import org.junit.Test
 class RemoteIceTest {
     private val now = 1_000L
 
+    @Test fun clockCorrectionCannotExtendTheOriginalIceLifetime() {
+        val entry = CachedIceLifetime(1_180, now, startedMs = 1_000, receivedMs = 7_000)
+        assertTrue(entry.usable(1_119, 126_999))
+        assertFalse(entry.usable(1_120, 126_999))
+        assertFalse(entry.usable(1_060, 127_000))
+        assertFalse(entry.usable(519, 30_000))
+    }
+
+    @Test fun slowClockStillReservesOneMinuteOfTheServerLifetime() {
+        val entry = CachedIceLifetime(1_660, now, startedMs = 1_000, receivedMs = 7_000)
+        assertTrue(entry.usable(1_533, 540_999))
+        assertFalse(entry.usable(1_534, 541_000))
+    }
+
     @Test fun acceptsAnExpiryFrom61To660SecondsAhead() {
         for (expiry in listOf(1_061L, 1_600L, 1_660L)) for (turnMissing in listOf(false, true))
             assertNull(iceExpiryFault(expiry, now, turnMissing))
