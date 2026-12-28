@@ -26,6 +26,25 @@ puede llegar con distinta demora a cada celu.
   se comuniquen entre sí. Para escuchar no necesitás crear una cuenta, instalar
   un cable de audio virtual ni dar acceso al micrófono.
 
+## ¿Tengo que comprar la app para cada celu?
+
+Depende de la tienda y de la cuenta. Instalá MicDrop en cada celu y vinculalo
+por separado. La app gratuita de la compu admite **hasta cuatro celus a la vez**.
+
+- **¿Dos iPhone o dos Android?** Con la cuenta que usaste para comprar MicDrop,
+  podés [volver a descargar la app en otro iPhone compatible](https://support.apple.com/es-lamr/102417)
+  o [reinstalarla en otro Android compatible](https://support.google.com/googleplay/answer/113410?hl=es-419)
+  sin volver a pagar.
+- **¿Un iPhone y un Android?** Pueden escuchar juntos. Las compras del App Store
+  y de Google Play son independientes. Comprar la app en una tienda no habilita
+  la descarga en la otra.
+- **¿En casa usan cuentas distintas?** Antes de volver a pagar, revisá las
+  compras compartidas. En el iPhone, MicDrop admite
+  [Compartir en familia con la opción Compartir compras activada](https://support.apple.com/es-lamr/108774).
+  En Android, buscá el ícono de la
+  [Biblioteca familiar](https://support.google.com/googleplay/answer/7007852?hl=es-419)
+  en la ficha de Google Play. La disponibilidad varía según el país.
+
 ## Probá primero con un solo celu
 
 1. Abrí MicDrop en la compu. En **Audio**, elegí la salida por la que estás

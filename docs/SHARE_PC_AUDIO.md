@@ -26,6 +26,24 @@ before relying on private listening.
   Avoid guest networks that keep devices apart. There is no MicDrop account
   to create, and listening requires no virtual audio cable or microphone access.
 
+## Do I need to buy it for each phone?
+
+It depends on the store and account. Install MicDrop and pair each phone
+separately. The free PC app handles up to **four phones at once**.
+
+- **Two iPhones or two Android phones?** Use the account that bought MicDrop to
+  [download it again on another compatible iPhone](https://support.apple.com/en-us/102417)
+  or [reinstall it on another compatible Android phone](https://support.google.com/googleplay/answer/113410?hl=en)
+  without paying again.
+- **An iPhone and an Android phone?** They can listen together. App Store
+  and Google Play purchases are separate. Buying in one store does not
+  unlock the other store's download.
+- **Different accounts in one family?** Before buying again, check your
+  shared purchases. MicDrop supports [Apple Family Sharing with Purchase Sharing enabled](https://support.apple.com/en-us/108774).
+  On Android, look for the
+  [Family Library](https://support.google.com/googleplay/answer/7007852?hl=en)
+  icon on the Google Play listing. Availability varies by country.
+
 ## Get sound on the first phone
 
 1. Open MicDrop on the PC. In **Audio**, choose the Windows output playing

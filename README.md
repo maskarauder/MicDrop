@@ -6,7 +6,8 @@ or do both. You can [share PC audio with up to four phones](docs/SHARE_PC_AUDIO.
 at once, including a mix of Android phones and iPhones.
 
 Listening needs the free desktop app and a phone app. The store apps are
-one-time purchases. Microphone return needs a [virtual audio cable](docs/VIRTUAL_AUDIO_CABLE.md).
+one-time purchases. [Do I need to buy it for each phone?](docs/SHARE_PC_AUDIO.md#do-i-need-to-buy-it-for-each-phone)
+Microphone return needs a [virtual audio cable](docs/VIRTUAL_AUDIO_CABLE.md).
 Linux x64 and Apple Silicon macOS 14.2+ desktop and CLI hosts are experimental.
 
 [Keep listening away from your desk](docs/LISTEN_AWAY_FROM_DESK.md) to follow
