@@ -43,13 +43,14 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
     class Command(
         val deadline: Long,
         private val now: () -> Long,
-        private val target: Target
+        private val target: Target,
+        private val current: () -> Boolean = { true }
     ) {
         val action get() = target.action
         val requiresConnectConfirmation: Boolean
             get() = target is Target.Shortcut && action == VoiceCommandAction.CONNECT
 
-        fun expired(): Boolean = now() >= deadline
+        fun expired(): Boolean = !current() || now() >= deadline
 
         fun matches(effect: VoiceCommandEffect, scope: OutputPermissionScope, revision: Long): Boolean {
             // Refreshing the audio routes and looking up the saved connection can use
@@ -75,20 +76,32 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
 
     private class Launch(val id: String, val command: Command)
     private var pending: Launch? = null
+    // A cold listen-only Resume can still be waiting for service binding after take().
+    // Keep its ID valid only until Pause, Stop, or a newer listen-only Resume.
+    private class PlaybackResume(val id: String, val token: String)
+    private var playbackResume: PlaybackResume? = null
     private val cancellations = mutableSetOf<() -> Boolean>()
 
     fun shortcut(action: VoiceCommandAction, revision: Long?): Command =
         Command(now() + TIMEOUT_MS, now, Target.Shortcut(action, revision))
 
     fun begin(target: Target): String {
-        val command = Command(now() + TIMEOUT_MS, now, target)
-        val launch = Launch(UUID.randomUUID().toString(), command)
-        pending = launch
-        return launch.id
+        val id = UUID.randomUUID().toString()
+        val command = if (target is Target.Paused && target.mode == StreamMode.PLAYBACK) {
+            playbackResume = PlaybackResume(id, target.token)
+            Command(now() + TIMEOUT_MS, now, target) { playbackResume?.id == id }
+        } else Command(now() + TIMEOUT_MS, now, target)
+        pending = Launch(id, command)
+        return id
     }
 
     fun abandon(id: String) {
         if (pending?.id == id) pending = null
+        if (playbackResume?.id == id) playbackResume = null
+    }
+
+    fun cancelPlaybackResume(token: String) {
+        playbackResume?.takeIf { it.token == token }?.let { abandon(it.id) }
     }
 
     fun take(id: String?, action: VoiceCommandAction): Command? {
@@ -106,6 +119,7 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
     fun stop(): Boolean {
         var cancelled = pending?.command?.expired() == false
         pending = null
+        playbackResume = null
         for (cancel in cancellations.toList()) {
             if (cancel()) cancelled = true
         }

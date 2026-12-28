@@ -67,6 +67,9 @@ internal object VoiceSessionBridge {
         val ticket = if (playback == null) PausedPlayback.ticket(appContext) else null
         val session = playback?.currentViewForVoice() ?: restoredPausedSession(appContext, ticket)
         val micView = microphone?.currentViewForVoice() ?: MicrophoneView()
+        if (action == VoiceCommandAction.PAUSE && !micView.ownsSession) {
+            (playback?.outputActionToken() ?: ticket?.id)?.let(handoff::cancelPlaybackResume)
+        }
         val preferences = AppAudioSettings.load(appContext)
         val saved = SavedConnections.get(appContext)
         val pairing = saved.isPairingForVoice()
