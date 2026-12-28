@@ -36,15 +36,17 @@ enable **Options → Start host when I sign in to Windows** in the new copy.
 Otherwise Windows can still launch the old one.
 
 The developer console program `windows-host.exe` is not needed for normal use.
-Only one host may use the same identity store at a time. On a trusted home
-network, allow `MicDrop.exe` through Windows Firewall for the **Private** profile
-when prompted. A rule for an old portable path does not cover the installed app.
+Only one host may use the same identity store at a time.
 
 ## Audio and phone controls
 
 - Under **Audio**, select the Windows playback device to capture.
 - Under **Connection**, select your home-network adapter/address, save, and
   choose **Start host**. Start host waits for a phone; it does not start capture.
+- If Windows asks, allow the `MicDrop.exe` you just opened only on your trusted
+  **Private** home network. If you dismissed the prompt, use
+  **Connection → Windows Firewall…**.
+  A rule for an old portable path does not cover the installed app.
 - For the first listen, enable **Play desktop audio** on the phone and leave
   **Send microphone** off. Choose **Phones → Pair a phone** on the PC. Scan
   the QR code in MicDrop or paste the private link, then tap **Connect** on

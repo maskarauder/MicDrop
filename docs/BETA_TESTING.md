@@ -62,9 +62,13 @@ developer certificate on the phone.
 2. Open **MicDrop**. Under **Audio**, choose the desktop playback device whose
    audio you want to send. Leave microphone return disabled.
 3. Under **Connection**, select your physical home-network adapter and address,
-   save, and choose **Start host**. Permit MicDrop on your trusted local network
-   if your OS firewall or macOS Local Network / System Audio Recording prompt
-   asks. Do not disable your firewall.
+   save, and choose **Start host**. Leave your firewall on.
+   - If Windows asks, allow the `MicDrop.exe` you just opened only on your trusted
+     **Private** home network. If you dismissed the prompt, use
+     **Connection → Windows Firewall…**.
+   - On macOS or Linux, permit MicDrop on your trusted local network if your
+     firewall asks. On macOS, allow Local Network and System Audio Recording
+     when prompted.
 4. Install the matching phone app:
    - **Android**: Install **MicDrop** (`com.maskarauder.micdrop`) from
      [Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop),

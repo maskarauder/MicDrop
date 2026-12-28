@@ -108,9 +108,12 @@ sideloadable developer mobile builds) from the **[Releases page](https://github.
    unsigned `.ipa` from GitHub Releases.)*
 3. **Start the host and request pairing.** Put both devices on the same home
    network. In **Audio**, select the output you hear. In **Connection**, select
-   your LAN adapter, save and click **Start host**. Open **Phones → Pair a phone**.
-   On your phone, turn on **Play desktop audio** and leave **Send microphone**
-   off. Scan the QR in MicDrop or paste the private link, then tap **Connect**.
+   your LAN adapter, save and click **Start host**. If Windows asks, allow the
+   `MicDrop.exe` you just opened only on your trusted **Private** home network.
+   If you dismissed the prompt, use **Connection → Windows Firewall…**.
+   Open **Phones → Pair a phone**. On your phone, turn on **Play desktop audio**
+   and leave **Send microphone** off. Scan the QR in MicDrop or paste the
+   private link, then tap **Connect**.
 4. **Compare the request IDs.** The computer replaces the QR with a request ID.
    Click **Approve** only if it matches the one on the phone. Otherwise choose
    **Reject**. Play audio on the computer and start with the phone volume low.
