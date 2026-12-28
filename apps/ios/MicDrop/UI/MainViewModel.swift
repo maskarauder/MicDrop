@@ -102,7 +102,7 @@ final class MainViewModel {
     private let volume: any VolumeReading
     private let discovery: LanDiscovery
     private let clearPausedPlayback: () -> Void
-    private let storedStreamReport: () -> String?
+    private let reportCopy: StreamReportCopies.Selection
     private let latestCrashReport: () async -> String
     private let copyToPasteboard: (String) -> Void
     private let setIdleTimerDisabled: (Bool) -> Void
@@ -190,7 +190,7 @@ final class MainViewModel {
         volume = dependencies.volume
         discovery = dependencies.discovery
         clearPausedPlayback = dependencies.clearPausedPlayback
-        storedStreamReport = dependencies.storedStreamReport
+        reportCopy = StreamReportCopies.Selection(dependencies.streamCopies, saved: dependencies.storedStreamReport())
         latestCrashReport = dependencies.latestCrashReport
         copyToPasteboard = dependencies.copyToPasteboard
         setIdleTimerDisabled = dependencies.setIdleTimerDisabled
@@ -201,7 +201,7 @@ final class MainViewModel {
         self.toasts = toasts ?? ToastCenter()
         phoneControlOptIn = PhoneControlOptIn(store: dependencies.phoneControlOptIn)
 
-        latestDiagnostics = dependencies.storedStreamReport()
+        latestDiagnostics = reportCopy.text
         prefs = dependencies.settings.load()
         sessionView = dependencies.playback.view
         micView = dependencies.microphone.view
@@ -685,8 +685,7 @@ final class MainViewModel {
 
     /// `Copy last stream report` (`MainActivity.kt:469-475`).
     func copyReportTapped() {
-        let report = localBaseline != nil ? latestDiagnostics : (storedStreamReport() ?? latestDiagnostics)
-        guard let report else { return }
+        guard render.copyEnabled, let report = reportCopy.text else { return }
         copyToPasteboard(report)
         toasts.show(Strings.diagnosticsCopied, length: .short)
     }
@@ -720,6 +719,7 @@ final class MainViewModel {
         localGeneration &+= 1
         let generation = localGeneration
         localBaseline = nil
+        reportCopy.reset()
         latestDiagnostics = nil
         setIdleTimerDisabled(true)
         idleMessage = nil
@@ -727,9 +727,11 @@ final class MainViewModel {
             onSnapshot: { [weak self] snapshot in
                 guard let self, self.localGeneration == generation else { return }
                 self.localBaseline = snapshot
-                self.latestDiagnostics =
+                let report =
                     Strings.localOutputBaselineHeader(uptimeMs: snapshot.capturedUptimeMs) + "\n"
                     + Strings.localOutputInstructions + "\n" + snapshot.text()
+                self.reportCopy.probe(report)
+                self.latestDiagnostics = report
                 self.derive()
             },
             onEnded: { [weak self] message in
@@ -873,7 +875,8 @@ final class MainViewModel {
             noiseReductionSupported: capabilities.noiseReduction,
             settingsLinkSuggested: (idleMessage != nil && failureNeedsSettings) || localNetworkBlocked,
             crashReportBuilding: crashReportBuilding)
-        let next = ControlsDeriver.derive(input)
+        var next = ControlsDeriver.derive(input)
+        next.copyEnabled = reportCopy.text != nil
         if next != render { render = next }
     }
 
@@ -959,6 +962,7 @@ final class MainViewModel {
         pendingConnect = true
         derive()
         invitationText = ""
+        reportCopy.reset()
         latestDiagnostics = nil
         do {
             try playback.connect(
@@ -1127,6 +1131,7 @@ final class MainViewModel {
         stopLocalPlayback()
         if sessionView.retained { playback.stop() }
         clearPausedPlayback()
+        reportCopy.reset()
         latestDiagnostics = nil
         invitationText = ""
         do {

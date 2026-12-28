@@ -234,6 +234,7 @@ open class MainActivity : ComponentActivity() {
     private var localProbe: LocalOutputProbe? = null
     private var localBaseline: OutputSnapshot? = null
     private var latestDiagnostics: String? = null
+    private val reportCopy by lazy { StoredReports.copies.Selection(StoredReports.stream(this)) }
     private var hasFocus = false
     private var playback: PlaybackService? = null
     private var bound = false
@@ -255,7 +256,6 @@ open class MainActivity : ComponentActivity() {
         if (view.busy && !microphoneView.ownsSession) showingMicrophone = false
         if (localProbe == null && !microphoneView.ownsSession && !showingMicrophone) {
             latestDiagnostics = view.diagnostics ?: latestDiagnostics
-            copyButton.isEnabled = latestDiagnostics != null
         }
         updateControls()
         consumeOutputPermission()
@@ -272,7 +272,6 @@ open class MainActivity : ComponentActivity() {
         if ((view.ownsSession || wasBusy || failure) && !sessionView.busy) {
             showingMicrophone = true
             latestDiagnostics = view.session.diagnostics ?: latestDiagnostics
-            copyButton.isEnabled = latestDiagnostics != null
         }
         updateControls()
         consumeOutputPermission()
@@ -314,7 +313,7 @@ open class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        latestDiagnostics = StoredReports.stream(this)
+        latestDiagnostics = reportCopy.text
         audioManager = getSystemService(AudioManager::class.java)
         preferences = AppAudioSettings.load(this)
         if (rememberedOutput == null && !selectedOutput.explicit && !sessionView.retained && !microphoneView.ownsSession)
@@ -664,7 +663,7 @@ open class MainActivity : ComponentActivity() {
             } }
         }
         copyButton = button(R.string.copy_diagnostics) {
-            (if (localBaseline != null) latestDiagnostics else StoredReports.stream(this) ?: latestDiagnostics)?.let { report ->
+            reportCopy.text?.let { report ->
                 copySensitiveText("MicDrop diagnostics", report)
                 Toast.makeText(this@MainActivity, R.string.diagnostics_copied, Toast.LENGTH_SHORT).show()
             }
@@ -1453,6 +1452,7 @@ open class MainActivity : ComponentActivity() {
         showingMicrophone = false
         localBaseline = null
         latestDiagnostics = null
+        reportCopy.reset()
         discoveryView = DiscoveryView()
         setStatusNote(discoveryStatusView, "")
         discoveryButton.setText(R.string.find_windows)
@@ -1508,6 +1508,7 @@ open class MainActivity : ComponentActivity() {
                 val report = "Local output baseline · phone uptime ${baseline.capturedUptimeMs} ms\n" +
                     getString(R.string.local_output_instructions) + "\n" + baseline.text()
                 latestDiagnostics = report
+                reportCopy.probe(report)
                 updateControls()
                 connectButton.isEnabled = false
                 localButton.isEnabled = false
@@ -1645,6 +1646,7 @@ open class MainActivity : ComponentActivity() {
         updateControls()
         try {
             invitationInput.text.clear()
+            reportCopy.reset()
             latestDiagnostics = null; copyButton.isEnabled = false
             playback?.connectFromActivity(text, preferences.fastRecovery, localBaseline, reconnect, preferences.outputEnabled, selectedOutput, preferences.adaptiveJitterHold)
         } catch (_: RuntimeException) {
@@ -1921,6 +1923,7 @@ open class MainActivity : ComponentActivity() {
             clearDiscovery(); stopLocalPlayback()
             if (sessionView.retained) playback?.stopFromActivity()
             PausedPlayback.clear(this) // Media Play must never recreate this microphone session.
+            reportCopy.reset()
             latestDiagnostics = null; copyButton.isEnabled = false
             invitationInput.text.clear()
             rememberedInput = selectedMicrophone
@@ -2074,6 +2077,7 @@ open class MainActivity : ComponentActivity() {
         fastRecovery.isEnabled = false; adaptiveJitterHold.isEnabled = false; keepMicrophoneActive.isEnabled = false
         invitationInput.isEnabled = false; stopButton.isEnabled = true
         clickButton.isEnabled = true
+        reportCopy.reset()
         localBaseline = null; latestDiagnostics = null; copyButton.isEnabled = false
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         idleMessage = null
@@ -2082,7 +2086,8 @@ open class MainActivity : ComponentActivity() {
                 localBaseline = snapshot
                 val report = "Local output baseline · phone uptime ${snapshot.capturedUptimeMs} ms\n" +
                     getString(R.string.local_output_instructions) + "\n" + snapshot.text()
-                latestDiagnostics = report; copyButton.isEnabled = true; updateControls()
+                reportCopy.probe(report)
+                latestDiagnostics = report; updateControls()
             }
         } }, { message -> handler.post {
             if (current == generation) { stopPlayback(); showConnectionFailure(message) }
@@ -2313,7 +2318,7 @@ open class MainActivity : ComponentActivity() {
             invitationInput.isEnabled = idle
             clickButton.isEnabled = localProbe != null
             clickButton.visibility = if (localProbe != null) View.VISIBLE else View.GONE
-            copyButton.isEnabled = latestDiagnostics != null
+            copyButton.isEnabled = reportCopy.text != null
             val canPause = !microphoneView.ownsSession && !pendingConnect && playback != null && sessionView.phase in
                 listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.SWITCHING, SessionPhase.INTERRUPTED, SessionPhase.PAUSING)
             pauseButton.visibility = if (canPause) View.VISIBLE else View.GONE

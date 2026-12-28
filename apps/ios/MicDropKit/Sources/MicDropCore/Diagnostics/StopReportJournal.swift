@@ -42,6 +42,26 @@ public final class StopReportJournal: @unchecked Sendable {
         persist(text)
     }
 
+    /// A plain Stop can succeed after Windows rejects optional diagnostics. Keep its receipt ahead of
+    /// the bounded measurements and never include a token or response text.
+    public func terminalSnapshot(
+        _ value: String, hasToken: Bool, pendingCancellation: Bool, acknowledged: Bool?
+    ) {
+        let outcome: String
+        if !hasToken && !pendingCancellation {
+            outcome = "not sent (no session token)"
+        } else if let acknowledged {
+            if hasToken {
+                outcome = acknowledged ? "acknowledged" : "not confirmed"
+            } else {
+                outcome = acknowledged ? "pending offer cancelled" : "pending offer cancellation not confirmed"
+            }
+        } else {
+            outcome = "unknown"
+        }
+        snapshot("Windows Stop: \(outcome)\n\(value)")
+    }
+
     /// Records the last reached step (`setup_<stage>`, `runtime_close`, …) and persists.
     public func checkpoint(_ value: String) {
         lock.lock()

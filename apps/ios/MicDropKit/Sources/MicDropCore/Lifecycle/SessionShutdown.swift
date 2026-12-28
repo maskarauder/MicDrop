@@ -13,13 +13,18 @@ public enum SessionShutdown {
     ///   - releaseMedia: disposes peer, tracks, factory, ADM and routes in the documented order; handles its
     ///     own failures (teardown failure text belongs to the worker).
     public static func complete(notifyRemote: () throws -> Bool, releaseMedia: () -> Void) -> Bool {
+        complete(notifyRemote: notifyRemote, releaseMedia: { _ in releaseMedia() })
+    }
+
+    /// Hand the receipt to the journal before a native disposal can interrupt cleanup.
+    public static func complete(notifyRemote: () throws -> Bool, releaseMedia: (Bool) -> Void) -> Bool {
         var acknowledged = false
         do {
             acknowledged = try notifyRemote()
         } catch {
             acknowledged = false
         }
-        releaseMedia()
+        releaseMedia(acknowledged)
         return acknowledged
     }
 }

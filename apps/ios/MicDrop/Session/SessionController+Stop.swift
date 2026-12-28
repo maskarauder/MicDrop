@@ -21,7 +21,7 @@ extension SessionController {
         // can still copy this report.
         if ownsAudioSession {
             journalActive = true
-            journal.snapshot(terminalReport())
+            saveTerminal()
         }
         cleanupStep("runtime_close") { runtime?.close() }
         cleanupStep("local_audio_gates") { closeLocalAudioGates() }
@@ -44,7 +44,8 @@ extension SessionController {
                     throw error
                 }
             },
-            releaseMedia: {
+            releaseMedia: { confirmed in
+                if self.journalActive { self.saveTerminal(acknowledged: confirmed) }
                 self.releaseMedia()
             })
         finishRemoteStop(acknowledged: acknowledged)
@@ -55,7 +56,7 @@ extension SessionController {
             acknowledged: acknowledged,
             retryRecorded: pendingStop != nil)
         if journalActive {
-            journal.snapshot(terminalReport())
+            saveTerminal(acknowledged: acknowledged)
             journal.completed()
         }
         let finalDiagnostics = journal.text()
@@ -123,10 +124,15 @@ extension SessionController {
         ]).encoded()
     }
 
+    private func saveTerminal(acknowledged: Bool? = nil) {
+        journal.terminalSnapshot(
+            terminalReport(), hasToken: sessionToken != nil,
+            pendingCancellation: offerAttempt.needsCancellation(sessionToken), acknowledged: acknowledged)
+    }
+
     /// `releaseMedia` of `SessionShutdown.complete` (`StreamReceiver.kt:854-863`, step 6): always runs after the remote
     /// notification.
     func releaseMedia() {
-        if journalActive { journal.snapshot(terminalReport()) }
         releaseEngine()
         if microphoneReturn { cleanupStep("microphone_route_close") { try closeMicrophoneRoute() } }
         cleanupStep("lan_network_close") { lanRoute.close() }

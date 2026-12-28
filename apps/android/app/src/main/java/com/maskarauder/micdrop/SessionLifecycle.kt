@@ -237,10 +237,10 @@ internal object SessionShutdown {
 
     // Caller has already muted local output. Remote notification must precede
     // peer destruction so a normal Stop does not race the host's ICE watchdog.
-    fun complete(notifyRemote: () -> Boolean, releaseMedia: () -> Unit): Boolean {
+    fun complete(notifyRemote: () -> Boolean, releaseMedia: (Boolean) -> Unit): Boolean {
         var acknowledged = false
         try { acknowledged = notifyRemote() } catch (_: Exception) { }
-        finally { releaseMedia() }
+        finally { releaseMedia(acknowledged) }
         return acknowledged
     }
 }
