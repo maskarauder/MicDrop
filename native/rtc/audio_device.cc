@@ -8,9 +8,12 @@
 #include <numbers>
 
 namespace micdrop {
-AudioDevice::AudioDevice(int source, std::string endpoint, std::string return_endpoint)
+AudioDevice::AudioDevice(int source, std::string endpoint, std::string return_endpoint,
+                         CaptureRegistry* capture_registry, BridgeRegistry* bridge_registry)
     : source_(source), endpoint_(std::move(endpoint)),
       return_endpoint_(source == 3 ? endpoint_ : std::move(return_endpoint)),
+      capture_registry_(capture_registry ? capture_registry : &CaptureRegistry::Default()),
+      bridge_registry_(bridge_registry ? bridge_registry : &BridgeRegistry::Default()),
       return_gate_(source == 2 ? 1 : 0) {}
 AudioDevice::~AudioDevice() { Terminate(); }
 int32_t AudioDevice::PlayoutDeviceName(uint16_t index, char* name, char* guid) {
@@ -34,7 +37,7 @@ void AudioDevice::MaybeStart() {
   if (!authorized_.load(std::memory_order_acquire) || !recording_.load(std::memory_order_acquire) || !DesktopSource(source_)) return;
   if (LoopbackCapture(source_)) {
     if (capture_hub_ || failed_.load(std::memory_order_acquire)) return;
-    capture_hub_ = CaptureRegistry::Default().Attach(endpoint_, this);
+    capture_hub_ = capture_registry_->Attach(endpoint_, this);
     return;
   }
   if (producer_.joinable()) return;
@@ -45,7 +48,7 @@ int32_t AudioDevice::StopRecording() {
   recording_.store(false, std::memory_order_release);
   if (capture_hub_) {
     auto hub = std::move(capture_hub_);
-    CaptureRegistry::Default().Detach(hub, this);
+    capture_registry_->Detach(hub, this);
   }
   if (producer_.joinable()) producer_.join();
   return 0;
@@ -123,7 +126,7 @@ int32_t AudioDevice::StopPlayout() {
   return_applied_.notify_all();
   if (bridge_mixer_) {
     auto mixer = std::move(bridge_mixer_);
-    BridgeRegistry::Default().Detach(mixer, this);
+    bridge_registry_->Detach(mixer, this);
   }
   if (playout_.joinable()) playout_.join();
   // No mixer or headless thread can pull from this device after detach/join.
@@ -139,12 +142,16 @@ void AudioDevice::MaybeStartPlayout() {
       !playing_.load(std::memory_order_acquire) || bridge_mixer_ || bridge_failed_.load(std::memory_order_acquire)) {
     return;
   }
-  bridge_mixer_ = BridgeRegistry::Default().Attach(return_endpoint_, this, return_gate_.load(std::memory_order_acquire));
+  bridge_mixer_ = bridge_registry_->Attach(return_endpoint_, this, return_gate_.load(std::memory_order_acquire));
 }
 bool AudioDevice::SetMicrophoneMuted(bool muted) {
   if (!MicrophoneReturn(source_) || !authorized_.load(std::memory_order_acquire)) return false;
+  const auto playout_failed = [&] {
+    return CableOutput(source_) ? bridge_failed_.load(std::memory_order_acquire) : Failed();
+  };
   const auto previous = return_gate_.load(std::memory_order_acquire);
   const bool enabled = !muted;
+  if (enabled && playout_failed()) return false;
   uint64_t desired = previous;
   if (((previous & 1) != 0) != enabled) {
     desired = (((previous >> 1) + 1) << 1) | (enabled ? 1 : 0);
@@ -157,12 +164,12 @@ bool AudioDevice::SetMicrophoneMuted(bool muted) {
       mixer = bridge_mixer_;
     }
     if (!mixer) {
-      if (!Failed()) FailBridge(-2147023436, "Apply microphone cable mute state");
+      if (!playout_failed()) FailBridge(-2147023436, "Apply microphone cable mute state");
       return false;
     }
     const auto [ok, rev] = mixer->SetClientGate(this, desired);
     if (!ok) {
-      if (!Failed()) FailBridge(-2147023436, "Apply microphone cable mute state");
+      if (!playout_failed()) FailBridge(-2147023436, "Apply microphone cable mute state");
       return false;
     }
     required_mixer_rev = rev;
@@ -174,18 +181,27 @@ bool AudioDevice::SetMicrophoneMuted(bool muted) {
     if (applied_gate_.load(std::memory_order_acquire) != desired) return false;
     return !mixer || mixer->AppliedRevision() >= required_mixer_rev;
   };
-  std::unique_lock lock(return_wait_mutex_);
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-  // The render callback publishes atomics and never takes this control mutex.
-  // Short waits also cover a notification racing with entry into wait().
-  while (!ready() && !Failed() && playing_.load(std::memory_order_acquire) &&
-         std::chrono::steady_clock::now() < deadline) {
-    return_applied_.wait_for(lock, std::chrono::milliseconds(20));
+  {
+    std::unique_lock lock(return_wait_mutex_);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    // The render callback publishes atomics and never takes this control mutex.
+    // Short waits also cover a notification racing with entry into wait().
+    while (!ready() && !playout_failed() && playing_.load(std::memory_order_acquire) &&
+           std::chrono::steady_clock::now() < deadline) {
+      return_applied_.wait_for(lock, std::chrono::milliseconds(20));
+    }
   }
-  if (!Failed() && (!playing_.load(std::memory_order_acquire) || !ready())) {
+  if (!playout_failed() && (!playing_.load(std::memory_order_acquire) || !ready())) {
     FailBridge(-2147023436, "Apply microphone cable mute state");
   }
-  return !Failed() && playing_.load(std::memory_order_acquire) && ready();
+  const bool applied = !playout_failed() && playing_.load(std::memory_order_acquire) && ready();
+  if (!applied && enabled && desired != previous) {
+    // Fail closed if unmute did not apply (for example, bridge loss or timeout mid-wait).
+    const uint64_t closed = ((desired >> 1) + 1) << 1;
+    if (mixer) mixer->SetClientGate(this, closed);
+    return_gate_.store(closed, std::memory_order_release);
+  }
+  return applied;
 }
 void AudioDevice::FailBridge(int32_t hresult, const char* operation) {
   {
