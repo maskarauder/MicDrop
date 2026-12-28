@@ -119,6 +119,31 @@ def step_run_body(step_text):
 
 
 class ReleaseWorkflowHardeningTests(unittest.TestCase):
+    def test_optional_iphone_run_is_pinned_before_draft_creation_and_rechecked_before_download(self):
+        jobs = parse_workflow((WORKFLOWS_DIR / "draft-release.yml").read_text(encoding="utf-8"))
+        prepare = jobs["prepare"]
+        step, = (s for s in prepare["steps"] if "draft_release.py prepare" in s)
+        self.assertIn("IOS_RUN_ID: ${{ inputs.ios_run_id }}", step)
+        self.assertIn('--ios-run-id "$IOS_RUN_ID"', step_run_body(step))
+        for name in ("ios_run_id", "ios_attempt"):
+            self.assertIn(name + ": ${{ steps.prepare.outputs." + name + " }}", prepare["header"])
+
+        packages = jobs["packages"]
+        self.assertEqual(header_field(packages["header"], "needs"), "prepare")
+        steps = packages["steps"]
+        check, = (s for s in steps if "id: ios_meta" in s)
+        download, = (s for s in steps if "name: ios-ipa-retained" in s)
+        upload, = (s for s in steps if "--platform ios --ios-ipa" in s)
+        self.assertLess(steps.index(check), steps.index(download))
+        self.assertLess(steps.index(download), steps.index(upload))
+        for step in (check, download, upload):
+            self.assertEqual(step_if_condition(step), "matrix.platform == 'android' && inputs.ios_run_id != ''")
+            self.assertIn("${{ needs.prepare.outputs.ios_run_id }}", step)
+        for step in (check, upload):
+            self.assertIn("IOS_ATTEMPT: ${{ needs.prepare.outputs.ios_attempt }}", step)
+        self.assertIn('str(run.get("run_attempt")) != os.environ["IOS_ATTEMPT"]', step_run_body(check))
+        self.assertIn('dr.retained(', step_run_body(upload))
+
     def test_every_workflow_secret_reference_is_main_only_and_environment_scoped(self):
         seen_secret_jobs = set()
         for workflow_path in sorted(WORKFLOWS_DIR.glob("*.yml")):

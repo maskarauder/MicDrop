@@ -787,6 +787,60 @@ class DraftReleaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.finish(api, 7, RUN, IDENTITY, NOTES, self.root / "edited")
 
+    def _draft_for_finalization(self):
+        api = FakeGitHub()
+        release.prepare(api, RUN, IDENTITY, NOTES)
+        for suffix in REQUIRED_SUFFIXES:
+            path = self.root / ("MicDrop-" + IDENTITY["version"] + suffix)
+            path.write_bytes(self._suffix_payload(suffix))
+            release.upload(api, 7, RUN, IDENTITY, path)
+        return api
+
+    def test_finish_observes_installed_updater_size_limit_for_stable_releases(self):
+        limit = 128 * 1024 * 1024
+        for ver, size, valid in (("0.1.0", 0, False), ("0.1.0", limit, True), ("0.1.0", limit + 1, False),
+                                 ("0.1.0-beta.1", limit + 1, True)):
+            with self.subTest(ver=ver, size=size), patch.dict(IDENTITY, version=ver):
+                api = self._draft_for_finalization()
+                # The desktop updater checks the optional iPhone record too. Simulate
+                # its listing and matching build JSON without allocating a large IPA.
+                ipa = {"name": f"MicDrop-{ver}-ios-arm64-unsigned.ipa", "bytes": size, "sha256": "a" * 64}
+                api.assets.append({"name": ipa["name"], "size": size, "state": "uploaded",
+                                   "digest": "sha256:" + ipa["sha256"]})
+                path = self.root / f"MicDrop-{ver}-ios-build.json"
+                path.write_bytes(build_manifest_bytes("ios", overrides={
+                    "assets": [ipa], "build_run_id": "99", "build_attempt": "2"}))
+                release.upload(api, 7, RUN, IDENTITY, path)
+                out = self.root / f"size-{ver}-{size}"
+                if valid:
+                    release.finish(api, 7, RUN, IDENTITY, NOTES, out)
+                else:
+                    writes = len(api.writes)
+                    with self.assertRaisesRegex(ValueError, "asset size"):
+                        release.finish(api, 7, RUN, IDENTITY, NOTES, out)
+                    self.assertEqual(len(api.writes), writes)
+
+    def test_finish_rechecks_packages_and_notes_before_marking_verified(self):
+        upload = release.upload
+        for edit in ("package", "sums", "removed", "notes"):
+            with self.subTest(edit=edit):
+                api = self._draft_for_finalization()
+
+                def race(api, release_id, run, identity, path):
+                    upload(api, release_id, run, identity, path)
+                    if path.name == "SHA256SUMS":
+                        if edit == "notes":
+                            api.release["body"] += "\nReviewer comment"
+                        elif edit == "removed":
+                            api.assets.pop()
+                        else:
+                            api.assets[0 if edit == "package" else -1]["digest"] = "sha256:" + "c" * 64
+
+                with patch.object(release, "upload", side_effect=race), self.assertRaisesRegex(ValueError, "changed"):
+                    release.finish(api, 7, RUN, IDENTITY, NOTES, self.root / edit)
+                self.assertIn("INCOMPLETE", api.release["body"])
+                self.assertFalse(any(method == "PATCH" for method, _, _ in api.writes))
+
     def test_release_notes_report_signed_and_notarized_only_when_verified(self):
         api = FakeGitHub()
         release.prepare(api, RUN, IDENTITY, NOTES)
@@ -1042,6 +1096,52 @@ class DraftReleaseTests(unittest.TestCase):
         manifest = json.loads((self.root / "with-ios/release-manifest.json").read_text())
         self.assertIn("MicDrop-0.1.0-beta.1-ios-arm64-unsigned.ipa", [a["name"] for a in manifest["assets"]])
         self.assertIn("MicDrop-0.1.0-beta.1-ios-build.json", [a["name"] for a in manifest["assets"]])
+
+    def _prepare_ios(self, api, ios_run_id, ios_run):
+        output = self.root / "ios-output.txt"
+        request = api.request
+
+        def route(method, path, *args, **kwargs):
+            if method == "GET" and path.startswith("/actions/runs/") and path != "/actions/runs/42":
+                self.assertTrue(ios_run_id)
+                self.assertEqual(path, "/actions/runs/73")
+                return ios_run
+            return request(method, path, *args, **kwargs)
+
+        args = ["draft_release.py", "prepare", "--run-id", "42", "--ios-run-id", ios_run_id]
+        with patch("sys.argv", args), patch.object(release, "GitHub", return_value=api), \
+                patch.object(api, "request", side_effect=route), \
+                patch.dict(os.environ, {"GITHUB_REPOSITORY": api.repository, "GH_TOKEN": "test-only",
+                                        "GITHUB_OUTPUT": str(output)}):
+            release.main()
+        return output.read_text(encoding="utf-8")
+
+    def test_prepare_checks_optional_iphone_run_before_writing_a_draft(self):
+        valid = dict(RUN, id=73, run_attempt=4, path=".github/workflows/ios.yml", event="workflow_dispatch")
+        for run_id, run in (
+            ("0", valid), ("   ", valid), ("73/other", valid), ("73", None),
+            ("73", dict(valid, head_sha="b" * 40)), ("73", dict(valid, event="pull_request")),
+            ("73", dict(valid, status="in_progress")), ("73", dict(valid, conclusion="failure")),
+            ("73", dict(valid, head_branch="feature")), ("73", dict(valid, path=RUN["path"])),
+            ("73", dict(valid, head_repository={"full_name": "other/MicDrop"})),
+            ("73", dict(valid, id=74)), ("73", dict(valid, run_attempt=0)),
+            ("73", dict(valid, head_repository=None)), ("73", dict(valid, run_attempt=True)),
+        ):
+            with self.subTest(run_id=run_id, run=run):
+                api = FakeGitHub()
+                with self.assertRaisesRegex(ValueError, "iPhone"):
+                    self._prepare_ios(api, run_id, run)
+                self.assertEqual(api.writes, [])
+                self.assertFalse((self.root / "ios-output.txt").exists())
+        api = FakeGitHub()
+        self.assertEqual(self._prepare_ios(api, " 73 ", valid),
+                         f"release_id=7\nsource_sha={SHA}\nrun_attempt=1\nios_run_id=73\nios_attempt=4\n")
+        self.assertTrue(api.release["draft"])
+
+    def test_prepare_blank_iphone_input_keeps_desktop_and_android_draft(self):
+        api = FakeGitHub()
+        self.assertEqual(self._prepare_ios(api, "", None), f"release_id=7\nsource_sha={SHA}\nrun_attempt=1\n")
+        self.assertTrue(api.release["draft"])
 
     def test_prepare_writes_run_attempt_and_tolerates_os_ancestor_symlinks(self):
         api = FakeGitHub()
