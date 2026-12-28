@@ -5,7 +5,7 @@ import XCTest
 /// Nearby-devices permission and notifications never authorize capture.
 final class MicrophonePermissionsTests: XCTestCase {
     private let deniedText =
-        "Microphone permission was denied. To listen only, turn off Send microphone and turn on Play desktop audio. "
+        "Microphone permission was denied. To listen only, turn on Play desktop audio, then turn off Send microphone. "
         + "To talk, allow microphone access for MicDrop in Settings. Then tap Connect."
 
     func testEveryKindRequiresOnlyTheRecordPermission() {

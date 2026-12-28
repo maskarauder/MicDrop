@@ -16,7 +16,7 @@ public enum MicrophonePermissions {
 
     /// Listening can continue without permission. iOS cannot re-prompt for microphone access after a denial.
     public static let deniedText =
-        "Microphone permission was denied. To listen only, turn off Send microphone and turn on Play desktop audio. "
+        "Microphone permission was denied. To listen only, turn on Play desktop audio, then turn off Send microphone. "
         + "To talk, allow microphone access for MicDrop in Settings. Then tap Connect."
 
     /// `denial(kind, granted)` (`A/MicrophonePermissions.kt:10-16`): `nil` iff the record permission is granted.

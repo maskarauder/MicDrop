@@ -209,12 +209,13 @@
                 if voice { XCTAssertNil(f.model.connectSavedForVoice()) } else { f.model.connectTapped() }
                 f.permissions.answer(false)
                 XCTAssertTrue(f.model.render.openSettingsVisible)
-                XCTAssertTrue(f.model.render.statusText.contains("turn off Send microphone"))
-                XCTAssertTrue(f.model.render.statusText.contains("turn on Play desktop audio"))
+                let steps = "turn on \(Strings.enableAudio), then turn off \(Strings.enableMicrophone)"
+                XCTAssertTrue(f.model.render.statusText.contains(steps))
                 XCTAssertTrue(f.model.render.statusText.contains("tap Reconnect"))
 
                 f.model.changeOutput(true)
                 XCTAssertTrue(f.model.render.openSettingsVisible)
+                XCTAssertTrue(f.model.render.statusText.contains(steps))
                 f.model.changeMicrophone(false)
                 XCTAssertFalse(f.model.render.openSettingsVisible)
                 XCTAssertEqual(f.model.render.statusText, ControlsDeriver.firstLine(f.saved.view.message))
