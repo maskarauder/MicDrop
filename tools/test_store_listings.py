@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """Check the plain-text fields copied from the store listing drafts."""
 
+import json
 from pathlib import Path
 import re
 import sys
@@ -20,7 +21,7 @@ class StoreListingsTests(unittest.TestCase):
         self.assertCountEqual(listings.LOCALES, [path.stem for path in files])
         for path in files:
             with self.subTest(locale=path.stem):
-                fields = listings.parse_listing(path.read_text(encoding="utf-8"))
+                fields = listings.parse_listing(path.read_text(encoding="utf-8"), play_only=path.stem == "zh-HK")
                 description = fields["Description for both stores"]
                 self.assertIn("maskarauder.com/micdrop/", description)
                 self.assertIn("Windows 11 x64", description)
@@ -42,6 +43,21 @@ class StoreListingsTests(unittest.TestCase):
                     text.replace(title, "one\ntwo"), text.replace(title, "")):
             with self.assertRaises(ValueError):
                 listings.parse_listing(bad)
+
+    def test_reject_hidden_line_breaks_controls_and_direction_overrides(self):
+        text = (listings.LISTINGS / "he-IL.md").read_text(encoding="utf-8")
+        for char in ("\x00", "\t", "\r", "\x85", "\u2028", "\u2029", "\u202d", "\u202e"):
+            for label in ("MicDrop Audio", "Scan pairing QR"):
+                with self.subTest(code=ord(char), label=label), self.assertRaises(ValueError):
+                    listings.parse_listing(text.replace(label, label[:4] + char + label[4:]))
+        # Keep natural mixed-direction text, punctuation and script-specific joining.
+        title = "עברית · MicDrop"
+        fields = listings.parse_listing(text.replace("MicDrop Audio", title))
+        self.assertEqual(fields["App Store name"], title)
+        self.assertIn("Scan pairing QR", fields["Description for both stores"])
+        headphones = "ഹെഡ്\u200cഫോൺ"
+        fields = listings.parse_listing(text.replace("MicDrop Audio", headphones))
+        self.assertEqual(fields["App Store name"], headphones)
 
     def test_selected_locales_and_fields_are_separate_and_not_overwritten(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -90,6 +106,167 @@ class StoreListingsTests(unittest.TestCase):
                 store, filename = path.split("/")
                 regular = output / store / ("es-MX" if store == "apple" else "es-419") / filename
                 self.assertNotEqual(regular.read_text(encoding="utf-8"), (argentina / path).read_text(encoding="utf-8").strip())
+
+    def test_description_export_limits_both_store_and_fields(self):
+        for store, expected in [
+            ("play", ["play/es-419/full_description.txt", "play/ja-JP/full_description.txt"]),
+            ("apple", ["apple/es-MX/description.txt", "apple/ja/description.txt"]),
+            ("both", ["play/es-419/full_description.txt", "play/ja-JP/full_description.txt",
+                      "apple/es-MX/description.txt", "apple/ja/description.txt"]),
+        ]:
+            with self.subTest(store=store), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "descriptions"
+                count = listings.export(out, ["es-MX", "ja-JP"], store=store, descriptions_only=True)
+                self.assertEqual(count, len(expected))
+                self.assertCountEqual((p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()), expected)
+                for name in expected:
+                    source = "es-MX" if "/es-" in name else "ja-JP"
+                    text = (listings.LISTINGS / f"{source}.md").read_text(encoding="utf-8")
+                    self.assertEqual((out / name).read_bytes(),
+                                     listings.parse_listing(text)["Description for both stores"].encode("utf-8"))
+                with self.assertRaises(FileExistsError):
+                    listings.export(out, ["en-US"], store=store, descriptions_only=True)
+
+    def test_one_store_can_still_export_all_its_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for store, fields in [("apple", listings.APPLE), ("play", listings.PLAY)]:
+                out = Path(tmp) / store
+                self.assertEqual(listings.export(out, ["en-US"], store=store), len(fields))
+                self.assertCountEqual((p.relative_to(out).as_posix() for p in out.rglob("*.txt")),
+                                      [f"{store}/en-US/{name}.txt" for name in fields])
+            invalid = Path(tmp) / "invalid"
+            with self.assertRaises(ValueError):
+                listings.export(invalid, ["es-MX"], store="other")
+            self.assertFalse(invalid.exists())
+
+    def test_new_locales_have_distinct_store_destinations(self):
+        locales = ["zh-CN", "zh-TW", "zh-HK", "hi-IN", "bn-BD", "ta-IN", "te-IN", "ko-KR"]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "both"
+            self.assertEqual(listings.export(out, locales), 59)
+            self.assertCountEqual((p.name for p in (out / "play").iterdir()), locales)
+            apple = ["zh-Hans", "zh-Hant", "hi", "bn-BD", "ta-IN", "te-IN", "ko"]
+            self.assertCountEqual((p.name for p in (out / "apple").iterdir()), apple)
+            for source, target in zip([loc for loc in locales if loc != "zh-HK"], apple):
+                play = (out / "play" / source / "full_description.txt").read_bytes()
+                self.assertEqual((out / "apple" / target / "description.txt").read_bytes(), play)
+            hk = (out / "play/zh-HK/full_description.txt").read_text(encoding="utf-8")
+            self.assertIn("繁體中文（香港）", hk)
+            self.assertNotIn("繁體中文（香港）",
+                             (out / "apple/zh-Hant/description.txt").read_text(encoding="utf-8"))
+            play_only = Path(tmp) / "hk"
+            self.assertEqual(listings.export(play_only, ["zh-HK"], store="play", descriptions_only=True), 1)
+            self.assertEqual((play_only / "play/zh-HK/full_description.txt").read_text(encoding="utf-8"), hk)
+            self.assertFalse((play_only / "apple").exists())
+
+    def test_european_and_southeast_asian_listings_reach_the_right_store_folders(self):
+        locales = {
+            "fr-FR": ("fr-FR", "fr-FR"), "it-IT": ("it", "it-IT"),
+            "nl-NL": ("nl-NL", "nl-NL"), "pl-PL": ("pl", "pl-PL"),
+            "ru-RU": ("ru", "ru-RU"), "tr-TR": ("tr", "tr-TR"),
+            "vi-VN": ("vi", "vi"), "id-ID": ("id", "id"),
+        }
+        self._check_listing_exports(locales)
+
+    def test_more_european_and_asian_listings_reach_the_right_store_folders(self):
+        locales = {
+            "pt-PT": ("pt-PT", "pt-PT"), "uk-UA": ("uk", "uk"),
+            "th-TH": ("th", "th"), "ms-MY": ("ms", "ms-MY"),
+            "mr-IN": ("mr-IN", "mr-IN"), "gu-IN": ("gu-IN", "gu"),
+            "kn-IN": ("kn-IN", "kn-IN"), "ml-IN": ("ml-IN", "ml-IN"),
+        }
+        self._check_listing_exports(locales)
+
+    def test_arabic_hebrew_and_european_listings_use_each_stores_language_codes(self):
+        locales = {
+            "ar-SA": ("ar-SA", "ar"), "he-IL": ("he", "iw-IL"),
+            "ro-RO": ("ro", "ro"), "cs-CZ": ("cs", "cs-CZ"),
+            "el-GR": ("el", "el-GR"), "hu-HU": ("hu", "hu-HU"),
+            "sv-SE": ("sv", "sv-SE"), "da-DK": ("da", "da-DK"),
+        }
+        self._check_listing_exports(locales)
+
+    def _check_listing_exports(self, locales):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "both"
+            self.assertEqual(listings.export(out, locales), 8 * len(locales))
+            for source, (apple, play) in locales.items():
+                with self.subTest(locale=source):
+                    text = (listings.LISTINGS / f"{source}.md").read_text(encoding="utf-8")
+                    fields = listings.parse_listing(text)
+                    for store, target, names in [("apple", apple, listings.APPLE), ("play", play, listings.PLAY)]:
+                        for name, key in names.items():
+                            path = out / store / target / f"{name}.txt"
+                            self.assertEqual(path.read_bytes(), fields[key].encode("utf-8"))
+                    description = fields["Description for both stores"]
+                    for term in ("Wi-Fi", "Send microphone", "Bluetooth", "TURN", "MPL-2.0"):
+                        self.assertIn(term, description)
+
+    def test_reject_invalid_store_or_duplicate_locale_before_writing_any_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "bad"
+            with self.assertRaisesRegex(ValueError, "Play only"):
+                listings.export(out, ["zh-TW", "zh-HK"], store="apple")
+            self.assertFalse(out.exists())
+            with self.assertRaisesRegex(ValueError, "Duplicate destination"):
+                listings.export(out, ["hi-IN", "hi-IN"])
+            self.assertFalse(out.exists())
+        text = (listings.LISTINGS / "zh-HK.md").read_text(encoding="utf-8")
+        with self.assertRaises(ValueError):
+            listings.parse_listing(text)
+        with self.assertRaises(ValueError):
+            listings.parse_listing(text.replace("Play full description", "App Store subtitle"), play_only=True)
+        fields = listings.parse_listing(text, play_only=True)
+        with self.assertRaises(ValueError):
+            listings.parse_listing(text.replace(fields["Description for both stores"], "字" * 4001), play_only=True)
+
+    def test_listings_point_to_real_guide_options_and_pair_in_order(self):
+        setup = listings.LISTINGS.parents[1] / "apps/shared/setup/micdrop-setup.json"
+        guides = {guide["id"]: guide["name"] for guide in json.loads(setup.read_text(encoding="utf-8"))}
+        options = {"en-US": "en", "es-ES": "es-ES", "es-MX": "es-419", "pt-BR": "pt-BR",
+                   "de-DE": "de", "ja-JP": "ja", "es-AR": "es-AR"}
+        # Listing drafts can precede a release. Pin the exact picker names
+        # now and compare all of them once the new guide set is bundled.
+        upcoming = {
+            "zh-CN": ("zh-Hans", "简体中文"), "zh-TW": ("zh-Hant", "繁體中文"),
+            "zh-HK": ("zh-Hant-HK", "繁體中文（香港）"), "hi-IN": ("hi", "हिन्दी"),
+            "bn-BD": ("bn", "বাংলা"), "ta-IN": ("ta", "தமிழ்"),
+            "te-IN": ("te", "తెలుగు"), "ko-KR": ("ko", "한국어"),
+            "fr-FR": ("fr", "Français"), "it-IT": ("it", "Italiano"),
+            "nl-NL": ("nl", "Nederlands"), "pl-PL": ("pl", "Polski"),
+            "ru-RU": ("ru", "Русский"), "tr-TR": ("tr", "Türkçe"),
+            "vi-VN": ("vi", "Tiếng Việt"), "id-ID": ("id", "Bahasa Indonesia"),
+            "pt-PT": ("pt-PT", "Português (Portugal)"), "uk-UA": ("uk", "Українська"),
+            "th-TH": ("th", "ไทย"), "ms-MY": ("ms", "Bahasa Melayu"),
+            "mr-IN": ("mr", "मराठी"), "gu-IN": ("gu", "ગુજરાતી"),
+            "kn-IN": ("kn", "ಕನ್ನಡ"), "ml-IN": ("ml", "മലയാളം"),
+            "ar-SA": ("ar", "العربية"), "he-IL": ("he", "עברית"),
+            "ro-RO": ("ro", "Română"), "cs-CZ": ("cs", "Čeština"),
+            "el-GR": ("el", "Ελληνικά"), "hu-HU": ("hu", "Magyar"),
+            "sv-SE": ("sv", "Svenska"), "da-DK": ("da", "Dansk"),
+        }
+        if any(key in guides for key, _ in upcoming.values()):
+            for key, name in upcoming.values():
+                self.assertEqual(guides.get(key), name)
+        options = {locale: guides[key] for locale, key in options.items()}
+        options.update({locale: name for locale, (_, name) in upcoming.items()})
+        self.assertEqual(set(options), set(listings.LOCALES) | {"es-AR"})
+        for locale, option in options.items():
+            with self.subTest(locale=locale):
+                if locale == "es-AR":
+                    copy = (listings.LISTINGS / "argentina/play/full_description.txt").read_text(encoding="utf-8")
+                else:
+                    text = (listings.LISTINGS / f"{locale}.md").read_text(encoding="utf-8")
+                    fields = listings.parse_listing(text, play_only=locale == "zh-HK")
+                    copy = fields["Description for both stores"]
+                self.assertIn(option, copy)
+                self.assertIn("Connection setup", copy)
+                self.assertIn("Scan pairing QR", copy)
+                offset = 0
+                for label in ("Start host", "Pair a phone", "Connect", "Approve", "Reconnect"):
+                    match = re.search(rf"(?<![a-zA-Z]){re.escape(label)}(?![a-zA-Z])", copy[offset:])
+                    self.assertIsNotNone(match, f"Missing or out of order: {label}")
+                    offset += match.end()
 
     def test_publishing_guide_keywords_match_english(self):
         guide = (listings.LISTINGS.parent / "STORE_PUBLISHING.md").read_text(encoding="utf-8")

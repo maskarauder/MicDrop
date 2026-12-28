@@ -2,15 +2,15 @@
 
 ¿Van a ver una peli juntos? Hasta cuatro personas pueden escuchar la misma PC por Wi-Fi. Cada una usa sus auriculares y elige el volumen en su celular. El sonido puede llegar con distinta demora a cada equipo, sobre todo si usás Bluetooth. Para escuchar en grupo, conviene usar auriculares.
 
-La aplicación está en inglés.
+Las guías para escuchar la compu y usar el micrófono están en español rioplatense y funcionan sin internet. Los botones están en inglés. En Connection setup, abrí la guía que está debajo de Scan pairing QR y elegí Español (Argentina).
 
 Qué necesitás
 Instalá la aplicación de escritorio gratuita de MicDrop en una compu con Windows 11 x64. La encontrás en maskarauder.com/micdrop/. Conectá el celu a la misma red local. La compu puede estar conectada por cable de red. Para escuchar no necesitás instalar ningún controlador de audio adicional. El micrófono arranca apagado.
 
 Cómo vincular el celu
-En la compu, abrí Phones y elegí Pair a phone. Desde MicDrop en el celu, tocá Scan pairing QR, escaneá el código y tocá Connect. Antes de aprobar la solicitud en la compu, fijate que los identificadores coincidan. La próxima vez, tocá Reconnect. Si sumás otro celular, generá un código nuevo.
+En la compu, elegí la salida de sonido en Audio y tu red de casa en Connection. Guardá los cambios, hacé clic en Start host y abrí Phones → Pair a phone. En el celu, escaneá el código con MicDrop y tocá Connect. Hacé clic en Approve en la compu solo si los identificadores de la solicitud coinciden. La próxima vez, tocá Reconnect. Para sumar otro celu, generá un código nuevo.
 
 ¿Querés hablar mientras escuchás?
-Podés usar el micrófono del celu o de tus auriculares para charlar o grabar. Para eso, instalá un cable de audio virtual por separado en la compu. Desde la PC podés silenciar el micrófono o el audio de cada celular por separado. Los micrófonos activos se mezclan en una sola entrada.
+Podés usar el micrófono del celu o de tus auriculares para charlar o grabar. Para eso, instalá un cable de audio virtual por separado en la compu. En la compu, elegí un celu. Con Mute silenciás su micrófono y con Deafen cortás el audio que le llega. Los micrófonos activos se mezclan en una sola entrada.
 
 MicDrop funciona en tu red local sin cuenta, publicidad ni suscripciones. Es de código abierto bajo la licencia MPL-2.0. La compatibilidad con Linux x64 y Mac con chip de Apple y macOS 14.2 o posterior es experimental.

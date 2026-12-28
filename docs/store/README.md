@@ -1,9 +1,11 @@
 # MicDrop store listings for shared listening
 
-These drafts lead with a listening use case and explain the computer and
-microphone requirements before purchase. The copy is for the store pages.
-The current phone UI uses English control names. Keep that disclosure in
-every translation until the corresponding release has a translated UI.
+These descriptions apply to builds with the [offline setup guides](../../apps/shared/setup/micdrop-setup.json)
+introduced in [0.1.8](../releases/0.1.8.md). That release has seven guide
+choices, including separate Rioplatense Spanish. The 32 additional
+listings below require a build with [the expanded guide set](https://github.com/maskarauder/MicDrop/pull/257).
+The phone controls are in English. Each translation explains where to find
+the guide and uses the control names a customer will see.
 
 | Copy | App Store Connect | Play Console |
 | --- | --- | --- |
@@ -20,6 +22,145 @@ Apple promotional text only on a custom product page linked from the campaign.
 These four fields deliberately stay out of the default metadata exports.
 Do not replace the general `es-419` or `es-MX` text with this variant.
 
+## Chinese, Hindi, Bangla, Tamil, Telugu and Korean
+
+| Listing language | App Store Connect | Play Console |
+| --- | --- | --- |
+| [简体中文](zh-CN.md) | zh-Hans | zh-CN |
+| [繁體中文](zh-TW.md) | zh-Hant | zh-TW |
+| [繁體中文（香港）](zh-HK.md) | Shared zh-Hant, use the preceding row | zh-HK |
+| [हिन्दी](hi-IN.md) | hi | hi-IN |
+| [বাংলা](bn-BD.md) | bn-BD | bn-BD |
+| [தமிழ்](ta-IN.md) | ta-IN | ta-IN |
+| [తెలుగు](te-IN.md) | te-IN | te-IN |
+| [한국어](ko-KR.md) | ko | ko-KR |
+
+Use [Apple's locale codes](https://developer.apple.com/documentation/appstoreconnectapi/managing-metadata-in-your-app-by-using-locale-shortcodes)
+and [Play's translation options](https://support.google.com/googleplay/android-developer/answer/9844778?hl=en).
+A language code selects copy. It does not enable distribution in any country.
+
+- **Chinese.** Prefer Simplified Chinese for readers who select it, including in
+  Singapore. Apple shares Traditional Chinese across Hong Kong, Macao and
+  Taiwan. Use the general Traditional Chinese text there. Play has a distinct
+  Hong Kong slot for the Cantonese wording. An Apple-only export rejects
+  `zh-HK` before creating files. A combined export includes those three Play
+  fields and leaves Apple's shared text alone.
+- **India.** English can remain the default. Add Hindi, Bangla, Tamil or
+  Telugu for readers using that language. Both stores use `bn-BD` for
+  Bangla. The app also recognizes `bn-IN`. Do not use a country setting to
+  infer a reader's language.
+- **Korea.** The same Korean copy goes to `ko` on Apple and `ko-KR` on Play.
+
+Run the following after checking the guide names and controls on the target
+build. The combined export contains 35 Apple files and 24 Play files. The
+second command prepares just eight Play descriptions for a separate test.
+
+```sh
+python tools/store_listings.py build/asia zh-CN zh-TW zh-HK hi-IN bn-BD ta-IN te-IN ko-KR
+python tools/store_listings.py build/asia-play zh-CN zh-TW zh-HK hi-IN bn-BD ta-IN te-IN ko-KR --store play --descriptions-only
+```
+
+The new descriptions use a concrete example of listening while away from the
+desk. Keep the distinction between audio, screen control and off-network use
+with a [self-hosted service](../REMOTE_ACCESS.md). Check line wrapping on a
+small phone and with large text, especially for the Indian scripts.
+
+## French, Italian, Dutch, Polish, Russian, Turkish, Vietnamese and Indonesian
+
+Use these eight listings only with a build that includes the matching guide
+in both the listening and microphone sections. The app controls remain in
+English. These are AI translations. Check the wording and line breaks on a
+phone with a fluent reader before publishing.
+
+| Listing language | App Store Connect | Play Console |
+| --- | --- | --- |
+| [Français](fr-FR.md) | fr-FR | fr-FR |
+| [Italiano](it-IT.md) | it | it-IT |
+| [Nederlands](nl-NL.md) | nl-NL | nl-NL |
+| [Polski](pl-PL.md) | pl | pl-PL |
+| [Русский](ru-RU.md) | ru | ru-RU |
+| [Türkçe](tr-TR.md) | tr | tr-TR |
+| [Tiếng Việt](vi-VN.md) | vi | vi |
+| [Bahasa Indonesia](id-ID.md) | id | id |
+
+The exporter takes the file stem as input. For instance, `id-ID` produces
+`apple/id` and `play/id`. To test descriptions first, the second command
+writes eight Play files without changing any other fields. The first command
+prepares 40 Apple files and 24 Play files.
+
+```sh
+python tools/store_listings.py build/europe-sea fr-FR it-IT nl-NL pl-PL ru-RU tr-TR vi-VN id-ID
+python tools/store_listings.py build/europe-sea-play fr-FR it-IT nl-NL pl-PL ru-RU tr-TR vi-VN id-ID --store play --descriptions-only
+```
+
+## Portuguese for Portugal, Ukrainian, Thai, Malay, Marathi, Gujarati, Kannada and Malayalam
+
+These AI translations include a listening example, microphone requirements
+and pairing instructions with the English button names. Confirm the wording
+with a fluent reader. Check both help topics on a small phone with large text
+before publishing. In particular, check line breaks in Thai and the rendering
+of consonant clusters in the Indian scripts.
+
+| Listing language | App Store Connect | Play Console |
+| --- | --- | --- |
+| [Português (Portugal)](pt-PT.md) | pt-PT | pt-PT |
+| [Українська](uk-UA.md) | uk | uk |
+| [ไทย](th-TH.md) | th | th |
+| [Bahasa Melayu](ms-MY.md) | ms | ms-MY |
+| [मराठी](mr-IN.md) | mr-IN | mr-IN |
+| [ગુજરાતી](gu-IN.md) | gu-IN | gu |
+| [ಕನ್ನಡ](kn-IN.md) | kn-IN | kn-IN |
+| [മലയാളം](ml-IN.md) | ml-IN | ml-IN |
+
+Keep the Brazilian and European Portuguese listings separate. In the apps,
+`pt-PT` selects the Portugal guide. The existing `pt` and `pt-BR` choices
+still open the Brazilian guide. For Gujarati, pass `gu-IN` to the exporter
+to get `apple/gu-IN` and `play/gu`. For Malay, `ms-MY` produces `apple/ms`
+and `play/ms-MY`.
+
+The first command exports 40 Apple fields and 24 Play fields. The second
+writes just the eight Play descriptions for a separate test. Neither command
+uploads anything.
+
+```sh
+python tools/store_listings.py build/more-guides pt-PT uk-UA th-TH ms-MY mr-IN gu-IN kn-IN ml-IN
+python tools/store_listings.py build/more-guides-play pt-PT uk-UA th-TH ms-MY mr-IN gu-IN kn-IN ml-IN --store play --descriptions-only
+```
+
+## Arabic, Hebrew, Romanian, Czech, Greek, Hungarian, Swedish and Danish
+
+Use the file stem as the input for each language. The exporter writes the
+codes used by [App Store Connect](https://developer.apple.com/documentation/appstoreconnectapi/managing-metadata-in-your-app-by-using-locale-shortcodes)
+and [Google Play](https://support.google.com/googleplay/android-developer/answer/9844778?hl=en).
+
+| Listing language | App Store Connect | Play Console |
+| --- | --- | --- |
+| [العربية](ar-SA.md) | ar-SA | ar |
+| [עברית](he-IL.md) | he | iw-IL |
+| [Română](ro-RO.md) | ro | ro |
+| [Čeština](cs-CZ.md) | cs | cs-CZ |
+| [Ελληνικά](el-GR.md) | el | el-GR |
+| [Magyar](hu-HU.md) | hu | hu-HU |
+| [Svenska](sv-SE.md) | sv | sv-SE |
+| [Dansk](da-DK.md) | da | da-DK |
+
+Hebrew uses `he` in the phone guide and on Apple, and `iw-IL` on Play.
+For Arabic and Hebrew, preview the description on a narrow screen and
+try both help sections in the corresponding build. Read the English button
+names and menu paths from left to right within each right-to-left paragraph.
+Switch back to English in the guide and check both sections again.
+When editing the drafts, use ordinary line breaks in descriptions. The
+exporter rejects hidden line separators, control characters and explicit
+direction overrides that can reverse a label such as `Scan pairing QR`.
+It preserves joining characters used in Kannada and Malayalam.
+
+To review the eight descriptions on each store, export just those fields
+first. Omit `--descriptions-only` and pick a fresh directory for all 64 fields.
+
+```sh
+python tools/store_listings.py build/guide-previews ar-SA he-IL ro-RO cs-CZ el-GR hu-HU sv-SE da-DK --descriptions-only
+```
+
 ## Use the copy
 
 1. Check the selected language in [Apple’s localization table](https://developer.apple.com/help/app-store-connect/reference/app-information/app-store-localizations/)
@@ -32,8 +173,8 @@ Do not replace the general `es-419` or `es-MX` text with this variant.
 2. Save the original fields and screenshot order privately for rollback.
    Use the [publishing guide](../STORE_PUBLISHING.md) for account, review,
    privacy and build steps. Test one field at a time. Each code block
-   contains plain text. The last block is the long description for either
-   store.
+   contains plain text. The last block is the long description. The Hong Kong
+   file is for Google Play only.
 3. Keep the platform-specific OS limits in the listing settings. Check
    [Windows playback](../WINDOWS_DESKTOP.md), the [optional virtual cable](../VIRTUAL_AUDIO_CABLE.md)
    and the [experimental platforms](../ROADMAP.md) against the shipping build.
@@ -45,10 +186,38 @@ Do not replace the general `es-419` or `es-MX` text with this variant.
    sets the title, short and full description limits. Also review [Apple’s metadata rules](https://developer.apple.com/app-store/review/guidelines/#accurate-metadata)
    and [Google’s metadata policy](https://support.google.com/googleplay/android-developer/answer/9898842?hl=en).
 
+## Update one store without replacing other fields
+
+Check what a new customer can actually install in that country. A GitHub
+release, internal Play upload or TestFlight build alone cannot confirm this.
+In **Connection setup**, open the guide below **Scan pairing QR**. Select
+the language named in the copy and confirm that the microphone guide changes
+too. If a store is still distributing the earlier version, keep its current
+description until the guide is available there.
+
+For example, to prepare only the German and Japanese long descriptions for
+Google Play, run this from the repository root with a new output path.
+
+```sh
+python tools/store_listings.py build/play-help de-DE ja-JP --store play --descriptions-only
+```
+
+This writes `play/de-DE/full_description.txt` and
+`play/ja-JP/full_description.txt`. For App Store Connect, use a different
+output path and `--store apple`. The Japanese file there is
+`apple/ja/description.txt`. Neither command exports titles, short descriptions,
+subtitles, keywords, promotional text or release notes. Omit
+`--descriptions-only` to prepare all listing fields for the selected store.
+
+Keep the [Argentina campaign](argentina/README.md) separate. Its description
+is for a custom Play listing targeting Argentina. Apple's custom page can
+use the separate promotional text. Do not upload the Rioplatense description
+as the default for all Spanish-speaking customers.
+
 ## Export only the translations you want to submit
 
 Run this from the repository root to create 40 plain UTF-8 files for the
-five translated listings. The output path must be new. Remove locale codes
+five earlier translated listings. The output path must be new. Remove locale codes
 to export fewer translations. English stays out unless you include `en-US`.
 
 ```sh
