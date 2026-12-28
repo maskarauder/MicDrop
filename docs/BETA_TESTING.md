@@ -178,7 +178,9 @@ can add substantial delay outside MicDrop's network path.
   built-in phone microphone before a Bluetooth headset microphone.
 - Try desktop phone settings only after enabling the phone's
   **Advanced → Allow computer to change phone settings**. This is off by default.
-  Settings marked for the next connection require Stop/Connect. On iPhone, iOS
+  Change a setting marked for the next connection. Check the desktop reply,
+  tap **Stop** on the phone, then **Reconnect** to the saved PC. Confirm the
+  new value. A live setting should work without a restart. On iPhone, iOS
   does not expose remote system-volume control or LE Audio microphone input, and
   wired device selections without persistent OS identifiers are not saved across
   app relaunches.

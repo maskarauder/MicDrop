@@ -23,7 +23,7 @@
   <string name="advanced_summary">Recovery window: %1$s s · Connection and computer controls</string>
   <string name="allow_windows_settings">Allow computer to change phone settings</string>
   <string name="windows_settings_help">Lets your paired computer adjust audio preferences, volume, output, and mute while connected. Pairing and mic consent stay on this phone.</string>
-  <string name="windows_settings_help_details">While connected, your paired computer can adjust Audio and Advanced preferences, phone volume, audio output, desktop audio, and microphone mute. Pairing, permissions, and microphone consent stay on this phone: your computer can unmute only a microphone this phone turned on in the session. Remote Unmute and Play desktop audio changes last only for this session. An audio output change applies right away during playback or listen &amp; talk with a phone, wired, or USB microphone. Other changes apply after Stop and Connect. These controls are unavailable while paused or disconnected.</string>
+  <string name="windows_settings_help_details">While connected, your paired computer can adjust Audio and Advanced preferences, phone volume, audio output, desktop audio, and microphone mute. Pairing, permissions, and microphone consent stay on this phone. Your computer can unmute only a microphone this phone turned on in the session. Remote Unmute and Play desktop audio changes last only for this session. An audio output change applies right away during playback or listen &amp; talk with a phone, wired, or USB microphone. To apply settings marked for the next connection, tap Stop, then Reconnect. Use Connect for a new link. These controls are unavailable while paused or disconnected.</string>
   <string name="learn_more">Learn more</string>
   <string name="desktop_app_link">Need the free desktop app? maskarauder.com/micdrop</string>
   <string name="desktop_app_url" translatable="false">https://maskarauder.com/micdrop/</string>
@@ -48,7 +48,7 @@
   <string name="stop_and_open_output_picker">Stop and open picker</string>
   <string name="stop_and_open_bluetooth_settings">Stop and open settings</string>
   <string name="bluetooth_device_help">Android may show MicDrop only the active Bluetooth device. Open Android\'s output picker, select the device there, then return and choose it in MicDrop to remember it. Your current MicDrop choice stays saved.\n\nFor a headset microphone, enable its Phone calls option in Bluetooth settings if available. A media output does not necessarily support microphone input.</string>
-  <string name="device_picker_stops_session">Opening the picker or settings will stop this session. After choosing your device, tap Connect again. Microphone capture will not restart automatically.</string>
+  <string name="device_picker_stops_session">Opening the picker or settings will stop this session. After choosing your device, tap Reconnect for a saved PC or Connect for a new link. Microphone capture will not restart automatically.</string>
   <string name="device_picker_state_changed">The session changed while this dialog was open. Open Device missing? again.</string>
   <string name="bluetooth_settings_unavailable">Open Android Bluetooth settings to connect your audio device, then return to MicDrop.</string>
   <string name="playback_volume">Android playback volume</string>
@@ -66,7 +66,7 @@
   <string name="output_help_details">Turning this off silences desktop audio while keeping the connection open. Checked means playback is requested; paused means it is temporarily held. Android media output follows the system default between Bluetooth devices. Losing Bluetooth pauses playback on phone-speaker fallback; the microphone keeps its current setting. Tap Use phone speaker for temporary speaker playback. When Bluetooth returns, Android media output resumes automatically. Follow Android media output remains available as a fallback. Choosing a device in the output menu keeps that choice pinned.</string>
   <string name="headset_output_help">Playback follows your selected headset microphone. Turning audio off silences desktop audio without changing the headset device.</string>
   <string name="output_unavailable">Desktop audio was not enabled when this session started. Stop, enable audio, and reconnect to listen.</string>
-  <string name="microphone_help">Mute your microphone during a session, or choose whether to include it next time you tap Connect.</string>
+  <string name="microphone_help">Mute your microphone during a session, or choose whether to include it the next time you connect.</string>
   <string name="microphone_unavailable">This session started without a microphone. Stop, enable Send microphone, and reconnect to talk.</string>
   <string name="microphone_reselect">Choose your microphone input again before connecting.</string>
   <string name="microphone_updating">Updating microphone…</string>

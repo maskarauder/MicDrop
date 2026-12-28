@@ -12,7 +12,7 @@ import MicDropCore
 /// A local Save (`save(_:)`) sets both, so it applies at once. A Windows edit (`saveForNextConnection(_:)`, phone
 /// settings exchange v1) sets only the saved value: the running session keeps its keep-alive, so Windows can never
 /// start a muted background capture in the current session (D046, `PHONE_CONTROL_V1.md`: beginning capture stays
-/// phone-local) and the "Saved. Next-connection settings apply after Stop and Connect." acknowledgment stays true.
+/// phone-local). The acknowledgment tells the user to start a new connection to apply the saved setting.
 /// `reloadLive()` at each explicit microphone Connect (not an input switch or a duplex resume) makes the saved value
 /// live.
 final class AdvancedAudioPreferencesStore: @unchecked Sendable {

@@ -26,8 +26,9 @@ final class PhoneControlOptInStringsTests: XCTestCase {
             details,
             "While connected, your paired computer can adjust Audio and Advanced preferences, audio output, "
                 + "Play desktop audio, and microphone mute. Pairing and microphone consent stay on this iPhone. An "
-                + "audio output change applies at once when desktop audio uses media output; other changes apply "
-                + "after Stop and Connect. Your computer can unmute the microphone only after it has been on during "
+                + "audio output change applies at once when desktop audio uses media output. To apply settings "
+                + "marked for the next connection, tap Stop, then Reconnect. Use Connect for a new link. "
+                + "Your computer can unmute the microphone only after it has been on during "
                 + "this connection and while microphone access is allowed; while MicDrop is in the background, only "
                 + "if it was kept active while muted. iOS does not let apps set the iPhone volume. These controls "
                 + "are unavailable while paused or disconnected.")
@@ -35,13 +36,19 @@ final class PhoneControlOptInStringsTests: XCTestCase {
             "While connected, your paired computer can adjust Audio and Advanced preferences",
             "audio output, Play desktop audio, and microphone mute.",
             "Pairing and microphone consent stay on this iPhone.",
-            "An audio output change applies at once when desktop audio uses media output;",
-            "other changes apply after Stop and Connect.", "iOS does not let apps set the iPhone volume.",
+            "An audio output change applies at once when desktop audio uses media output.",
+            "tap Stop, then Reconnect. Use Connect for a new link.", "iOS does not let apps set the iPhone volume.",
             "Your computer can unmute the microphone only after it has been on during this connection",
             "while microphone access is allowed", "in the background, only if it was kept active while muted.",
             "These controls are unavailable while paused or disconnected.",
         ] {
             XCTAssertTrue(details.contains(phrase), phrase)
+        }
+        let saved = PresentationFixtures.derive { $0.saved = PresentationFixtures.pairedSaved }
+        let link = PresentationFixtures.derive { $0.entered = "micdrop://pair/v1/example" }
+        for text in [details, PhoneControlSession.savedText, PhoneControlSession.limitText] {
+            XCTAssertTrue(text.contains("tap \(Strings.stop), then \(saved.connectLabel)"), text)
+            XCTAssertTrue(text.contains("Use \(link.connectLabel) for a new link."), text)
         }
         XCTAssertFalse(details.contains("Android"))
         XCTAssertFalse(details.contains(" phone volume"), "Computer gets no volume control on the iPhone")

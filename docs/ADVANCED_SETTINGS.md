@@ -5,7 +5,8 @@ the local-output check, version details and notices are in **Diagnostics**.
 Each connection-settings dialog has
 **Save**, **Cancel** and **Defaults**. Defaults fills that dialog; Save commits it.
 Values persist across app restarts and in-place app updates. Each new session
-captures its settings once. Stop and Connect to apply changes to an active session.
+captures its settings once. To apply changes while connected, tap **Stop**, then
+**Reconnect** for a saved computer. Use **Connect** for a new link.
 
 ## Connection and recovery
 
@@ -190,8 +191,9 @@ remembered. See the [iPhone app guide](DEVELOPMENT.md#iphone-app).
 
 Try this Android option if playback repeatedly cuts out on Wi-Fi. Extra
 buffering can smooth out late packets at the cost of more playback delay.
-The option is **off by default**. Use **Stop** and **Connect** after changing it.
-Pausing and resuming keeps the previous session's setting.
+The option is **off by default**. After changing it, tap **Stop**, then
+**Reconnect** to the saved computer. Pausing and resuming keeps the previous
+session's setting.
 
 To compare, play the same audio on the same network and output device with
 the option off and then on. Check for dropouts and any extra delay. In each

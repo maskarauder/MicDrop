@@ -76,8 +76,7 @@ public struct PhoneSetting: Sendable, Equatable {
         case choice
     }
 
-    /// When an applied value takes effect: `live` in the running session, `next_connection` after Stop and
-    /// Connect.
+    /// A live change takes effect in the current session. A saved change waits for a new connection.
     public enum Effect: String, Sendable, Equatable, CaseIterable {
         case live
         case nextConnection = "next_connection"
@@ -318,13 +317,15 @@ public struct PhoneControlAck: Sendable, Equatable {
 /// actor (not thread-safe). A new session starts with an empty history, so it can neither replay nor acknowledge an
 /// earlier session's command.
 public final class PhoneControlSession {
-    public static let limitText = "Settings update limit reached. Stop and Connect to make more changes."
+    public static let limitText =
+        "Settings update limit reached. On the phone, tap Stop, then Reconnect. Use Connect for a new link."
     public static let unsupportedText = "Unsupported settings command."
     public static let disabledText = "Enable ‘Allow computer to change phone settings’ on the phone first."
     public static let staleText = "Phone settings changed. Reload and try again."
     public static let invalidChangesText = "Invalid settings changes."
     public static let invalidValueText = "A setting is unavailable or its value is invalid."
-    public static let savedText = "Saved. Next-connection settings apply after Stop and Connect."
+    public static let savedText =
+        "Saved. On the phone, tap Stop, then Reconnect to apply pending settings. Use Connect for a new link."
     public static let liveText = "Live settings requested."
     public static let failedText = "Some settings could not be applied. Reload the phone settings."
     /// The exact command envelope (Go `phonecontrol.Update`).

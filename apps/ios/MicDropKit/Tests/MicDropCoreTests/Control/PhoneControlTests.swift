@@ -96,7 +96,9 @@ final class PhoneControlTests: XCTestCase {
         }
         let first = session.receive(update, current: { current }, apply: apply)
         XCTAssertEqual(first?.status, .applied)
-        XCTAssertTrue(first?.message.contains("Stop and Connect") == true)
+        XCTAssertEqual(
+            first?.message,
+            "Saved. On the phone, tap Stop, then Reconnect to apply pending settings. Use Connect for a new link.")
         XCTAssertEqual(session.receive(update, current: { current }, apply: { _ in calls += 1 }), first)
         XCTAssertEqual(calls, 1)
         XCTAssertEqual(current.fields(ack: session.acknowledgment)["ack"], first?.fields())
@@ -226,7 +228,9 @@ final class PhoneControlTests: XCTestCase {
         let over = session.receive(
             Self.command(latest, Self.fastRecovery(false), id: id(5000)), current: { latest }, apply: refuse)
         XCTAssertEqual(over?.status, .rejected)
-        XCTAssertEqual(over?.message, "Settings update limit reached. Stop and Connect to make more changes.")
+        XCTAssertEqual(
+            over?.message,
+            "Settings update limit reached. On the phone, tap Stop, then Reconnect. Use Connect for a new link.")
         XCTAssertEqual(session.acknowledgment, over)
         XCTAssertEqual(session.historyCount, PhoneControl.historyLimit)
         XCTAssertEqual(

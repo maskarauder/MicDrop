@@ -56,8 +56,9 @@ its update banner, and a portable copy opens the download page instead.
 Windows **Device settings…** requires the phone's **Advanced → Allow computer to
 change phone settings** opt-in. Controls cannot grant phone OS permissions or
 start an unauthorized microphone session, and iOS does not expose remote
-system-volume control. Settings marked for the next connection require
-Stop/Connect. RTT/jitter/buffer figures are diagnostics, not physical
+system-volume control. For settings marked for the next connection, tap
+**Stop** on the phone, then **Reconnect** to the saved PC. Use **Connect**
+for a new link. RTT/jitter/buffer figures are diagnostics, not physical
 speaker-to-microphone latency measurements.
 
 ## Settings, logs, upgrades, and removal
