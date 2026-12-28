@@ -12,21 +12,31 @@ func deviceByKey(state Snapshot, key string) (DeviceConnection, bool) {
 	return DeviceConnection{}, false
 }
 
-// Keep the header bound to the selected phone when rows move. Only a new
-// list gets a default selection. Losing a row must not redirect Mute or
-// Deafen to the next phone, even when its label changes on a later tick.
+// Only the first populated list in this window gets a default selection.
+// Run on every render: approvals can arrive without changing any labels.
 func (u *desktopWindow) deviceSelection(state Snapshot, selected string) int {
 	if selected == "" && u.page == 4 && u.phoneEditor != nil {
-		// During host startup the rows can disappear before approvals load.
 		selected = u.phoneEditor.key
 	}
-	if selected == "" && len(u.deviceKeys) == 0 && len(state.Connections) != 0 {
-		return 0
+	if selected == "" {
+		selected = u.restartDeviceKey
+	}
+	u.restartDeviceKey = ""
+	if !u.deviceListSeen && len(state.Connections) != 0 {
+		u.deviceListSeen = true
+		if selected == "" {
+			return 0
+		}
 	}
 	for i, row := range state.Connections {
 		if row.Key == selected {
 			return i
 		}
+	}
+	// During a restart, rows disappear and another phone may reconnect
+	// first. Only a complete approval list confirms removal.
+	if !state.PhonesLoaded {
+		u.restartDeviceKey = selected
 	}
 	return -1
 }

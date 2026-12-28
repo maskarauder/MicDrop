@@ -228,6 +228,8 @@ type desktopWindow struct {
 	phoneKeys                           []string
 	phoneDisplay                        string
 	deviceKeys                          []string
+	deviceListSeen                      bool
+	restartDeviceKey                    string
 	deviceDisplay                       string
 	audioRetry                          time.Time
 	phoneEditor                         *phoneSettingsEditor

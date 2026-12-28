@@ -24,7 +24,7 @@ func (u *desktopWindow) selectedDeviceKey() string {
 
 func (u *desktopWindow) renderConnections(state Snapshot) {
 	u.saveDeviceAudio(state, u.closing)
-	selected := u.selectedDeviceKey()
+	selection := u.deviceSelection(state, u.selectedDeviceKey())
 	var display strings.Builder
 	connected, paused := 0, 0
 	for _, device := range state.Connections {
@@ -47,7 +47,6 @@ func (u *desktopWindow) renderConnections(state Snapshot) {
 	}
 	if display.String() != u.deviceDisplay {
 		u.deviceDisplay = display.String()
-		selection := u.deviceSelection(state, selected)
 		u.deviceKeys = nil
 		var labels []string
 		for _, device := range state.Connections {
