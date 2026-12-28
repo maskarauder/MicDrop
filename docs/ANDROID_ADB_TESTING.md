@@ -110,8 +110,10 @@ References: [ADB installation and activity-manager commands](https://developer.a
 ## Advanced connection settings
 
 ADB connections use the same saved [Advanced settings](ADVANCED_SETTINGS.md) as
-the Connect button. Use `command launch` to open the app, change and save the
-connection/recovery settings, then use `command connect`. Settings are captured
-at session creation; use Stop followed by Connect after changing them. The
-exported report includes requested/effective deadlines and route priorities.
+the phone's **Reconnect** button for a saved computer. Use `command launch`
+to open the app and save your changes. If a session is active, use
+`command stop` and wait for it to end before running `command connect`
+with the intended mode. The equivalent steps in the app are **Stop**, then
+**Reconnect**.
+The exported report includes requested/effective deadlines and route priorities.
 Extended recovery windows require the updated Windows host as well as the APK.

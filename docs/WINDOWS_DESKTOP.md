@@ -127,12 +127,12 @@ claims that a person pressed Play, because accessory and system Play also
 arrive as `manual`. A microphone input switch on a current phone ends the old
 session as a pause, so the row briefly shows "Paused on the phone. Resume
 playback there.", then the reconnecting text, and no Phone connected
-notice. Connect after Stop (also while paused), a different or unidentified
-phone, a first connection after pausing during setup, an ordinary Stop or
-failure, and a host restart show "Connecting to the phone…" and notify Phone
-connected regardless of any reason. Explicit Stop followed by Connect is a new
-connection and still notifies. A later in-session network recovery still
-notifies Connection restored. Actual connection failures retain their
+notice. **Stop** followed by **Reconnect** to the saved PC starts a new
+connection, even if you stopped while paused. Windows shows "Connecting to
+the phone…" and sends a Phone connected notice. The same applies to a new
+link, a different or unidentified phone, a first connection after pausing
+during setup, and connections after a failure or host restart. A later network
+recovery in the same session still triggers Connection restored. Actual connection failures retain their
 notifications. A phone that sends no reason gets the generic resuming text; a
 Windows build older than the reason header ignores it.
 
@@ -289,7 +289,7 @@ hardware and source revision; earlier acceptance is in the validation records.
 | Window/tray lifecycle | X hides, tray opens; second launch opens the first; Exit ends the host; no late callback or automatic restart after Stop |
 | Preferences and startup | Close/reopen retains choices and pairings; opt in/out of sign-in startup; absent explicit device/adapter shows an error, not a substitute |
 | Notifications | One connected notice; one recovery notice if a naturally occurring handoff recovers; unexpected failure alerts; deliberate Stop/Exit quiet; disabling notices is respected |
-| Resume text | Play, a returned audio focus and a microphone input switch on the same phone show the resuming, interruption-ended and reconnecting texts above without a second connected notice; Stop then Connect notifies once |
+| Resume text | Play, a returned audio focus and a microphone input switch on the same phone show the resuming, interruption-ended and reconnecting texts above without a second connected notice. **Stop** followed by **Reconnect** to the saved PC notifies once. |
 | Presentation | Gold/slate appearance, keyboard navigation, monitor scaling, high contrast and readable QR on the actual Windows desktop |
 
 Automated contracts cover settings preservation, missing/ambiguous adapter and
