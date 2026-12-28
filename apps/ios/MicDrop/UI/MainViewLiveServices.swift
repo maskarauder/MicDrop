@@ -180,6 +180,8 @@ extension MainViewDependencies {
     final class SystemPermissionGateway: PermissionGateway {
         init() {}
 
+        var protectedDataAvailable: Bool { UIApplication.shared.isProtectedDataAvailable }
+
         var recordPermission: MicrophonePermissions.Status {
             switch AVAudioApplication.shared.recordPermission {
             case .granted: return .granted

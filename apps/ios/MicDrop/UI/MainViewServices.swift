@@ -243,6 +243,8 @@ enum CameraAuthorization: Equatable, Sendable {
 /// the main actor.
 @MainActor
 protocol PermissionGateway: AnyObject {
+    /// Siri starts require protected data through the final permission handoff.
+    var protectedDataAvailable: Bool { get }
     /// `AVAudioApplication.shared.recordPermission` mapped to 08's status.
     var recordPermission: MicrophonePermissions.Status { get }
     func requestRecordPermission(_ completion: @escaping (Bool) -> Void)
