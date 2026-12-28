@@ -29,6 +29,13 @@ func TestWindowsStartPreservesSavedProfile(t *testing.T) {
 	send(w.child(idNetwork), 0x14E, 0, 0)
 	reject("LAN adapter")
 	send(w.child(idNetwork), 0x14E, adapter, 0)
+	send(w.hwnd, 0x111, uintptr(idConnection), 0)
+	send(w.child(idRemote), 0xF5, 0, 0) // BM_CLICK
+	reject("Import remote config")
+	if !checked(w.child(idRemote)) {
+		t.Fatal("rejected Start silently switched to LAN")
+	}
+	send(w.child(idRemote), 0xF5, 0, 0)
 	send(w.child(idCapture), 0x14E, 1, 0)
 	send(w.child(idMicrophone), 0x14E, 1, 0)
 	reject("feedback loop")

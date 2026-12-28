@@ -659,7 +659,7 @@ func newInstallWindow(t *testing.T) *installWindow {
 		Devices: func() ([]AudioDevice, error) {
 			return []AudioDevice{{ID: "speaker", Name: "Speakers (test fixture)", Default: true}}, nil
 		},
-		RemoteStatus: func() (string, error) { return "No remote configuration imported", nil },
+		RemoteStatus: func() (string, error) { return "No remote configuration imported", errors.New("private fixture") },
 		CanInstall:   true,
 		CheckUpdate: func(context.Context, bool) (*updater.Release, error) {
 			if w.withdrawn.Load() {

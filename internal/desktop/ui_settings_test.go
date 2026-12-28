@@ -54,7 +54,8 @@ func TestStartupChecksRemoteOnlyWhenEnabled(t *testing.T) {
 	s.Remote = true
 	u.backend.RemoteStatus = func() (string, error) { return "", errors.New("private fixture") }
 	err := u.validateStartup(s, nets)
-	if err == nil || !strings.Contains(err.Error(), "import") || !strings.Contains(err.Error(), "turn off") || strings.Contains(err.Error(), "private fixture") {
+	if err == nil || !strings.Contains(err.Error(), "Import remote config") || !strings.Contains(err.Error(), "Enable remote connections") ||
+		!strings.Contains(err.Error(), "turn off") || strings.Contains(err.Error(), "private fixture") {
 		t.Fatalf("missing remote config needs a safe recovery message, got %v", err)
 	}
 	u.backend.RemoteStatus = func() (string, error) { return "https://example.invalid", nil }

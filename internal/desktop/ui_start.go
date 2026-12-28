@@ -26,6 +26,9 @@ func (u *desktopWindow) startHost() error {
 	if err := s.validateManualStart(); err != nil {
 		return err
 	}
+	if err := u.validateRemote(s); err != nil {
+		return err
+	}
 	if err := u.commitPreferences(s); err != nil {
 		return err
 	}

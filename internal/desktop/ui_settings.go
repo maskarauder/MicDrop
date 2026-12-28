@@ -42,9 +42,15 @@ func (u *desktopWindow) validateStartup(s Settings, networks []Network) error {
 	if err := ValidateDevices(s, u.devices); err != nil {
 		return fmt.Errorf("cannot enable startup because %w. Check Audio → Refresh devices", err)
 	}
+	return u.validateRemote(s)
+}
+
+// Both Start and enabling startup save the draft. Check the local import
+// first, without contacting the server or exposing the underlying error.
+func (u *desktopWindow) validateRemote(s Settings) error {
 	if s.Remote {
 		if _, err := u.backend.RemoteStatus(); err != nil {
-			return errors.New("remote config unavailable. In Connection, import a config or turn off remote connections before enabling startup")
+			return errors.New("Remote config unavailable. In Connection, choose “Import remote config…” or turn off “Enable remote connections” for LAN only.")
 		}
 	}
 	return nil
