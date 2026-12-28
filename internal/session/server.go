@@ -36,8 +36,13 @@ func (r offerRequest) valid(version int) bool {
 }
 
 type Server struct {
+	// Keep phone requests ordered while a /status upload releases mu.
+	// Stop takes only mu so it can end the session during that upload.
+	requests sync.Mutex
+
 	mu                           sync.Mutex
 	activeSession                atomic.Pointer[string]
+	retiring                     atomic.Bool // Set once by Host.finish, independent of offer publication.
 	peer                         rtc.Peer
 	invitation, session          string
 	expires, claimedAt, lastSeen time.Time
@@ -117,6 +122,10 @@ func (reply *sessionReply) send() {
 
 func (s *Server) prepareReply(w http.ResponseWriter, r *http.Request) *sessionReply {
 	reply := &sessionReply{dest: w}
+	if r.Method != http.MethodPost || r.URL.Path != "/stop" {
+		s.requests.Lock()
+		defer s.requests.Unlock()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.serveLocked(reply, r)
@@ -124,8 +133,8 @@ func (s *Server) prepareReply(w http.ResponseWriter, r *http.Request) *sessionRe
 	return reply
 }
 
-// Body reads and native operations both hold the session lock, keeping the
-// watchdog out. Check the completion time before committing a new heartbeat.
+// Recheck the deadline after body reads and native operations before
+// committing a new heartbeat.
 func (s *Server) sessionExpired(w http.ResponseWriter, now time.Time) bool {
 	switch {
 	case s.heartbeatExpired(now):
@@ -141,7 +150,7 @@ func (s *Server) sessionExpired(w http.ResponseWriter, now time.Time) bool {
 
 // serveLocked runs after the listener's transport and rate checks.
 func (s *Server) serveLocked(w http.ResponseWriter, r *http.Request) {
-	if s.stopped {
+	if s.stopped || s.retiring.Load() {
 		http.Error(w, "Session ended", 410)
 		return
 	}
@@ -368,7 +377,12 @@ func (s *Server) serveLocked(w http.ResponseWriter, r *http.Request) {
 			if s.phoneControl {
 				limit += phonecontrol.MaxBody
 			}
-			if !readJSONLimit(w, r, &request, limit) || request.Version != s.version ||
+			valid := s.readStatusLocked(w, r, &request, limit)
+			if s.stopped || s.retiring.Load() {
+				http.Error(w, "Session ended", http.StatusGone)
+				return
+			}
+			if !valid || request.Version != s.version ||
 				(request.Android == nil && request.ICE == nil && request.Continuous == nil && request.Phone == nil) ||
 				(request.Phone != nil && (!s.phoneControl || request.Phone.Validate() != nil)) ||
 				(request.ICE != nil && s.trickleVersion() != 1) ||
@@ -537,6 +551,15 @@ func (s *Server) serveLocked(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// A phone can change networks in the middle of a large status upload.
+// Leave desktop Mute and the watchdog free to run. Only the request-local
+// value is decoded here. The caller rechecks teardown before using the peer.
+func (s *Server) readStatusLocked(w http.ResponseWriter, r *http.Request, value any, limit int64) bool {
+	s.mu.Unlock()
+	defer s.mu.Lock()
+	return readJSONLimit(w, r, value, limit)
+}
+
 func readJSON(w http.ResponseWriter, r *http.Request, value any) bool {
 	return readJSONLimit(w, r, value, MaxBody)
 }
@@ -569,7 +592,7 @@ func (s *Server) EndReason() string {
 
 func (s *Server) hasSession(auth string) bool {
 	tok := s.activeSession.Load()
-	return tok != nil && equalToken(auth, *tok)
+	return tok != nil && !s.retiring.Load() && equalToken(auth, *tok)
 }
 
 func (s *Server) applyInitialDesktopMute() error {

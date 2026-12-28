@@ -405,6 +405,11 @@ func (h *Host) offer(w http.ResponseWriter, r *http.Request, client string) {
 // Stop's acknowledgment. Busy remains true until native release and log close.
 func (h *Host) finish(current *managedSession, reason string) {
 	current.finish.Do(func() {
+		// An upload can finish before the cleanup goroutine gets the lock.
+		// Mark teardown without waiting for a native operation to return.
+		if current.server != nil {
+			current.server.retiring.Store(true)
+		}
 		go func() {
 			if current.server != nil {
 				reason = current.server.end(reason)
