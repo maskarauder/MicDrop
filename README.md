@@ -9,7 +9,11 @@ Listening needs the free desktop app and a phone app. The store apps are
 one-time purchases. Microphone return needs a [virtual audio cable](docs/VIRTUAL_AUDIO_CABLE.md).
 Linux x64 and Apple Silicon macOS 14.2+ desktop and CLI hosts are experimental.
 
-[Guía para compartir el audio de tu compu en varios celus · Español (Argentina)](docs/es-AR/COMPARTIR_AUDIO.md)
+[Keep listening away from your desk](docs/LISTEN_AWAY_FROM_DESK.md) to follow
+a tutorial or hear an export finish while your phone is locked.
+
+**Español (Argentina)** · [Escuchá la compu desde otra habitación](docs/es-AR/ESCUCHAR_LA_COMPU.md)
+· [Compartí el audio en varios celus](docs/es-AR/COMPARTIR_AUDIO.md)
 
 **[Official Website](https://maskarauder.com/micdrop/)** · **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)** · **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)** · **[Latest Releases](https://github.com/maskarauder/MicDrop/releases)** · **[Setup & Audio Guides](https://maskarauder.com/guides/)** · **[Audio Tools](https://maskarauder.com/tools/)** · **[Privacy Policy](https://maskarauder.com/micdrop/privacy/)**
 
@@ -35,8 +39,9 @@ especially welcome (see
   Shortcuts on iPhone (`Connect`, `Stop`, `Pause`, `Resume`, `Mute`, `Unmute`,
   `Deafen`, `Undeafen`) and via app-icon launcher shortcuts, Google Assistant
   Routines (`shortcuts.xml`), and Android 16+ AppFunctions on Android.
-- **Optional remote access:** Connect away from home through a self-hosted
-  rendezvous and TURN relay service when you need it.
+- **Optional remote access:** [Connect away from home](docs/REMOTE_ACCESS.md)
+  with a self-hosted rendezvous service. A TURN relay carries audio when
+  a direct path fails or relay-only mode is enabled.
 
 ## Download & Quick Start
 
