@@ -44,6 +44,21 @@ class StoreListingsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 listings.parse_listing(bad)
 
+    def test_reject_hidden_line_breaks_controls_and_direction_overrides(self):
+        text = (listings.LISTINGS / "he-IL.md").read_text(encoding="utf-8")
+        for char in ("\x00", "\t", "\r", "\x85", "\u2028", "\u2029", "\u202d", "\u202e"):
+            for label in ("MicDrop Audio", "Scan pairing QR"):
+                with self.subTest(code=ord(char), label=label), self.assertRaises(ValueError):
+                    listings.parse_listing(text.replace(label, label[:4] + char + label[4:]))
+        # Keep natural mixed-direction text, punctuation and script-specific joining.
+        title = "עברית · MicDrop"
+        fields = listings.parse_listing(text.replace("MicDrop Audio", title))
+        self.assertEqual(fields["App Store name"], title)
+        self.assertIn("Scan pairing QR", fields["Description for both stores"])
+        headphones = "ഹെഡ്\u200cഫോൺ"
+        fields = listings.parse_listing(text.replace("MicDrop Audio", headphones))
+        self.assertEqual(fields["App Store name"], headphones)
+
     def test_selected_locales_and_fields_are_separate_and_not_overwritten(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "export"

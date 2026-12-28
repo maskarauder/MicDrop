@@ -98,6 +98,11 @@ def parse_listing(text, *, play_only=False):
     for key, value in fields.items():
         if not value or value != value.strip() or unicodedata.normalize("NFC", value) != value:
             raise ValueError(f"Check whitespace and Unicode normalization in {key}")
+        # Keep script-specific joiners. A pasted override can reverse an English
+        # control name in an RTL description even when the label check passes.
+        if any(c != "\n" and (unicodedata.category(c) in {"Cc", "Zl", "Zp"}
+                              or unicodedata.bidirectional(c) in {"LRO", "RLO"}) for c in value):
+            raise ValueError(f"Unexpected control, line separator or direction override in {key}")
         if key != "Description for both stores" and "\n" in value:
             raise ValueError(f"{key} must fit on one line")
         if key == "App Store keywords":

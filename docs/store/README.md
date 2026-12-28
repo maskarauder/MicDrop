@@ -149,6 +149,10 @@ For Arabic and Hebrew, preview the description on a narrow screen and
 try both help sections in the corresponding build. Read the English button
 names and menu paths from left to right within each right-to-left paragraph.
 Switch back to English in the guide and check both sections again.
+When editing the drafts, use ordinary line breaks in descriptions. The
+exporter rejects hidden line separators, control characters and explicit
+direction overrides that can reverse a label such as `Scan pairing QR`.
+It preserves joining characters used in Kannada and Malayalam.
 
 To review the eight descriptions on each store, export just those fields
 first. Omit `--descriptions-only` and pick a fresh directory for all 64 fields.
