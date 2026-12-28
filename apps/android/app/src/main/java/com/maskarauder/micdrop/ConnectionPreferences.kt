@@ -55,6 +55,13 @@ internal data class ConnectionPreferences(
         require(timeouts.all { (key, value) -> value in key.minimumMs..key.maximumMs })
     }
     operator fun get(timeout: ConnectionTimeout): Int = timeouts[timeout] ?: timeout.defaultMs
+
+    fun probeTimeout(requestedMs: Int, stopping: Boolean, budget: (Long) -> Long): Int {
+        val requested = requestedMs.coerceIn(1, get(ConnectionTimeout.LAN_PROBE))
+        // Only final cleanup has its own deadline, independent of setup or recovery.
+        return if (stopping) requested else budget(requested.toLong()).toInt()
+    }
+
     fun fields(): Map<String, Any> = ConnectionTimeout.entries.associate { it.name to get(it) } + mapOf(
         "initialOrder" to initialOrder.name, "recoveryOrder" to recoveryOrder.name, "maxRestarts" to maxRestarts)
     fun offerHeaders(): Map<String, String> = mapOf(RECOVERY_HEADER to get(ConnectionTimeout.RECOVERY).toString(),
@@ -102,4 +109,11 @@ internal data class ConnectionPreferences(
 // REJECTED: Windows replied to /offer but the reply failed validation before negotiation finished.
 internal enum class DeadlineState { NOT_NEGOTIATED, REJECTED, LEGACY, CONFIRMED }
 
-internal data class ConnectionDeadlines(val recoveryMs: Int, val setupMs: Int, val heartbeatMs: Int, val state: DeadlineState)
+internal data class ConnectionDeadlines(val recoveryMs: Int, val setupMs: Int, val heartbeatMs: Int, val state: DeadlineState) {
+    // Use the original window for every operation, including a fallback to another route.
+    fun budget(requestedMs: Long, nowMs: Long, setupStartedMs: Long?, recoveryRemainingMs: Long?): Long {
+        val remaining = recoveryRemainingMs ?: setupStartedMs?.let { setupMs - (nowMs - it) } ?: requestedMs
+        if (remaining <= 0 || requestedMs <= 0) throw java.net.SocketTimeoutException("Connection deadline reached")
+        return minOf(requestedMs, remaining)
+    }
+}

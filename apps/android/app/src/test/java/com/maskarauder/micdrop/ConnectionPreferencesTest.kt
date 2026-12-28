@@ -70,6 +70,49 @@ class ConnectionPreferencesTest {
         assertEquals(ConnectionDeadlines(5000, 10000, 35000, DeadlineState.LEGACY), short.negotiated(true, 0, 0, 0, 0))
     }
 
+    @Test fun unsentAnswerCanOnlyProbeWithinTheOriginalSetupWindow() {
+        val prefs = ConnectionPreferences(ConnectionOrder.RENDEZVOUS_FIRST,
+            timeouts = mapOf(ConnectionTimeout.SETUP to 10000, ConnectionTimeout.LAN_PROBE to 5000))
+        val deadlines = prefs.negotiated(true, 1, 30000, 10000, 35000)
+        for (left in listOf(5001L, 250L, 1L, 0L, -1L)) {
+            val route = SignalingRoute(true, prefs.initialOrder)
+            route.initial { fail("unexpected initial probe"); false }
+            var verifiedFor: Int? = null
+            fun answer() = route.exchange("/answer",
+                local = { true }, rendezvous = { throw SignalingRequestNotSent(SocketTimeoutException()) },
+                probeLocal = {
+                    verifiedFor = prefs.probeTimeout(5000, stopping = false) {
+                        deadlines.budget(it, 10100 - left, 100, null)
+                    }
+                    true
+                }, cancelled = { false })
+            if (left > 0) {
+                assertTrue(answer())
+                assertEquals(minOf(5000, left.toInt()), verifiedFor)
+            } else {
+                assertThrows(SocketTimeoutException::class.java) { answer() }
+                assertNull(verifiedFor)
+                assertFalse(route.direct)
+            }
+        }
+    }
+
+    @Test fun cleanupProbeKeepsItsOwnLimitEvenAfterSetupOrRecoveryExpires() {
+        val prefs = ConnectionPreferences()
+        for ((requested, expected) in listOf(0 to 1, 50 to 50, 5000 to 1500)) {
+            assertEquals(expected, prefs.probeTimeout(requested, stopping = true) { error("spent session budget") })
+        }
+    }
+
+    @Test fun setupAndRecoveryNeverGrantANewMillisecondAfterExpiry() {
+        val deadlines = ConnectionPreferences().negotiated(true, 0, 0, 0, 0)
+        assertEquals(8000L, deadlines.budget(8000, 50000, null, null))
+        assertEquals(1L, deadlines.budget(8000, 44999, 0, null))
+        assertEquals(500L, deadlines.budget(8000, 50000, 0, 500))
+        assertThrows(SocketTimeoutException::class.java) { deadlines.budget(8000, 45000, 0, null) }
+        assertThrows(SocketTimeoutException::class.java) { deadlines.budget(8000, 100, 0, 0) }
+    }
+
     @Test fun beforeAnOfferReplyDeadlinesAreReportedAsNotNegotiated() {
         val prefs = ConnectionPreferences(timeouts = mapOf(ConnectionTimeout.RECOVERY to 90000, ConnectionTimeout.SETUP to 60000))
         val pending = prefs.unnegotiated()
