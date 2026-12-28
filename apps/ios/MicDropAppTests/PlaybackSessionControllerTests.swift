@@ -29,6 +29,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
         /// Whether a reported output selection belongs to this worker (`matchesOutputSelection`).
         var outputSelectionMatches = false
         var protectSpeakerOnResume = false
+        var networkHeld = false
         init(_ callbacks: SessionCallbacks) { self.callbacks = callbacks }
         func start() {}
         func close(_ reason: StopReason) { closes.append(reason) }
@@ -716,6 +717,51 @@ final class PlaybackSessionControllerTests: XCTestCase {
             text: link, fastRecovery: true, baseline: nil, reconnect: false, outputEnabled: true,
             outputSelection: OutputSelection())
         XCTAssertEqual(made.configurations.map(\.resume), [nil, nil, nil], "Connect after Stop")
+        controller.stop()
+    }
+
+    /// Windows sends silence to a deafened phone. The headset button still pauses the live stream.
+    @MainActor
+    func testNowPlayingExplainsHostDeafenOnlyForOtherwiseAudiblePlayback() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        let worker = try playing(made)
+        func card() throws -> NowPlayingPublisher.Card {
+            try XCTUnwrap(NowPlayingPublisher.playbackCard(controller.nowPlayingState))
+        }
+        worker.callbacks.onOutputState(nil, false)
+        let live = try card()
+        XCTAssertEqual(live.album, "Live")
+        var deafened = live
+        deafened.artist = "Deafened by computer"
+        deafened.album = "Audio paused"
+
+        worker.callbacks.onDiagnostics("Private report")
+        worker.callbacks.onStatus("Private session details")
+        worker.callbacks.onHostAudioState(true, true)
+        XCTAssertEqual(try card(), deafened)
+        worker.callbacks.onHostAudioState(false, true)
+        XCTAssertEqual(try card(), deafened, "Unmute affects only the microphone")
+        worker.callbacks.onHostAudioState(true, false)
+        XCTAssertEqual(try card(), live, "Undeafen restores the listening card")
+
+        worker.callbacks.onHostAudioState(false, true)
+        controller.setOutputEnabled(false)
+        XCTAssertEqual(try card(), live, "Local silence keeps its existing presentation")
+        controller.setOutputEnabled(true)
+        worker.callbacks.onOutputState(.bluetooth, false)
+        XCTAssertEqual(try card().artist, controller.view.outputPauseDetail)
+        worker.networkHeld = true
+        worker.callbacks.onOutputState(nil, false)
+        XCTAssertEqual(try card().artist, live.artist)
+        XCTAssertEqual(try card().album, "Audio paused")
+        worker.networkHeld = false
+        worker.callbacks.onPhase(.playing)
+        XCTAssertEqual(try card(), deafened)
+        controller.toggleFromMediaControls()
+        XCTAssertEqual(try card().album, "Paused")
+        XCTAssertEqual(try card().rate, 0)
+        XCTAssertEqual(worker.closes, [.pause])
         controller.stop()
     }
 

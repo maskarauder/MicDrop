@@ -102,18 +102,23 @@ final class NowPlayingPublisher {
     // MARK: - Pure card construction (testable)
 
     /// `nowPlaying(view, token, automatic, queued)`: `MediaPresentation.of(view:…)` (includes the output-hold buffering
-    /// rule, `LiveMediaPlayer.kt:25-26`); nil unless visible and a token exists; artist = `outputPauseDetail ??
-    /// "Windows audio"` (the pause text, naming the session's selected-Bluetooth window); album =
-    /// `MediaPresentation.nowPlayingStatus`; rate = `playWhenReady ? 1 : 0`.
+    /// rule, `LiveMediaPlayer.kt:25-26`); nil unless visible and a token exists. While Windows sends silence,
+    /// show the in-app Deafen notice in place of the normal live detail. Local holds and recovery take
+    /// priority. Keep the playback rate so the headset button still pauses the stream.
     static func playbackCard(_ state: PlaybackState) -> Card? {
         let presentation = MediaPresentation.of(view: state.view, automatic: state.automatic, queued: state.queued)
         guard presentation.visible, let token = state.token else { return nil }
+        let view = state.view
+        let notice = ControlsDeriver.hostAudioNotice(
+            hostMuted: view.hostMuted, hostDeafened: view.hostDeafened,
+            playbackActive: view.phase == .playing && view.outputEnabled && !presentation.buffering,
+            microphoneActive: false)
         return Card(
             title: playbackTitle,
-            artist: state.view.outputPauseDetail ?? defaultArtist,
-            album: MediaPresentation.nowPlayingStatus(
-                state.view, automatic: state.automatic,
-                queued: state.queued),
+            artist: view.outputPauseDetail ?? notice ?? defaultArtist,
+            album: notice == nil
+                ? MediaPresentation.nowPlayingStatus(view, automatic: state.automatic, queued: state.queued)
+                : Strings.audioPaused,
             rate: presentation.playWhenReady ? 1 : 0,
             contentIdentifier: "live/\(token)")
     }

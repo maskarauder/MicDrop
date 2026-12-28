@@ -137,6 +137,17 @@ internal fun hostAudioNotice(
     }
 }
 
+// Listen-only Media3 metadata. A cached computer flag must not describe a
+// paused, reconnecting or restored card, or override local route guidance.
+internal fun playbackArtist(view: SessionView?): String {
+    view?.outputPause?.let { return it.detail }
+    if (view != null && view.phase == SessionPhase.PLAYING && !view.outputPaused) {
+        hostAudioNotice(view.hostMuted, view.hostDeafened,
+            playbackActive = view.outputEnabled, microphoneActive = false)?.let { return it }
+    }
+    return "Windows audio"
+}
+
 internal fun statusTone(
     local: Boolean,
     pendingConnect: Boolean,
