@@ -559,6 +559,7 @@ final class MicrophoneSessionController {
             input = selection
             changing = true
             receiver?.close(.pause)
+            retainSpeakerProtection()
             scheduleInputChangeTimeout()
         }
         dependencies.rememberInput(selection)
@@ -890,6 +891,14 @@ final class MicrophoneSessionController {
 
     // MARK: - Internals
 
+    /// The last verified route may still be queued when the old worker closes. A closed worker can add
+    /// protection for this duplex session, but cannot undo a newer unplug or override an explicit output.
+    private func retainSpeakerProtection() {
+        if followsDefaultMedia, receiver?.protectSpeakerOnResume == true {
+            protectedDefaultSpeaker = true
+        }
+    }
+
     /// `pauseForFocus(id, automatic, reason)` (`:345-359`): not duplex / not resumable / no retained link →
     /// `stop(.focus)`; PAUSED → nothing; `firstPause`; `lifecycle.pause`; cancel input change; `changing =
     /// receiver != nil`; `receiver.close(reason)`; `pauseWindow.retain(now)`; first pause → expiry timer;
@@ -906,7 +915,10 @@ final class MicrophoneSessionController {
         changing = receiver != nil
         receiver?.close(reason)
         pauseWindow.retain(nowMs: dependencies.clock.nowMs())
-        if firstPause { schedulePauseExpiry() }
+        if firstPause {
+            retainSpeakerProtection()
+            schedulePauseExpiry()
+        }
         publish()
     }
 

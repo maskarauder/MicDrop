@@ -132,6 +132,35 @@ final class OutputBluetoothRecoveryTests: XCTestCase {
             .verified)
     }
 
+    func testOnlyVerifiedHeadphonesProtectTheNextDefaultPlayback() {
+        for kind in [OutputKind.wired, .usb, .bluetooth, .le, .phone, .other] {
+            let policy = DefaultOutputPolicy(OutputSelection())
+            policy.observe([kind])
+            XCTAssertFalse(policy.held)
+            XCTAssertEqual(policy.speakerProtected, kind.isBluetooth, "live routing is unchanged")
+            policy.changing()
+            policy.observe(nil)
+            policy.stop()
+            let next = DefaultOutputPolicy(OutputSelection(), protectedSpeaker: policy.protectSpeakerOnResume)
+            next.observe([.phone])
+            XCTAssertEqual(next.held, kind != .phone && kind != .other, "\(kind)")
+            next.observe([.wired])
+            XCTAssertFalse(next.held)
+        }
+    }
+
+    func testSpeakerChoiceAndNewerVerifiedRoutesClearOldWiredEvidence() {
+        let policy = DefaultOutputPolicy(OutputSelection())
+        policy.observe([.wired])
+        XCTAssertTrue(policy.protectSpeakerOnResume)
+        policy.observe([.phone, .wired])
+        XCTAssertFalse(policy.protectSpeakerOnResume)
+        policy.observe([.usb])
+        policy.select(.fallbackSpeaker())
+        policy.select(OutputSelection())
+        XCTAssertFalse(policy.protectSpeakerOnResume)
+    }
+
     func testSelectedOutputRecoveryLeavesBothDuplexMicrophoneMuteChoicesUsable() {
         for muted in [false, true] {
             for enabled in [false, true] {

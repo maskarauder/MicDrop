@@ -1,11 +1,10 @@
 // Resume ticket of a paused playback session: `Application Support/MicDrop/paused-playback.json` (Android
 // `PausedPlayback.kt`).
 //
-// The ticket value type is the `ResumeTicket` (MicDropCore). The file holds `{"id": String, "digest": String, "fast":
-// Bool}`; it contains no credential (the saved link in the Keychain is the only credential source; a digest mismatch
-// cannot resume).
+// The ticket holds a session ID, digest, recovery preference and one speaker-protection bit. It contains no
+// route identity or credential. The saved link in the Keychain is the only credential source.
 //
-// Written at the first PLAYING of a v≥2 session and at `completePause` → PAUSED. Cleared by `beginConnection` (after
+// Written at the first PLAYING of a v≥2 session and updated as the route changes. Cleared by `beginConnection` (after
 // validation), `stopSession`, a non-pausing `finish`, and by the UI on Forget / pairing / Change address / starting a
 // microphone session (`MainActivity.kt`). Not cleared by termination or process death: the next launch restores PAUSED
 // from it.
@@ -34,6 +33,10 @@ final class PausedPlaybackStore: @unchecked Sendable {
     func ticket() -> ResumeTicket? {
         lock.lock()
         defer { lock.unlock() }
+        return ticketLocked()
+    }
+
+    private func ticketLocked() -> ResumeTicket? {
         if let cached { return cached }
         let data = (try? fileURL()).flatMap { try? Data(contentsOf: $0) }
         let value = PausedPlaybackStore.decode(data)
@@ -41,14 +44,31 @@ final class PausedPlaybackStore: @unchecked Sendable {
         return value
     }
 
-    /// Writes all three keys (`PausedPlayback.save`). A write failure keeps the ticket in memory
+    /// Writes all keys (`PausedPlayback.save`). A write failure keeps the ticket in memory
     /// for this process (parity: SharedPreferences `apply()`).
     func save(_ ticket: ResumeTicket) {
         lock.lock()
         defer { lock.unlock() }
+        saveLocked(ticket)
+    }
+
+    /// Route events can arrive after Forget or a new session. Never revive or replace a different card.
+    func updateSpeakerProtection(id: String, protect: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard var ticket = ticketLocked(), ticket.id == id, ticket.protectDefaultSpeaker != protect else { return }
+        ticket.protectDefaultSpeaker = protect
+        saveLocked(ticket)
+    }
+
+    private func saveLocked(_ ticket: ResumeTicket) {
         cached = .some(ticket)
-        if let url = try? fileURL(), let data = try? PausedPlaybackStore.encode(ticket) {
-            try? AudioPreferencesStore.writeProtected(data, to: url)
+        guard let url = try? fileURL() else { return }
+        do {
+            try AudioPreferencesStore.writeProtected(PausedPlaybackStore.encode(ticket), to: url)
+        } catch {
+            // A stale ticket could restore the old speaker permission after a failed write.
+            try? FileManager.default.removeItem(at: url)
         }
     }
 
@@ -69,9 +89,7 @@ final class PausedPlaybackStore: @unchecked Sendable {
 
     // MARK: - Strict coding (pure, testable)
 
-    /// top level must be a JSON object; `id` and `digest` must be JSON strings, else no ticket; `fast` is honored only
-    /// as a JSON boolean (numbers/strings/absent → default `true`). Extra keys are ignored. Missing/unparsable data →
-    /// nil.
+    /// Older tickets have no speaker flag. Reject a malformed hold rather than guessing that playback is safe.
     static func decode(_ data: Data?) -> ResumeTicket? {
         guard let data,
             let fields = try? JSONDecoder().decode([String: AudioPreferences.StoredValue].self, from: data),
@@ -80,10 +98,15 @@ final class PausedPlaybackStore: @unchecked Sendable {
         else { return nil }
         var fast = true
         if case .bool(let value)? = fields["fast"] { fast = value }
-        return ResumeTicket(id: id, digest: digest, fast: fast)
+        var protect = false
+        if let flag = fields["protectDefaultSpeaker"] {
+            guard case .bool(let value) = flag else { return nil }
+            protect = value
+        }
+        return ResumeTicket(id: id, digest: digest, fast: fast, protectDefaultSpeaker: protect)
     }
 
-    /// `{"digest":…,"fast":…,"id":…}` (sorted keys).
+    /// Stable local encoding, including the speaker hold.
     static func encode(_ ticket: ResumeTicket) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]

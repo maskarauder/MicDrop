@@ -7,6 +7,7 @@ import Foundation
 public final class DefaultOutputPolicy: @unchecked Sendable {
     private var followsDefault: Bool
     private var protectSpeaker: Bool
+    private var lastRouteWasWired = false
     private var stopped = false
     /// `.route` initially while following the default route, else nil.
     public private(set) var pause: OutputPause?
@@ -23,8 +24,12 @@ public final class DefaultOutputPolicy: @unchecked Sendable {
         self.init(initial, protectedSpeaker: protectedSpeaker)
     }
 
-    /// `followsDefault && protectSpeaker` (reported to the service as `protectedSpeaker`).
+    /// Live protection, independent of a future resume.
     public var speakerProtected: Bool { followsDefault && protectSpeaker }
+
+    /// A paused or suspended player can miss the unplug notification. Carry the last verified headphone
+    /// route into the next playback worker without changing the current worker's live mute policy.
+    public var protectSpeakerOnResume: Bool { followsDefault && (protectSpeaker || lastRouteWasWired) }
 
     /// `stopped || pause != nil`.
     public var held: Bool { stopped || pause != nil }
@@ -41,6 +46,7 @@ public final class DefaultOutputPolicy: @unchecked Sendable {
     public func select(_ selection: OutputSelection, protectSpeakerOnReturn: Bool = false) {
         if stopped { return }
         followsDefault = !selection.explicit
+        if !followsDefault { lastRouteWasWired = false }
         if selection.kind == .phone { protectSpeaker = false }
         if followsDefault && protectSpeakerOnReturn { protectSpeaker = true }
         pause = followsDefault ? .route : nil
@@ -72,6 +78,7 @@ public final class DefaultOutputPolicy: @unchecked Sendable {
             pause = .route
             return
         }
+        lastRouteWasWired = !kinds.contains(.phone) && (kinds.contains(.wired) || kinds.contains(.usb))
         if kinds.contains(where: { $0.isBluetooth }) { protectSpeaker = true }
         pause = (protectSpeaker && kinds.contains(.phone)) ? .bluetooth : nil
     }
