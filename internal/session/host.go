@@ -52,7 +52,7 @@ type Resources struct {
 	Peer       rtc.Peer
 	Log        *diagnostics.Log
 	End        func(reason string, logError error, finalStatus *rtc.Status)
-	LogWarning func()
+	LogWarning func() // At most once per session, including failures detected during Close.
 }
 
 // OfferOptions are authenticated before resources are allocated. The SDK's
@@ -399,6 +399,12 @@ func (h *Host) offer(w http.ResponseWriter, r *http.Request, client string) {
 	}
 }
 
+func (s *managedSession) warnIncompleteLog(closeErr error) {
+	if warn := s.resources.LogWarning; warn != nil && (closeErr != nil || s.resources.Log.Incomplete()) {
+		s.warn.Do(warn)
+	}
+}
+
 // Cleanup is separate from the HTTP handler so disk finalization cannot delay
 // Stop's acknowledgment. Busy remains true until native release and log close.
 func (h *Host) finish(current *managedSession, reason string) {
@@ -420,6 +426,8 @@ func (h *Host) finish(current *managedSession, reason string) {
 				current.resources.Peer.Close()
 			}
 			err := current.resources.Log.Close(reason)
+			// A session can end before the next check or lose data while draining.
+			current.warnIncompleteLog(err)
 			if current.resources.End != nil {
 				current.resources.End(reason, err, finalStatus)
 			}
@@ -587,13 +595,10 @@ func (h *Host) checkOne(cur *managedSession) (*SessionStatus, error) {
 	if status != nil {
 		cur.resources.Log.Host(*status)
 	}
-	if err == nil && cur.resources.LogWarning != nil {
-		if state := cur.resources.Log.State(); state == "full" || state == "unavailable" {
-			cur.warn.Do(cur.resources.LogWarning)
-		}
-	}
 	if err != nil {
 		h.finish(cur, cur.server.EndReason())
+	} else {
+		cur.warnIncompleteLog(nil)
 	}
 	if status == nil {
 		return nil, err

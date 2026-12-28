@@ -191,6 +191,17 @@ func (l *Log) State() string {
 	return l.state
 }
 
+// Incomplete remembers missing records even after a slow writer catches up.
+// Keep this separate from State so a busy queue can still accept later reports.
+func (l *Log) Incomplete() bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.dropped != 0 || l.state == "full" || l.state == "unavailable"
+}
+
 // Close drains pending records, adds a session end and syncs the file. A stalled
 // filesystem cannot keep audio shutdown waiting indefinitely.
 func (l *Log) Close(reason string) error {
@@ -207,7 +218,7 @@ func (l *Log) Close(reason string) error {
 	select {
 	case <-l.done:
 		if l.State() == "unavailable" {
-			return errors.New("combined log write failed; use Android's copy report fallback")
+			return errors.New("combined log write failed")
 		}
 		return nil
 	case <-time.After(2 * time.Second):

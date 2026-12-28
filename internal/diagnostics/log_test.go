@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -42,8 +43,8 @@ func TestCombinedFileAndNoOverwrite(t *testing.T) {
 	if l.Playback(status, report) != "accepted" {
 		t.Fatal("upload was not queued")
 	}
-	if err := l.Close("receiver_stop"); err != nil {
-		t.Fatal(err)
+	if err := l.Close("receiver_stop"); err != nil || l.Incomplete() {
+		t.Fatal("complete log reported missing records", err)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -77,7 +78,7 @@ func TestLogSizeLimitLeavesReadableEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries := readRecords(t, writer.Bytes())
-	if l.State() != "full" || writer.Len() > 2048 || entries[len(entries)-1].Type != "session_end" || !strings.Contains(writer.String(), "log_limit") {
+	if !l.Incomplete() || l.State() != "full" || writer.Len() > 2048 || entries[len(entries)-1].Type != "session_end" || !strings.Contains(writer.String(), "log_limit") {
 		t.Fatalf("unbounded/truncated log: %s", writer.String())
 	}
 }
@@ -96,7 +97,7 @@ func TestWriteErrorsAreReportedWithoutBlockingProducer(t *testing.T) {
 	for _, short := range []bool{false, true} {
 		l := newLog(brokenLog{short: short}, maxLogBytes, time.Now())
 		l.Host(rtc.Status{State: "connected"})
-		if err := l.Close("host_stopped"); err == nil || l.State() != "unavailable" {
+		if err := l.Close("host_stopped"); err == nil || !l.Incomplete() || l.State() != "unavailable" {
 			t.Fatal("lost disk failure")
 		}
 	}
@@ -119,6 +120,9 @@ func (w *blockedLog) Write(data []byte) (int, error) {
 func TestSlowDiskHasBoundedQueueAndCountsLoss(t *testing.T) {
 	w := &blockedLog{entered: make(chan struct{}, 1), release: make(chan struct{})}
 	l := newLog(w, maxLogBytes, time.Now())
+	defer l.Close("test")
+	release := sync.OnceFunc(func() { close(w.release) })
+	defer release()
 	l.Host(rtc.Status{})
 	select {
 	case <-w.entered:
@@ -130,6 +134,9 @@ func TestSlowDiskHasBoundedQueueAndCountsLoss(t *testing.T) {
 			t.Fatal("queue unexpectedly full")
 		}
 	}
+	if l.Incomplete() {
+		t.Error("a full queue alone has not lost a record")
+	}
 	result := make(chan string, 1)
 	go func() { result <- l.Playback(rtc.Status{}, nil) }()
 	select {
@@ -140,19 +147,30 @@ func TestSlowDiskHasBoundedQueueAndCountsLoss(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("producer blocked behind disk")
 	}
-	close(w.release)
+	if !l.Incomplete() || l.State() != "active" {
+		t.Error("a dropped record must warn without disabling later uploads")
+	}
+	release()
+	select {
+	case <-w.entered: // The writer dequeued at least one entry.
+	case <-time.After(time.Second):
+		t.Fatal("writer did not resume")
+	}
+	if l.Playback(rtc.Status{BytesSent: 1234}, nil) != "accepted" {
+		t.Fatal("missing records prevented later uploads")
+	}
 	if err := l.Close("host_stopped"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(w.String(), `"dropped_records":1`) {
-		t.Fatal("missing loss count")
+	if !l.Incomplete() || l.State() != "closed" || !strings.Contains(w.String(), `"dropped_records":1`) || !strings.Contains(w.String(), `"bytes_sent":1234`) {
+		t.Fatal("finalization lost the drop warning, count, or later report")
 	}
 }
 
 func TestDisabledLog(t *testing.T) {
 	var l *Log
 	l.Host(rtc.Status{})
-	if l.Playback(rtc.Status{}, nil) != "disabled" || l.State() != "disabled" || l.Close("host_stopped") != nil {
+	if l.Playback(rtc.Status{}, nil) != "disabled" || l.State() != "disabled" || l.Close("host_stopped") != nil || l.Incomplete() {
 		t.Fatal("disabled logging interfered")
 	}
 }
