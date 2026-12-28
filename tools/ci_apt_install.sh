@@ -115,7 +115,7 @@ do_update() {
     fi
     echo "apt-get update attempt ${attempt}/3 failed; retrying in ${RETRY_DELAY}s..." >&2
     sleep "$RETRY_DELAY"
-    if [ "$attempt" -ge 2 ]; then
+    if [ "$mirror_mode" = "--fallback" ] || [ "$attempt" -ge 2 ]; then
       configure_mirrors "--fallback"
     else
       configure_mirrors "probe"
