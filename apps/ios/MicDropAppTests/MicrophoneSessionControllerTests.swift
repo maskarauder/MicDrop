@@ -75,6 +75,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         var configurations: [SessionConfiguration] = []
         /// Deliver a route change while the next audio activation is pending.
         var beforeActivationCompletes: (@MainActor () -> Void)?
+        var beforeOutputRefreshReturns: (@MainActor () -> Void)?
         /// Background tasks currently begun through the lease backend.
         var leases = 0
         /// `reloadKeepAlive` calls (one per new connection).
@@ -111,7 +112,10 @@ final class MicrophoneSessionControllerTests: XCTestCase {
                 clock: clock, permission: permission,
                 inputAvailable: { _ in true },
                 outputAvailable: { _, _ in true },
-                refreshOutput: { selection, _ in selection },
+                refreshOutput: { selection, _ in
+                    made.beforeOutputRefreshReturns?()
+                    return selection
+                },
                 loadPreferences: { store.load() },
                 updatePreferences: { change in _ = store.update(change) },
                 activateAudio: { _, completion in
@@ -1278,6 +1282,67 @@ final class MicrophoneSessionControllerTests: XCTestCase {
             monitor: AudioSessionEventMonitor(center: NotificationCenter()),
             nowPlaying: NowPlayingPublisher(), commands: RemoteCommandRouter(),
             controlLog: controlLog)
+    }
+
+    @MainActor
+    func testDuplexResumeRechecksConsentAfterVerifyingTheRoute() throws {
+        for manual in [false, true] {
+            for delay: Int64 in [0, 1, 2] {
+                let made = Made()
+                let clock = Clock()
+                let controller = try makeController(made, clock: clock)
+                let first = try connectPlaying(controller, made, mode: .duplex)
+                controller.handleInterruption(began: true, shouldResume: false)
+                first.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                if manual { controller.handleInterruption(began: false, shouldResume: false) }
+
+                clock.advance(299_999)
+                var refreshed = false
+                made.beforeOutputRefreshReturns = {
+                    refreshed = true
+                    clock.advance(delay)
+                }
+                var activated = false
+                made.beforeActivationCompletes = { activated = true }
+                if manual {
+                    controller.resume()
+                } else {
+                    controller.handleInterruption(began: false, shouldResume: true)
+                }
+                XCTAssertTrue(refreshed)
+                XCTAssertEqual(activated, delay == 0)
+                if delay == 0 {
+                    XCTAssertEqual(made.configurations.count, 2)
+                    XCTAssertEqual(made.configurations.last?.resume, manual ? .manual : .focusRegain)
+                } else {
+                    XCTAssertEqual(made.configurations.count, 1)
+                    XCTAssertEqual(controller.view.session.phase, .ended)
+                    XCTAssertEqual(controller.view.session.message, MicrophoneStatusText.Messages.duplexPauseExpired)
+                    XCTAssertTrue(controller.view.muted)
+                    XCTAssertFalse(controller.view.canResume)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testLateDuplexCleanupNeverOffersResume() throws {
+        let made = Made()
+        let clock = Clock()
+        let controller = try makeController(made, clock: clock)
+        let first = try connectPlaying(controller, made, mode: .duplex)
+        controller.handleInterruption(began: true, shouldResume: false)
+        var phases: [SessionPhase] = []
+        let observation = controller.observe { phases.append($0.session.phase) }
+        defer { _ = observation }
+        phases.removeAll()
+        clock.advance(300_000)
+        first.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+        XCTAssertFalse(phases.contains(.interrupted))
+        XCTAssertFalse(phases.contains(.paused))
+        XCTAssertEqual(controller.view.session.phase, .ended)
+        XCTAssertEqual(controller.view.session.message, MicrophoneStatusText.Messages.duplexPauseExpired)
+        XCTAssertEqual(made.configurations.count, 1)
     }
 
     /// Returning to foreground after the 5-minute duplex interruption deadline elapsed while suspended must expire

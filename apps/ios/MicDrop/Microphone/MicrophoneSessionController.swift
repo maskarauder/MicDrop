@@ -182,7 +182,8 @@ final class MicrophoneSessionController {
     /// `PreflightError.linkUnavailable`); record permission granted (else `.permissionDenied`);
     /// `dependencies.inputAvailable(input)` (else `MicrophoneRouteError(.unavailable)`); duplex with a non-Bluetooth
     /// input: `needsOutputSelection`/`outputAvailable` (else `.outputUnavailable`) and `refreshOutput` into
-    /// `outputSelection`. Then: new UUID token; `lifecycle.begin(id, "Windows: <host>:<port>")`; mode/input/retained
+    /// `outputSelection`. For a duplex resume, recheck the pause deadline after the route checks.
+    /// Then a new UUID token, `lifecycle.begin`, mode/input/retained
     /// link (trimmed); `resumable = false`; `muted = initiallyMuted`; `changing = true`; switch/supersede/
     /// requestedStop cleared; pause expiry cancelled; `pauseWindow.clear()`; plan =
     /// `AudioSessionPlan.make(mode:input:processing:)` with the preference processing made effective;
@@ -210,6 +211,14 @@ final class MicrophoneSessionController {
             selectedOutput = refreshed
         }
         let id = UUID().uuidString
+        // A route query can block the main actor while the pause timer is due.
+        // Check consent before replacing the paused session's token.
+        if resume == .manual || resume == .focusRegain {
+            guard pauseWindow.deadlineMs != nil, !pauseWindow.expired(nowMs: dependencies.clock.nowMs()) else {
+                stop(.focus, message: MicrophoneStatusText.Messages.duplexPauseExpired)
+                return
+            }
+        }
         guard lifecycle.begin(id, destination: "Computer: \(link.endpoint.host):\(link.endpoint.port)") else { return }
         self.mode = mode
         self.input = input
@@ -731,8 +740,8 @@ final class MicrophoneSessionController {
         }
         if pausing {
             releaseTransport()
-            publish()
             if expirePauseIfNeeded() { return }
+            publish()
             if lifecycle.playAfterPause {
                 resumeConnection(userRequested: true)
             } else if lifecycle.resumeOnFocus && lifecycle.focusReturned {

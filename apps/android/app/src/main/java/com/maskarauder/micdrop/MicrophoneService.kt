@@ -177,11 +177,20 @@ class MicrophoneService : Service() {
         if (requestedMode.playback && !requestedInput.kind.bluetooth &&
             (AppAudioSettings.load(this).needsOutputSelection(outputSelection) || !OutputDevices.available(this, outputSelection)))
             throw IllegalStateException("Output selection unavailable")
-        if (requestedMode.playback && !requestedInput.kind.bluetooth)
-            outputSelection = OutputDevices.refresh(this, outputSelection) ?: throw IllegalStateException("Output selection unavailable")
+        val selectedOutput = if (requestedMode.playback && !requestedInput.kind.bluetooth)
+            OutputDevices.refresh(this, outputSelection) ?: throw IllegalStateException("Output selection unavailable")
+        else outputSelection
         val id = UUID.randomUUID().toString()
-        check(state.begin(id, "Computer: ${invitation.host}:${invitation.port}",
-            resumingDuplex = requestedMode == StreamMode.DUPLEX && resume != null))
+        val destination = "Computer: ${invitation.host}:${invitation.port}"
+        if (resume == SessionResume.Reason.MANUAL || resume == SessionResume.Reason.FOCUS_REGAIN) {
+            if (!pauseWindow.beginDuplexResume(state, id, destination, android.os.SystemClock.elapsedRealtime())) {
+                interruptionTimeout.run()
+                return
+            }
+        } else {
+            check(state.begin(id, destination))
+        }
+        outputSelection = selectedOutput
         mode = requestedMode
         input = requestedInput
         retainedLink = text; resumable = false
@@ -544,6 +553,7 @@ class MicrophoneService : Service() {
             }
         }
         if (pausing) {
+            if (expirePauseIfNeeded()) return
             publish()
             if (state.playAfterPause) resumeConnection(true)
             else if (state.resumeOnFocus && state.focusReturned) resumeConnection(false)
