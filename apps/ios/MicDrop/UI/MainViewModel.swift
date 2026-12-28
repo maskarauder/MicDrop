@@ -49,19 +49,24 @@ final class MainViewModel {
 
     /// Discovered-host dialog state; the tapped host is re-validated on confirmation.
     enum DiscoveryAlert: Identifiable, Equatable {
-        case savedHost(DiscoveredHost)
+        case savedHost(DiscoveredHost, replacesRemote: Bool)
         case unknownHost(DiscoveredHost)
+
+        init(host: DiscoveredHost, saved: ConnectionLink?) {
+            // Keep the consent decision with the presented alert, never the remote credentials.
+            self = host.matches(saved) ? .savedHost(host, replacesRemote: saved?.remote != nil) : .unknownHost(host)
+        }
 
         var id: String {
             switch self {
-            case .savedHost(let host): return "saved/" + host.id
+            case .savedHost(let host, let replacesRemote): return (replacesRemote ? "remote/" : "saved/") + host.id
             case .unknownHost(let host): return "unknown/" + host.id
             }
         }
 
         var host: DiscoveredHost {
             switch self {
-            case .savedHost(let host), .unknownHost(let host): return host
+            case .savedHost(let host, _), .unknownHost(let host): return host
             }
         }
 
@@ -74,7 +79,9 @@ final class MainViewModel {
 
         var message: String {
             switch self {
-            case .savedHost(let host): return Strings.discoveredConnectMessage(host: host.host, port: host.port)
+            case .savedHost(let host, let replacesRemote):
+                return Strings.discoveredConnectMessage(
+                    host: host.host, port: host.port, replacesRemote: replacesRemote)
             case .unknownHost: return Strings.discoveryPairFirst
             }
         }
@@ -460,18 +467,22 @@ final class MainViewModel {
     func discoveredHostTapped(_ host: DiscoveredHost) {
         guard !discoveryActionBlocked, discoveryView.hosts.contains(host) else { return }
         let current = saved.connection().flatMap { try? ConnectionLink.parse($0) }
-        discoveryAlert = host.matches(current) ? .savedHost(host) : .unknownHost(host)
+        discoveryAlert = DiscoveryAlert(host: host, saved: current)
     }
 
-    /// "Connect" in "Connect to saved Windows?": re-checks the guard and the saved pairing.
-    func confirmDiscoveredConnect(_ host: DiscoveredHost) {
+    /// SwiftUI can dismiss the alert before this action runs. Check the choice the user actually saw.
+    func confirmDiscoveredConnect(_ alert: DiscoveryAlert) {
         discoveryAlert = nil
-        guard !discoveryActionBlocked else { return }
+        guard case .savedHost(let host, let replacesRemote) = alert, !discoveryActionBlocked else { return }
         guard let current = saved.connection().flatMap({ try? ConnectionLink.parse($0) }),
             host.matches(current),
             let record = try? host.connection(for: current).pairedRecord()
         else {
             showConnectionFailure(Strings.discoveryPairFirst)
+            return
+        }
+        guard replacesRemote == (current.remote != nil) else {
+            showConnectionFailure(Strings.discoveredRouteChanged)
             return
         }
         connect(record, reconnect: true)
@@ -531,6 +542,7 @@ final class MainViewModel {
         if sessionView.phase == .paused { playback.stop() }
         clearPausedPlayback()
         resetScan()
+        clearDiscovery()
         saved.forget()
         derive()
     }
@@ -1295,7 +1307,7 @@ final class MainViewModel {
     /// `renderDiscovery` (`MainActivity.kt:1005-1019`).
     private func renderDiscovery(_ view: DiscoveryView) {
         discoveryView = view
-        savedLink = saved.connection().flatMap { try? ConnectionLink.parse($0) }
+        savedLink = view.hosts.isEmpty ? nil : saved.connection().flatMap { try? ConnectionLink.parse($0) }
         derive()
     }
 

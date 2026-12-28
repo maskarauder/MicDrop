@@ -560,6 +560,7 @@ open class MainActivity : ComponentActivity() {
             if (sessionView.phase == SessionPhase.PAUSED) playback?.stopFromActivity()
             PausedPlayback.clear(this@MainActivity)
             clearScan()
+            clearDiscovery()
             savedConnections.forget()
         }.also { styleDestructiveButton(it) }
         val guides = SetupGuideSelection(this)
@@ -2016,7 +2017,7 @@ open class MainActivity : ComponentActivity() {
         setStatusNote(discoveryStatusView, view.message)
         discoveryButton.setText(if (view.searching) R.string.stop_discovery else R.string.find_windows)
         discoveryList.removeAllViews()
-        val saved = savedConnections.connection()?.let { LanInvitation.parse(it) }
+        val saved = if (view.hosts.isEmpty()) null else savedConnections.connection()?.let { LanInvitation.parse(it) }
         for (host in view.hosts) {
             discoveryList.addView(Button(this).apply {
                 text = if (host.matches(saved)) getString(R.string.discovered_saved, host.host, host.port)

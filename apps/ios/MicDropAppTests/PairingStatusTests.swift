@@ -19,11 +19,13 @@
                 return ObservationToken { [weak self] in self?.observer = nil }
             }
 
-            func connection() -> String? { nil }
+            var record: String?
+            func connection() -> String? { record }
             func pair(_ text: String, label: String) throws -> Int64? { nil }
             func cancelPairing() {}
             func dismissPairingFailure() { view.pairingFailure = nil }
             func forget() {
+                record = nil
                 view = SavedConnectionView(message: SavedConnectionView.Messages.forgotten, working: false)
             }
             func updateAddress(host: String, port: Int) throws {}
@@ -36,6 +38,40 @@
                 revision: "abcdef123456", versionName: "0.1.0", savedOverride: saved)
             fixture.activateIfNeeded()
             return fixture.mainViewModel
+        }
+
+        @MainActor
+        func testDiscoveryWarnsOnlyForAMatchingRemotePairingAndRequiresTheSameChoice() throws {
+            let remote = try ConnectionLink(
+                version: .paired, endpoint: LANEndpoint(host: "192.168.1.2", port: 8443), token: "",
+                pin: Array(repeating: 1, count: 32), expiresAt: 0, clientKey: String(repeating: "a", count: 64),
+                remote: RemoteRoute(
+                    url: "https://relay.example", token: String(repeating: "A", count: 43), forceRelay: false))
+            let host = DiscoveredHost(host: "192.168.1.3", port: 9844, keyHint: remote.pinHex)
+            let local = try host.connection(for: remote)
+            XCTAssertNil(local.remote)
+            let warning = MainViewModel.DiscoveryAlert(host: host, saved: remote)
+            XCTAssertTrue(warning.message.contains("192.168.1.3:9844"))
+            XCTAssertTrue(warning.message.contains("only your local network"))
+            XCTAssertTrue(warning.message.contains("Cancel to keep your saved remote settings"))
+            XCTAssertTrue(warning.message.contains("remote invitation"))
+            XCTAssertFalse(warning.message.contains("relay.example"))
+            let ordinary = MainViewModel.DiscoveryAlert(host: host, saved: local)
+            XCTAssertEqual(ordinary.message, Strings.discoveredConnectMessage(host: host.host, port: host.port))
+            XCTAssertEqual(MainViewModel.DiscoveryAlert(host: host, saved: nil).message, Strings.discoveryPairFirst)
+
+            for (alert, current, changed) in [
+                (warning, local, true), (ordinary, remote, true), (warning, remote, false), (ordinary, local, false),
+            ] {
+                let saved = Saved()
+                saved.record = try current.pairedRecord()
+                saved.view = .saved(current, now: 0)
+                let screen = model(saved)
+                // The screenshot fixture's playback controller never starts audio or finishes a connection.
+                screen.confirmDiscoveredConnect(alert)
+                XCTAssertEqual(screen.isConnectPending, !changed)
+                if changed { XCTAssertEqual(screen.render.statusText, Strings.discoveredRouteChanged) }
+            }
         }
 
         @MainActor

@@ -169,9 +169,16 @@ public enum Strings {
     }
     public static let discoveredConnectTitle = "Connect to saved computer?"  // (61)
     /// `discovered_connect_message` (62).
-    public static func discoveredConnectMessage(host: String, port: Int) -> String {
-        "Try \(host):\(port) with your saved pairing. MicDrop checks your computer's identity before playing and remembers this address after connecting."
+    public static func discoveredConnectMessage(host: String, port: Int, replacesRemote: Bool = false) -> String {
+        if replacesRemote {
+            return
+                "If MicDrop connects to \(host):\(port) and saves this address, Reconnect will use only your local network. "
+                + "Tap Cancel to keep your saved remote settings. To restore them later, pair again with a remote invitation."
+        }
+        return "Try \(host):\(port) with your saved pairing. MicDrop checks your computer's identity before playing "
+            + "and remembers this address after connecting."
     }
+    public static let discoveredRouteChanged = "The saved connection changed. Select the computer again to review it."
     public static let discoveryPairTitle = "Pair with your computer first"  // (63)
     // (64) discovery_pair_first, strings.xml:80
     public static let discoveryPairFirst =

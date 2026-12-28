@@ -230,9 +230,9 @@ struct MainView: View {
             presenting: model.discoveryAlert
         ) { alert in
             switch alert {
-            case .savedHost(let host):
+            case .savedHost:
                 Button(Strings.cancel, role: .cancel) {}
-                Button(Strings.connect) { model.confirmDiscoveredConnect(host) }
+                Button(Strings.connect) { model.confirmDiscoveredConnect(alert) }
             case .unknownHost:
                 Button(Strings.cancel, role: .cancel) {}
                 Button(Strings.discoveryPaste) { model.pasteFromDiscoveryDialog() }

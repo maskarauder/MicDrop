@@ -39,6 +39,13 @@ class PairingTextTest {
         assertEquals("Scan a pairing QR code or paste a link first.", strings["invitation_required"])
     }
 
+    @Test fun findingAnUnknownComputerStillRequiresApprovalWithMatchingIds() {
+        val message = resources().getValue("discovery_pair_first")
+        assertTrue(message.contains("does not pair it automatically"))
+        assertTrue(message.contains("Phones → Pair a phone"))
+        assertTrue(message.contains("Approve only if the request IDs match"))
+    }
+
     @Test fun noShippedPairingTextSendsUsersToTheConsole() {
         val texts = resources().values + PairingClient.pendingText("0123456789ab") +
             listOf(401, 403, 409, 410).map { ConnectionFailure.describe(ConnectionStage.PAIRING, HttpFailure(it)) }
