@@ -59,6 +59,47 @@ class PauseWindowTest {
         assertEquals(SessionPhase.STOPPING, session.view.phase)
     }
 
+    @Test fun duplexResumeNeedsAnUnexpiredPauseAfterRouteChecks() {
+        for (automatic in listOf(false, true)) for (delay in 0L..2L) {
+            val call = SessionLifecycle()
+            call.begin("first", "host")
+            call.update("first", SessionPhase.PLAYING)
+            assertTrue(call.pause("first", automatic, duplex = true))
+            val consent = PauseWindow().apply { retain(1_000) }
+            assertTrue(call.finish("first", "paused"))
+            if (automatic) assertTrue(call.focusGained())
+            assertFalse(consent.expired(300_999))
+            val started = consent.beginDuplexResume(call, "second", "host", 300_999 + delay)
+            assertEquals(delay == 0L, started)
+            if (started) {
+                assertEquals("first", call.duplexResumeOrigin)
+                assertEquals("second", call.token)
+                assertNull(consent.remainingMs(301_000))
+            } else {
+                // The service must still be able to end the old session and report expiry.
+                assertEquals("first", call.token)
+                assertTrue(consent.expired(301_000))
+                assertTrue(call.stopping("first"))
+            }
+        }
+    }
+
+    @Test fun aClearedPauseCannotAuthorizeAnotherDuplexResume() {
+        assertTrue(session.finish("live", "interrupted"))
+        window.clear()
+        assertFalse(window.beginDuplexResume(session, "other", "host", 2_000))
+        assertEquals("live", session.token)
+    }
+
+    @Test fun duplexResumeCannotReplaceAClosingWorkerOrUndoStop() {
+        assertFalse(window.beginDuplexResume(session, "other", "host", 2_000))
+        assertTrue(session.stopping("live"))
+        assertFalse(window.beginDuplexResume(session, "other", "host", 2_001))
+        assertTrue(session.finish("live", "stopped"))
+        assertFalse(window.beginDuplexResume(session, "other", "host", 2_002))
+        assertNull(session.token)
+    }
+
     @Test fun remainingMsSupportsReschedulingOnEarlyClockWakeup() {
         assertEquals(1L, window.remainingMs(300_999))
         assertEquals(0L, window.remainingMs(301_000))
