@@ -68,6 +68,26 @@ class InitialRelayGathering {
 
 enum class IceGatheringResult { Complete, CandidatesReady, DeadlineWithCandidates, TimedOut, NoCandidates };
 
+// Tracks the signaling-thread gathering completion flag across offers and
+// restarts so a previous generation's completion callback cannot short-circuit
+// a subsequent SetLocalDescription wait into a premature timeout.
+struct IceGatheringWait {
+  bool gathered = false;
+
+  void Reset() { gathered = false; }
+
+  bool OnStateChange(bool complete) {
+    gathered = complete;
+    return gathered;
+  }
+
+  bool ShouldKeepWaiting(bool trickle, bool complete, bool deadline_reached, bool early_ready) {
+    if (trickle || complete || deadline_reached || early_ready) return false;
+    gathered = false;
+    return true;
+  }
+};
+
 inline IceGatheringResult FinishGathering(bool complete, bool allow_partial,
     const IceGatheringSummary& candidates, bool early_ready = false) {
   if (complete) return candidates.Usable() ? IceGatheringResult::Complete : IceGatheringResult::NoCandidates;
