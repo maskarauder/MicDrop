@@ -70,6 +70,12 @@ returned early. The same authenticated recovery answer commits a new exchange
 for that generation; status snapshots are rejected while the answer is pending.
 The recovery deadlines, throttles and gates below still apply.
 
+During a status update, each native candidate change, local ICE read and
+statistics request must start within the session's remaining time. If an
+operation runs past that limit, the host skips the rest of the exchange,
+tries to silence open audio paths and returns HTTP 410 without renewing the
+heartbeat. A completed candidate change is discarded with the closing peer.
+
 ## Implemented paired ICE recovery, version 1
 
 A v3 offer response advertises `ice_restart_version:1` only for a native peer
@@ -298,10 +304,13 @@ without renewing the heartbeat, accepting the report or publishing a new
 offer. This applies to initial setup and ICE restarts. Setup and heartbeat
 accept the exact deadline. Media recovery must finish before its deadline.
 
-After heartbeat or media recovery expiry, desktop mute and deafen changes
-update the saved preference for a future session. They cannot reopen either
-audio path on the expired session. The host also rejects new phone settings
-edits for that session.
+The host rechecks these deadlines after each successful native mute or
+deafen call. If a deadline passes during the call, the host stops the session
+and tries to mute any open audio paths before closing the peer. It cannot
+cancel a native call already in progress. It does not start a subsequent
+unmute or ICE restart on the expired session. A late phone control returns
+HTTP 410. Desktop changes still update the saved preference for a future
+session. The host also rejects new phone settings edits for that session.
 
 The iPhone sends its typed diagnostic snapshot under the same legacy `android`
 member of POST `/status`; that key is a wire contract, not a platform claim.
