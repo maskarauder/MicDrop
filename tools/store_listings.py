@@ -24,6 +24,14 @@ LOCALES = {
     "ta-IN": ("ta-IN", "ta-IN"),
     "te-IN": ("te-IN", "te-IN"),
     "ko-KR": ("ko", "ko-KR"),
+    "fr-FR": ("fr-FR", "fr-FR"),
+    "it-IT": ("it", "it-IT"),
+    "nl-NL": ("nl-NL", "nl-NL"),
+    "pl-PL": ("pl", "pl-PL"),
+    "ru-RU": ("ru", "ru-RU"),
+    "tr-TR": ("tr", "tr-TR"),
+    "vi-VN": ("vi", "vi"),
+    "id-ID": ("id", "id"),
 }
 LIMITS = {
     "Play title": 30,

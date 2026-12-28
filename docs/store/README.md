@@ -2,7 +2,7 @@
 
 These descriptions apply to builds with the [offline setup guides](../../apps/shared/setup/micdrop-setup.json)
 introduced in [0.1.8](../releases/0.1.8.md). That release has seven guide
-choices, including separate Rioplatense Spanish. The eight additional
+choices, including separate Rioplatense Spanish. The 16 additional
 listings below require a build with [the expanded guide set](https://github.com/maskarauder/MicDrop/pull/257).
 The phone controls are in English. Each translation explains where to find
 the guide and uses the control names a customer will see.
@@ -22,7 +22,7 @@ Apple promotional text only on a custom product page linked from the campaign.
 These four fields deliberately stay out of the default metadata exports.
 Do not replace the general `es-419` or `es-MX` text with this variant.
 
-## Eight additional listings
+## Chinese, Hindi, Bangla, Tamil, Telugu and Korean
 
 | Listing language | App Store Connect | Play Console |
 | --- | --- | --- |
@@ -64,6 +64,34 @@ The new descriptions use a concrete example of listening while away from the
 desk. Keep the distinction between audio, screen control and off-network use
 with a [self-hosted service](../REMOTE_ACCESS.md). Check line wrapping on a
 small phone and with large text, especially for the Indian scripts.
+
+## French, Italian, Dutch, Polish, Russian, Turkish, Vietnamese and Indonesian
+
+Use these eight listings only with a build that includes the matching guide
+in both the listening and microphone sections. The app controls remain in
+English. These are AI translations. Check the wording and line breaks on a
+phone with a fluent reader before publishing.
+
+| Listing language | App Store Connect | Play Console |
+| --- | --- | --- |
+| [Français](fr-FR.md) | fr-FR | fr-FR |
+| [Italiano](it-IT.md) | it | it-IT |
+| [Nederlands](nl-NL.md) | nl-NL | nl-NL |
+| [Polski](pl-PL.md) | pl | pl-PL |
+| [Русский](ru-RU.md) | ru | ru-RU |
+| [Türkçe](tr-TR.md) | tr | tr-TR |
+| [Tiếng Việt](vi-VN.md) | vi | vi |
+| [Bahasa Indonesia](id-ID.md) | id | id |
+
+The exporter takes the file stem as input. For instance, `id-ID` produces
+`apple/id` and `play/id`. To test descriptions first, the second command
+writes eight Play files without changing any other fields. The first command
+prepares 40 Apple files and 24 Play files.
+
+```sh
+python tools/store_listings.py build/europe-sea fr-FR it-IT nl-NL pl-PL ru-RU tr-TR vi-VN id-ID
+python tools/store_listings.py build/europe-sea-play fr-FR it-IT nl-NL pl-PL ru-RU tr-TR vi-VN id-ID --store play --descriptions-only
+```
 
 ## Use the copy
 

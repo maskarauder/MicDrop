@@ -144,6 +144,28 @@ class StoreListingsTests(unittest.TestCase):
             self.assertEqual((play_only / "play/zh-HK/full_description.txt").read_text(encoding="utf-8"), hk)
             self.assertFalse((play_only / "apple").exists())
 
+    def test_european_and_southeast_asian_listings_reach_the_right_store_folders(self):
+        locales = {
+            "fr-FR": ("fr-FR", "fr-FR"), "it-IT": ("it", "it-IT"),
+            "nl-NL": ("nl-NL", "nl-NL"), "pl-PL": ("pl", "pl-PL"),
+            "ru-RU": ("ru", "ru-RU"), "tr-TR": ("tr", "tr-TR"),
+            "vi-VN": ("vi", "vi"), "id-ID": ("id", "id"),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "both"
+            self.assertEqual(listings.export(out, locales), 64)
+            for source, (apple, play) in locales.items():
+                with self.subTest(locale=source):
+                    text = (listings.LISTINGS / f"{source}.md").read_text(encoding="utf-8")
+                    fields = listings.parse_listing(text)
+                    for store, target, names in [("apple", apple, listings.APPLE), ("play", play, listings.PLAY)]:
+                        for name, key in names.items():
+                            path = out / store / target / f"{name}.txt"
+                            self.assertEqual(path.read_bytes(), fields[key].encode("utf-8"))
+                    description = fields["Description for both stores"]
+                    for term in ("Wi-Fi", "Send microphone", "Bluetooth", "TURN", "MPL-2.0"):
+                        self.assertIn(term, description)
+
     def test_reject_invalid_store_or_duplicate_locale_before_writing_any_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "bad"
@@ -174,6 +196,10 @@ class StoreListingsTests(unittest.TestCase):
             "zh-HK": ("zh-Hant-HK", "繁體中文（香港）"), "hi-IN": ("hi", "हिन्दी"),
             "bn-BD": ("bn", "বাংলা"), "ta-IN": ("ta", "தமிழ்"),
             "te-IN": ("te", "తెలుగు"), "ko-KR": ("ko", "한국어"),
+            "fr-FR": ("fr", "Français"), "it-IT": ("it", "Italiano"),
+            "nl-NL": ("nl", "Nederlands"), "pl-PL": ("pl", "Polski"),
+            "ru-RU": ("ru", "Русский"), "tr-TR": ("tr", "Türkçe"),
+            "vi-VN": ("vi", "Tiếng Việt"), "id-ID": ("id", "Bahasa Indonesia"),
         }
         if any(key in guides for key, _ in upcoming.values()):
             for key, name in upcoming.values():
