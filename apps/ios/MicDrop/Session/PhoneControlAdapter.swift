@@ -236,10 +236,10 @@ final class PhoneControlAdapter: @unchecked Sendable {
     /// command on every 200 until a snapshot acknowledges it or it expires, so a known ID is answered from the
     /// history and never applied twice. A command larger than the host's 64 KiB bound is ignored; one that misses
     /// the hop is dropped (Windows expires it after 15 s). Stop during the hop throws `SessionStopped`.
-    func receive(_ command: ControlJSON) throws {
+    func receive(_ command: ControlJSON, deadlineMs: Int64? = nil) throws {
         guard command.encoded().count <= PhoneControl.maxBodyBytes else { return }
         _ = try onMain(false) {
-            self.receiveOnMain(command)
+            self.receiveOnMain(command, deadlineMs: deadlineMs)
             return true
         }
     }
@@ -300,9 +300,12 @@ final class PhoneControlAdapter: @unchecked Sendable {
     /// `receive(command)` on the main actor: validated only while the binding has a live session; the next poll
     /// then resends the acknowledgment at once and the controller republishes.
     @MainActor
-    func receiveOnMain(_ command: ControlJSON) {
+    func receiveOnMain(_ command: ControlJSON, deadlineMs: Int64? = nil) {
+        // A timely reply can wait on the main queue until the recovery window has closed.
+        if let deadlineMs, clock.nowMs() >= deadlineMs { return }
         if binding.current() != nil {
-            session.receive(command, current: { self.current() }, apply: { try self.apply($0) })
+            session.receive(
+                command, current: { self.current() }, apply: { try self.apply($0, deadlineMs: deadlineMs) })
         }
         lastSnapshotKey = ""
         lastSnapshotReceived = nil
@@ -422,15 +425,16 @@ final class PhoneControlAdapter: @unchecked Sendable {
     ///    applied or written);
     /// 3. A session output goes through the controller first. A refusal leaves playback and microphone mute
     ///    untouched. For a live switch the worker keeps audio gated until it verifies the route.
-    /// 4. Recheck the session and opt-in before applying live values through the controller.
-    /// 5. Recheck before writing the affected stores. Only microphone-only sessions save an output here.
+    /// 4. Recheck the session, opt-in and recovery budget between playback and mute.
+    /// 5. Recheck before each affected store. Only microphone-only sessions save an output here.
     /// Any throw becomes a `rejected` acknowledgment.
     @MainActor
-    private func apply(_ changes: [String: PhoneSetting.Value]) throws {
+    private func apply(_ changes: [String: PhoneSetting.Value], deadlineMs: Int64?) throws {
         func requireSession() throws -> PhoneLiveSettings {
             guard !closed(), let session = binding.current(), environment.allowWindows() else {
                 throw ApplyFailure("session or opt-in unavailable")
             }
+            if let deadlineMs, clock.nowMs() >= deadlineMs { throw ApplyFailure("media recovery expired") }
             return session
         }
         _ = try requireSession()
@@ -487,12 +491,19 @@ final class PhoneControlAdapter: @unchecked Sendable {
                 savedOutput = output
             }
         }
-        let live = PhoneLiveSettings(
-            outputEnabled: changes[Key.outputEnabled]?.boolValue,
-            microphoneMuted: changes[Key.microphoneMuted]?.boolValue)
-        if live != PhoneLiveSettings() {
-            _ = try requireSession()
-            try binding.apply(live)
+        let muted = changes[Key.microphoneMuted]?.boolValue
+        if let enabled = changes[Key.outputEnabled]?.boolValue {
+            let session = try requireSession()
+            guard session.outputEnabled != nil, muted == nil || session.microphoneMuted != nil else {
+                throw ApplyFailure("live setting unavailable")
+            }
+            try binding.apply(PhoneLiveSettings(outputEnabled: enabled))
+        }
+        // Changing playback can block. Do not send Unmute on the strength of
+        // permission and time checked before the playback call.
+        if let muted {
+            guard try requireSession().microphoneMuted != nil else { throw ApplyFailure("mute unavailable") }
+            try binding.apply(PhoneLiveSettings(microphoneMuted: muted))
         }
         _ = try requireSession()
 
@@ -502,8 +513,14 @@ final class PhoneControlAdapter: @unchecked Sendable {
             noiseReduction: changes[Key.noiseReduction]?.boolValue,
             input: input, output: savedOutput)
         if audio != AudioPreferencesStore.Edit() { try environment.saveAudio(audio) }
-        if let connection { try environment.saveConnection(connection) }
-        if let advanced { try environment.saveAdvanced(advanced) }
+        if let connection {
+            _ = try requireSession()
+            try environment.saveConnection(connection)
+        }
+        if let advanced {
+            _ = try requireSession()
+            try environment.saveAdvanced(advanced)
+        }
     }
 
     // MARK: - Savable selections

@@ -113,10 +113,10 @@ extension SessionController {
         }
         try TrickleExchange.validateIncoming(delta)
         try trickle.accept(delta) { candidate in
-            try self.workerWait.checkpoint()
-            return engine.addIceCandidate(
-                mid: candidate.mid, index: Int32(candidate.index), sdp: candidate.candidate,
-                timeoutMs: StatusICEStep.candidateApplyTimeoutMs)
+            try applyICEChange { timeoutMs in
+                engine.addIceCandidate(
+                    mid: candidate.mid, index: Int32(candidate.index), sdp: candidate.candidate, timeoutMs: timeoutMs)
+            }
         }
     }
 
@@ -132,17 +132,25 @@ extension SessionController {
         try continuous.accept(
             snapshot,
             add: { candidate in
-                try self.workerWait.checkpoint()
-                return engine.addIceCandidate(
-                    mid: candidate.mid, index: Int32(candidate.index), sdp: candidate.candidate,
-                    timeoutMs: StatusICEStep.candidateApplyTimeoutMs)
+                try applyICEChange { timeoutMs in
+                    engine.addIceCandidate(
+                        mid: candidate.mid, index: Int32(candidate.index), sdp: candidate.candidate,
+                        timeoutMs: timeoutMs)
+                }
             },
             remove: { candidate in
-                try self.workerWait.checkpoint()
-                engine.removeIceCandidates([
-                    (mid: candidate.mid, index: Int32(candidate.index), sdp: candidate.candidate)
-                ])
-                return true
+                try applyICEChange { _ in
+                    engine.removeIceCandidates([
+                        (mid: candidate.mid, index: Int32(candidate.index), sdp: candidate.candidate)
+                    ])
+                    return true
+                }
             })
+    }
+
+    private func applyICEChange(_ change: (Int) -> Bool) throws -> Bool {
+        try lanRecovery.applyICEChange(
+            maximumMs: StatusICEStep.candidateApplyTimeoutMs, now: nowMs, checkpoint: workerWait.checkpoint,
+            change: change)
     }
 }

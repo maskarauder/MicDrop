@@ -81,6 +81,14 @@ public final class LanRecovery: CustomStringConvertible, CustomReflectable {
     /// An interruption episode is open.
     public var active: Bool { failedAt != nil }
 
+    /// Only this immutable cutoff crosses from the worker to the main actor.
+    public var deadlineMs: Int64? {
+        failedAt.map { start in
+            let end = start.addingReportingOverflow(limitMs)
+            return end.overflow ? Int64.max : end.partialValue
+        }
+    }
+
     /// A failed signaling request (`LanRecovery.kt:25-31`): false when stopped or not retryable for this session;
     /// otherwise the failed request itself is charged to the window from `attemptedAt`, so repeated failures and late
     /// network callbacks cannot start a fresh budget or discard a prepared answer.
@@ -116,6 +124,20 @@ public final class LanRecovery: CustomStringConvertible, CustomReflectable {
 
     public func expired(_ now: Int64) -> Bool {
         active && remaining(now) == 0
+    }
+
+    /// A candidate may finish after the deadline, even when the native call reports a rejection.
+    /// Check Stop first, and give each completion wait only the time remaining in this episode.
+    public func applyICEChange(
+        maximumMs: Int, now: () -> Int64, checkpoint: () throws -> Void, change: (Int) -> Bool
+    ) throws -> Bool {
+        try checkpoint()
+        let budget = active ? min(maximumMs, Int(clamping: remaining(now()))) : maximumMs
+        guard budget > 0 else { throw RecoveryTimeout.deadlineReached }
+        let accepted = change(budget)
+        try checkpoint()
+        if expired(now()) { throw RecoveryTimeout.deadlineReached }
+        return accepted
     }
 
     /// A taken network handoff (step 2): opens/keeps the episode and requests a restart.
@@ -155,22 +177,26 @@ public final class LanRecovery: CustomStringConvertible, CustomReflectable {
         lastAcceptedAt = now
     }
 
-    /// One status round (`LanRecovery.kt:115-125`, synchronous): deadline check → optional restart (`beforeRestart`
-    /// then `begin`) → `restore` while pending → deadline check → `poll`. Throws `RecoveryTimeout.deadlineReached` once
-    /// the window expired. No reporting or sleep is inserted between an accepted answer and its confirmation poll.
+    /// Check the window before restart, before polling and before handing the reply to the session.
+    /// No reporting or sleep is inserted between an accepted answer and its confirmation poll.
     public func exchangeStatus<T>(
         now: () -> Int64, beforeRestart: () throws -> Void,
         restore: () throws -> Void, poll: () throws -> T
     ) throws -> T {
-        if expired(now()) { throw RecoveryTimeout.deadlineReached }
-        if restartDue(now()) {
+        func checkedTime() throws -> Int64 {
+            let at = now()
+            if expired(at) { throw RecoveryTimeout.deadlineReached }
+            return at
+        }
+        if try restartDue(checkedTime()) {
             try beforeRestart()
-            if expired(now()) { throw RecoveryTimeout.deadlineReached }
-            try begin(now())
+            try begin(checkedTime())
         }
         if pending { try restore() }
-        if expired(now()) { throw RecoveryTimeout.deadlineReached }
-        return try poll()
+        _ = try checkedTime()
+        let response = try poll()
+        _ = try checkedTime()
+        return response
     }
 
     /// Copy-report line (`LanRecovery.kt:70`, fractional seconds retained). The session replaces

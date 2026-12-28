@@ -312,6 +312,22 @@ unmute or ICE restart on the expired session. A late phone control returns
 HTTP 410. Desktop changes still update the saved preference for a future
 session. The host also rejects new phone settings edits for that session.
 
+Android and iPhone check the phone's own recovery window when a status reply
+arrives. A successful reply at or after the deadline cannot confirm recovery,
+deliver new ICE candidates or change phone settings. If a settings command
+waits in the phone's UI queue, it must still be inside that same window when
+the phone starts applying it. The phone checks again between the playback
+toggle and a microphone change, and before writing each affected settings
+store. An earlier change can already have taken effect when the phone
+rejects the rest of a command. Reload the settings to see the current values.
+Healthy sessions have no recovery deadline.
+
+Each phone checks for Stop and expiry before and after each native ICE
+addition or removal in a status reply. On iPhone the wait for a candidate
+completion is capped by the time left in recovery. Neither phone can undo
+a change that already started. If the window closes, the phone abandons the
+batch, reports a recovery timeout and closes the session. Stop takes priority.
+
 The iPhone sends its typed diagnostic snapshot under the same legacy `android`
 member of POST `/status`; that key is a wire contract, not a platform claim.
 

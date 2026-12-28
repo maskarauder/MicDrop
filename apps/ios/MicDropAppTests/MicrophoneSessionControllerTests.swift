@@ -40,6 +40,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         let callbacks: SessionCallbacks
         private(set) var closes: [StopReason] = []
         private(set) var outputEnabled: [Bool] = []
+        var onOutputChange: (() -> Void)?
         private(set) var muteRequests: [Bool] = []
         /// Every output switch forwarded to this worker (`setOutputSelection`, the gated route change).
         private(set) var selections: [OutputSelection] = []
@@ -53,7 +54,10 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         init(_ callbacks: SessionCallbacks) { self.callbacks = callbacks }
         func start() {}
         func close(_ reason: StopReason) { closes.append(reason) }
-        func setOutputEnabled(_ enabled: Bool) { outputEnabled.append(enabled) }
+        func setOutputEnabled(_ enabled: Bool) {
+            outputEnabled.append(enabled)
+            onOutputChange?()
+        }
         func setOutputSelection(_ s: OutputSelection) { selections.append(s) }
         func setOutputFocus(_ p: OutputPause?) {}
         func setMicrophoneMuted(_ muted: Bool) {
@@ -1341,6 +1345,35 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         XCTAssertEqual(made.outputSaves, 2)
         XCTAssertEqual(store.restoredOutputSelection(), OutputSelection())
         controller.stop()
+    }
+
+    @MainActor
+    func testDesktopUnmuteMustStillBeAllowedAfterChangingPlayback() throws {
+        for delay: Int64 in [0, 1, 2] {
+            let fixture = try PhoneControlFixture(self)
+            let made = Made()
+            let controller = try makeController(made)
+            let duplex = try connectPlaying(controller, made, mode: .duplex)
+            controller.setMuted(true)
+            duplex.callbacks.onMicrophoneState(true, false)
+            let adapter = fixture.adapter(binding: try Self.binding(made))
+            let command = PhoneControlFixture.command(
+                1, base: adapter.current().revision,
+                [
+                    (PhoneControlKeys.microphoneMuted, .bool(false)), (PhoneControlKeys.outputEnabled, .bool(false)),
+                    (PhoneControlKeys.fastRecovery, .bool(false)),
+                ])
+            duplex.onOutputChange = { fixture.clock.advance(delay) }
+            let deadline = fixture.clock.nowMs() + 1
+            adapter.receiveOnMain(command, deadlineMs: deadline)
+            adapter.receiveOnMain(command)  // A replay after recovery cannot retry the unmute.
+            XCTAssertEqual(duplex.outputEnabled, [false])
+            XCTAssertEqual(duplex.muteRequests, delay == 0 ? [true, false] : [true])
+            XCTAssertEqual(controller.view.muted, delay != 0)
+            XCTAssertEqual(fixture.writes.value, delay == 0 ? ["audio"] : [])
+            XCTAssertEqual(adapter.acknowledgment?.status, delay == 0 ? .applied : .rejected)
+            controller.stop()
+        }
     }
 
     /// A live command requesting both outputEnabled and microphoneMuted when mute is unavailable (e.g. muted before

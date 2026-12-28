@@ -1175,6 +1175,47 @@ final class PhoneControlAdapterTests: XCTestCase {
         XCTAssertTrue(fixture.audio.load().fastRecovery)
     }
 
+    @MainActor
+    func testDisablingControlDuringPlaybackChangeBlocksUnmute() throws {
+        let fixture = try Fixture(self)
+        fixture.live.value = PhoneLiveSettings(outputEnabled: true, microphoneMuted: true)
+        let adapter = fixture.adapter()
+        let optIn = fixture.optIn
+        fixture.applyOverride.value = { _ in try optIn.setAllowWindows(false) }
+        let command = Fixture.command(
+            1, base: adapter.current().revision,
+            [(Key.outputEnabled, .bool(false)), (Key.microphoneMuted, .bool(false))])
+        adapter.receiveOnMain(command)
+        XCTAssertEqual(fixture.applied.value, [PhoneLiveSettings(outputEnabled: false)])
+        XCTAssertEqual(adapter.acknowledgment?.status, .rejected)
+    }
+
+    @MainActor
+    func testRecoveryExpiryDuringSaveSkipsRemainingStores() throws {
+        for first in ["audio", "connection"] {
+            let fixture = try Fixture(self)
+            var environment = fixture.environment
+            let saveAudio = environment.saveAudio
+            let saveConnection = environment.saveConnection
+            environment.saveAudio = { edit in
+                try saveAudio(edit)
+                if first == "audio" { fixture.clock.advance(1) }
+            }
+            environment.saveConnection = { edit in
+                try saveConnection(edit)
+                if first == "connection" { fixture.clock.advance(1) }
+            }
+            let adapter = fixture.adapter(environment: environment)
+            let command = Fixture.command(
+                1, base: adapter.current().revision,
+                [(Key.fastRecovery, .bool(false)), (Key.maxRestarts, .int(5)), (Key.bluetoothRecovery, .int(30_000))])
+            adapter.receiveOnMain(command, deadlineMs: fixture.clock.nowMs() + 1)
+            adapter.receiveOnMain(command)
+            XCTAssertEqual(fixture.writes.value, first == "audio" ? ["audio"] : ["audio", "connection"])
+            XCTAssertEqual(adapter.acknowledgment?.status, .rejected)
+        }
+    }
+
     // MARK: - Worker hop
 
     /// The worker's calls hop to the main actor and return the snapshot; a command from the worker is applied and
