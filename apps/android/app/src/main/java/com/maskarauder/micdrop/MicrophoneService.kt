@@ -366,7 +366,10 @@ class MicrophoneService : Service() {
             // The old worker owns the actual output route. Its last callback
             // may still be queued, and a device can disappear before the
             // replacement starts observing routes. Read after the gate closes.
-            if (!outputSelection.explicit && receiver?.protectSpeakerOnResume() == true) protectedDefaultSpeaker = true
+            if ((!outputSelection.explicit || outputSelection.temporarySpeaker) && receiver?.protectSpeakerOnResume() == true) {
+                outputSelection = outputSelection.forPlaybackResume(protectDefaultSpeaker = true)
+                protectedDefaultSpeaker = true
+            }
             handler.postDelayed(inputChangeTimeout, 20000)
         }
         AppAudioSettings.selectInput(this, selected)

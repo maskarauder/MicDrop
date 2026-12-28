@@ -56,6 +56,11 @@ internal data class OutputSelection(val kind: OutputKind = OutputKind.DEFAULT, v
     fun acceptsUpdate(other: OutputSelection): Boolean =
         (sameEndpoint(other) && temporarySpeaker == other.temporarySpeaker) || (temporarySpeaker && !other.explicit)
 
+    // A protected default means the worker already cleared the temporary
+    // speaker pin on Bluetooth return, even if its UI callback is still queued.
+    fun forPlaybackResume(protectDefaultSpeaker: Boolean): OutputSelection =
+        if (temporarySpeaker && protectDefaultSpeaker) OutputSelection() else this
+
     // A new Android port can identify the same Bluetooth headset only through
     // a unique stable address and the original media profile. Names, redacted
     // suffixes, and the mere presence of another headset are insufficient.

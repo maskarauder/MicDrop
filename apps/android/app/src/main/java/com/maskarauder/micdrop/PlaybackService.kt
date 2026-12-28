@@ -310,7 +310,7 @@ class PlaybackService : MediaLibraryService() {
                         receiver?.matchesOutputState(pause, protectedSpeaker) == true &&
                         sessionState.view.phase !in listOf(SessionPhase.STOPPING, SessionPhase.PAUSING)) {
                         outputPause = pause
-                        protectedDefaultSpeaker = protectedSpeaker
+                        rememberOutputProtection(protectedSpeaker)
                         if (resumable) updateTicketProtection()
                         publish()
                     }
@@ -480,8 +480,14 @@ class PlaybackService : MediaLibraryService() {
         // Read the frozen route before discarding queued callbacks. A second
         // close must preserve any newer unplug broadcast during teardown.
         if (!resumable || previousPhase == SessionPhase.PAUSING) return
-        if (!outputSelection.explicit) protectedDefaultSpeaker = worker.protectSpeakerOnResume()
+        if (!outputSelection.explicit || outputSelection.temporarySpeaker)
+            rememberOutputProtection(worker.protectSpeakerOnResume())
         updateTicketProtection()
+    }
+
+    private fun rememberOutputProtection(protect: Boolean) {
+        outputSelection = outputSelection.forPlaybackResume(protect)
+        protectedDefaultSpeaker = protect
     }
 
     private fun updateTicketProtection() {
@@ -491,7 +497,7 @@ class PlaybackService : MediaLibraryService() {
 
     private fun saveTicket(id: String) {
         // PLAYING and the first verified route can reach the main thread in either order.
-        receiver?.protectSpeakerOnResume()?.let { protectedDefaultSpeaker = it }
+        receiver?.protectSpeakerOnResume()?.let(::rememberOutputProtection)
         link?.let {
             PausedPlayback.save(this, ResumeTicket(id, ResumeTicket.fingerprint(it), fast, adaptiveJitterHold,
                 protectDefaultSpeaker = protectedDefaultSpeaker && !outputSelection.explicit))
