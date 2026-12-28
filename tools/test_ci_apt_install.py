@@ -179,6 +179,68 @@ exit 0
             ],
         )
 
+    def test_fallback_mirrors_survive_transient_update_retry(self):
+        self.mirrors_file.write_text(
+            "https://mirrors.edge.kernel.org/ubuntu/\tpriority:1\n",
+            encoding="utf-8",
+        )
+        install_counter = self.base / "install-count"
+        install_counter.write_text("0", encoding="utf-8")
+        update_counter = self.base / "update-count"
+        update_counter.write_text("0", encoding="utf-8")
+
+        _write_executable(
+            self.bin_dir / "curl",
+            """#!/usr/bin/env bash
+url="${!#}"
+case "$url" in
+  https://mirrors.edge.kernel.org/*)
+    exit 0
+    ;;
+  *)
+    exit 22
+    ;;
+esac
+""",
+        )
+        _write_executable(
+            self.bin_dir / "apt-get",
+            f"""#!/usr/bin/env bash
+printf 'apt-get %s\\n' "$*" >> "$FAKE_CALL_LOG"
+if [[ " $* " == *" update"* ]]; then
+  u=$(cat "{update_counter}")
+  u=$((u + 1))
+  printf '%s' "$u" > "{update_counter}"
+  # Call 3 is attempt 1 of do_update --force --fallback after the 2nd install failure.
+  if [ "$u" -eq 3 ]; then
+    exit 100
+  fi
+  exit 0
+fi
+if [[ " $* " == *" install "* ]]; then
+  n=$(cat "{install_counter}")
+  n=$((n + 1))
+  printf '%s' "$n" > "{install_counter}"
+  if [ "$n" -le 2 ]; then
+    exit 100
+  fi
+fi
+exit 0
+""",
+        )
+
+        env = self._base_env()
+        subprocess.run(["bash", str(SCRIPT_PATH), "install", "pulseaudio"], env=env, check=True)
+
+        mirrors_lines = self.mirrors_file.read_text(encoding="utf-8").strip().splitlines()
+        self.assertEqual(
+            mirrors_lines,
+            [
+                "http://archive.ubuntu.com/ubuntu/\tpriority:1",
+                "http://azure.archive.ubuntu.com/ubuntu/\tpriority:2",
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

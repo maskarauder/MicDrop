@@ -18,6 +18,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 
 IOS_APP_MINIMUM = (17, 0, 0)
@@ -180,23 +181,29 @@ def install_libcxx(spec, cache, destination):
     restored = False
     if cached_tar.is_file():
         libcxx_dir.mkdir(parents=True, exist_ok=True)
-        with tarfile.open(cached_tar, "r:gz") as package:
-            for member in package:
-                path = checked_path(member.name)
-                if member.issym() or member.islnk():
-                    raise RuntimeError("Dependency archive contains a symbolic link")
-                if member.isdir():
-                    continue
-                if not member.isfile():
-                    raise RuntimeError("Dependency archive contains an unsupported entry")
-                target = libcxx_dir.joinpath(*path.parts)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with package.extractfile(member) as source, target.open("wb") as output:
-                    shutil.copyfileobj(source, output, 1024 * 1024)
-                target.chmod(0o644)
-        if compute_tree_sha256(libcxx_dir) == spec["tree_sha256"]:
-            restored = True
-        else:
+        try:
+            with tarfile.open(cached_tar, "r:gz") as package:
+                for member in package:
+                    path = checked_path(member.name)
+                    if member.issym() or member.islnk():
+                        raise RuntimeError("Dependency archive contains a symbolic link")
+                    if member.isdir():
+                        continue
+                    if not member.isfile():
+                        raise RuntimeError("Dependency archive contains an unsupported entry")
+                    target = libcxx_dir.joinpath(*path.parts)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with package.extractfile(member) as source, target.open("wb") as output:
+                        shutil.copyfileobj(source, output, 1024 * 1024)
+                    target.chmod(0o644)
+            if compute_tree_sha256(libcxx_dir) == spec["tree_sha256"]:
+                restored = True
+        except (tarfile.TarError, EOFError, zlib.error, OSError):
+            pass
+        except RuntimeError as exc:
+            if str(exc) != "Empty libcxx header tree":
+                raise
+        if not restored:
             cached_tar.unlink(missing_ok=True)
             shutil.rmtree(libcxx_dir, ignore_errors=True)
     if not restored:
