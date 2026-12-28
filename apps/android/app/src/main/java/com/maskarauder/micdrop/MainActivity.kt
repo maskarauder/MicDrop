@@ -96,6 +96,10 @@ open class MainActivity : ComponentActivity() {
     private lateinit var scanButton: Button
     private var scanButtonEmphasized: Boolean? = null
     private lateinit var scanStatusView: TextView
+    private lateinit var clearScanButton: TextView
+    private var scannedInvitation: ScannedInvitation? = null
+    private val scanExpiry = Runnable { refreshScannedCode() }
+    private var scanCompleteToast: Toast? = null
     private lateinit var discoveryButton: Button
     private lateinit var discoveryStatusView: TextView
     private lateinit var discoveryList: LinearLayout
@@ -125,7 +129,7 @@ open class MainActivity : ComponentActivity() {
     private val scanLauncher = registerForActivityResult(ScanContract()) { result ->
         pendingScan = result
         // Results can arrive during onStart, before the screen is visible and
-        // before service binding completes. Scanning only fills the input;
+        // before service binding completes. Scanning only stages an invitation.
         // Connect remains the explicit network action.
         if (screenResumed) consumeScanResult()
     }
@@ -488,6 +492,8 @@ open class MainActivity : ComponentActivity() {
         val desktopAppLink = linkButton(R.string.desktop_app_link) { openDesktopAppPage() }
         scanButton = button(R.string.scan_pairing) { scanPairing() }
         scanStatusView = help().apply { visibility = View.GONE }
+        clearScanButton = linkButton(R.string.scan_clear) { clearScan() }
+            .apply { visibility = View.GONE; minHeight = dp(48) }
         discoveryButton = button(R.string.find_windows) {
             if (discoveryView.searching) lanDiscovery.stop() else lanDiscovery.start(::renderDiscovery)
         }
@@ -514,7 +520,8 @@ open class MainActivity : ComponentActivity() {
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    updateWindowSecurity()
+                    // Manual edits supersede a scan, even if the user then deletes the edit.
+                    clearScan()
                     if (error != null && !s.isNullOrBlank()) error = null
                     if (::fastRecovery.isInitialized && !renderingControls) updateControls()
                 }
@@ -528,6 +535,7 @@ open class MainActivity : ComponentActivity() {
             pairingConnect.cancel()
             if (sessionView.phase == SessionPhase.PAUSED) playback?.stopFromActivity()
             PausedPlayback.clear(this@MainActivity)
+            clearScan()
             savedConnections.forget()
         }.also { styleDestructiveButton(it) }
         val guides = SetupGuideSelection(this)
@@ -537,6 +545,7 @@ open class MainActivity : ComponentActivity() {
             addView(desktopAppLink)
             addView(scanButton, stackedButtonParams(top = dp(6)))
             addView(scanStatusView)
+            addView(clearScanButton)
             addSetupGuide(guides, microphone = false)
             addView(discoveryButton, stackedButtonParams(top = dp(8)))
             addView(discoveryStatusView)
@@ -826,8 +835,43 @@ open class MainActivity : ComponentActivity() {
         dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
         dialog.show()
     }
+
+    // Only one callback, holding no invitation. Always re-read the current scan and wall clock.
+    internal fun refreshScannedCode(nowMillis: Long = System.currentTimeMillis()) {
+        handler.removeCallbacks(scanExpiry)
+        val scan = scannedInvitation ?: return
+        if (scan.expired) return
+        val delay = scan.refresh(nowMillis)
+        if (delay > 0) {
+            handler.postDelayed(scanExpiry, delay)
+            return
+        }
+        showExpiredScan()
+    }
+
+    private fun showExpiredScan() {
+        handler.removeCallbacks(scanExpiry)
+        scanCompleteToast?.cancel()
+        scanCompleteToast = null
+        setStatusNote(scanStatusView, getString(R.string.scan_expired))
+        updateWindowSecurity()
+        updateControls()
+    }
+
+    private fun clearScan() {
+        val hadScan = scannedInvitation != null
+        handler.removeCallbacks(scanExpiry)
+        scanCompleteToast?.cancel()
+        scanCompleteToast = null
+        scannedInvitation = null
+        setStatusNote(scanStatusView, "")
+        updateWindowSecurity()
+        if (hadScan) updateControls()
+    }
+
     private fun updateWindowSecurity() {
-        val sensitive = ::invitationInput.isInitialized && invitationInput.text.isNotEmpty()
+        val sensitive = scannedInvitation?.expired == false ||
+            (::invitationInput.isInitialized && invitationInput.text.isNotEmpty())
         if (sensitive) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
@@ -911,7 +955,11 @@ open class MainActivity : ComponentActivity() {
         if (bound) { unbindService(serviceConnection); bound = false }
         microphone?.removeObserver(microphoneObserver); microphone = null
         if (microphoneBound) { unbindService(microphoneConnection); microphoneBound = false }
-        if (::invitationInput.isInitialized) invitationInput.text.clear()
+        pendingScan = null
+        if (::invitationInput.isInitialized) {
+            clearScan()
+            invitationInput.text.clear()
+        }
         pendingMicrophoneText = null; microphonePermissionReady = false
         pendingInputChoice = null; inputChoiceReady = false
         pendingOutputPermission = null; outputPermissionReady = false
@@ -966,6 +1014,7 @@ open class MainActivity : ComponentActivity() {
     override fun onPostResume() {
         super.onPostResume()
         screenResumed = true
+        refreshScannedCode()
         // Stop must win over results which became ready while a permission dialog was open.
         if (pendingVoiceCommand?.action == VoiceCommandAction.STOP) runVoiceStop()
         consumeInputChoice()
@@ -1232,7 +1281,7 @@ open class MainActivity : ComponentActivity() {
     private fun scanPairing() {
         if (!scanButton.isEnabled) return
         clearDiscovery()
-        setStatusNote(scanStatusView, "")
+        clearScan()
         if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)) {
             setStatusNote(scanStatusView, getString(R.string.scan_camera_unavailable))
             showConnectionNotice(R.string.scan_camera_unavailable)
@@ -1261,21 +1310,32 @@ open class MainActivity : ComponentActivity() {
             return
         }
         val contents = result.contents ?: return // Back/cancel is not a connection failure.
+        acceptScannedCode(contents)
+    }
+
+    // Also exercised by the emulator with a synthetic invitation. No network or camera here.
+    internal fun acceptScannedCode(contents: String) {
+        clearScan()
         invitationInput.text.clear() // A rejected scan must not leave an older link ready to connect.
         val text = contents.trim()
         try {
             val invitation = PairingInvitation.parse(text)
-            if (invitation.expired()) {
-                setStatusNote(scanStatusView, getString(R.string.scan_expired))
-                showConnectionNotice(R.string.connection_link_expired)
-                return
-            }
             // Only enrollment QR codes are accepted. Never open arbitrary URLs,
             // import saved credentials, start audio, or replace a pairing here.
             invitationInput.error = null
-            invitationInput.setText(text)
+            val scan = ScannedInvitation(text, invitation.host, invitation.port, invitation.expiresAt)
+            scannedInvitation = scan
+            idleMessage = null
+            refreshScannedCode()
+            if (scan.expired) {
+                showConnectionNotice(R.string.connection_link_expired)
+                return
+            }
+            updateWindowSecurity()
             setStatusNote(scanStatusView, getString(R.string.scan_ready, invitation.host, invitation.port))
+            updateControls()
             showConnectionNotice(R.string.scan_complete)
+            scanCompleteToast = connectionToast
         } catch (_: Exception) {
             setStatusNote(scanStatusView, getString(R.string.scan_invalid))
             showConnectionNotice(R.string.scan_invalid)
@@ -1356,7 +1416,7 @@ open class MainActivity : ComponentActivity() {
         scrollView.isVerticalScrollBarEnabled = false
         invitationInput.error = null
         invitationInput.text.clear()
-        setStatusNote(scanStatusView, "")
+        clearScan()
         idleMessage = null
         pendingConnect = false
         clearPendingMicrophone()
@@ -1523,6 +1583,14 @@ open class MainActivity : ComponentActivity() {
                 requestOutputConsent(PendingOutputPermission(selectedOutput, outputPermissionScope(), OutputPermissionAction.RESUME_DUPLEX))) return
             microphone?.resumeFromActivity(); return
         }
+        scannedInvitation?.let { scan ->
+            val code = scan.forConnect(System.currentTimeMillis())
+            if (code == null) {
+                // A delayed callback must not leave an expired preview or fall through to saved.
+                showExpiredScan()
+            } else connect(code)
+            return
+        }
         val entered = invitationInput.text.toString().trim()
         if (entered.isNotEmpty()) { connect(entered); return }
         val saved = savedConnections.connection()
@@ -1551,7 +1619,7 @@ open class MainActivity : ComponentActivity() {
         savedConnections.dismissPairingFailure()
         invitationInput.error = null
         clearDiscovery()
-        setStatusNote(scanStatusView, "")
+        clearScan()
         if (PairingInvitation.isPairingLink(text)) { pairWithWindows(text); return }
         try {
             if (LanInvitation.parse(text).expired()) {
@@ -2192,23 +2260,27 @@ open class MainActivity : ComponentActivity() {
 
             val resume = duplexPaused && microphone != null && !setupPending
             val entered = invitationInput.text.toString().trim()
+            val scan = scannedInvitation
+            clearScanButton.isGone = scan == null
+            clearScanButton.isEnabled = idle
             connectButton.isEnabled = resume || canConnectFromIdle(
                 idle = idle,
                 entered = entered,
                 savedAvailable = savedState.available,
                 microphoneEnabled = preferences.microphoneEnabled,
                 microphoneReady = microphone != null,
+                scanned = scan,
             )
             connectButton.text = when {
                 resume -> getString(R.string.resume_listen_and_talk)
                 awaitingVoiceStart || pendingConnect || pairingConnect.pending ||
                     pendingMicrophoneText != null || pendingOutputPermission != null -> "Connecting…"
-                entered.isEmpty() && savedState.available -> RECONNECT_LABEL
+                scan == null && entered.isEmpty() && savedState.available -> RECONNECT_LABEL
                 else -> getString(R.string.connect)
             }
             val reconnectOffered = connectButton.isEnabled && connectButton.text.toString() == RECONNECT_LABEL
             scanButton.isEnabled = idle
-            val emphasizeScan = shouldEmphasizeScanAction(savedState.available, entered)
+            val emphasizeScan = scan?.expired ?: shouldEmphasizeScanAction(savedState.available, entered)
             if (scanButtonEmphasized != emphasizeScan) {
                 scanButtonEmphasized = emphasizeScan
                 if (emphasizeScan) stylePrimaryButton(scanButton) else styleTonalButton(scanButton)
@@ -2285,7 +2357,11 @@ open class MainActivity : ComponentActivity() {
                 stateDesc = microphoneState,
             )
 
-            connectionSection.summarize(savedState.message.lineSequence().firstOrNull().orEmpty())
+            val scanSummary = scan?.let {
+                if (it.expired) getString(R.string.scan_expired_title)
+                else getString(R.string.scan_target, it.host, it.port)
+            }
+            connectionSection.summarize(scanSummary ?: savedState.message.lineSequence().firstOrNull().orEmpty())
             outputSection.summarize(getString(outputStateResource(current, mode)) + " · " +
                 (if (mode?.microphone == true && selection.kind.bluetooth) "selected headset" else
                     if (outputNeedsSelection) getString(R.string.choose_output) else selectedOutput.kind.label))
@@ -2295,6 +2371,11 @@ open class MainActivity : ComponentActivity() {
                 ConnectionTimeout.seconds(AppConnectionSettings.load(this)[ConnectionTimeout.RECOVERY])))
             diagnosticsSection.summarize(getString(R.string.version_label, BuildConfig.VERSION_NAME))
             renderStatus(local, current, mode, reconnectOffered)
+            if (scan != null && idle && idleMessage == null) {
+                statusTitle.setText(if (scan.expired) R.string.scan_expired_title else R.string.scan_ready_title)
+                statusView.text = if (scan.expired) getString(R.string.scan_expired) else scanSummary
+                applyStatusTone(if (scan.expired) StatusTone.ATTENTION else StatusTone.READY)
+            }
         } finally { renderingControls = false }
     }
 

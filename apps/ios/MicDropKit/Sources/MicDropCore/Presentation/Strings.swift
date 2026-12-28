@@ -183,7 +183,14 @@ public enum Strings {
     public static let scanComplete = "Pairing invitation scanned. Tap Connect."  // (72)
     /// `scan_ready` (73).
     public static func scanReady(host: String, port: Int) -> String {
-        "Scanned computer at \(host):\(port). Tap Connect, then approve the request on your computer."
+        "Scanned computer at \(host):\(port). Tap Connect. Approve on the computer only if both request IDs match."
+    }
+    public static let clearScannedCode = "Clear scanned code"
+    public static let scanReadyTitle = "Ready to pair"
+    public static let scanExpiredTitle = "Pairing code expired"
+
+    public static func scanTarget(_ endpoint: LANEndpoint) -> String {
+        "Scanned computer at \(endpoint). Tap Connect."
     }
     public static let copyDiagnostics = "Copy last stream report"  // (74)
     public static let copyCrashDiagnostics = "Copy crash report"  // (75)
