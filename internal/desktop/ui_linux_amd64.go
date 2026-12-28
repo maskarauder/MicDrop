@@ -731,38 +731,7 @@ func (u *desktopWindow) refresh() {
 }
 
 func (u *desktopWindow) inventory(r uiResult) {
-	u.devices = r.devices
-	for _, input := range []struct {
-		id           int
-		saved, first string
-	}{
-		{idCapture, r.shown.CaptureDevice, "Default Linux output"},
-		{idMicrophone, r.shown.MicrophoneDevice, "Disabled — desktop playback only"},
-	} {
-		ids := []string{""}
-		labels := []string{input.first}
-		selection := 0
-		found := input.saved == ""
-		for _, device := range r.devices {
-			ids = append(ids, device.ID)
-			labels = append(labels, device.Name)
-			if device.ID == input.saved {
-				selection = len(ids) - 1
-				found = true
-			}
-		}
-		if !found {
-			ids = append(ids, input.saved)
-			labels = append(labels, "Saved device unavailable — select a replacement")
-			selection = len(ids) - 1
-		}
-		uiComboItems(input.id, labels, selection)
-		if input.id == idCapture {
-			u.captureIDs = ids
-		} else {
-			u.microphoneIDs = ids
-		}
-	}
+	u.audioInventory(r, "Default Linux output", uiComboItems)
 	u.networks = append([]Network{{}}, r.networks...)
 	labels := []string{"Choose your home LAN adapter"}
 	selection := 0
@@ -1261,7 +1230,9 @@ func (u *desktopWindow) action(id int) {
 				"Create a virtual sink and source:\n"+
 				"  pactl load-module module-null-sink sink_name=MicDropCable sink_properties=device.description=MicDropCable\n"+
 				"  pactl load-module module-remap-source master=MicDropCable.monitor source_name=MicDropMic source_properties=device.description=MicDropMic\n\n"+
-				"Choose MicDropCable here and MicDropMic (or Monitor of MicDropCable) in your voice app.",
+				refreshCable+"\n"+
+				"Choose your speakers or headphones for Desktop audio source and MicDropCable for Phone microphone destination. Click Start host.\n"+
+				"Choose MicDropMic (or Monitor of MicDropCable) in your voice app.",
 		)
 	case idCheckUpdatesNow:
 		if u.updates != nil {

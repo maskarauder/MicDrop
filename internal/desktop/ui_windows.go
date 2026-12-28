@@ -982,35 +982,9 @@ func comboItems(hwnd uintptr, labels []string, selected int) {
 	}
 }
 func (u *desktopWindow) inventory(r uiResult) {
-	u.devices = r.devices
-	for _, input := range []struct {
-		id           int
-		saved, first string
-	}{{idCapture, r.shown.CaptureDevice, "Default Windows output"}, {idMicrophone, r.shown.MicrophoneDevice, "Disabled — desktop playback only"}} {
-		ids := []string{""}
-		labels := []string{input.first}
-		selection := 0
-		found := input.saved == ""
-		for _, device := range r.devices {
-			ids = append(ids, device.ID)
-			labels = append(labels, device.Name)
-			if device.ID == input.saved {
-				selection = len(ids) - 1
-				found = true
-			}
-		}
-		if !found {
-			ids = append(ids, input.saved)
-			labels = append(labels, "Saved device unavailable — select a replacement")
-			selection = len(ids) - 1
-		}
-		comboItems(u.controls[input.id].handle, labels, selection)
-		if input.id == idCapture {
-			u.captureIDs = ids
-		} else {
-			u.microphoneIDs = ids
-		}
-	}
+	u.audioInventory(r, "Default Windows output", func(id int, labels []string, selected int) {
+		comboItems(u.controls[id].handle, labels, selected)
+	})
 	u.networks = append([]Network{{}}, r.networks...)
 	labels := []string{"Choose your home LAN adapter"}
 	selection := 0
@@ -1423,7 +1397,12 @@ func (u *desktopWindow) action(id int) {
 	case idCableHelp:
 		if !u.modal {
 			u.modal = true
-			helpText := wide("1. Install a virtual audio cable separately (restart Windows if prompted).\r\n2. Select its playback endpoint here (usually CABLE Input).\r\n3. Select its recording endpoint (usually CABLE Output) in Discord or your voice app.\r\n4. Keep Windows 'Listen to this device' turned off.\r\n\r\nDesktop playback works with microphone return disabled. MicDrop does not bundle a driver.")
+			helpText := wide("1. Install a virtual audio cable separately. Restart Windows if prompted.\r\n" +
+				"2. " + refreshCable + "\r\n" +
+				"3. For Desktop audio source, choose the speakers or headphones playing your sound. If the cable is the Windows default, switch Windows back to those speakers or headphones.\r\n" +
+				"4. For Phone microphone destination, choose the cable's playback end (usually CABLE Input). Click Start host.\r\n" +
+				"5. In your voice app, choose the cable's recording end (usually CABLE Output). Keep Windows 'Listen to this device' off.\r\n\r\n" +
+				"Desktop playback works with microphone return disabled. MicDrop does not bundle a driver.")
 			helpTitle := wide("Microphone return setup")
 			messageBox.Call(u.hwnd, uintptr(unsafe.Pointer(helpText)), uintptr(unsafe.Pointer(helpTitle)), 0x40)
 			runtime.KeepAlive(helpText)

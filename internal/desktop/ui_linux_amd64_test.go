@@ -257,7 +257,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 	uiDo(func() {
 		capSel = uiComboSelected(idCapture)
 		micSel = uiComboSelected(idMicrophone)
-		defaultIdx = popupFindExactForTest(idCapture, "Default Linux output")
+		defaultIdx = popupFindExactForTest(idCapture, "Default Linux output — PipeWire Built-in Audio… at last refresh")
 		cableIdx = popupFindExactForTest(idCapture, "MicDropCable Virtual Sink (test fixture)")
 	})
 	if capSel != 0 || micSel != 0 || defaultIdx != 0 {

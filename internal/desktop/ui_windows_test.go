@@ -172,6 +172,9 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if int32(send(child(idCapture), 0x147, 0, 0)) != 0 || int32(send(child(idMicrophone), 0x147, 0, 0)) != 0 {
 		t.Fatal("initial audio selections are missing")
 	}
+	if found := int32(sendText(child(idCapture), 0x158, ^uintptr(0), "Default Windows output — Speakers (test fixture) at last refresh")); found != 0 {
+		t.Error("default output does not identify the device seen at refresh")
+	}
 	if enabled, _, _ := user32.NewProc("IsWindowEnabled").Call(child(idCapture)); enabled != 0 {
 		t.Fatal("capture selection editable while running")
 	}
