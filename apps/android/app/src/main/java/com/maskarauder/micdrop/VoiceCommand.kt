@@ -220,15 +220,34 @@ internal object VoiceCommandPlanner {
         )
     }
 
+    // A phone setting can change without starting audio. Check the requested directions
+    // after enabling output, since outputPaused hides holds while output is off.
+    private fun VoiceCommandState.audioReply(
+        mode: StreamMode, message: String, performed: Boolean = true
+    ): VoiceCommandOutcome {
+        val view = if (microphone.ownsSession) microphone.session else session
+        val playbackHeld = mode.playback && view.copy(outputEnabled = true).outputPaused
+        val micHeld = mode.microphone && view.microphoneHeld
+        val notice = when {
+            view.phase != SessionPhase.PLAYING -> "MicDrop is ${view.phase.label.lowercase(Locale.US)}"
+            playbackHeld && micHeld -> "Playback and microphone are paused"
+            playbackHeld -> "Playback is paused"
+            micHeld -> "Microphone is paused"
+            else -> hostAudioNotice(view.hostMuted, view.hostDeafened, mode.playback, mode.microphone)
+        }
+        return VoiceCommandOutcome(performed, if (notice == null) message else "$message $notice.")
+    }
+
     private fun planUnmute(state: VoiceCommandState): VoiceCommandPlan {
         if (state.microphone.ownsSession) {
             if (!state.microphone.muted) {
-                return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop microphone is already unmuted."))
+                return VoiceCommandPlan(null,
+                    state.audioReply(StreamMode.MICROPHONE, "Microphone is already unmuted on this phone."))
             }
             if (state.microphone.canSetMuted(false)) {
                 return VoiceCommandPlan(
                     VoiceCommandEffect.SetMicrophoneMuted(false),
-                    VoiceCommandOutcome(true, "Unmuted MicDrop microphone.")
+                    state.audioReply(StreamMode.MICROPHONE, "Unmuted the microphone on this phone.")
                 )
             }
             return VoiceCommandPlan(null, VoiceCommandOutcome(false, "MicDrop microphone cannot be unmuted right now."))
@@ -329,25 +348,27 @@ internal object VoiceCommandPlanner {
                 val needsOutputOn = !state.microphone.session.outputEnabled
                 val needsMicUnmute = state.microphone.muted
                 if (!needsOutputOn && !needsMicUnmute) {
-                    return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop is already undeafened."))
+                    return VoiceCommandPlan(null,
+                        state.audioReply(StreamMode.DUPLEX, "MicDrop is already undeafened on this phone."))
                 }
                 val muteArg = if (needsMicUnmute && state.microphone.canSetMuted(false)) false else null
                 if (canOutput && (needsOutputOn || muteArg != null)) {
                     val partial = needsMicUnmute && muteArg == null
-                    val message = if (partial) {
-                        "Restored desktop audio, but microphone is still updating. Try Unmute in a moment."
+                    val outcome = if (partial) {
+                        state.audioReply(StreamMode.PLAYBACK,
+                            "Enabled desktop audio. Microphone is still updating. Try Unmute in a moment.", performed = false)
                     } else {
-                        "Undeafened MicDrop. Desktop audio and your microphone are active."
+                        state.audioReply(StreamMode.DUPLEX, "Enabled desktop audio and microphone on this phone.")
                     }
                     return VoiceCommandPlan(
                         VoiceCommandEffect.SetDeafened(outputEnabled = true, microphoneMuted = muteArg),
-                        VoiceCommandOutcome(!partial, message)
+                        outcome
                     )
                 }
                 if (muteArg != null) {
                     return VoiceCommandPlan(
                         VoiceCommandEffect.SetMicrophoneMuted(muteArg),
-                        VoiceCommandOutcome(true, "Undeafened MicDrop. Desktop audio and your microphone are active.")
+                        state.audioReply(StreamMode.MICROPHONE, "Unmuted the microphone on this phone.")
                     )
                 }
                 return VoiceCommandPlan(null, VoiceCommandOutcome(false, "MicDrop cannot be undeafened right now."))
@@ -355,18 +376,18 @@ internal object VoiceCommandPlanner {
             if (!state.microphone.muted) {
                 return VoiceCommandPlan(
                     null,
-                    VoiceCommandOutcome(
-                        true,
-                        "MicDrop microphone is already unmuted. Reconnect with Play desktop audio enabled to hear computer audio."
+                    state.audioReply(
+                        StreamMode.MICROPHONE,
+                        "Microphone is already unmuted on this phone. Reconnect with Play desktop audio enabled to hear computer audio."
                     )
                 )
             }
             if (state.microphone.canSetMuted(false)) {
                 return VoiceCommandPlan(
                     VoiceCommandEffect.SetMicrophoneMuted(false),
-                    VoiceCommandOutcome(
-                        true,
-                        "Unmuted MicDrop microphone. Reconnect with Play desktop audio enabled to hear computer audio."
+                    state.audioReply(
+                        StreamMode.MICROPHONE,
+                        "Unmuted the microphone on this phone. Reconnect with Play desktop audio enabled to hear computer audio."
                     )
                 )
             }
@@ -374,12 +395,13 @@ internal object VoiceCommandPlanner {
         }
         if (state.session.retained) {
             if (state.session.outputEnabled) {
-                return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop desktop audio is already active."))
+                return VoiceCommandPlan(null,
+                    state.audioReply(StreamMode.PLAYBACK, "Desktop audio is already enabled on this phone."))
             }
             if (state.session.canSetOutput) {
                 return VoiceCommandPlan(
                     VoiceCommandEffect.SetOutputEnabled(true),
-                    VoiceCommandOutcome(true, "Undeafened MicDrop. Desktop audio is active.")
+                    state.audioReply(StreamMode.PLAYBACK, "Enabled desktop audio on this phone.")
                 )
             }
             return VoiceCommandPlan(null, VoiceCommandOutcome(false, "MicDrop cannot be undeafened right now."))
