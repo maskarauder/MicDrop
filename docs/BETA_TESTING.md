@@ -209,9 +209,16 @@ Send the maintainer:
 - The corresponding desktop connection log from **Open logs**, if logging was
   enabled. Logging can be configured under Options before starting the host.
 
-Review reports before sharing. Send them privately; do not include pairing
-links, QR images, credentials, or private audio recordings. A screenshot is
-helpful for layout or unclear wording, with private information removed.
+After you tap **Stop**, copy the report before you reconnect or run a
+local audio test. Look for the **Windows Stop** line. **Acknowledged**
+means the computer replied to Stop. The optional diagnostics can still
+be rejected. **Not confirmed** means the phone stopped locally without
+receiving confirmation. If cleanup was interrupted, the result may be
+unknown. If storage failed, closing the app can lose the latest report.
+
+Review reports before sharing. Send them privately and leave out pairing
+links, QR images, credentials, and private audio recordings. A screenshot
+with private information removed can help explain unclear wording or layout.
 
 ## Updates, removal, and source
 
