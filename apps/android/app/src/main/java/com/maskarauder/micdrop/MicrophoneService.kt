@@ -524,18 +524,19 @@ class MicrophoneService : Service() {
     }
     private fun finish(id: String, end: StreamEnd) {
         if (state.token != id) return
-        // Stop cancels the replacement even when the old worker failed first.
-        val result = end.withRequestedStop(requestedStop)
-        val switchExpired = inputChangeTimedOut || (inputChange.matches(id) && inputChange.expired(android.os.SystemClock.elapsedRealtime()))
+        // Use the same teardown time for the timeout and the replacement.
+        // A second clock read can reject the new input after reporting success.
+        val now = android.os.SystemClock.elapsedRealtime()
+        val switchExpired = inputChangeTimedOut || (inputChange.matches(id) && inputChange.expired(now))
+        val stop = if (switchExpired) StreamEnd(StopReason.FAILURE,
+            "Microphone change timed out. Capture stayed stopped. Tap Connect when ready.") else requestedStop
+        val result = end.withRequestedStop(stop)
         val nextInput = if (state.view.phase == SessionPhase.SWITCHING && result.reason != StopReason.FAILURE)
-            inputChange.take(id, android.os.SystemClock.elapsedRealtime()) else null
+            inputChange.take(id, now) else null
         inputChange.cancel(); handler.removeCallbacks(inputChangeTimeout)
-        val failed = result.reason == StopReason.FAILURE || switchExpired
+        val failed = result.reason == StopReason.FAILURE
         val pausing = state.view.phase == SessionPhase.PAUSING && !failed
-        val message = if (switchExpired) "Microphone change timed out. Capture stayed stopped. Tap Connect when ready."
-            else if (pausing) duplexPausedMessage(state.resumeOnFocus)
-            else result.message
-        if (!state.finish(id, message, failed, end.diagnostics)) return
+        if (!state.finish(id, result.message, failed, result.diagnostics)) return
         receiver = null; changing = false
         handler.removeCallbacks(renewWakeLock)
         wakeLock?.let { if (it.isHeld) it.release() }; wakeLock = null
@@ -548,7 +549,9 @@ class MicrophoneService : Service() {
                 catch (_: Exception) {
                     // Old worker is gone; a failed new preflight ends without capture.
                     state.restorePause(id); state.stopping(id)
-                    state.finish(id, "The selected input could not reconnect. Check permission and the media output, then tap Connect.", true)
+                    val failure = end.withRequestedStop(StreamEnd(StopReason.FAILURE,
+                        "The selected input could not reconnect. Check permission and the media output, then tap Connect."))
+                    state.finish(id, failure.message, true, failure.diagnostics)
                 }
             }
         }

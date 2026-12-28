@@ -31,7 +31,10 @@ internal enum class StopReason(val wire: String, val message: String) {
 }
 
 // StreamReceiver appends any Windows confirmation after the first line.
-private fun String.withStopHeadline(headline: String) = replaceBefore('\n', headline, missingDelimiterValue = headline)
+private fun String.withStopHeadline(headline: String): String {
+    val feedback = substringAfter('\n', "")
+    return if (feedback.isEmpty()) headline else "$headline\n$feedback"
+}
 
 internal data class StreamEnd(val reason: StopReason, val message: String, val diagnostics: String? = null) {
     // A worker failure can win the close race before the service sees its
@@ -138,7 +141,10 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
         duplexResumeOrigin = null
         view = view.copy(diagnostics = diagnostics ?: view.diagnostics, hostMuted = false, hostDeafened = false)
         if (view.phase == SessionPhase.PAUSING && !failed) {
-            view = view.copy(phase = if (resumeOnFocus) SessionPhase.INTERRUPTED else SessionPhase.PAUSED, message = message)
+            // Both services pass the worker's result. Keep the latest local
+            // resume instructions and the worker's Windows Stop feedback.
+            view = view.copy(phase = if (resumeOnFocus) SessionPhase.INTERRUPTED else SessionPhase.PAUSED,
+                message = message.withStopHeadline(view.message))
         } else {
             // Playback may already have sent Pause to Windows. A later Stop
             // revokes Play, but keep the worker's confirmation or failure.
@@ -159,12 +165,13 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
             resumeOnFocus = automatic; focusReturned = false
         } else if (!automatic) { resumeOnFocus = false; focusReturned = false }
         else { focusReturned = false }
-        view = view.copy(phase = if (view.phase == SessionPhase.INTERRUPTED && !automatic)
-            SessionPhase.PAUSED else if (view.phase == SessionPhase.INTERRUPTED) SessionPhase.INTERRUPTED else SessionPhase.PAUSING,
-            // Permanent loss after teardown has no further finish callback to correct the hint.
-            message = if (duplex) duplexPausedMessage(resumeOnFocus)
-                else if (resumeOnFocus) "Interrupted. Will resume when Android returns audio focus (up to 5 minutes)."
-                else PAUSED_MESSAGE)
+        val hint = if (duplex) duplexPausedMessage(resumeOnFocus)
+            else if (resumeOnFocus) "Interrupted. Will resume when Android returns audio focus (up to 5 minutes)."
+            else PAUSED_MESSAGE
+        // Only an already interrupted session has received the worker's result.
+        val finished = view.phase == SessionPhase.INTERRUPTED
+        view = view.copy(phase = if (!finished) SessionPhase.PAUSING else if (automatic) SessionPhase.INTERRUPTED else SessionPhase.PAUSED,
+            message = if (finished) view.message.withStopHeadline(hint) else hint)
         return true
     }
 

@@ -443,8 +443,7 @@ class PlaybackService : MediaLibraryService() {
         // Focus may have returned in time but cleanup can outlast the window.
         // Disarm before finish chooses the next phase and appends the Stop confirmation.
         if (pausing) takeExpiredInterruption(id)
-        val result = if (pausing) sessionState.view.message + message.substringAfter('\n', "").let { if (it.isEmpty()) "" else "\n$it" } else message
-        if (!sessionState.finish(id, result, failed, diagnostics)) return
+        if (!sessionState.finish(id, message, failed, diagnostics)) return
         receiver = null; pending = null; handler.removeCallbacks(startTimeout)
         handler.removeCallbacks(renewWakeLock)
         wakeLock?.let { if (it.isHeld) it.release() }; wakeLock = null

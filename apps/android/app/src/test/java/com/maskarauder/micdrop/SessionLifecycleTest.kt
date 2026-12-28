@@ -34,6 +34,48 @@ class SessionLifecycleTest {
         }
     }
 
+    @Test fun pauseKeepsWindowsFeedbackWhetherFocusLossWinsOrFollowsCleanup() {
+        val receipts = listOf("", "\nWindows acknowledged Stop.",
+            "\nStopped locally; Windows Stop was not confirmed. Its watchdog will end the session.")
+        for (duplex in listOf(false, true)) for (receipt in receipts) for (lossFirst in listOf(false, true)) {
+            val session = SessionLifecycle()
+            session.begin("call", "host")
+            session.update("call", SessionPhase.PLAYING, "Live\nOld status")
+            assertTrue(session.pause("call", automatic = true, duplex = duplex))
+            val waiting = session.view.message
+            assertFalse(waiting.contains("Old status"))
+            if (lossFirst) assertTrue(session.pause("call", automatic = false, duplex = duplex))
+            assertTrue(session.finish("call", StopReason.FOCUS_TRANSIENT.message + receipt, diagnostics = "report"))
+            if (!lossFirst) {
+                assertEquals(waiting + receipt, session.view.message)
+                assertTrue(session.pause("call", automatic = true, duplex = duplex))
+                assertEquals(waiting + receipt, session.view.message)
+                assertTrue(session.pause("call", automatic = false, duplex = duplex))
+            }
+            assertEquals(SessionPhase.PAUSED, session.view.phase)
+            assertFalse(session.focusGained())
+            assertEquals("report", session.view.diagnostics)
+            val expected = if (duplex) duplexPausedMessage(false) else PAUSED_RECONNECT_STATUS
+            assertEquals(expected + receipt, pausedStatus(session.view.message, reconnectOffered = true))
+        }
+    }
+
+    @Test fun playbackTimeoutKeepsRetryWarningUntilANewConnectionStarts() {
+        val session = SessionLifecycle()
+        val window = PauseWindow()
+        val warning = "\nStopped locally; Windows Stop was not confirmed. Connect will retry it."
+        session.begin("listen", "host")
+        window.retain(0)
+        assertTrue(session.pause("listen", automatic = true))
+        val waiting = session.view.message
+        assertTrue(session.finish("listen", waiting + warning))
+        assertTrue(window.expirePlayback(session, "listen", window.limitMs))
+        assertEquals(PAUSED_MESSAGE + warning, session.view.message)
+        assertTrue(session.begin("fresh", "host"))
+        assertFalse(session.view.message.contains(warning))
+        assertFalse(session.finish("listen", waiting + warning))
+    }
+
     @Test fun lateNetworkNoticeCannotReviveStopOrOverwriteANewSession() {
         val session = SessionLifecycle()
         session.begin("first", "host")
