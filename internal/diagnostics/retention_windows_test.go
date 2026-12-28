@@ -13,12 +13,16 @@ func TestRetentionDoesNotRemoveLogHeldByAnotherWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old.Close("test")
+	if err := closeRetentionLog(old); err != nil {
+		t.Fatal(err)
+	}
 	current, _, err := CreateInDirectory(dir, DesktopCapture, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	current.Close("test")
+	if err := closeRetentionLog(current); err != nil {
+		t.Fatal(err)
+	}
 	other, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)
