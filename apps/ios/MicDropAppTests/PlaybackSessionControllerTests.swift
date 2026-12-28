@@ -259,7 +259,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
 
     @MainActor
     func testPendingMediaPlayCanBeCancelledBeforeTheSavedLinkReturns() throws {
-        enum Event: CaseIterable { case toggle, interruption, leaseExpiry }
+        enum Event: CaseIterable { case toggle, voicePause, interruption, leaseExpiry }
         for event in Event.allCases {
             let made = Made()
             let controller = try connectedController(made)
@@ -275,6 +275,12 @@ final class PlaybackSessionControllerTests: XCTestCase {
                 made.duringLookup = nil
                 switch event {
                 case .toggle: controller.toggleFromMediaControls()
+                case .voicePause:
+                    let state = VoiceCommandState(session: controller.commandView)
+                    XCTAssertNil(VoiceCommandPlanner.plan(.resume, state: state).effect)
+                    let plan = VoiceCommandPlanner.plan(.pause, state: state)
+                    XCTAssertEqual(plan.effect, .pausePlayback)
+                    if plan.effect == .pausePlayback { controller.pause() }
                 case .interruption: controller.interruptionBegan()
                 case .leaseExpiry: made.expireLease?()
                 }
@@ -292,6 +298,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
             XCTAssertEqual(controller.token, pausedToken)
             XCTAssertEqual(controller.view.phase, .paused)
             XCTAssertFalse(controller.presentation.playWhenReady)
+            XCTAssertEqual(controller.commandView.phase, .paused)
             XCTAssertEqual(made.configurations.count, 1, "\(event) must prevent a stale resume")
             XCTAssertNil(made.expireLease)
             controller.playFromMediaControls()

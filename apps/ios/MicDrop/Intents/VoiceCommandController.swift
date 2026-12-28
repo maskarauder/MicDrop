@@ -60,7 +60,7 @@ final class VoiceCommandController {
                     _ = playback.expireInterruptionIfNeeded()
                     _ = microphone.expirePauseIfNeeded()
                 },
-                sessionView: { playback.view },
+                sessionView: { playback.commandView },
                 microphoneView: { microphone.view },
                 loadPreferences: { preferencesStore.load() },
                 updatePreferences: { change in

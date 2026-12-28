@@ -22,6 +22,41 @@ class VoiceCommandHandoffTest {
         }
     }
 
+    @Test fun pauseCancelsOnlyMatchingListenOnlyResumeBeforeDeliveryOrWhileBinding() {
+        val target = VoiceCommandHandoff.Target.Paused(StreamMode.PLAYBACK, "paused")
+        val scope = OutputPermissionScope(StreamMode.PLAYBACK, "paused")
+        val effect = VoiceCommandEffect.ResumePlayback
+        val pending = handoff.begin(target)
+        handoff.cancelPlaybackResume("paused")
+        assertNull(handoff.take(pending, resume))
+
+        val delivered = handoff.take(handoff.begin(target), resume)!!
+        handoff.cancelPlaybackResume("other")
+        assertTrue(delivered.matches(effect, scope, 0L))
+        handoff.cancelPlaybackResume("paused")
+        assertFalse(delivered.matches(effect, scope, 0L))
+        val retry = handoff.take(handoff.begin(target), resume)!!
+        assertTrue(retry.matches(effect, scope, 0L))
+        assertFalse(delivered.matches(effect, scope, 0L))
+
+        handoff.register { error("Pause must not cancel other setup") }
+        for (other in listOf(paused, saved)) {
+            val id = handoff.begin(other)
+            handoff.cancelPlaybackResume("paused")
+            assertNotNull(handoff.take(id, other.action))
+        }
+    }
+
+    @Test fun lateResumeCannotOutliveItsReplacementOrStop() {
+        val target = VoiceCommandHandoff.Target.Paused(StreamMode.PLAYBACK, "paused")
+        val original = handoff.take(handoff.begin(target), resume)!!
+        val latest = handoff.take(handoff.begin(target), resume)!!
+        assertTrue(original.expired())
+        assertFalse(latest.expired())
+        handoff.stop()
+        assertTrue(latest.expired())
+    }
+
     @Test fun delayedDeliveryConsumesOnlyTheRemainingTimeOnce() {
         val id = handoff.begin(saved)
         now += 4_999

@@ -247,12 +247,16 @@ final class PlaybackSessionController {
     var token: String? { lifecycle.token }
 
     /// During a saved-link lookup the ticket stays paused until it is verified, but the user has
-    /// already pressed Play. Show Connecting so a second headset click cancels that request.
-    var nowPlayingState: NowPlayingPublisher.PlaybackState {
+    /// already pressed Play. Both a headset toggle and a spoken Pause must cancel that request.
+    var commandView: SessionView {
         var mediaView = view
         if playLookup != nil && mediaView.phase == .paused { mediaView.phase = .connecting }
-        return NowPlayingPublisher.PlaybackState(
-            view: mediaView, token: lifecycle.token,
+        return mediaView
+    }
+
+    var nowPlayingState: NowPlayingPublisher.PlaybackState {
+        NowPlayingPublisher.PlaybackState(
+            view: commandView, token: lifecycle.token,
             automatic: lifecycle.resumeOnFocus, queued: lifecycle.playAfterPause)
     }
 

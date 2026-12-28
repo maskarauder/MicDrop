@@ -56,6 +56,30 @@ class PlaybackLookupTest {
         }
     }
 
+    @Test fun voicePauseCancelsMediaPlayBeforeOrAfterTheLinkLoads() {
+        for (alreadyLoaded in listOf(false, true)) {
+            val session = SessionLifecycle().apply { restorePause("saved") }
+            fun plan(action: VoiceCommandAction) =
+                VoiceCommandPlanner.plan(action, VoiceCommandState(session = lookup.viewForVoice(session.view)))
+
+            val first = play()
+            if (alreadyLoaded) first.set("stale")
+            val resume = plan(VoiceCommandAction.RESUME)
+            val pause = plan(VoiceCommandAction.PAUSE)
+            if (pause.effect == VoiceCommandEffect.PausePlayback) lookup.clear()
+            if (!alreadyLoaded) first.set("stale")
+            queue.removeFirst().run()
+            assertTrue("Voice Pause must prevent a late reconnect", results.isEmpty())
+            assertNull(resume.effect)
+            assertEquals("MicDrop is already connecting.", resume.outcome.message)
+            assertEquals(VoiceCommandEffect.PausePlayback, pause.effect)
+            assertEquals("saved", session.token)
+            assertEquals(SessionPhase.PAUSED, session.view.phase)
+            assertNull(plan(VoiceCommandAction.PAUSE).effect)
+            assertEquals(VoiceCommandEffect.ResumePlayback, plan(VoiceCommandAction.RESUME).effect)
+        }
+    }
+
     @Test fun pauseWinsEvenWhenTheSavedConnectionAlreadyLoaded() {
         val first = play()
         first.set("old")

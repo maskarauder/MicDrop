@@ -12,10 +12,15 @@ import java.util.concurrent.Executor
 internal class PlaybackLookup(private val changed: () -> Unit = {}) {
     private var current: ListenableFuture<String>? = null
 
+    private fun loadingPlay(view: SessionView) = view.phase == SessionPhase.PAUSED && current != null
+
+    // Voice Pause must cancel the same pending Play as the headset toggle.
+    fun viewForVoice(view: SessionView): SessionView =
+        if (loadingPlay(view)) view.copy(phase = SessionPhase.CONNECTING) else view
+
     // Media3 chooses Play or Pause from playWhenReady. Keep the paused ticket
     // while exposing the same buffering intent as Play during pause teardown.
-    fun playQueued(session: SessionLifecycle): Boolean = session.playAfterPause ||
-        (session.view.phase == SessionPhase.PAUSED && current != null)
+    fun playQueued(session: SessionLifecycle): Boolean = session.playAfterPause || loadingPlay(session.view)
 
     // PlaybackService cancels the underlying futures, including metadata requests.
     fun clear() {

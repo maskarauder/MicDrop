@@ -83,7 +83,7 @@ class PlaybackService : MediaLibraryService() {
     }
     internal fun currentViewForVoice(): SessionView {
         expireInterruptionIfNeeded()
-        return shownView()
+        return playLookup.viewForVoice(shownView())
     }
     internal fun resumeFromVoice() = playFromMediaControls()
     internal fun stopFromActivity() { sessionState.token?.let { stopSession(it, StopReason.USER) } }
