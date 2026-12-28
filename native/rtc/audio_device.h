@@ -24,7 +24,9 @@ class AudioDevice : public webrtc::AudioDeviceModule,
                     private CaptureClient,
                     private BridgeClient {
  public:
-  AudioDevice(int source, std::string endpoint, std::string return_endpoint = "");
+  AudioDevice(int source, std::string endpoint, std::string return_endpoint = "",
+              CaptureRegistry* capture_registry = nullptr,
+              BridgeRegistry* bridge_registry = nullptr);
   ~AudioDevice() override;
   void Authorize();
   uint64_t SentFrames() const { return sent_frames_; }
@@ -122,6 +124,8 @@ class AudioDevice : public webrtc::AudioDeviceModule,
   const int source_;
   const std::string endpoint_;
   const std::string return_endpoint_;
+  CaptureRegistry* const capture_registry_;
+  BridgeRegistry* const bridge_registry_;
   std::atomic<webrtc::AudioTransport*> transport_{nullptr};
   std::atomic<bool> initialized_{false}, authorized_{false}, recording_{false}, playing_{false}, failed_{false};
   std::atomic<bool> bridge_failed_{false}, desktop_muted_{false};
