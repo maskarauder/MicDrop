@@ -839,6 +839,9 @@ final class PlaybackSessionController {
     /// !userRequested, reconnect: true, resume: SessionResume.resumed(userRequested:))` (`PlaybackService.kt:372`).
     private func resumeInterrupted(userRequested: Bool) {
         guard lifecycle.view.phase == .interrupted, let text = link else { return }
+        // Publishing the interrupted card runs observers synchronously. A queued focus gain
+        // may have expired since the worker finished.
+        if !userRequested && expireInterruptionIfNeeded() { return }
         record(userRequested ? ControlEventLog.Event.manualResume : ControlEventLog.Event.focusResume)
         cancelInterruptionDeadline()
         beginConnection(

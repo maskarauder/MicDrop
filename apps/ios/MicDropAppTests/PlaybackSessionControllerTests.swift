@@ -478,6 +478,35 @@ final class PlaybackSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testPublishingInterruptedCardCanUseTheLastMomentOfAutomaticResume() throws {
+        for delay in [Int64(0), 1, 2] {
+            let made = Made()
+            let controller = try connectedController(made)
+            let worker = try playing(made)
+            let observation = controller.observe { view in
+                if view.phase == .interrupted { made.clock.advance(delay) }
+            }
+            defer { observation.cancel() }
+            controller.interruptionBegan()
+            made.clock.advance(PlaybackSessionController.interruptionWindowMs - 1)
+            controller.interruptionEnded(shouldResume: true)
+            let suffix = ReportText.StopConfirmation.retryOnConnect.suffix
+            worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused." + suffix))
+            if delay == 0 {
+                XCTAssertEqual(made.configurations.map(\.resume), [nil, .focusRegain])
+            } else {
+                XCTAssertEqual(controller.view.phase, .paused)
+                XCTAssertEqual(controller.view.message, SessionLifecycle.Messages.paused + suffix)
+                XCTAssertEqual(made.configurations.count, 1)
+                controller.playFromMediaControls()
+                waitUntil { made.configurations.count == 2 }
+                XCTAssertEqual(made.configurations.last?.resume, .manual)
+            }
+            controller.stop()
+        }
+    }
+
+    @MainActor
     func testPausedCardKeepsUnconfirmedStopWhenFocusChangesAfterCleanup() throws {
         enum Transition: CaseIterable { case keepPaused, permanentLoss, deadline }
         for transition in Transition.allCases {
