@@ -51,6 +51,41 @@ internal object PhoneOutputControl {
             OutputPermissions.denial(kind, granted) == null
 }
 
+// A system call can fail after the level already changed. Only undo our own
+// write if a fresh read still sees it. A phone-side adjustment takes priority.
+internal class PhoneVolumeChange(
+    private val requested: Int,
+    private val range: () -> IntRange,
+    private val read: () -> Int,
+    private val write: (Int) -> Unit,
+) {
+    private var originalRange: IntRange? = null
+
+    fun apply(beforeWrite: () -> Unit): Int {
+        val bounds = range()
+        val previous = read()
+        check(requested in bounds && previous in bounds)
+        beforeWrite()
+        originalRange = bounds
+        try {
+            write(requested)
+            check(range() == bounds && read() == requested) { "Volume change refused" }
+        } catch (failure: RuntimeException) {
+            restore(previous)
+            throw failure
+        }
+        return previous
+    }
+
+    fun restore(previous: Int) {
+        try {
+            if (previous != requested && range() == originalRange && read() == requested) write(previous)
+        } catch (_: RuntimeException) {
+            // A failed rollback must not replace the original rejection.
+        }
+    }
+}
+
 // A refused live output switch rejects the command before volume or any other
 // live key. Volume is restored only after it has already been applied.
 internal object PhoneLiveApply {
@@ -194,7 +229,13 @@ internal class AppPhoneControl(private val context: Context, private val binding
         val input = (changes["audio.input"] as? String)?.let { requireNotNull(inputs[it]) }
         val output = (changes["audio.output"] as? String)?.let { requireNotNull(outputs[it]) }
         val route = PhoneOutputControl.route(live, output)
-        val requestedVolume = changes["live.volume"] as? Int
+        val volumeChange = (changes["live.volume"] as? Int)?.let { requested ->
+            PhoneVolumeChange(requested, range = {
+                check(!audio.isVolumeFixed)
+                audio.getStreamMinVolume(live.volumeStream)..audio.getStreamMaxVolume(live.volumeStream)
+            }, read = { audio.getStreamVolume(live.volumeStream) },
+                write = { audio.setStreamVolume(live.volumeStream, it, 0) })
+        }
         // A refused output switch (setup, a switch in progress, missing
         // permission) rejects the patch before volume or other live keys.
         PhoneLiveApply.apply(
@@ -204,20 +245,11 @@ internal class AppPhoneControl(private val context: Context, private val binding
             stillAvailable = {
                 check(!closed() && AppPhoneControlSettings.enabled(context) && binding.current() != null && !expired(deadlineMs))
             },
-            applyVolume = {
-                requestedVolume?.let { volume ->
-                    check(!audio.isVolumeFixed)
-                    val currentVolume = audio.getStreamVolume(live.volumeStream)
-                    check(!closed() && !expired(deadlineMs))
-                    audio.setStreamVolume(live.volumeStream, volume, 0)
-                    if (audio.getStreamVolume(live.volumeStream) != volume) {
-                        runCatching { audio.setStreamVolume(live.volumeStream, currentVolume, 0) }
-                        throw IllegalStateException("Volume change refused")
-                    }
-                    currentVolume
-                }
-            },
-            restoreVolume = { previous -> audio.setStreamVolume(live.volumeStream, previous, 0) },
+            applyVolume = { volumeChange?.apply {
+                check(!closed() && AppPhoneControlSettings.enabled(context) &&
+                    binding.current()?.volumeStream == live.volumeStream && !expired(deadlineMs))
+            } },
+            restoreVolume = { previous -> volumeChange?.restore(previous) },
             applyOtherLive = { binding.apply(changes.filterKeys { it.startsWith("live.") && it != "live.volume" }) },
         )
         AppAudioSettings.update(context) { previous -> previous.copy(

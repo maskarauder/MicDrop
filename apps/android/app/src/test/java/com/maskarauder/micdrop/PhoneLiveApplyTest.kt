@@ -4,6 +4,72 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PhoneLiveApplyTest {
+    @Test fun aVolumeServiceFailureAfterTheWriteRestoresOnlyTheRequestedLevel() {
+        for (failSetter in listOf(false, true)) {
+            var level = 3
+            var failOnce = true
+            val writes = mutableListOf<Int>()
+            val failure = IllegalStateException("audio service unavailable")
+            val change = PhoneVolumeChange(8, { 0..15 }, {
+                if (!failSetter && level == 8 && failOnce) { failOnce = false; throw failure }
+                level
+            }, {
+                writes += it
+                level = it
+                if (failSetter && failOnce) { failOnce = false; throw failure }
+            })
+            assertSame(failure, assertThrows(IllegalStateException::class.java) {
+                PhoneLiveApply.apply(null, {}, { change.apply {} }, change::restore, { fail("live edit applied") })
+            })
+            assertEquals(listOf(8, 3), writes)
+            assertEquals(3, level)
+        }
+    }
+
+    @Test fun aLocalVolumeChangeOrNewRangeTakesPriorityOverRollback() {
+        for (newRange in listOf(false, true)) {
+            var level = 3
+            var range = 0..15
+            val writes = mutableListOf<Int>()
+            val change = PhoneVolumeChange(8, { range }, { level }, { writes += it; level = it })
+            assertThrows(IllegalStateException::class.java) {
+                PhoneLiveApply.apply(null, {}, { change.apply {} }, change::restore, {
+                    if (newRange) range = 1..10 else level = 6
+                    error("session ended")
+                })
+            }
+            assertEquals(listOf(8), writes)
+            assertEquals(if (newRange) 8 else 6, level)
+        }
+    }
+
+    @Test fun aReadbackFailureDoesNotCauseABlindWriteOrHideTheFirstError() {
+        for (canReadAgain in listOf(false, true)) {
+            val writes = mutableListOf<Int>()
+            val failure = IllegalStateException("readback failed")
+            var reads = 0
+            val change = PhoneVolumeChange(8, { 0..15 }, {
+                when (++reads) {
+                    1 -> 3
+                    2 -> throw failure
+                    else -> if (canReadAgain) 8 else error("still unavailable")
+                }
+            }, {
+                writes += it
+                if (it == 3) throw SecurityException("restore refused")
+            })
+            assertSame(failure, assertThrows(IllegalStateException::class.java) { change.apply {} })
+            assertEquals(if (canReadAgain) listOf(8, 3) else listOf(8), writes)
+        }
+    }
+
+    @Test fun outOfRangeLevelsAreRejectedBeforeAnyWrite() {
+        for ((current, requested) in listOf(0 to 3, 3 to 8)) {
+            val change = PhoneVolumeChange(requested, { 1..5 }, { current }, { fail("unexpected write") })
+            assertThrows(IllegalStateException::class.java) { change.apply {} }
+        }
+    }
+
     @Test fun aRefusedOutputSwitchLeavesVolumeAndOtherLiveKeysAlone() {
         val events = mutableListOf<String>()
         try {
