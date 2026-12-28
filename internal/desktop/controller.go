@@ -43,6 +43,7 @@ type Event struct {
 	PhoneKey          string
 	Resuming          bool
 	ResumeReason      string // Host-validated label; meaningful only with Resuming.
+	CaptureFailed     bool   // Reported by the final native status on session_end.
 	State             string
 	Link              string
 	Expires           time.Time
@@ -837,7 +838,8 @@ func (c *Controller) publish(generation uint64, e Event) {
 			return
 		}
 		delete(c.sessions, e.Session)
-		c.state.hostGuidance(sessionEnding(e.Message))
+		ending, known := sessionEnding(e)
+		c.state.hostGuidance(ending)
 		endState := "disconnected"
 		// Another pause can beat the first status poll of an explicit resume.
 		// Keep that phone's existing interaction, but never suppress the first
@@ -863,8 +865,8 @@ func (c *Controller) publish(generation uint64, e Event) {
 			c.state.replaceOnStop = false
 			// The same sentence as the window, so that the notification says why,
 			// and the phone's name, as Phone connected and Connection restored give it.
-			body, ok := sessionEndings[e.Message]
-			if !ok {
+			body := ending
+			if !known {
 				body = "The connection could not continue. Open MicDrop or the phone report for details."
 			}
 			if name := c.phoneName(sess.key); name != "" {
@@ -914,10 +916,16 @@ var sessionEndings = map[string]string{
 	"statistics_unavailable":        "This computer could not read the connection's state. Reconnect from the phone.",
 }
 
-// A reason this build does not know is shown as it is.
-func sessionEnding(reason string) string {
-	if text, ok := sessionEndings[reason]; ok {
-		return text
+const captureFailureMessage = "Audio capture failed. Check this computer's output and reconnect from the phone."
+
+// Capture and transport failures share a reason. Only a confirmed capture
+// failure calls for checking this computer's output.
+func sessionEnding(e Event) (string, bool) {
+	if e.Message == "audio_session_lost" && e.CaptureFailed {
+		return captureFailureMessage, true
 	}
-	return "Last session: " + reason
+	if text, ok := sessionEndings[e.Message]; ok {
+		return text, true
+	}
+	return "Last session: " + e.Message, false
 }

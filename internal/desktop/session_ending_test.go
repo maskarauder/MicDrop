@@ -99,15 +99,25 @@ func TestSessionEndShowsTheSentence(t *testing.T) {
 // without one keeps the general advice, and an ending the user chose sends none.
 func TestSessionEndNotificationSaysWhy(t *testing.T) {
 	c, emit, _ := testController(t, nil)
-	for i, tc := range []struct{ reason, body string }{
-		{"receiver_timeout", sessionEndings["receiver_timeout"]},
-		{"microphone_bridge_failed", sessionEndings["microphone_bridge_failed"]},
-		{"reason_from_a_newer_host", "The connection could not continue. Open MicDrop or the phone report for details."},
-		{"receiver_stop", ""},
+	for i, tc := range []struct {
+		reason, body  string
+		captureFailed bool
+	}{
+		{"receiver_timeout", sessionEndings["receiver_timeout"], false},
+		{"audio_session_lost", sessionEndings["audio_session_lost"], false},
+		{"audio_session_lost", captureFailureMessage, true},
+		{"microphone_bridge_failed", sessionEndings["microphone_bridge_failed"], false},
+		{"microphone_bridge_failed", sessionEndings["microphone_bridge_failed"], true},
+		{"reason_from_a_newer_host", "The connection could not continue. Open MicDrop or the phone report for details.", false},
+		{"receiver_stop", "", false},
+		{"receiver_stop", "", true},
 	} {
 		c.Notices()
 		emit(Event{Kind: "session_begin", Session: uint64(i + 1)})
-		emit(Event{Kind: "session_end", Session: uint64(i + 1), Message: tc.reason})
+		emit(Event{Kind: "session_end", Session: uint64(i + 1), Message: tc.reason, CaptureFailed: tc.captureFailed})
+		if message := c.Snapshot().Message; tc.reason == "audio_session_lost" && message != tc.body {
+			t.Errorf("capture failure %t: message = %q, want %q", tc.captureFailed, message, tc.body)
+		}
 		notices := c.Notices()
 		if tc.body == "" {
 			if len(notices) != 0 {

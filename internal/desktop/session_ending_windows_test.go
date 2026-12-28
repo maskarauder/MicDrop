@@ -5,6 +5,7 @@
 package desktop
 
 import (
+	"maps"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -30,7 +31,9 @@ func TestWindowsSessionEndingsFitTheMessageLine(t *testing.T) {
 	previous, _, _ := gdi32.NewProc("SelectObject").Call(dc, font)
 	defer gdi32.NewProc("SelectObject").Call(dc, previous)
 	widest := int32(0)
-	for reason, text := range sessionEndings {
+	messages := maps.Clone(sessionEndings)
+	messages["audio_session_lost (capture)"] = captureFailureMessage
+	for reason, text := range messages {
 		units, err := syscall.UTF16FromString(text)
 		if err != nil {
 			t.Fatal(err)
