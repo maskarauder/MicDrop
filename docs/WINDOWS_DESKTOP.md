@@ -54,6 +54,12 @@ scaling are enabled; Windows high-contrast colors take priority, and screen
 readers receive the open page state via the active tab button text
 (`(selected)`) while the owner-drawn button keeps its concise visual label.
 
+Use **Alt+A** for Audio, **Alt+C** for Connection, **Alt+P** for Phones and
+**Alt+O** for Options. **Alt+S** saves settings, **Alt+H** starts the host
+and **Alt+T** stops it. On Phones, press **Tab** to focus **Pair a phone**,
+**Approve** or **Reject**, then **Space** to select it. Compare the request
+IDs before approving. **Alt+U** checks for updates only on Options.
+
 ## Host ownership and settings
 
 **Start host** opens the paired listener. It does not itself start desktop or

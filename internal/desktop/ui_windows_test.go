@@ -1364,4 +1364,59 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 	// invalidates all visible children.
 	setWindowPos.Call(hwnd, 0, 0, 0, uintptr(u.scale(minWindowWidth)), uintptr(u.scale(minWindowHeight)), 0x16)
 	assertVisibleChildrenInvalidated("resize to compact layout")
+	checkWindowsAccessKeys(t, u)
+}
+
+// Use the layout fixture's UI thread and our own HWNDs. No system key events.
+func checkWindowsAccessKeys(t *testing.T, u *desktopWindow) {
+	t.Helper()
+	u.updates = newUpdateManager(Backend{})
+	defer func() {
+		u.updates.Close()
+		u.updates = nil
+	}()
+	alt := func(key rune) {
+		list := u.controls[idDeviceList].handle
+		setFocus.Call(list)
+		msg := windowMessage{Window: list, Message: 0x106, WParam: uintptr(key), LParam: 1<<29 | 1} // WM_SYSCHAR
+		isDialogMessage.Call(u.hwnd, uintptr(unsafe.Pointer(&msg)))
+	}
+
+	// Combo mnemonics must not focus an unrelated button when locked.
+	u.selectPage(0)
+	u.busy = true
+	u.tick()
+	alt('m')
+	if focus, _, _ := user32.NewProc("GetFocus").Call(); focus == u.controls[idCableHelp].handle {
+		t.Error("Alt+M focused Cable setup while the microphone list was disabled")
+	}
+	u.busy = false
+	u.tick()
+	alt('m')
+	if focus, _, _ := user32.NewProc("GetFocus").Call(); focus != u.controls[idMicrophone].handle {
+		t.Error("Alt+M failed to focus the available microphone list")
+	}
+
+	u.selectPage(2)
+	before := u.updates.Snapshot().StatusText
+	alt('u')
+	if got := u.updates.Snapshot().StatusText; got != before {
+		t.Errorf("Alt+U checked for updates from the hidden Options page: %s", got)
+	}
+	enabled(u.controls[idApprove].handle, true)
+	setText(u.controls[idPhoneSettingsTitle].handle, "Phone settings — M&A")
+	alt('a')
+	if u.page != 0 {
+		t.Errorf("Alt+A did not open Audio with an approval available, page=%d", u.page)
+	}
+	u.selectPage(1)
+	alt('p')
+	if u.page != 2 {
+		t.Errorf("Alt+P did not open Phones, page=%d", u.page)
+	}
+	alt('o')
+	alt('u')
+	if got := u.updates.Snapshot().StatusText; u.page != 3 || got == before {
+		t.Errorf("visible Check for updates lost its shortcut, page=%d status=%s", u.page, got)
+	}
 }
