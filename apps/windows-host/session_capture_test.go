@@ -108,6 +108,10 @@ func TestSessionCaptureRejoinAfterDeviceRemoval(t *testing.T) {
 				}
 			}
 		}
+		inventory = append(inventory, removed)
+		if got, err := sessionCaptureDevice(diagnostics.DuplexCapture, settings, &desktopStream{}, list); err != nil || got != speakers.ID {
+			t.Fatalf("reconnecting after restoring %s: got %q, %v", removed.ID, got, err)
+		}
 	}
 }
 

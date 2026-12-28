@@ -361,8 +361,40 @@ func TestDesktopSaysWhyASessionCouldNotStart(t *testing.T) {
 		t.Fatal("the failed session never ended")
 	}
 	state := controller.Snapshot()
-	if code := <-answered; code != 500 || state.Phase != "ready" || state.Status != "Ready for a paired phone" || state.Message != cause.Error() {
+	if code := <-answered; code != 500 || state.Phase != "ready" || state.Status != "Ready for a paired phone" ||
+		!strings.Contains(state.Message, "Desktop audio source") || !strings.Contains(state.Message, "Stop host") ||
+		!strings.Contains(state.Message, "Audio") || !strings.Contains(state.Message, "Refresh devices") {
 		t.Fatal(code, state.Phase, state.Status, state.Message)
+	}
+}
+
+func TestDesktopAudioRecoveryMatchesTheFailedRoute(t *testing.T) {
+	for _, tc := range []struct {
+		name, capture, mic string
+		device             desktop.AudioDevice
+		want               []string
+	}{
+		{"no default", "", "", desktop.AudioDevice{ID: "speaker"}, []string{"default output", "computer", "reconnect"}},
+		{"missing cable", "", "cable", desktop.AudioDevice{ID: "speaker", Default: true}, []string{"microphone", "Stop host", "Audio", "Refresh devices"}},
+		{"default became cable", "", "cable", desktop.AudioDevice{ID: "cable", Default: true}, []string{"feedback", "default output", "reconnect"}},
+		{"same explicit device", "cable", "cable", desktop.AudioDevice{ID: "cable"}, []string{"feedback", "Stop host", "Audio"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := desktop.Settings{CaptureDevice: tc.capture, MicrophoneDevice: tc.mic}
+			_, err := desktop.ResolveSessionCapture(s, []desktop.AudioDevice{tc.device}, true, tc.mic != "")
+			if err == nil || strings.Contains(err.Error(), "Stop host") {
+				t.Fatalf("expected a device error without desktop commands for the CLI, got %v", err)
+			}
+			events := desktopSessionEnd(8, "session_initialization_failed", err)
+			if len(events) != 2 || events[1].Kind != "message" {
+				t.Fatal(events)
+			}
+			for _, part := range tc.want {
+				if !strings.Contains(events[1].Message, part) {
+					t.Errorf("missing %q in desktop recovery %q", part, events[1].Message)
+				}
+			}
+		})
 	}
 }
 

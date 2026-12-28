@@ -67,7 +67,7 @@ func desktopSessionBegin(offer session.OfferOptions) desktop.Event {
 func desktopSessionEnd(id uint64, ended string, setupErr error) []desktop.Event {
 	events := []desktop.Event{{Kind: "session_end", Session: id, Message: ended}}
 	if ended == "session_initialization_failed" && setupErr != nil {
-		events = append(events, desktop.Event{Kind: "message", Message: setupErr.Error()})
+		events = append(events, desktop.Event{Kind: "message", Message: desktop.SessionSetupMessage(setupErr)})
 	}
 	return events
 }
