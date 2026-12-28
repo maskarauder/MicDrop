@@ -11,7 +11,7 @@ import (
 func desktopPhoneState(phone *session.PhoneStatus, native *rtc.Status) desktop.DeviceConnection {
 	row := desktop.DeviceConnection{
 		Key: phone.Client, Session: phone.Session, HostMuted: phone.HostMuted, HostDeafened: phone.HostDeafened,
-		UpdatedAt: phone.UpdatedAt, MetricsAt: phone.ReportAt,
+		UpdatedAt: phone.UpdatedAt, MetricsAt: phone.ReportAt, SettingsExpiresAt: phone.SettingsExpiresAt,
 		Settings: phone.Control, SettingsSupported: phone.ControlNegotiated, SettingsCommandID: phone.SettingsCommandID,
 		SettingsPending: phone.Pending, SettingsMessage: phone.Message,
 	}

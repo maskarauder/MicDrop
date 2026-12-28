@@ -295,7 +295,7 @@ func TestViewWithholdsExpiredSettingsWithoutLosingPendingCommand(t *testing.T) {
 	snapshot := testSnapshot()
 	state.Receive(snapshot, now)
 	lastFresh := now.Add(CommandTimeout - time.Nanosecond)
-	if view, _, _ := state.View(lastFresh); view == nil {
+	if view, _, _ := state.View(lastFresh); view == nil || !state.SnapshotDeadline().Equal(now.Add(CommandTimeout)) {
 		t.Fatal("hid settings before the edit deadline")
 	}
 	id, err := state.Queue(testEdit(snapshot), lastFresh)
@@ -303,8 +303,14 @@ func TestViewWithholdsExpiredSettingsWithoutLosingPendingCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	expired := now.Add(CommandTimeout)
+	if !state.SnapshotDeadline().Equal(expired) {
+		t.Fatal("queuing an edit prolonged the original snapshot")
+	}
 	if view, pending, _ := state.View(expired); view != nil || !pending || state.LastCommandID() != id {
 		t.Fatal("snapshot expiry must hide the fields but preserve the outstanding edit")
+	}
+	if !state.SnapshotDeadline().IsZero() {
+		t.Fatal("empty view retained a settings deadline")
 	}
 	if cmd := state.Command(expired); cmd == nil || cmd.ID != id {
 		t.Fatal("snapshot expiry interrupted delivery of an accepted edit")
@@ -390,6 +396,9 @@ func TestTimeoutRequiresNewSnapshotAndOptOutCancels(t *testing.T) {
 	// cannot be used to reload the editor until the phone reports again.
 	state.Receive(snapshot, now.Add(CommandTimeout-time.Second))
 	later := now.Add(CommandTimeout)
+	if !state.SnapshotDeadline().Equal(later) {
+		t.Fatal("newer fields would remain visible after the unconfirmed edit times out")
+	}
 	if state.Command(later) != nil {
 		t.Fatal("expired command still delivered")
 	}
@@ -400,7 +409,7 @@ func TestTimeoutRequiresNewSnapshotAndOptOutCancels(t *testing.T) {
 		t.Fatal("timeout permitted retry from old data")
 	}
 	state.Receive(snapshot, later)
-	if view, _, _ := state.View(later); view == nil {
+	if view, _, _ := state.View(later); view == nil || !state.SnapshotDeadline().Equal(later.Add(CommandTimeout)) {
 		t.Fatal("a new snapshot with the same revision must allow reload")
 	}
 	if _, err := state.Queue(testEdit(snapshot), later); err != nil {

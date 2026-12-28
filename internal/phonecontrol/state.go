@@ -94,6 +94,19 @@ func (s *State) View(now time.Time) (*Snapshot, bool, string) {
 	return CloneSnapshot(s.snapshot), s.pending != nil, s.message
 }
 
+// SnapshotDeadline lets a cached View hide the fields between host polls.
+// A pending edit can time out before its latest unconfirmed report expires.
+func (s *State) SnapshotDeadline() time.Time {
+	if s.snapshot == nil {
+		return time.Time{}
+	}
+	expires := s.received.Add(CommandTimeout)
+	if s.pending != nil && s.deadline.Before(expires) {
+		return s.deadline
+	}
+	return expires
+}
+
 // LastCommandID identifies the update described by View, including after a
 // timeout or opt-out when the phone may still report an older acknowledgment.
 func (s *State) LastCommandID() string { return s.lastID }
