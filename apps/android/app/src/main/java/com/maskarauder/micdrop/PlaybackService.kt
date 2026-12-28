@@ -422,6 +422,9 @@ class PlaybackService : MediaLibraryService() {
     private fun resumeInterrupted(userRequested: Boolean) {
         if (sessionState.view.phase != SessionPhase.INTERRUPTED) return
         val text = link ?: return
+        // Publishing the interrupted card runs observers synchronously. A
+        // queued focus gain may have expired since the worker finished.
+        if (!userRequested && expireInterruptionIfNeeded()) return
         record(if (userRequested) "manual_resume" else "focus_resume")
         cancelInterruption()
         beginConnection(text, fast, null, !userRequested, true, resume = SessionResume.resumed(userRequested),

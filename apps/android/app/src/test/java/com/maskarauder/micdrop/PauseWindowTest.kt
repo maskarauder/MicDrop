@@ -36,6 +36,20 @@ class PauseWindowTest {
         assertEquals("live", session.token)
     }
 
+    @Test fun publishingTheInterruptedCardCanUseUpTheRemainingResumeTime() {
+        assertFalse(session.focusGained())
+        assertFalse(window.expirePlayback(session, "live", 300_999))
+        assertTrue(session.finish("live", session.view.message))
+        assertTrue(session.focusReturned)
+        assertEquals(SessionPhase.INTERRUPTED, session.view.phase)
+        // Notification and activity observers run before the queued gain is used.
+        assertTrue(window.expirePlayback(session, "live", 301_000))
+        assertFalse(session.focusReturned)
+        assertFalse(session.focusGained())
+        assertEquals(SessionPhase.PAUSED, session.view.phase)
+        assertEquals("live", session.token)
+    }
+
     @Test fun timelyCleanupKeepsTheGainAndANewPauseGetsItsOwnWindow() {
         session.focusGained()
         assertFalse(window.expirePlayback(session, "live", 300_999))
