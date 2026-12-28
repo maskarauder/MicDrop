@@ -568,6 +568,25 @@ def source_run(api, run_id):
     return run, identity, notes
 
 
+def iphone_run(api, run_id, source_sha):
+    """Pin the optional run before creating a draft or starting any package uploads."""
+    run_id = run_id.strip()
+    if not re.fullmatch(r"[0-9]+", run_id) or int(run_id) <= 0:
+        raise ValueError("iPhone run ID must be a positive number")
+    run_id = int(run_id)
+    run = api.request("GET", f"/actions/runs/{run_id}")
+    if (not isinstance(run, dict) or type(run.get("id")) is not int or run["id"] != run_id
+            or type(run.get("run_attempt")) is not int or run["run_attempt"] <= 0
+            or run.get("status") != "completed" or run.get("conclusion") != "success"
+            or run.get("event") not in {"push", "workflow_dispatch"}
+            or run.get("head_branch") != "main" or run.get("path") != ".github/workflows/ios.yml"
+            or not isinstance(run.get("head_repository"), dict)
+            or run["head_repository"].get("full_name") != api.repository
+            or run.get("head_sha") != source_sha):
+        raise ValueError("Select a successful main-branch iPhone app run for the same source commit")
+    return run
+
+
 def marker(run):
     return f"<!-- micdrop-draft-v1 source={run['head_sha']} run={run['id']} attempt={run['run_attempt']} -->"
 
@@ -835,11 +854,14 @@ def main():
     parser.add_argument("--ios-ipa", type=Path,
                         help="Downloaded unsigned IPA for iOS stage/upload, built from the selected source commit")
     parser.add_argument("--run-id", required=True)
+    parser.add_argument("--ios-run-id", default="", help="Optional iPhone workflow run to validate during prepare")
     parser.add_argument("--attempt", default="1")
     parser.add_argument("--sha")
     parser.add_argument("--release-id")
     parser.add_argument("--output", type=Path, default=Path("build/draft-release"))
     args = parser.parse_args()
+    if args.ios_run_id and args.operation != "prepare":
+        parser.error("--ios-run-id is only supported for prepare")
     if args.ios_ipa is not None and (args.platform != "ios" or args.operation not in {"stage", "upload"}):
         parser.error("--ios-ipa is only supported for ios stage/upload")
     if args.operation == "stage":
@@ -850,9 +872,12 @@ def main():
     api = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"])
     run, identity, notes = source_run(api, args.run_id)
     if args.operation == "prepare":
+        ios = iphone_run(api, args.ios_run_id, run["head_sha"]) if args.ios_run_id else None
         release = prepare(api, run, identity, notes)
         with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
             out.write(f"release_id={release['id']}\nsource_sha={run['head_sha']}\nrun_attempt={run['run_attempt']}\n")
+            if ios:
+                out.write(f"ios_run_id={ios['id']}\nios_attempt={ios['run_attempt']}\n")
     else:
         if not args.release_id or not args.release_id.isdecimal():
             raise ValueError("Release ID is required")

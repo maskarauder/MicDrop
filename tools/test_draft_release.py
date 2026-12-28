@@ -1022,6 +1022,52 @@ class DraftReleaseTests(unittest.TestCase):
         self.assertIn("MicDrop-0.1.0-beta.1-ios-arm64-unsigned.ipa", [a["name"] for a in manifest["assets"]])
         self.assertIn("MicDrop-0.1.0-beta.1-ios-build.json", [a["name"] for a in manifest["assets"]])
 
+    def _prepare_ios(self, api, ios_run_id, ios_run):
+        output = self.root / "ios-output.txt"
+        request = api.request
+
+        def route(method, path, *args, **kwargs):
+            if method == "GET" and path.startswith("/actions/runs/") and path != "/actions/runs/42":
+                self.assertTrue(ios_run_id)
+                self.assertEqual(path, "/actions/runs/73")
+                return ios_run
+            return request(method, path, *args, **kwargs)
+
+        args = ["draft_release.py", "prepare", "--run-id", "42", "--ios-run-id", ios_run_id]
+        with patch("sys.argv", args), patch.object(release, "GitHub", return_value=api), \
+                patch.object(api, "request", side_effect=route), \
+                patch.dict(os.environ, {"GITHUB_REPOSITORY": api.repository, "GH_TOKEN": "test-only",
+                                        "GITHUB_OUTPUT": str(output)}):
+            release.main()
+        return output.read_text(encoding="utf-8")
+
+    def test_prepare_checks_optional_iphone_run_before_writing_a_draft(self):
+        valid = dict(RUN, id=73, run_attempt=4, path=".github/workflows/ios.yml", event="workflow_dispatch")
+        for run_id, run in (
+            ("0", valid), ("   ", valid), ("73/other", valid), ("73", None),
+            ("73", dict(valid, head_sha="b" * 40)), ("73", dict(valid, event="pull_request")),
+            ("73", dict(valid, status="in_progress")), ("73", dict(valid, conclusion="failure")),
+            ("73", dict(valid, head_branch="feature")), ("73", dict(valid, path=RUN["path"])),
+            ("73", dict(valid, head_repository={"full_name": "other/MicDrop"})),
+            ("73", dict(valid, id=74)), ("73", dict(valid, run_attempt=0)),
+            ("73", dict(valid, head_repository=None)), ("73", dict(valid, run_attempt=True)),
+        ):
+            with self.subTest(run_id=run_id, run=run):
+                api = FakeGitHub()
+                with self.assertRaisesRegex(ValueError, "iPhone"):
+                    self._prepare_ios(api, run_id, run)
+                self.assertEqual(api.writes, [])
+                self.assertFalse((self.root / "ios-output.txt").exists())
+        api = FakeGitHub()
+        self.assertEqual(self._prepare_ios(api, " 73 ", valid),
+                         f"release_id=7\nsource_sha={SHA}\nrun_attempt=1\nios_run_id=73\nios_attempt=4\n")
+        self.assertTrue(api.release["draft"])
+
+    def test_prepare_blank_iphone_input_keeps_desktop_and_android_draft(self):
+        api = FakeGitHub()
+        self.assertEqual(self._prepare_ios(api, "", None), f"release_id=7\nsource_sha={SHA}\nrun_attempt=1\n")
+        self.assertTrue(api.release["draft"])
+
     def test_prepare_writes_run_attempt_and_tolerates_os_ancestor_symlinks(self):
         api = FakeGitHub()
         api.run["run_attempt"] = 3

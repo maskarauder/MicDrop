@@ -146,7 +146,10 @@ To include the optional iPhone assets in **Assemble draft release**, supply the
 `ios_run_id` input from a successful **iPhone app** (`ios.yml`) run on the
 **exact same `main` commit** as `build_run_id` (leave `ios_run_id` blank for a
 desktop + Android draft). A PR merge-build IPA or a run from another commit
-is rejected before creating or modifying the draft.
+is rejected before creating or modifying the draft. The workflow records the
+iPhone run and attempt at that point and checks them again before download.
+If the iPhone build was rerun in the meantime, restart draft assembly with the
+intended build. Leave the draft unpublished while assembly is incomplete.
 
 The workflow downloads `ios-ipa-retained` from that Apple run and verifies the
 unsigned `MicDrop.ipa` through `tools/check_ios_bundle.py`: executable and
