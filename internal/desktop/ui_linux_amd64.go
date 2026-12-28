@@ -1123,13 +1123,7 @@ func (u *desktopWindow) action(id int) {
 		if u.busy || state.Phase != "stopped" {
 			return
 		}
-		if err := u.save(); err != nil {
-			u.showErr(err)
-			return
-		}
-		if err := u.controller.Start(u.settings); err != nil {
-			u.showErr(err)
-		}
+		u.showErr(u.startHost())
 	case idStop:
 		u.controller.Stop()
 	case idSave:
