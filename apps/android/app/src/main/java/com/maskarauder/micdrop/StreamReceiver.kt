@@ -1759,7 +1759,7 @@ internal class StreamReceiver(
     }
 
     private fun restoreLanConnection(connection: PeerConnection, token: String) {
-        fun budget(maximum: Long) = lanRecovery.remaining(android.os.SystemClock.elapsedRealtime()).coerceIn(1, maximum)
+        fun budget(timeout: ConnectionTimeout) = operationBudget(connectionPreferences[timeout].toLong())
         if (closed.get() || lanRecovery.expired(android.os.SystemClock.elapsedRealtime())) return
         onPhase(SessionPhase.RECOVERING)
         onStatus("Restoring the current media connection. Selected devices and mute settings are retained…")
@@ -1776,7 +1776,7 @@ internal class StreamReceiver(
                     check(connection.setConfiguration(config))
                 }
                 val offer = request("/recover-offer", token,
-                    JSONObject().put("version", 3).put("generation", lanRecovery.generation), budget(connectionPreferences[ConnectionTimeout.RECOVERY_OFFER].toLong()).toInt())
+                    JSONObject().put("version", 3).put("generation", lanRecovery.generation), budget(ConnectionTimeout.RECOVERY_OFFER).toInt())
                 check(offer.getInt("version") == 3 && offer.getLong("generation") == lanRecovery.generation)
                 val description = offer.getString("sdp"); require(description.length in 1..65536)
                 if (closed.get() || lanRecovery.expired(android.os.SystemClock.elapsedRealtime())) return
@@ -1787,14 +1787,15 @@ internal class StreamReceiver(
                 val forceRelay = invitation.remote?.forceRelay == true
                 if (continuousEnabled) continuous = ContinuousIce(description, forceRelay, lanRecovery.generation)
                 else if (forceRelay) TrickleIce.parse(description, relayOnly = true)
-                awaitSDP(budget(connectionPreferences[ConnectionTimeout.RECOVERY_ANSWER].toLong())) { connection.setRemoteDescription(it, SessionDescription(SessionDescription.Type.OFFER, description)) }
+                val answerTimeout = connectionPreferences[ConnectionTimeout.RECOVERY_ANSWER].toLong()
+                awaitSDP(answerTimeout) { connection.setRemoteDescription(it, SessionDescription(SessionDescription.Type.OFFER, description)) }
                 if (closed.get()) return
-                val answer = requireNotNull(awaitSDP(budget(connectionPreferences[ConnectionTimeout.RECOVERY_ANSWER].toLong())) { connection.createAnswer(it, MediaConstraints()) })
+                val answer = requireNotNull(awaitSDP(answerTimeout) { connection.createAnswer(it, MediaConstraints()) })
                 val local = if (mode.playback) SessionDescription(answer.type, OpusSdp.stereoAnswer(answer.description)) else answer
-                awaitSDP(budget(connectionPreferences[ConnectionTimeout.RECOVERY_ANSWER].toLong())) { connection.setLocalDescription(it, local) }
+                awaitSDP(answerTimeout) { connection.setLocalDescription(it, local) }
                 recoveryLocalGeneration = lanRecovery.generation
             }
-            val complete = !continuousEnabled && workerWait.await { gathered.await(budget(connectionPreferences[ConnectionTimeout.RECOVERY_ICE].toLong()), TimeUnit.MILLISECONDS) } &&
+            val complete = !continuousEnabled && workerWait.await { gathered.await(budget(ConnectionTimeout.RECOVERY_ICE), TimeUnit.MILLISECONDS) } &&
                 connection.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE
             val description = connection.localDescription.description
             if (continuousEnabled) {
@@ -1810,7 +1811,7 @@ internal class StreamReceiver(
         }
         if (closed.get() || lanRecovery.expired(android.os.SystemClock.elapsedRealtime())) return
         val acknowledgment = request("/recover-answer", token, JSONObject().put("version", 3)
-            .put("generation", lanRecovery.generation).put("sdp", requireNotNull(lanRecovery.answer)), budget(connectionPreferences[ConnectionTimeout.RECOVERY_ANSWER].toLong()).toInt())
+            .put("generation", lanRecovery.generation).put("sdp", requireNotNull(lanRecovery.answer)), budget(ConnectionTimeout.RECOVERY_ANSWER).toInt())
         check(acknowledgment.optBoolean("ok") && acknowledgment.getLong("generation") == lanRecovery.generation)
         lanRecovery.accepted(android.os.SystemClock.elapsedRealtime())
     }
@@ -1848,14 +1849,11 @@ internal class StreamReceiver(
 
     private fun probeLocal(stopping: Boolean = false, timeout: Int = connectionPreferences[ConnectionTimeout.LAN_PROBE]): Boolean {
         if (!stopping) workerWait.checkpoint()
-        if (!stopping && lanRecovery.expired(android.os.SystemClock.elapsedRealtime()))
-            throw java.net.SocketTimeoutException("Media recovery deadline reached")
-        val remaining = if (!stopping && lanRecovery.active)
-            lanRecovery.remaining(android.os.SystemClock.elapsedRealtime()).coerceAtLeast(1).toInt() else timeout
+        val effective = connectionPreferences.probeTimeout(timeout, stopping, ::operationBudget)
         val reachable = try {
             LocalProbe(invitation, lanNetwork.socket()).use { probe ->
                 if (!stopping) { activeProbe = probe; workerWait.checkpoint() }
-                probe.reachable(minOf(timeout, remaining).coerceIn(1, connectionPreferences[ConnectionTimeout.LAN_PROBE]))
+                probe.reachable(effective)
             }
         } catch (_: java.io.IOException) { false }
         finally { if (!stopping) activeProbe = null }
@@ -1924,10 +1922,8 @@ internal class StreamReceiver(
 
     private fun operationBudget(requested: Long): Long {
         val now = android.os.SystemClock.elapsedRealtime()
-        val remaining = if (lanRecovery.active) lanRecovery.remaining(now)
-            else setupStartedAt?.let { connectionDeadlines.setupMs - (now - it) } ?: requested
-        if (remaining <= 0) throw java.net.SocketTimeoutException("Connection deadline reached")
-        return minOf(requested, remaining)
+        return connectionDeadlines.budget(requested, now, setupStartedAt,
+            if (lanRecovery.active) lanRecovery.remaining(now) else null)
     }
 
     private fun remoteExchange(path: String, token: String, body: JSONObject?, timeout: Int, stopping: Boolean): JSONObject {
@@ -2021,15 +2017,14 @@ internal class StreamReceiver(
     }
 
     private fun awaitSDP(timeoutMs: Long = connectionPreferences[ConnectionTimeout.INITIAL_SDP].toLong(), operation: (SdpObserver) -> Unit): SessionDescription? {
-        workerWait.checkpoint()
-        val result = CompletableFuture<SessionDescription?>()
-        operation(object : SdpObserver {
-            override fun onCreateSuccess(sdp: SessionDescription) { result.complete(sdp) }
-            override fun onSetSuccess() { result.complete(null) }
-            override fun onCreateFailure(message: String) { result.completeExceptionally(IllegalStateException("SDP creation failed")) }
-            override fun onSetFailure(message: String) { result.completeExceptionally(IllegalStateException("SDP configuration failed")) }
-        })
-        return workerWait.await { result.get(operationBudget(timeoutMs), TimeUnit.MILLISECONDS) }
+        return workerWait.awaitCallback({ operationBudget(timeoutMs) }) { result ->
+            operation(object : SdpObserver {
+                override fun onCreateSuccess(sdp: SessionDescription) { result.complete(sdp) }
+                override fun onSetSuccess() { result.complete(null) }
+                override fun onCreateFailure(message: String) { result.completeExceptionally(IllegalStateException("SDP creation failed")) }
+                override fun onSetFailure(message: String) { result.completeExceptionally(IllegalStateException("SDP configuration failed")) }
+            })
+        }
     }
 
     private val observer = object : PeerConnection.Observer {
