@@ -202,6 +202,65 @@
         }
 
         @MainActor
+        func testDecliningMicrophoneStillOffersListeningWithoutOpeningSettings() {
+            for voice in [true, false] {
+                let f = Fixture()
+                f.setOutput(false)
+                if voice { XCTAssertNil(f.model.connectSavedForVoice()) } else { f.model.connectTapped() }
+                f.permissions.answer(false)
+                XCTAssertTrue(f.model.render.openSettingsVisible)
+                XCTAssertTrue(f.model.render.statusText.contains("turn off Send microphone"))
+                XCTAssertTrue(f.model.render.statusText.contains("turn on Play desktop audio"))
+                XCTAssertTrue(f.model.render.statusText.contains("tap Reconnect"))
+
+                f.model.changeOutput(true)
+                XCTAssertTrue(f.model.render.openSettingsVisible)
+                f.model.changeMicrophone(false)
+                XCTAssertFalse(f.model.render.openSettingsVisible)
+                XCTAssertEqual(f.model.render.statusText, ControlsDeriver.firstLine(f.saved.view.message))
+                XCTAssertEqual(f.model.render.statusTone, .ready)
+                XCTAssertFalse(f.model.render.micChecked)
+                XCTAssertFalse(f.model.isConnectPending)
+                XCTAssertTrue(f.model.render.connectEnabled)
+                // The screenshot playback fake intentionally leaves a listening request pending.
+                f.model.connectTapped()
+                XCTAssertTrue(f.model.isConnectPending)
+                XCTAssertTrue(f.microphone.starts.isEmpty)
+            }
+        }
+
+        @MainActor
+        func testReturningFromSettingsRefreshesDenialWithoutStartingCapture() {
+            let f = Fixture()
+            f.model.connectTapped()
+            f.permissions.answer(false)
+            f.model.scenePhaseChanged(.background)
+            f.model.scenePhaseChanged(.active)
+            XCTAssertTrue(f.model.render.openSettingsVisible)
+            f.model.scenePhaseChanged(.background)
+            f.permissions.recordPermission = .granted
+            f.model.scenePhaseChanged(.active)
+            XCTAssertFalse(f.model.render.openSettingsVisible)
+            XCTAssertEqual(f.model.render.statusText, ControlsDeriver.firstLine(f.saved.view.message))
+            XCTAssertTrue(f.model.render.micChecked)
+            XCTAssertTrue(f.microphone.starts.isEmpty)
+            XCTAssertFalse(f.model.isConnectPending)
+            f.model.connectTapped()
+            XCTAssertEqual(f.microphone.starts, [.duplex])
+        }
+
+        @MainActor
+        func testTurningOffMicrophoneKeepsOtherConnectionFailures() {
+            let f = Fixture()
+            f.model.invitationChanged("invalid")
+            f.model.connectTapped()
+            XCTAssertEqual(f.model.render.statusText, Strings.invalidInvitation)
+            f.model.changeMicrophone(false)
+            XCTAssertEqual(f.model.render.statusText, Strings.invalidInvitation)
+            XCTAssertEqual(f.model.render.statusTone, .attention)
+        }
+
+        @MainActor
         func testDelayedManualGrantDoesNotApplyVoiceOnlyRestrictions() {
             let f = Fixture()
             f.model.connectTapped()
