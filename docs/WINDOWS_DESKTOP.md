@@ -5,6 +5,16 @@ see the [installer guide](WINDOWS_INSTALLER.md). Use the
 [testing & troubleshooting guide](BETA_TESTING.md) for a first desktop/phone
 session.
 
+## Get the phone app
+
+Open **Get phone app** before starting the host. Scan the Android or iPhone
+code with your phone camera, or open the matching store with the button.
+The Windows app is free. Each store app is a one-time purchase.
+
+These public codes only open the stores. To connect, use **Phones → Pair a phone**
+after starting the host. Scan that private code inside MicDrop and compare the
+request IDs on both screens before approving.
+
 ## Start without a console
 
 1. Install MicDrop or extract the complete portable ZIP into a fresh folder. Keep
@@ -138,7 +148,7 @@ Windows build older than the reason header ignores it.
 
 ## Persistent device status and phone settings
 
-The header stays visible across Audio, Connection, Phones and Options. It lists
+The header stays visible across all tabs. It lists
 approved phones, counts currently connected streams (up to 4 simultaneous paired
 phones), and shows the selected phone's Connecting, Connected, Reconnecting,
 Paused, Interrupted or Offline state. Use the **Mute** and **Deafen** buttons

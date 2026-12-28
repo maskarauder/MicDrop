@@ -701,6 +701,8 @@ typedef struct MdControlEntry {
   void* widget;
   void* extra;
   void* selection;
+  void* store_qr;
+  int store_qr_size;
   char** popup_items;
   int item_count;
   struct MdControlEntry* next;
@@ -1010,8 +1012,8 @@ static gboolean mdOnRootDraw(void* widget, void* cr, gpointer user_data) {
 }
 
 static gboolean mdOnQrDraw(void* widget, void* cr, gpointer user_data) {
-  (void)user_data;
-  if (!mdIsActiveMainThread()) {
+  MdControlEntry* entry = (MdControlEntry*)user_data;
+  if (!mdIsActiveMainThread() || entry == NULL) {
     return 0;
   }
   GtkAllocation alloc;
@@ -1031,13 +1033,16 @@ static gboolean mdOnQrDraw(void* widget, void* cr, gpointer user_data) {
     gGtk.cairo_stroke(cr);
   }
 
-  if (gApp.qr_surface != NULL && gApp.qr_size > 0 && w > 20.0 && h > 20.0) {
+  // Only the invitation control may display the live pairing surface.
+  void* surface = entry->kind == MD_KIND_QR ? gApp.qr_surface : entry->store_qr;
+  int size = entry->kind == MD_KIND_QR ? gApp.qr_size : entry->store_qr_size;
+  if (surface != NULL && size > 0 && w > 20.0 && h > 20.0) {
     double dest_w = w - 16.0;
     double dest_h = h - 16.0;
     gGtk.cairo_save(cr);
     gGtk.cairo_translate(cr, 8.0, 8.0);
-    gGtk.cairo_scale(cr, dest_w / (double)gApp.qr_size, dest_h / (double)gApp.qr_size);
-    gGtk.cairo_set_source_surface(cr, gApp.qr_surface, 0.0, 0.0);
+    gGtk.cairo_scale(cr, dest_w / (double)size, dest_h / (double)size);
+    gGtk.cairo_set_source_surface(cr, surface, 0.0, 0.0);
     gGtk.cairo_pattern_set_filter(gGtk.cairo_get_source(cr), MD_CAIRO_FILTER_NEAREST);
     gGtk.cairo_paint(cr);
     gGtk.cairo_restore(cr);
@@ -1734,6 +1739,9 @@ void md_app_cleanup(void) {
 
   while (controls != NULL) {
     MdControlEntry* next = controls->next;
+    if (controls->store_qr != NULL) {
+      gGtk.cairo_surface_destroy(controls->store_qr);
+    }
     mdFreePopupItems(controls);
     free(controls);
     controls = next;
@@ -1917,6 +1925,13 @@ int md_ui_add_control(int id, int kind, const char* title, int page, int x, int 
       entry->extra = store;
       entry->selection = sel;
       entry->outer = sw;
+      break;
+    }
+    case MD_KIND_STORE_QR: {
+      void* card = gGtk.gtk_label_new("");
+      gGtk.g_signal_connect_data(card, "draw", (GCallback)mdOnQrDraw, entry, NULL, 0);
+      entry->widget = card;
+      entry->outer = mdWrapSlot(card, init_w, init_h);
       break;
     }
     case MD_KIND_QR: {
@@ -2362,15 +2377,7 @@ void md_ui_list_select(int id, int selected) {
   e->suppress_events = 0;
 }
 
-void md_ui_set_qr_rgba(const uint8_t* rgba, int size_px) {
-  if (!gApp.initialized) {
-    return;
-  }
-  if (gApp.qr_surface != NULL) {
-    gGtk.cairo_surface_destroy(gApp.qr_surface);
-    gApp.qr_surface = NULL;
-    gApp.qr_size = 0;
-  }
+static void* mdQrSurface(const uint8_t* rgba, int size_px) {
   if (rgba != NULL && size_px > 0) {
     void* surf = gGtk.cairo_image_surface_create(MD_CAIRO_FORMAT_ARGB32, size_px, size_px);
     if (surf != NULL) {
@@ -2393,13 +2400,40 @@ void md_ui_set_qr_rgba(const uint8_t* rgba, int size_px) {
           }
         }
         gGtk.cairo_surface_mark_dirty(surf);
-        gApp.qr_surface = surf;
-        gApp.qr_size = size_px;
+        return surf;
       } else {
         gGtk.cairo_surface_destroy(surf);
       }
     }
   }
+  return NULL;
+}
+
+void md_ui_set_store_qr(int id, const uint8_t* rgba, int size_px) {
+  if (!gApp.initialized) {
+    return;
+  }
+  MdControlEntry* e = mdFindEntry(id);
+  if (e == NULL || e->kind != MD_KIND_STORE_QR) {
+    return;
+  }
+  if (e->store_qr != NULL) {
+    gGtk.cairo_surface_destroy(e->store_qr);
+  }
+  e->store_qr = mdQrSurface(rgba, size_px);
+  e->store_qr_size = e->store_qr != NULL ? size_px : 0;
+  gGtk.gtk_widget_queue_draw(e->widget);
+}
+
+void md_ui_set_qr_rgba(const uint8_t* rgba, int size_px) {
+  if (!gApp.initialized) {
+    return;
+  }
+  if (gApp.qr_surface != NULL) {
+    gGtk.cairo_surface_destroy(gApp.qr_surface);
+  }
+  gApp.qr_surface = mdQrSurface(rgba, size_px);
+  gApp.qr_size = gApp.qr_surface != NULL ? size_px : 0;
   for (MdControlEntry* e = gApp.controls; e != NULL; e = e->next) {
     if (e->kind == MD_KIND_QR) {
       if (e->extra != NULL) {

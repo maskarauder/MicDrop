@@ -274,8 +274,8 @@ func (u *desktopWindow) drawControl(item *drawItem) bool {
 		id := int(item.ID)
 		c := u.controls[id]
 		activeTab := false
-		for page, tabID := range []int{idAudio, idConnection, idPhones, idOptions} {
-			if id == tabID && u.page == page {
+		for _, tab := range desktopTabs {
+			if id == tab.id && u.page == tab.page {
 				activeTab = true
 			}
 		}

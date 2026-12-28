@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: MPL-2.0
+//go:build windows || (darwin && arm64) || (linux && amd64)
+
+package desktop
+
+import (
+	"reflect"
+	"testing"
+
+	qrcode "github.com/skip2/go-qrcode"
+)
+
+func TestPhoneStoreCodes(t *testing.T) {
+	expected := map[int]struct {
+		button int
+		url    string
+	}{
+		idPlayQR:  {idPlayStore, "https://play.google.com/store/apps/details?id=com.maskarauder.micdrop"},
+		idAppleQR: {idAppleStore, "https://apps.apple.com/us/app/micdrop-audio/id6834570593"},
+	}
+	for _, card := range storeCards {
+		target, ok := expected[card.qr]
+		if !ok || card.button != target.button || storeURL(card.button) != target.url {
+			t.Fatalf("store card does not match the official destination: %+v", card)
+		}
+		code, err := qrcode.New(target.url, qrcode.Medium)
+		if err != nil || !reflect.DeepEqual(card.bitmap(), code.Bitmap()) {
+			t.Fatalf("wrong QR for %s", card.title)
+		}
+		pixels, size := renderStoreQR(card.bitmap())
+		if size != 368 || len(pixels) != size*size*4 {
+			t.Fatalf("bad store QR dimensions for %s", card.title)
+		}
+		for y := 0; y < size; y += 2 {
+			for x := 0; x < size; x += 2 {
+				i := 4 * (y*size + x)
+				if pixels[i] != pixels[i+4] || pixels[i] != pixels[i+size*4] || pixels[i] != pixels[i+size*4+4] {
+					t.Fatalf("half pixel at (%d,%d) in %s", x, y, card.title)
+				}
+			}
+		}
+		delete(expected, card.qr)
+	}
+	if len(expected) != 0 {
+		t.Fatalf("missing store code: %v", expected)
+	}
+	for _, id := range []int{idGetApp, idQR, idPair, idCopy, idApprove, idPlayQR, idAppleQR, 0} {
+		if storeURL(id) != "" {
+			t.Fatalf("unexpected store action on control %d", id)
+		}
+	}
+}

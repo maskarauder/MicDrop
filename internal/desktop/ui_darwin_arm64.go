@@ -532,6 +532,7 @@ func (u *desktopWindow) build() error {
 	button(idConnection, "Connection", C.MD_STYLE_TAB, -1, 132, 152, 124)
 	button(idPhones, "Phones", C.MD_STYLE_TAB, -1, 264, 152, 108)
 	button(idOptions, "Options", C.MD_STYLE_TAB, -1, 380, 152, 108)
+	button(idGetApp, "Get phone app", C.MD_STYLE_TAB, -1, 496, 152, 152)
 
 	// Persistent footer.
 	add(idMessage, C.MD_KIND_HINT, "Select your audio devices and LAN adapter, then start the host.", -1, 18, -76, -18, 26)
@@ -593,6 +594,20 @@ func (u *desktopWindow) build() error {
 	button(idCheckUpdatesNow, "Check for updates", C.MD_STYLE_DEFAULT, 3, 34, 500, 160)
 	add(idUpdateStatus, C.MD_KIND_HINT, "", 3, 206, 505, -34, 22)
 
+	// Public store codes are separate from private pairing invitations.
+	add(idStoreGuide, C.MD_KIND_LABEL, storeGuide, storePage, 34, 206, -34, 22)
+	for _, card := range storeCards {
+		section(card.title, storePage, card.x, 234, 200, 22)
+		add(card.qr, C.MD_KIND_STORE_QR, card.title+" store code", storePage, card.x, 258, 200, 200)
+		button(card.button, card.action, C.MD_STYLE_DEFAULT, storePage, card.x, 464, 200)
+		if first == nil {
+			if data, size := renderStoreQR(card.bitmap()); len(data) > 0 {
+				C.md_ui_set_store_qr(C.int(card.qr), (*C.uint8_t)(unsafe.Pointer(&data[0])), C.int(size))
+			}
+		}
+	}
+	add(idStoreNext, C.MD_KIND_HINT, storeNext, storePage, 34, 502, -34, 22)
+
 	// Page 4: Phone settings editor.
 	add(idPhoneSettingsTitle, C.MD_KIND_SECTION, "Phone settings", 4, 34, 208, -162, 26)
 	button(idPhoneSettingsBack, "Back", C.MD_STYLE_DEFAULT, 4, -146, 206, 112)
@@ -627,12 +642,12 @@ func (u *desktopWindow) build() error {
 func (u *desktopWindow) selectPage(page int) {
 	u.page = page
 	C.md_ui_select_page(C.int(page))
-	for i, id := range []int{idAudio, idConnection, idPhones, idOptions} {
+	for _, tab := range desktopTabs {
 		style := C.MD_STYLE_TAB
-		if i == page {
+		if tab.page == page {
 			style = C.MD_STYLE_TAB_ACTIVE
 		}
-		uiSetButtonStyle(id, style)
+		uiSetButtonStyle(tab.id, style)
 	}
 	u.phoneEditorVisibility()
 }
@@ -1066,6 +1081,23 @@ func (u *desktopWindow) action(id int) {
 		u.selectPage(2)
 	case idOptions:
 		u.selectPage(3)
+	case idGetApp:
+		u.selectPage(storePage)
+	case idPlayStore, idAppleStore:
+		if u.page != storePage {
+			return
+		}
+		url := storeURL(id)
+		if u.headlessTest {
+			uiSetText(idMessage, url)
+			return
+		}
+		cs := C.CString(url)
+		ok := C.md_ui_open_url(cs)
+		C.free(unsafe.Pointer(cs))
+		if ok == 0 {
+			u.showErr(errors.New("Could not open the store. Scan its code with your phone camera."))
+		}
 	case idDeviceSettings:
 		u.openPhoneSettings()
 	case idDeviceMute:

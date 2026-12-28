@@ -147,7 +147,7 @@ func (c chrome) shift(id int, ctl control) int {
 		return c.message
 	case id == idSave || id == idLogs || id == idLogWarning || id == idExit:
 		return c.buttons
-	case id == idAudio || id == idConnection || id == idPhones || id == idOptions:
+	case id == idAudio || id == idConnection || id == idPhones || id == idOptions || id == idGetApp:
 		return c.push + c.tabs
 	case ctl.page == -1:
 		return c.push + c.header
@@ -201,6 +201,7 @@ type desktopWindow struct {
 	hwnd, instance, icon                uintptr
 	controls                            map[int]control
 	controlByHandle                     map[uintptr]int
+	storeCodes                          map[int][][]bool
 	backend                             Backend
 	controller                          *Controller
 	updates                             *updateManager
@@ -569,6 +570,7 @@ func (u *desktopWindow) build() error {
 	button(idConnection, "&Connection", buttonRoleTab, -1, 132, 152, 124)
 	button(idPhones, "&Phones", buttonRoleTab, -1, 264, 152, 108)
 	button(idOptions, "&Options", buttonRoleTab, -1, 380, 152, 108)
+	button(idGetApp, "Get phone app", buttonRoleTab, -1, 496, 152, 152)
 
 	// Persistent footer.
 	add(idMessage, "STATIC", "Select your audio devices and LAN adapter, then start the host.", 0, -1, 18, -76, -18, 26)
@@ -635,6 +637,18 @@ func (u *desktopWindow) build() error {
 	button(idCheckUpdatesNow, "Check for &updates", buttonRoleDefault, 3, 34, 500, 160)
 	add(idUpdateStatus, "STATIC", "", 0, 3, 206, 505, -34, 22)
 	u.setLabelRole(idUpdateStatus, labelRoleHint)
+
+	// Public store codes are separate from private pairing invitations.
+	add(idStoreGuide, "STATIC", storeGuide, 0, storePage, 34, 206, -34, 22)
+	u.storeCodes = make(map[int][][]bool)
+	for _, card := range storeCards {
+		section(card.title, storePage, card.x, 234, 200, 22)
+		u.storeCodes[card.qr] = card.bitmap()
+		add(card.qr, "STATIC", card.title+" store code", 0xD, storePage, card.x, 258, 200, 200)
+		button(card.button, card.action, buttonRoleDefault, storePage, card.x, 464, 200)
+	}
+	add(idStoreNext, "STATIC", storeNext, 0, storePage, 34, 502, -34, 22)
+	u.setLabelRole(idStoreNext, labelRoleHint)
 
 	// Page 4: Phone settings editor.
 	add(idPhoneSettingsTitle, "STATIC", "Phone settings", 0, 4, 34, 208, -162, 26)
@@ -853,9 +867,10 @@ func (u *desktopWindow) selectPage(page int) {
 		}
 		showWindow.Call(c.handle, mode)
 	}
-	for i, id := range []int{idAudio, idConnection, idPhones, idOptions} {
-		text := []string{"&Audio", "&Connection", "&Phones", "&Options"}[i]
-		if i == page {
+	for _, tab := range desktopTabs {
+		id := tab.id
+		text := tab.windowsLabel
+		if tab.page == page {
 			text += windowsTabSelectedSuffix
 		}
 		setText(u.controls[id].handle, text)
@@ -1277,6 +1292,13 @@ func (u *desktopWindow) action(id int) {
 		u.selectPage(2)
 	case idOptions:
 		u.selectPage(3)
+	case idGetApp:
+		u.selectPage(storePage)
+	case idPlayStore, idAppleStore:
+		if u.page != storePage {
+			return
+		}
+		u.showErr(shellOpen(u.hwnd, storeURL(id)))
 	case idDeviceSettings:
 		u.openPhoneSettings()
 	case idDeviceMute:
@@ -1551,7 +1573,14 @@ func (u *desktopWindow) trayMenu() {
 	postMessage.Call(u.hwnd, 0, 0, 0)
 }
 func (u *desktopWindow) drawQR(item *drawItem) {
-	if u.qr == nil {
+	qr := u.qr
+	if item.ID != idQR {
+		qr = u.storeCodes[int(item.ID)]
+		if len(qr) == 0 {
+			return
+		}
+	}
+	if qr == nil {
 		if u.highContrast {
 			fillRect.Call(item.DC, uintptr(unsafe.Pointer(&item.Rect)), u.panelBrush)
 			themeFrame(item.DC, item.Rect, u.palette.InputBorder)
@@ -1580,14 +1609,14 @@ func (u *desktopWindow) drawQR(item *drawItem) {
 	white, _, _ := gdi32.NewProc("GetStockObject").Call(0)
 	black, _, _ := gdi32.NewProc("GetStockObject").Call(4)
 	fillRect.Call(item.DC, uintptr(unsafe.Pointer(&pad)), white)
-	size := len(u.qr)
+	size := len(qr)
 	scale := min(int(pad.Right-pad.Left), int(pad.Bottom-pad.Top)) / size
 	if scale < 1 {
 		return
 	}
 	x := int(pad.Left) + (int(pad.Right-pad.Left)-size*scale)/2
 	y := int(pad.Top) + (int(pad.Bottom-pad.Top)-size*scale)/2
-	for row, values := range u.qr {
+	for row, values := range qr {
 		for col, dark := range values {
 			if dark {
 				r := rect{int32(x + col*scale), int32(y + row*scale), int32(x + (col+1)*scale), int32(y + (row+1)*scale)}
@@ -1736,7 +1765,7 @@ func desktopProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uint
 		if u.drawControl(&item) {
 			return 1
 		}
-		if item.ID == idQR {
+		if item.ID == idQR || item.ID == idPlayQR || item.ID == idAppleQR {
 			saved, _, _ := gdi32.NewProc("SaveDC").Call(item.DC)
 			u.drawQR(&item)
 			gdi32.NewProc("RestoreDC").Call(item.DC, saved)

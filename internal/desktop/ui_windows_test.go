@@ -235,11 +235,11 @@ func TestWindowsDesktopControls(t *testing.T) {
 	tabs := []struct {
 		id    int
 		label string
-	}{{idAudio, "&Audio"}, {idConnection, "&Connection"}, {idPhones, "&Phones"}, {idOptions, "&Options"}}
+	}{{idAudio, "&Audio"}, {idConnection, "&Connection"}, {idPhones, "&Phones"}, {idOptions, "&Options"}, {idGetApp, "Get phone app"}}
 	for _, page := range []struct {
 		id   int
 		name string
-	}{{idAudio, "audio"}, {idConnection, "connection"}, {idPhones, "phones"}, {idOptions, "options"}, {idDeviceSettings, "device-settings"}} {
+	}{{idAudio, "audio"}, {idConnection, "connection"}, {idPhones, "phones"}, {idOptions, "options"}, {idGetApp, "get-phone-app"}, {idDeviceSettings, "device-settings"}} {
 		send(hwnd, 0x111, uintptr(page.id), 0)
 		for repeat := 0; repeat < 2; repeat++ {
 			for _, tab := range tabs {
@@ -267,11 +267,11 @@ func TestWindowsDesktopControls(t *testing.T) {
 		for _, page := range []struct {
 			id   int
 			name string
-		}{{idAudio, "audio"}, {idConnection, "connection"}, {idPhones, "phones"}, {idOptions, "options"}, {idDeviceSettings, "device-settings"}} {
+		}{{idAudio, "audio"}, {idConnection, "connection"}, {idPhones, "phones"}, {idOptions, "options"}, {idGetApp, "get-phone-app"}, {idDeviceSettings, "device-settings"}} {
 			send(hwnd, 0x111, uintptr(page.id), 0)
 			var client rect
 			getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client)))
-			for _, id := range []int{idSave, idLogs, idExit, idMessage, idExpiry, idDeviceCount, idDeviceList, idDeviceMetrics, idDeviceSettings, idDeviceMute, idDeviceDeafen, idPhoneSettingsStatus, idCheckUpdates, idCheckUpdatesNow, idUpdateStatus} {
+			for _, id := range []int{idSave, idLogs, idExit, idMessage, idExpiry, idDeviceCount, idDeviceList, idDeviceMetrics, idDeviceSettings, idDeviceMute, idDeviceDeafen, idPhoneSettingsStatus, idCheckUpdates, idCheckUpdatesNow, idUpdateStatus, idGetApp, idPlayQR, idAppleQR, idStoreGuide, idStoreNext, idPlayStore, idAppleStore} {
 				var bounds rect
 				user32.NewProc("GetWindowRect").Call(child(id), uintptr(unsafe.Pointer(&bounds)))
 				user32.NewProc("MapWindowPoints").Call(0, hwnd, uintptr(unsafe.Pointer(&bounds)), 2)
@@ -859,7 +859,7 @@ func TestWindowsUpdateBannerAndCheck(t *testing.T) {
 	}
 	// The lowest controls of each page, the pages as the short layout leaves them.
 	lowest := []int{idRefreshAudio, idCableHelp, idImport, idForget, idExpiry, idCopy, idApprove, idReject,
-		idCheckUpdatesNow, idUpdateStatus, idPhoneSettingsList, idPhoneSettingsStatus}
+		idCheckUpdatesNow, idUpdateStatus, idPhoneSettingsList, idPhoneSettingsStatus, idStoreNext}
 	header := []int{idTitle, idStatus, idDeviceCount, idDeviceList, idDeviceMetrics, idStart, idStop, idDeviceSettings, idDeviceMute, idDeviceDeafen}
 	checkPages := func(state string, banner bool) (short, compact bool) {
 		t.Helper()
@@ -888,6 +888,12 @@ func TestWindowsUpdateBannerAndCheck(t *testing.T) {
 		}
 		if overlap(boundsOf(idDeviceMetrics), boundsOf(idDeviceMute)) || overlap(boundsOf(idDeviceMute), boundsOf(idDeviceDeafen)) {
 			t.Errorf("%s: header mute/deafen buttons overlap metrics or each other", state)
+		}
+		if tab := boundsOf(idGetApp); tab.Top <= headerCard.Bottom || tab.Bottom >= card.Top || tab.Right > client.Right || overlap(tab, boundsOf(idOptions)) {
+			t.Errorf("%s: get phone app tab outside navigation row: %+v", state, tab)
+		}
+		if overlap(boundsOf(idPlayQR), boundsOf(idAppleQR)) || overlap(boundsOf(idPlayStore), boundsOf(idStoreNext)) {
+			t.Errorf("%s: overlapping store controls", state)
 		}
 		if tab := boundsOf(idAudio); tab.Top <= headerCard.Bottom || tab.Bottom >= card.Top {
 			t.Errorf("%s: the tabs at %+v are not between the header card %+v and the content card %+v", state, tab, headerCard, card)
@@ -940,6 +946,13 @@ func TestWindowsUpdateBannerAndCheck(t *testing.T) {
 			t.Errorf("%s: compact chrome = %v", state, compact)
 		}
 		if target := os.Getenv("MICDROP_DESKTOP_PREVIEW_DIR"); target != "" {
+			if size[1] == minWindowHeight {
+				send(hwnd, 0x111, uintptr(idGetApp), 0)
+				if err := captureWindow(hwnd, target, "update-banner-stores-compact"); err != nil {
+					t.Error(err)
+				}
+				send(hwnd, 0x111, uintptr(idPhones), 0)
+			}
 			name := map[uintptr]string{minWindowHeight: "update-banner-phones-compact", 700: "update-banner-phones"}[size[1]]
 			if name != "" {
 				if err := captureWindow(hwnd, target, name); err != nil {

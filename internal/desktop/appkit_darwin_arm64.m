@@ -1206,6 +1206,7 @@ int md_ui_add_control(int controlID, int kind, const char* title, int page, int 
         entry.view = scroll;
         break;
       }
+      case MD_KIND_STORE_QR:
       case MD_KIND_QR: {
         MicDropQRView* qr = [[MicDropQRView alloc] initWithFrame:initialFrame];
         entry.qrView = qr;
@@ -1580,13 +1581,22 @@ void md_ui_list_select(int controlID, int selected) {
   }
 }
 
+void md_ui_set_store_qr(int id, const uint8_t* rgba, int size_px) {
+  @autoreleasepool {
+    MicDropControlEntry* entry = mdEntry(id);
+    if (entry.kind == MD_KIND_STORE_QR) {
+      [entry.qrView setRGBAData:rgba size:size_px];
+    }
+  }
+}
+
 void md_ui_set_qr_rgba(const uint8_t* rgba, int size_px) {
   @autoreleasepool {
     if (gApp == nil) {
       return;
     }
     for (MicDropControlEntry* entry in [gApp.controls objectEnumerator]) {
-      if (entry.qrView != nil) {
+      if (entry.kind == MD_KIND_QR) {
         [entry.qrView setRGBAData:rgba size:size_px];
       }
     }

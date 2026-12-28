@@ -21,6 +21,7 @@ enum {
   // A button that selects a page. It is a toggle button, pressed while its page is
   // open, so that assistive technology can tell which page that is.
   MD_KIND_TAB = 13,
+  MD_KIND_STORE_QR = 14,
 };
 
 enum {
@@ -83,6 +84,7 @@ int md_ui_list_selected(int id);
 void md_ui_list_select(int id, int selected);
 
 void md_ui_set_qr_rgba(const uint8_t* rgba, int size_px);
+void md_ui_set_store_qr(int id, const uint8_t* rgba, int size_px);
 
 void md_ui_update_tray(const char* status, int running, int connected);
 void md_ui_notify(const char* title, const char* body, int warning);

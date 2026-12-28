@@ -282,13 +282,14 @@ func TestDarwinDesktopControls(t *testing.T) {
 		{idConnection, "connection"},
 		{idPhones, "phones"},
 		{idOptions, "options"},
+		{idGetApp, "get-phone-app"},
 		{idDeviceSettings, "device-settings"},
 	} {
 		uiClick(page.id)
 		// VoiceOver learns which page is open from each tab's tab-button role and selected state.
 		// The phone settings editor has no tab, so none is selected there.
 		for repeat := 0; repeat < 2; repeat++ {
-			for _, tab := range []int{idAudio, idConnection, idPhones, idOptions} {
+			for _, tab := range []int{idAudio, idConnection, idPhones, idOptions, idGetApp} {
 				wantSelected := tab == page.id
 				if pressed := uiCheckedAt(tab); pressed != wantSelected {
 					t.Fatalf("tab %d pressed=%v on page %s (click %d)", tab, pressed, page.name, repeat+1)
@@ -310,7 +311,7 @@ func TestDarwinDesktopControls(t *testing.T) {
 			}
 			uiClick(page.id) // clicking the active tab again must keep it selected
 		}
-		for _, id := range []int{idSave, idLogs, idExit, idMessage, idExpiry, idDeviceCount, idDeviceList, idDeviceMetrics, idDeviceSettings, idDeviceMute, idDeviceDeafen, idPhoneSettingsStatus, idCheckUpdates, idCheckUpdatesNow, idUpdateStatus} {
+		for _, id := range []int{idSave, idLogs, idExit, idMessage, idExpiry, idDeviceCount, idDeviceList, idDeviceMetrics, idDeviceSettings, idDeviceMute, idDeviceDeafen, idPhoneSettingsStatus, idCheckUpdates, idCheckUpdatesNow, idUpdateStatus, idGetApp, idPlayQR, idAppleQR, idStoreGuide, idStoreNext, idPlayStore, idAppleStore} {
 			var x, y, w, h, winW, winH int
 			var ok bool
 			uiDo(func() {
@@ -338,6 +339,15 @@ func TestDarwinDesktopControls(t *testing.T) {
 			_ = f.Close()
 			if err != nil || img.Bounds().Dx() < 860 || img.Bounds().Dy() < 700 {
 				t.Fatalf("invalid preview PNG %s: %v", pngPath, err)
+			}
+		}
+		if page.id == idGetApp {
+			// The headless sender reports the URL without opening a browser.
+			for _, card := range storeCards {
+				uiClick(card.button)
+				if got := uiRead(idMessage); got != card.url {
+					t.Fatalf("%s opened %q, want %q", card.action, got, card.url)
+				}
 			}
 		}
 	}

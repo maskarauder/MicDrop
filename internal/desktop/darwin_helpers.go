@@ -141,6 +141,10 @@ func setLaunchAgentAt(agentsDir, exePath string, yes bool) error {
 // renderQRBitmapRGBA renders a square RGBA8 pixel buffer with crisp integer-scaled
 // modules and a white quiet zone so AppKit displays sharp QR codes at Retina DPI.
 func renderQRBitmapRGBA(qr [][]bool, targetPx int) ([]byte, int) {
+	return renderPaddedQR(qr, targetPx, min(targetPx/12, 24))
+}
+
+func renderPaddedQR(qr [][]bool, targetPx, pad int) ([]byte, int) {
 	modules := len(qr)
 	if modules == 0 || targetPx < modules+4 {
 		return nil, 0
@@ -150,7 +154,6 @@ func renderQRBitmapRGBA(qr [][]bool, targetPx int) ([]byte, int) {
 			return nil, 0
 		}
 	}
-	pad := min(targetPx/12, 24)
 	scale := (targetPx - 2*pad) / modules
 	if scale < 1 {
 		pad = 0
