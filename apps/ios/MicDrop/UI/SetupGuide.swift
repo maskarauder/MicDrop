@@ -21,7 +21,7 @@ struct SetupGuide: Decodable, Identifiable {
         return entries
     }()
 
-    static func language(_ identifier: String) -> String {
+    static func language(_ identifier: String) -> String? {
         // Use the requested script. Locale.Language infers one even when it was omitted.
         let language = Locale.Language.Components(identifier: identifier)
         let code = language.languageCode?.identifier ?? ""
@@ -40,14 +40,18 @@ struct SetupGuide: Decodable, Identifiable {
             if region == "HK" || code == "yue" { return "zh-Hant-HK" }
             if script == "Hant" || region == "TW" || region == "MO" { return "zh-Hant" }
             return "zh-Hans"
-        case "de", "ja", "hi", "bn", "ta", "te", "ko": return code
-        default: return "en"
+        case "en", "de", "ja", "hi", "bn", "ta", "te", "ko": return code
+        default: return nil
         }
     }
 
-    static func selected(_ choice: String, preferred: String) -> SetupGuide? {
-        let phone = language(preferred)
-        return guides.first { $0.id == choice } ?? guides.first { $0.id == phone }
-            ?? guides.first { $0.id == "en" }
+    static func selected(_ choice: String, preferred: [String]) -> SetupGuide? {
+        if let saved = guides.first(where: { $0.id == choice }) { return saved }
+        // English can be an explicit preference. Skip unsupported languages before falling back to it.
+        for identifier in preferred {
+            guard let id = language(identifier) else { continue }
+            if let guide = guides.first(where: { $0.id == id }) { return guide }
+        }
+        return guides.first { $0.id == "en" }
     }
 }

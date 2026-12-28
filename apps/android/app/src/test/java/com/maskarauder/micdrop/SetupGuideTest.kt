@@ -6,6 +6,31 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SetupGuideTest {
+    private val available = setOf("en", "es-AR", "es-ES", "es-419", "zh-Hans", "zh-Hant-HK", "ko", "hi", "ta")
+
+    private fun resolve(vararg tags: String, choice: String? = null) =
+        SetupGuide.selectedLanguage(choice, tags.map { Locale.forLanguageTag(it) }, available)
+
+    @Test
+    fun checksSupportedGuidesInPhoneOrderIncludingAnExplicitEnglishPreference() {
+        assertEquals("ko", resolve("fr-FR", "ko-KR", "en-US"))
+        assertEquals("es-AR", resolve("fr-FR", "es-AR", "es-ES"))
+        assertEquals("hi", resolve("ur-PK", "hi-IN", "en-IN"))
+        assertEquals("zh-Hant-HK", resolve("fr-FR", "zh-Hant-HK", "en-HK"))
+        assertEquals("zh-Hans", resolve("fr-FR", "zh-Hans-HK", "zh-Hant-HK"))
+        assertEquals("en", resolve("en-IN", "hi-IN"))
+        assertEquals("en", resolve("fr-TW", "en-US", "ko-KR"))
+        assertEquals("en", resolve("fr-FR", "it-IT"))
+        assertEquals("en", resolve())
+    }
+
+    @Test
+    fun keepsExplicitGuideAndIgnoresUnavailableChoices() {
+        assertEquals("es-AR", resolve("en-US", "ko-KR", choice = "es-AR"))
+        assertEquals("hi", resolve("fr-FR", "hi-IN", choice = "removed"))
+        assertEquals("ta", resolve("ja-JP", "ta-SG", choice = ""))
+    }
+
     @Test
     fun selectsSpanishForTheRequestedRegionOnly() {
         for (tag in listOf("es-AR", "es-Latn-AR", "es-AR-u-nu-latn")) {
@@ -29,7 +54,7 @@ class SetupGuideTest {
             "ta" to listOf("ta-IN", "ta-SG", "ta-LK"),
             "te" to listOf("te-IN"),
             "ko" to listOf("ko", "ko-KR", "ko-US"),
-            "en" to listOf("en-IN", "en-HK", "en-KR", "fr-TW"),
+            "en" to listOf("en-IN", "en-HK", "en-KR"),
         )
         for ((guide, tags) in cases) {
             for (tag in tags) assertEquals(tag, guide, SetupGuide.language(Locale.forLanguageTag(tag)))
@@ -41,7 +66,8 @@ class SetupGuideTest {
         assertEquals("de", SetupGuide.language(Locale.GERMANY))
         assertEquals("ja", SetupGuide.language(Locale.JAPAN))
         assertEquals("pt-BR", SetupGuide.language(Locale.forLanguageTag("pt-BR")))
-        assertEquals("en", SetupGuide.language(Locale.FRENCH))
-        assertEquals("en", SetupGuide.language(Locale.ROOT))
+        assertEquals("en", resolve("fr-TW"))
+        assertEquals("en", resolve("fr-FR"))
+        assertEquals("en", SetupGuide.selectedLanguage(null, listOf(Locale.ROOT), available))
     }
 }

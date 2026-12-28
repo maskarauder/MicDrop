@@ -13,7 +13,7 @@ struct SetupGuideView: View {
     @AppStorage("setup-guide.language") private var choice = ""
 
     var body: some View {
-        if let guide = SetupGuide.selected(choice, preferred: Locale.preferredLanguages.first ?? "en") {
+        if let guide = SetupGuide.selected(choice, preferred: Locale.preferredLanguages) {
             DisclosureGroup {
                 VStack(alignment: .leading, spacing: 10) {
                     Picker(guide.languages, selection: $choice) {

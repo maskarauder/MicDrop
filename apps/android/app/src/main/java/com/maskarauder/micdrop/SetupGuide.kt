@@ -23,7 +23,7 @@ internal data class SetupGuide(
     val mic: String,
 ) {
     companion object {
-        fun language(locale: Locale): String = when (locale.language) {
+        fun language(locale: Locale): String? = when (locale.language) {
             "es" -> when (locale.country) {
                 "AR" -> "es-AR"
                 "ES" -> "es-ES"
@@ -37,8 +37,19 @@ internal data class SetupGuide(
                 locale.script == "Hant" || locale.country == "TW" || locale.country == "MO" -> "zh-Hant"
                 else -> "zh-Hans"
             }
-            "de", "ja", "hi", "bn", "ta", "te", "ko" -> locale.language
-            else -> "en"
+            "en", "de", "ja", "hi", "bn", "ta", "te", "ko" -> locale.language
+            else -> null
+        }
+
+        // Treat English as a real preference. An unsupported locale must not
+        // mask a later language that has a packaged guide.
+        fun selectedLanguage(choice: String?, preferred: List<Locale>, available: Set<String>): String {
+            if (choice != null && choice in available) return choice
+            for (locale in preferred) {
+                val id = language(locale) ?: continue
+                if (id in available) return id
+            }
+            return "en"
         }
 
         fun load(assets: AssetManager): List<SetupGuide> = try {
@@ -67,15 +78,16 @@ internal data class SetupGuide(
 /** Both sections share one explicit choice. An empty choice follows the phone language. */
 internal class SetupGuideSelection(private val context: Context) {
     private val guides = SetupGuide.load(context.assets)
+    private val byId = guides.associateBy { it.id }
     private val prefs = context.getSharedPreferences("setup-guide", Context.MODE_PRIVATE)
     private val listeners = mutableListOf<(SetupGuide) -> Unit>()
 
     private fun selected() = prefs.getString("language", "")
 
     fun current(): SetupGuide? {
-        val saved = selected()
-        val phone = SetupGuide.language(LocaleList.getDefault()[0] ?: Locale.getDefault())
-        return guides.find { it.id == saved } ?: guides.find { it.id == phone } ?: guides.find { it.id == "en" }
+        val locales = LocaleList.getDefault()
+        val preferred = (0 until locales.size()).mapNotNull { locales[it] }
+        return byId[SetupGuide.selectedLanguage(selected(), preferred, byId.keys)]
     }
 
     fun bind(render: (SetupGuide) -> Unit) {
