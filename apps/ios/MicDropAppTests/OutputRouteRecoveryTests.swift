@@ -45,6 +45,7 @@ final class OutputRouteRecoveryTests: XCTestCase {
         private(set) var closed = false
         private(set) var phases: [SessionPhase] = []
         private(set) var selections: [OutputSelection] = []
+        private(set) var reportedProtection: Bool?
         private(set) var failures: [SessionFailure] = []
         private(set) var messages: [String] = []
         private(set) var closes: [StopReason] = []
@@ -75,7 +76,9 @@ final class OutputRouteRecoveryTests: XCTestCase {
         func publishPhase(_ phase: SessionPhase) { phases.append(phase) }
         func publishStatus(_ text: String) {}
         func outputSelectionChanged(_ selection: OutputSelection) { selections.append(selection) }
-        func outputStateChanged(pause: OutputPause?, protectedSpeaker: Bool) {}
+        func outputStateChanged(pause: OutputPause?, protectedSpeaker: Bool) {
+            reportedProtection = protectedSpeaker
+        }
         func wakeWorker() {}
 
         /// `SessionController.close`: marks the session closed and closes the output gates.
@@ -104,7 +107,7 @@ final class OutputRouteRecoveryTests: XCTestCase {
         let output: OutputRouteController
 
         init(
-            selection: OutputSelection, route: [RouteOutput],
+            selection: OutputSelection, route: [RouteOutput], mode: StreamMode = .playback,
             bluetoothRecoveryMs: Int64 = OutputRouteChange.bluetoothRecoveryMs
         ) {
             let clock = Clock()
@@ -117,7 +120,7 @@ final class OutputRouteRecoveryTests: XCTestCase {
             self.host = host
             self.playout = playout
             output = OutputRouteController(
-                mode: .playback, microphoneKind: .builtIn, selection: selection, initiallyEnabled: true,
+                mode: mode, microphoneKind: .builtIn, selection: selection, initiallyEnabled: true,
                 protectedDefaultSpeaker: false, host: host, engine: playout, inspector: inspector, clock: clock,
                 bluetoothRecoveryMs: bluetoothRecoveryMs)
             host.controller = output
@@ -321,6 +324,28 @@ final class OutputRouteRecoveryTests: XCTestCase {
         XCTAssertEqual(harness.host.messages, [OutputRouteChange.Text.bluetoothRestoreTimeout(seconds: "7.5")])
         XCTAssertTrue(harness.muted)
         XCTAssertEqual(harness.host.selections.last, Self.pinA, "B was never reported as verified")
+    }
+
+    func testOnlyThePlaybackCardRemembersTheLastVerifiedWiredRoute() {
+        for port in [RouteOutput.PortType.headphones, RouteOutput.PortType.usbAudio] {
+            for mode in [StreamMode.playback, .duplex] {
+                let headphones = RouteOutput(portType: port, uid: "test-output")
+                let harness = Harness(selection: OutputSelection(), route: [Self.speaker], mode: mode)
+                let output = harness.output
+                defer { output.stopObservers() }
+                harness.start()
+                XCTAssertEqual(harness.host.reportedProtection, false)
+                harness.routeChanged(.newDeviceAvailable, to: [headphones])
+                XCTAssertFalse(output.protectSpeakerOnResume, "inventory alone is insufficient")
+                output.step()
+                XCTAssertFalse(harness.muted)
+                XCTAssertEqual(harness.host.reportedProtection, mode == .playback)
+                XCTAssertTrue(output.matchesOutputState(pause: nil, protectedSpeaker: mode == .playback))
+                output.close()
+                XCTAssertTrue(output.protectSpeakerOnResume)
+                XCTAssertTrue(harness.muted)
+            }
+        }
     }
 
     func testDefaultRouteProbingPublishesAPhaseInWhichTheChooserAndControllerAcceptAChoice() {

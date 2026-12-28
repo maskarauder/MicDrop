@@ -300,11 +300,19 @@ final class OutputRouteController: @unchecked Sendable {
         withAudioLock { !isClosedLocked && route.selection == s }
     }
 
-    /// `!closed && outputPauseLocked() == pause && (usesMediaOutput && speakerProtected) == protectedSpeaker`.
+    /// A playback card needs the last headphone route even after the audio gate has closed.
+    var protectSpeakerOnResume: Bool {
+        withAudioLock { usesMediaOutput && defaultOutput.protectSpeakerOnResume }
+    }
+
+    /// Only playback has a restorable card. Duplex keeps its live route policy.
+    private var reportedProtectionLocked: Bool {
+        usesMediaOutput && (mode == .playback ? defaultOutput.protectSpeakerOnResume : defaultOutput.speakerProtected)
+    }
+
     func matchesOutputState(pause: OutputPause?, protectedSpeaker: Bool) -> Bool {
         withAudioLock {
-            !isClosedLocked && pauseLocked() == pause
-                && (usesMediaOutput && defaultOutput.speakerProtected) == protectedSpeaker
+            !isClosedLocked && pauseLocked() == pause && reportedProtectionLocked == protectedSpeaker
         }
     }
 
@@ -685,7 +693,7 @@ final class OutputRouteController: @unchecked Sendable {
         let next: PublishedState? = withAudioLock {
             let value = PublishedState(
                 pause: pauseLocked(),
-                protectedSpeaker: usesMediaOutput && defaultOutput.speakerProtected)
+                protectedSpeaker: reportedProtectionLocked)
             if isClosedLocked || value == publishedOutput { return nil }
             publishedOutput = value
             return value

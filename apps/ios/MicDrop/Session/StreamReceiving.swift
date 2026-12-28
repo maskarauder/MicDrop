@@ -46,6 +46,9 @@ protocol StreamReceiving: AnyObject {
     /// (`StreamReceiver.kt:177-180`).
     func matchesOutputState(pause: OutputPause?, protectedSpeaker: Bool) -> Bool
 
+    /// On close, the last verified route can be newer than the last main-queue callback.
+    var protectSpeakerOnResume: Bool { get }
+
     /// Route-change `.oldDeviceUnavailable` hop (`StreamReceiver.kt:193-208`): mutes synchronously on
     /// the calling thread; `false` when the session does not use media output or is closed.
     @discardableResult func mediaOutputBecomingNoisy() -> Bool
@@ -74,6 +77,7 @@ extension StreamReceiving {
     var headsetRecoveryPending: Bool { false }
     var networkHeld: Bool { false }
     var microphoneRecoveryPending: Bool { false }
+    var protectSpeakerOnResume: Bool { false }
 
     /// `StreamReceiver.close()` default reason `USER`.
     func close() { close(.user) }

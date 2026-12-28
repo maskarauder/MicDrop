@@ -5,8 +5,7 @@ import Foundation
 ///
 /// Binds a lock-screen / media "Play" to the exact saved link: `id` is the session token at the time, `digest =
 /// fingerprint(link)`. Persisted by the app's `PausedPlaybackStore` (owner) as `paused-playback.json`
-/// `{"id":…,"digest":…,"fast":…}`: missing `id` or `digest` → no ticket; `fast` defaults to true and must be a JSON
-/// boolean when present.
+/// with an optional speaker hold. Older tickets default to fast recovery and no hold.
 public struct ResumeTicket: Codable, Equatable, Sendable {
     public let id: String
     /// Lowercase hex SHA-256 of the trimmed saved link (64 characters).
@@ -14,15 +13,20 @@ public struct ResumeTicket: Codable, Equatable, Sendable {
     /// Fast-recovery flag of the paused session.
     public let fast: Bool
 
-    public init(id: String, digest: String, fast: Bool = true) {
+    /// A default-route resume must wait for headphones or an explicit speaker choice. No device identity is saved.
+    public var protectDefaultSpeaker: Bool
+
+    public init(id: String, digest: String, fast: Bool = true, protectDefaultSpeaker: Bool = false) {
         self.id = id
         self.digest = digest
         self.fast = fast
+        self.protectDefaultSpeaker = protectDefaultSpeaker
     }
 
     /// Ticket for `link` (digest computed with `fingerprint`).
-    public init(id: String, link: String, fast: Bool) {
-        self.init(id: id, digest: ResumeTicket.fingerprint(link), fast: fast)
+    public init(id: String, link: String, fast: Bool, protectDefaultSpeaker: Bool = false) {
+        self.init(
+            id: id, digest: ResumeTicket.fingerprint(link), fast: fast, protectDefaultSpeaker: protectDefaultSpeaker)
     }
 
     /// `digest == fingerprint(link)` (`ResumeTicket.kt:8`).
@@ -42,6 +46,7 @@ public struct ResumeTicket: Codable, Equatable, Sendable {
         case id
         case digest
         case fast
+        case protectDefaultSpeaker
     }
 
     /// Strict decoding: `id` and `digest` required strings; `fast` optional JSON boolean
@@ -51,6 +56,9 @@ public struct ResumeTicket: Codable, Equatable, Sendable {
         id = try container.decode(String.self, forKey: .id)
         digest = try container.decode(String.self, forKey: .digest)
         fast = try container.decodeIfPresent(Bool.self, forKey: .fast) ?? true
+        protectDefaultSpeaker =
+            container.contains(.protectDefaultSpeaker)
+            ? try container.decode(Bool.self, forKey: .protectDefaultSpeaker) : false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -58,5 +66,6 @@ public struct ResumeTicket: Codable, Equatable, Sendable {
         try container.encode(id, forKey: .id)
         try container.encode(digest, forKey: .digest)
         try container.encode(fast, forKey: .fast)
+        try container.encode(protectDefaultSpeaker, forKey: .protectDefaultSpeaker)
     }
 }
