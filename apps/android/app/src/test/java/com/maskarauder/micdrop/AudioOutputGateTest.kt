@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AudioOutputGateTest {
+    @Test fun silenceIsNotAHoldAndVerificationNeverClearsStop() {
+        for (enabled in listOf(false, true)) {
+            val gate = AudioOutputGate(enabled, held = true)
+            assertTrue(gate.playbackHeld)
+            gate.verified()
+            assertFalse(gate.playbackHeld)
+            assertEquals(!enabled, gate.muted)
+            gate.request(!enabled)
+            assertFalse(gate.playbackHeld)
+            assertEquals(enabled, gate.muted)
+            gate.stop()
+            gate.verified()
+            assertTrue(gate.playbackHeld)
+            assertTrue(gate.muted)
+        }
+    }
+
     @Test fun silenceCanBeSetBeforeTheOutputModuleExists() {
         val gate = AudioOutputGate(enabled = false)
         assertTrue(gate.muted)

@@ -197,7 +197,7 @@ internal class StreamReceiver(
         AudioHolds.from(
             sharedHold = networkHeld.get() || headsetRecovery.pending(),
             desiredMuted = microphoneMuteRequested(), appliedMuted = microphoneAppliedMuted,
-            playbackHeld = mode.playback && outputGate.muted,
+            playback = outputGate.takeIf { mode.playback },
         )
     }
 

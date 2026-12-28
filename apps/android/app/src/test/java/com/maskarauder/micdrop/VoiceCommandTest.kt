@@ -203,6 +203,41 @@ class VoiceCommandTest {
     }
 
     @Test
+    fun undeafenDistinguishesUserSilenceFromAReceiverHold() {
+        val gate = AudioOutputGate()
+        gate.request(false)
+        fun plan(hostMuted: Boolean = false, hostDeafened: Boolean = false,
+            shared: Boolean = false, changing: Boolean = false): VoiceCommandPlan {
+            val holds = AudioHolds.from(sharedHold = shared, desiredMuted = true,
+                appliedMuted = true, playback = gate)
+            val session = playingPlayback(gate.enabled).copy(audioHolds = holds,
+                hostMuted = hostMuted, hostDeafened = hostDeafened)
+            val mic = liveDuplex(muted = true, changing = changing).copy(session = session)
+            return VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, VoiceCommandState(microphone = mic))
+        }
+
+        val enabled = "Enabled desktop audio and microphone on this phone."
+        assertEquals(enabled, plan().outcome.message)
+        assertEquals(VoiceCommandEffect.SetDeafened(true, false), plan().effect)
+        assertEquals("$enabled Muted by computer.", plan(hostMuted = true).outcome.message)
+        assertEquals("$enabled Deafened by computer.", plan(hostDeafened = true).outcome.message)
+        assertEquals("$enabled Muted and deafened by computer.", plan(true, true).outcome.message)
+        val partial = plan(hostMuted = true, hostDeafened = true, changing = true)
+        assertFalse(partial.outcome.performed)
+        assertEquals(VoiceCommandEffect.SetDeafened(true, null), partial.effect)
+        assertTrue(partial.outcome.message.endsWith("Deafened by computer."))
+        assertTrue(plan(shared = true).outcome.message.contains("Playback and microphone are paused"))
+        gate.hold()
+        assertTrue(plan().outcome.message.contains("Playback is paused"))
+        gate.verified()
+        assertTrue(gate.muted)
+        assertEquals(enabled, plan().outcome.message)
+        gate.stop()
+        gate.verified()
+        assertTrue(plan().outcome.message.contains("Playback is paused"))
+    }
+
+    @Test
     fun audioRepliesAccountForOnlyTheRelevantRouteAndHostControls() {
         val route = playingPlayback(false).copy(outputPause = OutputPause.BLUETOOTH)
         val output = VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, VoiceCommandState(session = route))
