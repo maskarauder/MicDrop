@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -382,6 +383,71 @@ func (b delayedICEBody) Read(p []byte) (int, error) {
 		b.atEOF()
 	}
 	return n, err
+}
+
+func TestICECacheRetriesInterruptedBodiesFromTheTimeOfFailure(t *testing.T) {
+	start := time.Unix(1_800_000_000, 0)
+	fresh, err := json.Marshal(ICEConfiguration{
+		Version:   1,
+		ExpiresAt: start.Add(CredentialLifetime).Unix(),
+		Servers:   []ICEServer{{URLs: []string{"turn:relay.example.test:3478?transport=udp"}, Username: "user", Credential: "secret"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		body  string
+		end   error
+		delay time.Duration
+	}{
+		{"short HTTP body despite complete JSON", string(fresh), io.ErrUnexpectedEOF, 3 * time.Second},
+		{"timeout during body", "{", context.DeadlineExceeded, 3 * time.Second},
+		{"clean EOF with invalid JSON", "{", io.EOF, 30 * time.Second},
+		{"oversize", strings.Repeat(" ", 16385), io.EOF, 30 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := start
+			hits := 0
+			client := &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				hits++
+				var body io.Reader = strings.NewReader(string(fresh))
+				if hits == 1 {
+					slow := delayedICEBody{Reader: strings.NewReader(tc.body), atEOF: func() { now = now.Add(4 * time.Second) }}
+					body = io.MultiReader(slow, iotest.ErrReader(tc.end))
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(body)}, nil
+			})}
+			config := remoteFixture(testConfig(), "https://relay.example.test")
+			config.ForceRelay = true
+			cache := NewICECache(config, client)
+			cache.now = func() time.Time { return now }
+			if _, err := cache.Get(context.Background()); err == nil || errors.Is(err, ErrICEClock) {
+				t.Fatalf("expected a fetch failure, got %v", err)
+			}
+			now = now.Add(tc.delay - time.Nanosecond)
+			if _, err := cache.Get(context.Background()); err == nil || hits != 1 {
+				t.Fatalf("retried before cooldown ended: %v, hits=%d", err, hits)
+			}
+			now = now.Add(time.Nanosecond)
+			// Four phones sharing a host should need just one successful refetch.
+			results := make(chan error, 4)
+			for range cap(results) {
+				go func() {
+					_, err := cache.Get(context.Background())
+					results <- err
+				}()
+			}
+			for range cap(results) {
+				if err := <-results; err != nil {
+					t.Errorf("failed to recover after %v: %v", tc.delay, err)
+				}
+			}
+			if hits != 2 {
+				t.Fatalf("got %d requests, want one failure and one retry", hits)
+			}
+		})
+	}
 }
 
 func TestICECacheMeasuresLifetimeAfterReadingTheWholeBody(t *testing.T) {

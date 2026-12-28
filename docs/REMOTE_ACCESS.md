@@ -238,6 +238,13 @@ On iPhone, selecting a discovered LAN host replaces the saved remote route with
 a LAN-only link; on Android, selecting a discovered LAN host updates the LAN
 address/port while preserving the saved remote route.
 
+If the host loses its connection to the ICE service, it waits three seconds
+after the failure before allowing a new request. This also applies if the
+connection breaks while the host is reading the response. The host discards
+interrupted responses, even if the bytes received look like complete JSON.
+HTTP rejections, oversized responses and invalid complete responses still
+require a 30-second wait. Phones sharing the host share this retry timer.
+
 The clocks have to agree. Each `/v1/ice` response is stamped to expire ten
 minutes after the time on the service's clock, and the host and both phones
 check how much time remains when they receive the full response. They accept
