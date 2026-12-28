@@ -236,10 +236,11 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "No active session", 410)
 		return
 	}
-	s.serve(w, r)
-	if reason := s.EndReason(); reason != "" {
-		h.finish(current, reason)
+	reply := s.prepareReply(w, r)
+	if reply.endReason != "" {
+		h.finish(current, reply.endReason)
 	}
+	reply.send()
 }
 
 func (h *Host) offer(w http.ResponseWriter, r *http.Request, client string) {
@@ -387,22 +388,28 @@ func (h *Host) offer(w http.ResponseWriter, r *http.Request, client string) {
 	if version == 3 {
 		r.Header.Set("Authorization", "Bearer "+h.invitation)
 	}
-	s.serve(w, r)
-	if reason := s.EndReason(); reason != "" {
-		h.finish(current, reason)
-	} else if !s.claimedSession() {
+	reply := s.prepareReply(w, r)
+	if reply.endReason != "" {
+		h.finish(current, reply.endReason)
+	} else if !reply.claimed {
 		reason := "offer_failed"
 		if !h.now().Before(h.expires) {
 			reason = "invitation_expired"
 		}
 		h.finish(current, reason)
 	}
+	reply.send()
 }
 
 // Cleanup is separate from the HTTP handler so disk finalization cannot delay
 // Stop's acknowledgment. Busy remains true until native release and log close.
 func (h *Host) finish(current *managedSession, reason string) {
 	current.finish.Do(func() {
+		// An upload can finish before the cleanup goroutine gets the lock.
+		// Mark teardown without waiting for a native operation to return.
+		if current.server != nil {
+			current.server.retiring.Store(true)
+		}
 		go func() {
 			if current.server != nil {
 				reason = current.server.end(reason)

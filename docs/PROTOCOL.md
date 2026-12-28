@@ -315,6 +315,18 @@ session. The host also rejects new phone settings edits for that session.
 The iPhone sends its typed diagnostic snapshot under the same legacy `android`
 member of POST `/status`; that key is a wire contract, not a platform claim.
 
+While the host reads a POST `/status` body, desktop Mute, the watchdog and
+a separate Stop can still run. Other phone commands wait their turn. If
+the session ends during the upload, the host discards the report without
+applying its settings or refreshing the heartbeat.
+
+The host encodes each bounded session reply while it holds the session lock,
+then releases the lock before writing to the network. A delayed reply describes
+the session when the host handled the request. It can arrive after a later
+Mute or Stop. An accepted Stop starts cleanup even if the phone loses its
+connection before receiving the acknowledgment. The request still counts
+toward the client's in-flight limit until the handler returns.
+
 SDP is at most 65,536 bytes; answer JSON is at most 96 KiB. Offer JSON is bounded
 to 1 KiB. Stop JSON remains bounded to 1 KiB unless the offer advertised
 `connection_diagnostics_version:1`, which permits an 8 KiB terminal report.

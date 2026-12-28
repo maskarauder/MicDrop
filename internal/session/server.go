@@ -4,6 +4,7 @@
 package session
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
@@ -35,8 +36,13 @@ func (r offerRequest) valid(version int) bool {
 }
 
 type Server struct {
+	// Keep phone requests ordered while a /status upload releases mu.
+	// Stop takes only mu so it can end the session during that upload.
+	requests sync.Mutex
+
 	mu                           sync.Mutex
 	activeSession                atomic.Pointer[string]
+	retiring                     atomic.Bool // Set once by Host.finish, independent of offer publication.
 	peer                         rtc.Peer
 	invitation, session          string
 	expires, claimedAt, lastSeen time.Time
@@ -91,11 +97,44 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.limits.leave()
-	s.serve(w, r)
+	s.prepareReply(w, r).send()
 }
 
-// Body reads and native operations both hold the session lock, keeping the
-// watchdog out. Check the completion time before committing a new heartbeat.
+// Encode one bounded control response while the session is locked. A slow
+// reply must not block Mute, Stop or watchdog checks on the same session.
+type sessionReply struct {
+	bytes.Buffer
+	dest      http.ResponseWriter
+	status    int
+	endReason string
+	claimed   bool
+}
+
+func (reply *sessionReply) Header() http.Header  { return reply.dest.Header() }
+func (reply *sessionReply) WriteHeader(code int) { reply.status = code }
+
+func (reply *sessionReply) send() {
+	if reply.status != 0 {
+		reply.dest.WriteHeader(reply.status)
+	}
+	_, _ = reply.WriteTo(reply.dest)
+}
+
+func (s *Server) prepareReply(w http.ResponseWriter, r *http.Request) *sessionReply {
+	reply := &sessionReply{dest: w}
+	if r.Method != http.MethodPost || r.URL.Path != "/stop" {
+		s.requests.Lock()
+		defer s.requests.Unlock()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.serveLocked(reply, r)
+	reply.endReason, reply.claimed = s.endReason, s.claimed
+	return reply
+}
+
+// Recheck the deadline after body reads and native operations before
+// committing a new heartbeat.
 func (s *Server) sessionExpired(w http.ResponseWriter, now time.Time) bool {
 	switch {
 	case s.heartbeatExpired(now):
@@ -109,11 +148,9 @@ func (s *Server) sessionExpired(w http.ResponseWriter, now time.Time) bool {
 	return true
 }
 
-// serve runs after the listener's transport and rate checks.
-func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.stopped {
+// serveLocked runs after the listener's transport and rate checks.
+func (s *Server) serveLocked(w http.ResponseWriter, r *http.Request) {
+	if s.stopped || s.retiring.Load() {
 		http.Error(w, "Session ended", 410)
 		return
 	}
@@ -335,7 +372,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			if s.phoneControl {
 				limit += phonecontrol.MaxBody
 			}
-			if !readJSONLimit(w, r, &request, limit) || request.Version != s.version ||
+			valid := s.readStatusLocked(w, r, &request, limit)
+			if s.stopped || s.retiring.Load() {
+				http.Error(w, "Session ended", http.StatusGone)
+				return
+			}
+			if !valid || request.Version != s.version ||
 				(request.Android == nil && request.ICE == nil && request.Continuous == nil && request.Phone == nil) ||
 				(request.Phone != nil && (!s.phoneControl || request.Phone.Validate() != nil)) ||
 				(request.ICE != nil && s.trickleVersion() != 1) ||
@@ -518,10 +560,24 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// A phone can change networks in the middle of a large status upload.
+// Leave desktop Mute and the watchdog free to run. Only the request-local
+// value is decoded here. The caller rechecks teardown before using the peer.
+func (s *Server) readStatusLocked(w http.ResponseWriter, r *http.Request, value any, limit int64) bool {
+	s.mu.Unlock()
+	defer s.mu.Lock()
+	return readJSONLimit(w, r, value, limit)
+}
+
 func readJSON(w http.ResponseWriter, r *http.Request, value any) bool {
 	return readJSONLimit(w, r, value, MaxBody)
 }
 func readJSONLimit(w http.ResponseWriter, r *http.Request, value any, limit int64) bool {
+	// MaxBytesReader needs the original net/http writer to mark an
+	// oversized request's connection for closure.
+	if reply, ok := w.(*sessionReply); ok {
+		w = reply.dest
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -543,15 +599,9 @@ func (s *Server) EndReason() string {
 	return s.endReason
 }
 
-func (s *Server) claimedSession() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.claimed
-}
-
 func (s *Server) hasSession(auth string) bool {
 	tok := s.activeSession.Load()
-	return tok != nil && equalToken(auth, *tok)
+	return tok != nil && !s.retiring.Load() && equalToken(auth, *tok)
 }
 
 func (s *Server) applyInitialDesktopMute() error {
