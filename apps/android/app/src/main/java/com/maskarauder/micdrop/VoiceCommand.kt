@@ -91,6 +91,17 @@ internal object VoiceCommandPlanner {
         VoiceCommandAction.DEAFEN -> false
     }
 
+    // A command may have waited for the saved PC or a foreground activity.
+    // Check the actual operation again, including changes to the next session.
+    fun requiresUnlock(effect: VoiceCommandEffect): Boolean = when (effect) {
+        VoiceCommandEffect.ConnectSaved, VoiceCommandEffect.ResumePlayback,
+        VoiceCommandEffect.ResumeDuplex, is VoiceCommandEffect.UpdatePreferences -> true
+        is VoiceCommandEffect.SetMicrophoneMuted -> !effect.muted
+        is VoiceCommandEffect.SetOutputEnabled -> effect.enabled
+        is VoiceCommandEffect.SetDeafened -> effect.outputEnabled || effect.microphoneMuted == false
+        VoiceCommandEffect.Stop, VoiceCommandEffect.PausePlayback -> false
+    }
+
     fun plan(action: VoiceCommandAction, state: VoiceCommandState): VoiceCommandPlan = when (action) {
         VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME -> planConnect(state)
         VoiceCommandAction.PAUSE -> planPause(state)

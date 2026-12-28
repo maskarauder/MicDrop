@@ -7,6 +7,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VoiceCommandTest {
+    @Test
+    fun checkTheFinalEffectIfThePhoneLocksWhileTheCommandIsWaiting() {
+        for (effect in listOf(
+            VoiceCommandEffect.ConnectSaved,
+            VoiceCommandEffect.ResumePlayback,
+            VoiceCommandEffect.ResumeDuplex,
+            VoiceCommandEffect.SetMicrophoneMuted(false),
+            VoiceCommandEffect.SetOutputEnabled(true),
+            VoiceCommandEffect.SetDeafened(true, true),
+            VoiceCommandEffect.SetDeafened(false, false),
+            VoiceCommandEffect.UpdatePreferences(false, false),
+            VoiceCommandEffect.UpdatePreferences(true, null),
+        )) assertTrue("$effect", VoiceCommandPlanner.requiresUnlock(effect))
+        for (effect in listOf(
+            VoiceCommandEffect.Stop,
+            VoiceCommandEffect.PausePlayback,
+            VoiceCommandEffect.SetMicrophoneMuted(true),
+            VoiceCommandEffect.SetOutputEnabled(false),
+            VoiceCommandEffect.SetDeafened(false, true),
+            VoiceCommandEffect.SetDeafened(false, null),
+        )) assertFalse("$effect", VoiceCommandPlanner.requiresUnlock(effect))
+    }
+
     private fun playingPlayback(outputEnabled: Boolean = true) =
         SessionView(phase = SessionPhase.PLAYING, outputEnabled = outputEnabled)
 

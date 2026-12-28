@@ -1003,6 +1003,10 @@ open class MainActivity : ComponentActivity() {
             busyConnecting = busyConnecting
         )
         val plan = VoiceCommandPlanner.plan(action, state)
+        if (plan.effect != null && VoiceSessionBridge.blockedByLock(this, plan.effect)) {
+            showVoiceFeedback("Unlock your phone first.")
+            return
+        }
         if (plan.effect != null && !command.matches(plan.effect, outputPermissionScope(), savedConnections.revisionForVoice())) {
             if (!command.expired()) showVoiceFeedback("The MicDrop session or saved computer changed. Try again.")
             return
@@ -1119,6 +1123,10 @@ open class MainActivity : ComponentActivity() {
             .setPositiveButton(buttonLabel) { _, _ ->
                 if (isFinishing || isDestroyed) return@setPositiveButton
                 updateControls()
+                if (VoiceSessionBridge.blockedByLock(this, effect)) {
+                    showVoiceFeedback("Unlock your phone first.")
+                    return@setPositiveButton
+                }
                 when (effect) {
                     VoiceCommandEffect.ConnectSaved -> {
                         if (savedState.working || savedConnections.revisionForVoice() != expectedRevision) {

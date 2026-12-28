@@ -183,9 +183,11 @@ final class VoiceCommandController {
         }
         if let foregroundDeadline {
             guard !Task.isCancelled else { return cancelled }
+            // Protected data can become unavailable while loading the saved
+            // computer or waiting for the scene to activate.
+            guard !dependencies.isDeviceLocked() else { return unlockRequired }
             guard dependencies.now() < foregroundDeadline else { return inactive }
-        }
-        if locked, case .updatePreferences = finalEffect {
+        } else if case .updatePreferences = finalEffect, locked || dependencies.isDeviceLocked() {
             return unlockRequired
         }
         switch finalEffect {
