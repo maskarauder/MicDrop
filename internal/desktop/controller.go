@@ -163,7 +163,7 @@ func NewController(backend Backend) *Controller {
 }
 
 const (
-	invitationPrompt = "Scan the QR code on your phone, then tap Connect."
+	invitationPrompt = "In MicDrop, scan the QR code on the Phones tab, then tap Connect."
 	approvalTitle    = "Pairing approval requested"
 )
 

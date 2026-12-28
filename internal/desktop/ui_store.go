@@ -72,5 +72,5 @@ func renderStoreQR(bitmap [][]bool) ([]byte, int) {
 
 const (
 	storeGuide = "Scan with your phone camera. Pay once for the phone app. The desktop app is free."
-	storeNext  = "Start the host. Choose Phones → Pair a phone and scan the new code in MicDrop."
+	storeNext  = "Start the host if needed. In Phones, use Pair a phone for a new code. Scan it in MicDrop."
 )

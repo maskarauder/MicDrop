@@ -30,13 +30,20 @@ func checkFirstPhoneHints(t *testing.T, emit func(Event), wait func(func() bool)
 	click(idPhones)
 	click(idPair)
 	wait(func() bool { return read(idExpiry) != "Pairing is closed." })
-	check("Scan", "paste", "Connect")
+	// The header and footer stay visible alongside the public store codes.
+	// Neither should send a user to scan those codes inside MicDrop.
+	click(idGetApp)
+	check("Scan", "Phones", "paste", "Connect")
+	if prompt := read(idMessage); !strings.Contains(prompt, "Phones") || !strings.Contains(prompt, "MicDrop") {
+		t.Errorf("pairing prompt on Get phone app does not identify the private QR: %q", prompt)
+	}
+	click(idPhones)
 	emit(Event{Kind: "pending", Pending: Pending{ID: "first-request", Name: "Test phone", Key: strings.Repeat("3", 64)}})
 	wait(func() bool { return strings.Contains(read(idPending), "first-request") })
 	check("request IDs", "Approve only", "Reject")
 	emit(Event{Kind: "invitation", Link: "micdrop://pair/v1/test-fixture-known", Expires: time.Now().Add(time.Minute)})
 	wait(func() bool { return read(idPending) == "No pending approval." })
-	check("Scan", "Connect")
+	check("Scan", "Phones", "Connect")
 }
 
 func checkFullPhoneListControls(emit func(Event), wait func(func() bool), read func(int) string, enabled func(int) bool, firstKey string) {
