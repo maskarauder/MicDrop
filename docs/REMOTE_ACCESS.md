@@ -227,8 +227,12 @@ renewed Caddy certificates, follow [the systemd installation guide](SERVICE_DEPL
    Windows alone does not update an older saved connection on the phone.
 
 Both endpoints cache issued credentials in memory and refresh before subsequent
-ICE gathering/restarts when less than a minute remains. Refresh failures do not
-fall back to expired credentials or public default servers. Coturn allocation
+ICE gathering/restarts when a minute or less remains. A clock correction
+cannot extend the original cache lifetime. Each device also stops reusing
+the result nine minutes after starting the request, even if its clock runs
+behind the service. This preserves a minute of the ten-minute lifetime.
+It does not interrupt an active stream. Refresh failures do not fall back
+to expired credentials or public default servers. Coturn allocation
 renewal beyond the ten-minute credential lifetime and fresh-allocation recovery
 after a coturn interruption have been verified on Android; credential values are
 not logged. Deterministic contracts cover bounded credential validation and
@@ -238,11 +242,18 @@ On iPhone, selecting a discovered LAN host replaces the saved remote route with
 a LAN-only link; on Android, selecting a discovered LAN host updates the LAN
 address/port while preserving the saved remote route.
 
+If the host loses its connection to the ICE service, it waits three seconds
+after the failure before allowing a new request. This also applies if the
+connection breaks while the host is reading the response. The host discards
+interrupted responses, even if the bytes received look like complete JSON.
+HTTP rejections, oversized responses and invalid complete responses still
+require a 30-second wait. Phones sharing the host share this retry timer.
+
 The clocks have to agree. Each `/v1/ice` response is stamped to expire ten
 minutes after the time on the service's clock, and the host and both phones
-accept it only if that expiry is 61 to 660 seconds ahead on their own clock. A
-computer or phone that is more than a minute behind the service, or nine minutes
-or more ahead of it, therefore refuses every response and remote ICE setup fails.
+check how much time remains when they receive the full response. They accept
+61 to 660 seconds, inclusive, on their own clocks. A slow response can move a
+device near either limit across that boundary and prevent remote audio setup.
 Keep the server's time synchronized, and leave automatic date and time on for
 the computer and the phone. In the host's combined log this case is an
 `offer_failure` with code `ice_configuration_clock`; other failures to fetch the

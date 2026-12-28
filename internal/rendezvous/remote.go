@@ -87,6 +87,7 @@ type ICECache struct {
 	config      RemoteConfig
 	client      *http.Client
 	value       ICEConfiguration
+	refreshAt   time.Time
 	nextAttempt time.Time
 	clock       bool // the last refresh failed with ErrICEClock
 	now         func() time.Time
@@ -107,9 +108,13 @@ func (c *ICECache) Get(ctx context.Context) (ICEConfiguration, error) {
 		clock = time.Now
 	}
 	now := clock()
-	if now.Add(time.Minute).Unix() < c.value.ExpiresAt {
+	if now.Before(c.refreshAt) && now.Add(time.Minute).Unix() < c.value.ExpiresAt &&
+		c.value.ExpiresAt <= now.Add(CredentialLifetime+time.Minute).Unix() {
 		return c.value, nil
 	}
+	// Do not revive an expired entry if the clock moves back during a
+	// failed refresh. The retry gate is independent of the cached value.
+	c.value, c.refreshAt = ICEConfiguration{}, time.Time{}
 	if now.Before(c.nextAttempt) {
 		if c.clock {
 			return ICEConfiguration{}, ErrICEClock
@@ -130,24 +135,34 @@ func (c *ICECache) Get(ctx context.Context) (ICEConfiguration, error) {
 		return ICEConfiguration{}, errors.New("invalid remote endpoint")
 	}
 	r.Header.Set("Authorization", "Bearer "+c.config.HostToken)
-	response, err := copyClient.Do(r)
-	finished := clock()
-	if err != nil {
-		// Local network handoffs can fail transiently before the new route stabilizes;
-		// allow a retry within the ICE recovery window while still bounding loops.
-		c.nextAttempt = finished.Add(3 * time.Second)
+	// A network handoff can interrupt the request before or after headers.
+	// Allow another attempt within the recovery window, measured from failure.
+	transportFailure := func() (ICEConfiguration, error) {
+		c.nextAttempt = clock().Add(3 * time.Second)
 		return ICEConfiguration{}, errors.New("cannot reach remote ICE service")
 	}
-	c.nextAttempt = finished.Add(30 * time.Second)
+	response, err := copyClient.Do(r)
+	if err != nil {
+		return transportFailure()
+	}
 	defer response.Body.Close()
 	if response.StatusCode != 200 {
+		c.nextAttempt = clock().Add(30 * time.Second)
 		return ICEConfiguration{}, errors.New("remote ICE service rejected request")
 	}
-	b, err := io.ReadAll(io.LimitReader(response.Body, 16385))
-	if err != nil || len(b) > 16384 {
+	// Do returns after headers. The body can consume the rest of the
+	// request budget before the credentials are available for use.
+	const maxBody = 16384
+	b, err := io.ReadAll(io.LimitReader(response.Body, maxBody+1))
+	defer clear(b)
+	if err != nil && len(b) <= maxBody {
+		return transportFailure()
+	}
+	finished := clock()
+	c.nextAttempt = finished.Add(30 * time.Second)
+	if len(b) > maxBody {
 		return ICEConfiguration{}, errors.New("invalid remote ICE response")
 	}
-	defer clear(b)
 	var value ICEConfiguration
 	d := json.NewDecoder(strings.NewReader(string(b)))
 	d.DisallowUnknownFields()
@@ -160,6 +175,14 @@ func (c *ICECache) Get(ctx context.Context) (ICEConfiguration, error) {
 			return ICEConfiguration{}, ErrICEClock
 		}
 		return ICEConfiguration{}, errors.New("invalid remote ICE configuration (forced relay requires TURN)")
+	}
+	// Retain Go's monotonic readings. A wall-clock correction must not
+	// extend the original usable lifetime. Issuance is after request start,
+	// so this also keeps a minute in reserve when our clock runs behind.
+	usable := time.Duration(value.ExpiresAt-finished.Unix())*time.Second - time.Minute
+	c.refreshAt = finished.Add(usable)
+	if limit := now.Add(CredentialLifetime - time.Minute); limit.Before(c.refreshAt) {
+		c.refreshAt = limit
 	}
 	c.value = value
 	return value, nil

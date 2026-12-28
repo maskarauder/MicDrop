@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -81,6 +82,72 @@ func TestICECacheUsesBoundedFreshCredentials(t *testing.T) {
 	}
 	if _, err := NewICECache(remoteFixture(c, server.URL), nil).Get(context.Background()); err == nil {
 		t.Fatal("untrusted outer TLS accepted")
+	}
+}
+
+func TestICECacheRefreshesBeforeServerLifetimeElapses(t *testing.T) {
+	// A client clock one minute behind is within the allowed skew. At
+	// 9m30s the client sees 90 seconds left, but TURN sees only 30.
+	now := time.Unix(1_800_000_000, 0)
+	requests := 0
+	client := &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+		requests++
+		body, _ := json.Marshal(ICEConfiguration{
+			Version: 1, ExpiresAt: now.Add(CredentialLifetime + time.Minute).Unix(),
+			Servers: []ICEServer{{URLs: []string{"turn:relay.example.test:3478?transport=udp"}, Username: "user", Credential: "test"}},
+		})
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(body)))}, nil
+	})}
+	config := remoteFixture(testConfig(), "https://relay.example.test")
+	config.ForceRelay = true
+	cache := NewICECache(config, client)
+	cache.now = func() time.Time { return now }
+	start := now
+	for _, check := range []struct {
+		elapsed time.Duration
+		want    int
+	}{
+		{0, 1}, {9*time.Minute - time.Millisecond, 1},
+		{9 * time.Minute, 2}, {9*time.Minute + 30*time.Second, 2},
+	} {
+		now = start.Add(check.elapsed)
+		if _, err := cache.Get(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if requests != check.want {
+			t.Errorf("after %v got %d fetches, want %d", check.elapsed, requests, check.want)
+		}
+	}
+}
+
+func TestICECacheDoesNotRestoreAnEntryAfterAFailedRefresh(t *testing.T) {
+	start := time.Unix(1_800_000_000, 0)
+	now, requests := start, 0
+	client := &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+		requests++
+		if requests == 2 {
+			return nil, errors.New("interrupted refresh")
+		}
+		body, _ := json.Marshal(ICEConfiguration{Version: 1, ExpiresAt: now.Add(CredentialLifetime).Unix()})
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(body)))}, nil
+	})}
+	cache := NewICECache(remoteFixture(testConfig(), "https://relay.example.test"), client)
+	cache.now = func() time.Time { return now }
+	if _, err := cache.Get(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	now = start.Add(9 * time.Minute)
+	if _, err := cache.Get(context.Background()); err == nil || requests != 2 {
+		t.Fatal("refresh should have failed")
+	}
+	// A time correction cannot bring back a discarded response during cooldown.
+	now = now.Add(-time.Second)
+	if _, err := cache.Get(context.Background()); err == nil || requests != 2 {
+		t.Fatal("old entry was reused or refresh retried too early")
+	}
+	now = now.Add(4 * time.Second)
+	if _, err := cache.Get(context.Background()); err != nil || requests != 3 {
+		t.Fatal("recovery after cooldown failed")
 	}
 }
 
@@ -370,6 +437,133 @@ func TestRemoteListenerShutdownLetsInFlightResponseFlush(t *testing.T) {
 type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+type delayedICEBody struct {
+	io.Reader
+	atEOF func()
+}
+
+func (b delayedICEBody) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	if err == io.EOF {
+		b.atEOF()
+	}
+	return n, err
+}
+
+func TestICECacheRetriesInterruptedBodiesFromTheTimeOfFailure(t *testing.T) {
+	start := time.Unix(1_800_000_000, 0)
+	fresh, err := json.Marshal(ICEConfiguration{
+		Version:   1,
+		ExpiresAt: start.Add(CredentialLifetime).Unix(),
+		Servers:   []ICEServer{{URLs: []string{"turn:relay.example.test:3478?transport=udp"}, Username: "user", Credential: "secret"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		body  string
+		end   error
+		delay time.Duration
+	}{
+		{"short HTTP body despite complete JSON", string(fresh), io.ErrUnexpectedEOF, 3 * time.Second},
+		{"timeout during body", "{", context.DeadlineExceeded, 3 * time.Second},
+		{"clean EOF with invalid JSON", "{", io.EOF, 30 * time.Second},
+		{"oversize", strings.Repeat(" ", 16385), io.EOF, 30 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := start
+			hits := 0
+			client := &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				hits++
+				var body io.Reader = strings.NewReader(string(fresh))
+				if hits == 1 {
+					slow := delayedICEBody{Reader: strings.NewReader(tc.body), atEOF: func() { now = now.Add(4 * time.Second) }}
+					body = io.MultiReader(slow, iotest.ErrReader(tc.end))
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(body)}, nil
+			})}
+			config := remoteFixture(testConfig(), "https://relay.example.test")
+			config.ForceRelay = true
+			cache := NewICECache(config, client)
+			cache.now = func() time.Time { return now }
+			if _, err := cache.Get(context.Background()); err == nil || errors.Is(err, ErrICEClock) {
+				t.Fatalf("expected a fetch failure, got %v", err)
+			}
+			now = now.Add(tc.delay - time.Nanosecond)
+			if _, err := cache.Get(context.Background()); err == nil || hits != 1 {
+				t.Fatalf("retried before cooldown ended: %v, hits=%d", err, hits)
+			}
+			now = now.Add(time.Nanosecond)
+			// Four phones sharing a host should need just one successful refetch.
+			results := make(chan error, 4)
+			for range cap(results) {
+				go func() {
+					_, err := cache.Get(context.Background())
+					results <- err
+				}()
+			}
+			for range cap(results) {
+				if err := <-results; err != nil {
+					t.Errorf("failed to recover after %v: %v", tc.delay, err)
+				}
+			}
+			if hits != 2 {
+				t.Fatalf("got %d requests, want one failure and one retry", hits)
+			}
+		})
+	}
+}
+
+func TestICECacheMeasuresLifetimeAfterReadingTheWholeBody(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		seconds  int
+		badClock bool
+	}{
+		{"too short", 60, true}, {"minimum", 61, false},
+		{"maximum", 660, false}, {"too long", 661, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Unix(1_800_000_000, 0)
+			hits := 0
+			client := &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				hits++
+				finish := now.Add(6 * time.Second)
+				body, _ := json.Marshal(ICEConfiguration{
+					Version:   1,
+					ExpiresAt: finish.Add(time.Duration(tc.seconds) * time.Second).Unix(),
+					Servers:   []ICEServer{},
+				})
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(delayedICEBody{
+					Reader: strings.NewReader(string(body)),
+					atEOF:  func() { now = finish },
+				})}, nil
+			})}
+			cache := NewICECache(remoteFixture(testConfig(), "https://relay.example.test"), client)
+			cache.now = func() time.Time { return now }
+			result, err := cache.Get(context.Background())
+			if !tc.badClock {
+				if err != nil || result.ExpiresAt-now.Unix() != int64(tc.seconds) {
+					t.Fatal("valid lifetime at body completion", err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrICEClock) {
+				t.Fatal("expected clock error at body completion", err)
+			}
+			now = now.Add(29 * time.Second)
+			if _, err := cache.Get(context.Background()); !errors.Is(err, ErrICEClock) || hits != 1 {
+				t.Fatalf("lost clock reason or retried before 30 seconds after body completion: %v, hits=%d", err, hits)
+			}
+			now = now.Add(time.Second)
+			if _, err := cache.Get(context.Background()); !errors.Is(err, ErrICEClock) || hits != 2 {
+				t.Fatalf("did not retry at 30 seconds: %v, hits=%d", err, hits)
+			}
+		})
+	}
+}
 
 func TestICECacheUsesCompletionClockForBackoffAndValidation(t *testing.T) {
 	c := testConfig()
