@@ -714,6 +714,15 @@ def upload(api, release_id, run, identity, path):
         raise ValueError("Uploaded asset failed GitHub digest verification")
 
 
+PLATFORM_PACKAGE_SUFFIXES = {
+    "windows": ("-windows-x64-setup.exe", "-windows-x64-portable.zip"),
+    "linux": ("-linux-x64-host.tar.gz",),
+    "macos": ("-macos-arm64-app.zip", "-macos-arm64-host.tar.gz"),
+    "android": ("-android-arm64-dev.apk",),
+    "ios": ("-ios-arm64-unsigned.ipa",),
+}
+
+
 def _verified_build_manifests(api, by_name, prefix, run, identity, *, include_ios):
     platforms = ["windows", "linux", "macos", "android"] + (["ios"] if include_ios else [])
     builds = {}
@@ -737,6 +746,27 @@ def _verified_build_manifests(api, by_name, prefix, run, identity, *, include_io
                 or not isinstance(meta.get("signing"), str)
                 or not meta["signing"].strip()):
             raise ValueError(f"Build manifest identity or signing metadata mismatch: {asset_name}")
+        manifest_assets = meta.get("assets")
+        expected_names = {prefix + suffix for suffix in PLATFORM_PACKAGE_SUFFIXES[platform]}
+        if not isinstance(manifest_assets, list) or len(manifest_assets) != len(expected_names):
+            raise ValueError(f"Build manifest asset list mismatch: {asset_name}")
+        seen_names = set()
+        for entry in manifest_assets:
+            if (not isinstance(entry, dict)
+                    or not isinstance(entry.get("name"), str)
+                    or entry["name"] not in expected_names
+                    or entry["name"] in seen_names
+                    or isinstance(entry.get("bytes"), bool)
+                    or not isinstance(entry.get("bytes"), int)
+                    or not isinstance(entry.get("sha256"), str)
+                    or not re.fullmatch(DIGEST, entry["sha256"])):
+                raise ValueError(f"Invalid build manifest asset entry: {asset_name}")
+            seen_names.add(entry["name"])
+            uploaded = by_name[entry["name"]]
+            if uploaded.get("size") != entry["bytes"] or uploaded.get("digest") != "sha256:" + entry["sha256"]:
+                raise ValueError(
+                    f"Uploaded release asset does not match verified build manifest: {entry['name']} ({asset_name})"
+                )
         builds[platform] = meta
     return builds
 

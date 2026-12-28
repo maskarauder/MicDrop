@@ -83,6 +83,15 @@ def build_manifest_bytes(platform, *, win_signed=False, mac_notarized=False, mac
         payload["signing"] = "unsigned development archive for user sideloading"
     else:
         raise ValueError(f"Unknown test platform: {platform}")
+    prefix = "MicDrop-" + IDENTITY["version"]
+    payload["assets"] = [
+        {
+            "name": prefix + suffix,
+            "bytes": len(suffix.encode("utf-8")),
+            "sha256": hashlib.sha256(suffix.encode("utf-8")).hexdigest(),
+        }
+        for suffix in release.PLATFORM_PACKAGE_SUFFIXES[platform]
+    ]
     if overrides:
         payload.update(overrides)
     return (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
@@ -856,6 +865,72 @@ class DraftReleaseTests(unittest.TestCase):
                     release.upload(bad_api, 7, RUN, IDENTITY, path)
                 with self.assertRaisesRegex(ValueError, pattern):
                     release.finish(bad_api, 7, RUN, IDENTITY, NOTES, self.root / f"finish-bad-{label}")
+
+    def test_finish_rejects_assets_mismatching_build_manifest(self):
+        prefix = "MicDrop-" + IDENTITY["version"]
+        for label, mutate_package, manifest_overrides in (
+            ("digest_mismatch", True, None),
+            ("missing_assets", False, {"assets": None}),
+            (
+                "size_mismatch",
+                False,
+                {
+                    "assets": [
+                        {
+                            "name": prefix + "-windows-x64-setup.exe",
+                            "bytes": 999999,
+                            "sha256": hashlib.sha256(b"-windows-x64-setup.exe").hexdigest(),
+                        },
+                        {
+                            "name": prefix + "-windows-x64-portable.zip",
+                            "bytes": len(b"-windows-x64-portable.zip"),
+                            "sha256": hashlib.sha256(b"-windows-x64-portable.zip").hexdigest(),
+                        },
+                    ]
+                },
+            ),
+            ("empty_assets", False, {"assets": []}),
+            (
+                "duplicate_asset",
+                False,
+                {
+                    "assets": [
+                        {
+                            "name": prefix + "-windows-x64-setup.exe",
+                            "bytes": len(b"-windows-x64-setup.exe"),
+                            "sha256": hashlib.sha256(b"-windows-x64-setup.exe").hexdigest(),
+                        },
+                        {
+                            "name": prefix + "-windows-x64-setup.exe",
+                            "bytes": len(b"-windows-x64-setup.exe"),
+                            "sha256": hashlib.sha256(b"-windows-x64-setup.exe").hexdigest(),
+                        },
+                    ]
+                },
+            ),
+        ):
+            with self.subTest(label=label):
+                api = FakeGitHub()
+                release.prepare(api, RUN, IDENTITY, NOTES)
+                upload_dir = self.root / f"asset-mismatch-{label}"
+                upload_dir.mkdir()
+                for suffix in REQUIRED_SUFFIXES:
+                    path = upload_dir / (prefix + suffix)
+                    if suffix == "-windows-x64-setup.exe" and mutate_package:
+                        path.write_bytes(b"different-setup-bytes")
+                    elif suffix == "-windows-build.json" and manifest_overrides is not None:
+                        overrides = dict(manifest_overrides)
+                        if overrides.get("assets") is None:
+                            raw = json.loads(build_manifest_bytes("windows").decode("utf-8"))
+                            raw.pop("assets", None)
+                            path.write_bytes((json.dumps(raw, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+                        else:
+                            path.write_bytes(build_manifest_bytes("windows", overrides=overrides))
+                    else:
+                        path.write_bytes(self._suffix_payload(suffix))
+                    release.upload(api, 7, RUN, IDENTITY, path)
+                with self.assertRaisesRegex(ValueError, "(?i)build manifest"):
+                    release.finish(api, 7, RUN, IDENTITY, NOTES, self.root / f"finish-mismatch-{label}")
 
     def test_github_asset_bytes_follows_signed_redirect_without_forwarding_token(self):
         payload = b'{"schema":1}'
