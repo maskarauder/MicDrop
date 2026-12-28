@@ -12,6 +12,44 @@ import (
 	"time"
 )
 
+func TestDeviceMetricsWithoutSelection(t *testing.T) {
+	var u desktopWindow
+	hint := func(s Snapshot) string { return u.deviceMetrics(s, DeviceConnection{}, false) }
+	stopped := Snapshot{Phase: "stopped"}
+	if got := hint(stopped); !strings.Contains(got, "Connection") || !strings.Contains(got, "LAN adapter") || !strings.Contains(got, "Start host") {
+		t.Errorf("missing setup path: %q", got)
+	}
+	u.busy = true
+	if got := hint(stopped); got != "" {
+		t.Errorf("shown while Start host is disabled: %q", got)
+	}
+	u.busy = false
+	for _, s := range []Snapshot{
+		{Phase: "starting"},
+		{Phase: "stopping"},
+		{Phase: "stopped", Failed: true},
+		{Phase: "ready"}, // The list was cleared for restart.
+		{Phase: "ready", PhonesLoaded: true, unlistedSession: true},
+		{Phase: "ready", PhonesLoaded: true, Message: "LAN listener unavailable"},
+	} {
+		if got := hint(s); got != "" {
+			t.Errorf("unexpected setup hint %q for %+v", got, s)
+		}
+	}
+	s := Snapshot{Phase: "ready", PhonesLoaded: true, Link: "expired", Expires: time.Now().Add(-time.Minute), Pending: Pending{ID: "old"}}
+	if got := hint(s); !strings.Contains(got, "Pair a phone") || strings.Contains(got, "Approve") {
+		t.Errorf("stale request prompted approval: %q", got)
+	}
+	s.Connections = []DeviceConnection{{Key: "remaining"}}
+	if got := hint(s); !strings.HasPrefix(got, "Select a phone") {
+		t.Errorf("lost selection must not prompt pairing: %q", got)
+	}
+	u.audioRetry = time.Now()
+	if got := hint(stopped); !strings.Contains(got, "not saved") {
+		t.Errorf("missing audio save warning: %q", got)
+	}
+}
+
 func TestDeviceAudioReconnectBeforeDispatch(t *testing.T) {
 	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	s := Defaults()

@@ -97,14 +97,39 @@ func (u *desktopWindow) confirmedDeviceAudio(state Snapshot) map[string]DeviceAu
 	return next.DeviceAudio
 }
 
-func (u *desktopWindow) deviceMetrics(device DeviceConnection, found bool) string {
+func (u *desktopWindow) deviceMetrics(state Snapshot, device DeviceConnection, found bool) string {
 	if !u.audioRetry.IsZero() {
 		return "Mute/Deafen not saved.\r\nRetrying. Check storage."
 	}
-	if !found {
+	if found {
+		return connectionMetricsLabel(device, time.Now())
+	}
+	if len(state.Connections) != 0 {
 		return "Select a phone to view its connection."
 	}
-	return connectionMetricsLabel(device, time.Now())
+	// The footer retains action errors and LAN warnings when the host
+	// stops. Avoid competing instructions while those messages are up.
+	if u.closing || u.busy || u.modal || state.Failed || state.HasActiveSession() ||
+		(state.Message != "" && !state.replaceOnStop) {
+		return ""
+	}
+	switch state.Phase {
+	case "stopped":
+		return "Choose a LAN adapter in Connection.\r\nThen select Start host."
+	case "ready":
+		// The host can be ready before the saved phones arrive on restart.
+		if !state.PhonesLoaded || len(state.Phones) != 0 {
+			return ""
+		}
+		if state.Link == "" || !time.Now().Before(state.Expires) {
+			return "Phones → Pair a phone\r\nIn the app, turn on Play desktop audio."
+		}
+		if state.Pending.ID != "" {
+			return "Approve only if request IDs match.\r\nOtherwise choose Reject in Phones."
+		}
+		return "Scan the QR or paste the link.\r\nTap Connect on your phone."
+	}
+	return ""
 }
 
 // The user has confirmed removal, but the host can still fail to save it.

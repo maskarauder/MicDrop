@@ -62,7 +62,7 @@ func (u *desktopWindow) renderConnections(state Snapshot) {
 	}
 	u.closeRemovedPhoneEditor(state)
 	device, found := deviceByKey(state, u.selectedDeviceKey())
-	metrics := u.deviceMetrics(device, found)
+	metrics := u.deviceMetrics(state, device, found)
 	if textAt(u.controls[idDeviceMetrics].handle) != metrics {
 		setText(u.controls[idDeviceMetrics].handle, metrics)
 	}

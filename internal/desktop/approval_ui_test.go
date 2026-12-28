@@ -5,8 +5,39 @@ package desktop
 
 import (
 	"strings"
+	"testing"
 	"time"
 )
+
+func checkFirstPhoneHints(t *testing.T, emit func(Event), wait func(func() bool), read func(int) string, click func(int)) {
+	t.Helper()
+	// A first host run sends ready, then its empty approval list.
+	const ready = "LAN control: 192.168.1.41:9844"
+	emit(Event{Kind: "ready", Message: ready})
+	emit(Event{Kind: "phones"})
+	wait(func() bool { return read(idMessage) == ready && read(idDeviceMetrics) != "" })
+	check := func(parts ...string) {
+		t.Helper()
+		hint := read(idDeviceMetrics)
+		for _, part := range parts {
+			if !strings.Contains(hint, part) {
+				t.Errorf("empty device list shows %q, want %q", hint, part)
+				return
+			}
+		}
+	}
+	check("Phones", "Pair a phone", "Play desktop audio")
+	click(idPhones)
+	click(idPair)
+	wait(func() bool { return read(idExpiry) != "Pairing is closed." })
+	check("Scan", "paste", "Connect")
+	emit(Event{Kind: "pending", Pending: Pending{ID: "first-request", Name: "Test phone", Key: strings.Repeat("3", 64)}})
+	wait(func() bool { return strings.Contains(read(idPending), "first-request") })
+	check("request IDs", "Approve only", "Reject")
+	emit(Event{Kind: "invitation", Link: "micdrop://pair/v1/test-fixture-known", Expires: time.Now().Add(time.Minute)})
+	wait(func() bool { return read(idPending) == "No pending approval." })
+	check("Scan", "Connect")
+}
 
 func checkFullPhoneListControls(emit func(Event), wait func(func() bool), read func(int) string, enabled func(int) bool, firstKey string) {
 	phones := fullPhoneList()

@@ -181,9 +181,8 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if found := int32(sendText(child(idCapture), 0x158, ^uintptr(0), "CABLE Input (test fixture)")); found != 2 {
 		t.Fatal("owner drawing lost native combo strings/type-ahead", found)
 	}
-	send(hwnd, 0x111, uintptr(idPhones), 0)
-	send(hwnd, 0x111, uintptr(idPair), 0)
-	wait(func() bool { return textAt(child(idExpiry)) != "Pairing is closed." })
+	checkFirstPhoneHints(t, emit, wait, func(id int) string { return textAt(child(id)) },
+		func(id int) { send(hwnd, 0x111, uintptr(id), 0) })
 	phoneKey := strings.Repeat("1", 64)
 	otherKey := strings.Repeat("2", 64)
 	checkFullPhoneListControls(emit, wait, func(id int) string { return textAt(child(id)) },
