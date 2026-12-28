@@ -45,6 +45,8 @@
             XCTAssertEqual(connection.mainViewModel.render.statusTone, .ready)
             let setup = connection.mainViewModel.render
             XCTAssertEqual(setup.statusText, Strings.statusNotPaired)
+            XCTAssertTrue(setup.savedMessage.isEmpty)
+            XCTAssertEqual(setup.connectionSummary, Strings.statusNotPaired)
             XCTAssertFalse(setup.savedPaired)
             XCTAssertEqual(setup.connectLabel, Strings.connect)
             XCTAssertFalse(setup.connectEnabled)

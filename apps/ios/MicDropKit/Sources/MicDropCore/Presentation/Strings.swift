@@ -108,7 +108,7 @@ public enum Strings {
     }
     // (39) connection_help, strings.xml:55
     public static let connectionHelp =
-        "In the MicDrop desktop app, open Phones → Pair a phone. Scan the QR code or paste the link, tap Connect, then approve on your computer."
+        "On your computer, open Phones → Pair a phone. Scan here and tap Connect. Approve only if the request IDs match."
     /// Concise inline `output_help` (`strings.xml`).
     public static let outputHelp =
         "Mute desktop audio without disconnecting. Follows iPhone's active audio route unless you pick one above."
@@ -175,7 +175,8 @@ public enum Strings {
     public static let discoveryPairTitle = "Pair with your computer first"  // (63)
     // (64) discovery_pair_first, strings.xml:80
     public static let discoveryPairFirst =
-        "In the MicDrop desktop app, open Phones → Pair a phone. Scan its QR code or paste the link, then tap Connect and approve the request on your computer. Finding a computer on Wi-Fi does not pair it automatically."
+        "Finding a computer on Wi-Fi does not pair it automatically. In the desktop app, open Phones → Pair a phone. "
+        + "Scan its QR code or paste the link, then tap Connect. Approve only if the request IDs match."
     public static let discoveryPaste = "Paste invitation"  // (65)
     public static let scanPairing = "Scan pairing QR"  // (66)
     /// `scan_prompt` (67; `strings.xml:83`), ADAPTED (Cancel instead of Back).
