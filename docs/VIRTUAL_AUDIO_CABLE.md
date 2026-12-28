@@ -1,24 +1,35 @@
 # Desktop microphone return (virtual audio cable)
 
-MicDrop sends the phone microphone to an explicitly selected desktop
-**playback/render** endpoint. A separately configured virtual audio cable or
-sink exposes the received audio through its paired **recording** endpoint to
-voice, chat, or recording applications. MicDrop does not install or bundle a
-kernel audio driver.
+To use your phone as a microphone in a computer app, you need a separate
+virtual audio cable or sink. MicDrop sends your voice into one end. Your
+chat or recording app listens at the other. MicDrop doesn't install a
+cable for you. You can listen to desktop audio without one.
 
 ## Platform setup
 
 ### Windows 11
 
-1. Install a suitable virtual audio cable from its vendor (for example,
-   VB-CABLE), following its instructions and license terms. Existing users can
-   keep their installed cable.
-2. With the MicDrop host stopped, select the cable's playback endpoint under
-   **Audio** (for VB-CABLE, **CABLE Input**), save, and start the host.
-3. In the receiving Windows app, select the cable's recording endpoint as input
-   (for VB-CABLE, **CABLE Output**). Leave Windows **Listen to this device** /
-   input monitoring off so microphone audio does not feed back into desktop
-   playback.
+If you're already listening on the phone, tap **Stop**. On the PC, click
+**Stop host** if it's running. This disconnects all phones. Install a virtual
+audio cable if needed, following its vendor's instructions and license.
+
+With VB-CABLE, open **Audio** in MicDrop and click **Refresh devices**.
+
+| Where to choose | What to select |
+| --- | --- |
+| MicDrop → **Desktop audio source** | For two-way audio, choose the speakers or headphones your PC app plays through. |
+| MicDrop → **Phone microphone destination** | **CABLE Input** to send your voice into the cable. |
+| Discord or OBS on the PC → microphone input | **CABLE Output** to receive your voice. |
+
+If **Default Windows output** points to **CABLE Input**, switch the Windows
+output back to your usual speakers or headphones. MicDrop requires different
+devices for the desktop audio source and microphone destination to prevent
+feedback. Keep Windows **Listen to this device** and input monitoring off
+so your voice doesn't play back through the PC.
+
+For a first connection, put both devices on the same home network and
+choose its **LAN adapter** under **Connection**. Click **Save settings**,
+then **Start host** in MicDrop.
 
 ### Linux (PipeWire / PulseAudio)
 
@@ -53,18 +64,26 @@ kernel audio driver.
 
 ## Connecting from the phone
 
-1. On the phone (Android or iPhone), choose the intended microphone, enable
-   **Send microphone**, grant microphone permission, and tap **Connect**. Also
-   enable **Play desktop audio** for two-way duplex.
-2. Test a short private recording. Check that **Mute** and **Stop** silence the
-   receiving desktop application, and wear headphones during duplex sessions to
-   prevent acoustic feedback.
+1. If you're listening without a microphone, tap **Stop** first. On Android
+   or iPhone, choose your microphone and turn on **Send microphone**.
+   Leave **Play desktop audio** on to listen and talk, or turn it off to
+   send only your voice.
+2. Tap **Reconnect** for a saved computer. For a new phone, choose
+   **Phones → Pair a phone** on the computer, scan the private QR code
+   in MicDrop and tap **Connect**. Click **Approve** on the computer only
+   if the request IDs match. If the phone saves the pairing but stays idle,
+   tap **Reconnect**. Allow microphone access when prompted. If you're
+   also listening, wear headphones to reduce echo.
+3. Test privately with one phone before joining a call or going live.
+   Speak and check the microphone meter in your PC app. Mute the phone's
+   microphone, unmute it, then tap **Stop**. Your voice should drop out,
+   return, then drop out again. [Other unmuted phones](SHARE_PC_AUDIO.md#can-both-phones-be-microphones-too)
+   can still be heard in the same mix.
 
-Keep the desktop host and phone app on matching builds. A missing or disabled
-selected virtual cable endpoint fails closed explicitly; MicDrop never
-substitutes the desktop speakers. The cable's buffer and the receiving
-application's processing affect delay; network statistics alone cannot establish
-end-to-end microphone latency.
+Keep the desktop host and phone app on matching builds. If the selected cable
+is missing or disabled, MicDrop won't send your voice to the desktop speakers
+as a fallback. The cable and receiving app both add processing time. Network
+statistics alone can't tell you how long it takes your voice to reach the app.
 
 Developers can test a render endpoint independently with `windows-host.exe` or
 `micdrop-host` (`bridge-devices` and `bridge-check --render-device <id> --duration 10s`),

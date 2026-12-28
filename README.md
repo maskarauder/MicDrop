@@ -40,6 +40,13 @@ especially welcome (see
 
 ## Download & Quick Start
 
+**Can I listen with just my PC and phone?** On your home network you can
+use the phone speaker or headphones. Before buying, check that the Windows
+app you want to hear plays through a working audio output. MicDrop copies
+sound from that output. It doesn't add a playback device to Windows or
+silence PC speakers already in use. Some
+[protected audio](docs/PLATFORM_AUDIO.md#windows-host) may be unavailable.
+
 Install MicDrop on Android from **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)**
 or on iPhone from the **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)**
 (one-time paid convenience builds with signed automatic updates that support
