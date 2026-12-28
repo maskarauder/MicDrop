@@ -451,6 +451,10 @@ func (c *Controller) stopLocked() <-chan struct{} {
 func (c *Controller) Command(command Command) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.commandLocked(command)
+}
+
+func (c *Controller) commandLocked(command Command) error {
 	if c.state.Phase != "ready" {
 		return errors.New("start the host before managing phones")
 	}
