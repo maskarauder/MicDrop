@@ -145,20 +145,37 @@ final class SetupGuideTests: XCTestCase {
             let mic = entry.mic.joined()
             for control in [
                 "Desktop audio source", "LAN adapter", "Save settings",
-                audioPath, micPath, scanPath, "Approve", "Undeafen",
+                audioPath, micPath, scanPath, "Approve", Strings.reconnect, "Undeafen",
             ] {
                 XCTAssertTrue(listen.contains(control), "\(code) listening guide omits \(control)")
             }
             for control in [
-                "Stop host", "Phone microphone destination", "Save settings", micPath, "Reconnect", "Unmute",
+                "Stop host", "Audio → Refresh devices", "Phone microphone destination", "Save settings", micPath,
+                Strings.reconnect, "Unmute",
             ] {
                 XCTAssertTrue(mic.contains(control), "\(code) microphone guide omits \(control)")
             }
             XCTAssertFalse(listen.contains("Unmute"))
             XCTAssertFalse(mic.contains("Undeafen"))
+            let start = try XCTUnwrap(listen.range(of: "Start host"))
+            let app = try XCTUnwrap(listen.range(of: "MicDrop.exe"))
+            let firewall = try XCTUnwrap(listen.range(of: "Connection → Windows Firewall…"))
+            let pair = try XCTUnwrap(listen.range(of: "Pair a phone"))
+            XCTAssertLessThan(start.lowerBound, app.lowerBound, code)
+            XCTAssertLessThan(app.lowerBound, firewall.lowerBound, code)
+            XCTAssertLessThan(firewall.lowerBound, pair.lowerBound, code)
+            let refresh = try XCTUnwrap(mic.range(of: "Audio → Refresh devices"))
             let input = try XCTUnwrap(mic.range(of: "CABLE Input"))
             let output = try XCTUnwrap(mic.range(of: "CABLE Output"))
+            XCTAssertLessThan(refresh.lowerBound, input.lowerBound, code)
             XCTAssertLessThan(input.lowerBound, output.lowerBound)
+            // Ending the stream and switching off the saved microphone are separate actions.
+            let reminder = try XCTUnwrap(entry.mic.last)
+            for control in [Strings.reconnect, Strings.stop, Strings.enableMicrophone, Strings.enableAudio] {
+                XCTAssertTrue(reminder.contains(control), "\(code) reminder omits \(control)")
+            }
+            let listenOnly = try XCTUnwrap(reminder.range(of: Strings.enableAudio))
+            XCTAssertTrue(reminder[listenOnly.upperBound...].contains(Strings.reconnect), code)
         }
     }
 }

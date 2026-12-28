@@ -205,15 +205,31 @@ class PlayStoreScreenshotsTest {
             val guide = guides.single { it.id == id }
             assertEquals(id, id == "ar" || id == "he", guide.rightToLeft)
             for (control in listOf("Desktop audio source", "LAN adapter", "Save settings",
-                audioPath, micPath, scanPath, "Approve", "Undeafen")) {
+                audioPath, micPath, scanPath, "Approve", RECONNECT_LABEL, "Undeafen")) {
                 assertTrue("$id listening guide omits $control", guide.listen.contains(control))
             }
-            for (control in listOf("Stop host", "Phone microphone destination", "Save settings",
-                micPath, "Reconnect", "Unmute")) {
+            for (control in listOf("Stop host", "Audio → Refresh devices", "Phone microphone destination",
+                "Save settings", micPath, RECONNECT_LABEL, "Unmute")) {
                 assertTrue("$id microphone guide omits $control", guide.mic.contains(control))
             }
             assertTrue("$id mixes up the two controls", "Unmute" !in guide.listen && "Undeafen" !in guide.mic)
+            val start = guide.listen.indexOf("Start host")
+            val app = guide.listen.indexOf("MicDrop.exe")
+            val firewall = guide.listen.indexOf("Connection → Windows Firewall…")
+            val pair = guide.listen.indexOf("Pair a phone")
+            assertTrue("$id firewall prompt before pairing",
+                start >= 0 && start < app && app < firewall && firewall < pair)
+            assertTrue("$id refresh before choosing the cable",
+                guide.mic.indexOf("Audio → Refresh devices") in 0 until guide.mic.indexOf("CABLE Input"))
             assertTrue(guide.mic.indexOf("CABLE Input") in 0 until guide.mic.indexOf("CABLE Output"))
+            // Ending the stream and switching off the saved microphone are separate actions.
+            val reminder = guide.mic.substringAfterLast("\n\n")
+            for (control in listOf(RECONNECT_LABEL, context.getString(R.string.stop),
+                context.getString(R.string.enable_microphone), context.getString(R.string.enable_audio))) {
+                assertTrue("$id reminder omits $control", control in reminder)
+            }
+            assertTrue("$id reconnect after switching back to listening",
+                RECONNECT_LABEL in reminder.substringAfter(context.getString(R.string.enable_audio)))
         }
         val argentina = guides.single { it.id == "es-AR" }
         assertTrue(argentina.listen.contains("Tocá") && argentina.listen.contains("Revisá"))
