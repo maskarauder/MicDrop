@@ -23,6 +23,18 @@ Linux x64 and Apple Silicon macOS 14.2+ desktop and CLI hosts are experimental.
 [Keep listening away from your desk](docs/LISTEN_AWAY_FROM_DESK.md) to follow
 a tutorial or hear an export finish while your phone is locked.
 
+**Already wearing earbuds?** Leave them connected to your phone.
+Keep **Listen** on and **Mic** off when you [pair your phone with the PC](#setup-in-4-steps).
+
+<p align="center">
+  <a href="docs/images/windows-desktop/audio.png"><img width="51%" src="docs/images/windows-desktop/audio.png" alt="Windows 11 Audio tab with a test phone connected and the default Windows output selected"></a>
+  <a href="apps/android/play-store/screenshots/01-connection-setup.png"><img width="24%" src="apps/android/play-store/screenshots/01-connection-setup.png" alt="Android pairing screen with Listen on, Mic off and Scan pairing QR"></a>
+  <a href="docs/images/iphone/01-connection-setup.png"><img width="20%" src="docs/images/iphone/01-connection-setup.png" alt="iPhone pairing screen with Listen on, Mic off and Scan pairing QR"></a>
+</p>
+
+*Windows 11, Android and iPhone. Open any preview for the full image.
+These test builds may look different from the released apps.*
+
 **Español (Argentina)** · [Escuchá la compu desde otra habitación](docs/es-AR/ESCUCHAR_LA_COMPU.md)
 · [Compartí el audio en varios celus](docs/es-AR/COMPARTIR_AUDIO.md)
 
