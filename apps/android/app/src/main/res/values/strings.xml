@@ -75,6 +75,9 @@
   <string name="audio_silenced">Audio silenced</string>
   <string name="audio_paused">Audio paused</string>
   <string name="microphone_on">Microphone on</string>
+  <string name="microphone_selected">Microphone selected for the next connection</string>
+  <string name="microphone_pending">Microphone setup pending</string>
+  <string name="microphone_starting">Microphone starting</string>
   <string name="microphone_paused">Microphone paused</string>
   <string name="microphone_muted">Microphone muted</string>
   <string name="microphone_off">Microphone off</string>
@@ -82,6 +85,9 @@
   <string name="quick_listen_paused">Listen · Paused</string>
   <string name="quick_listen_off">Listen · Off</string>
   <string name="quick_mic_on">Mic · On</string>
+  <string name="quick_mic_selected">Mic · Selected</string>
+  <string name="quick_mic_pending">Mic · Pending</string>
+  <string name="quick_mic_starting">Mic · Starting</string>
   <string name="quick_mic_paused">Mic · Paused</string>
   <string name="quick_mic_muted">Mic · Muted</string>
   <string name="quick_mic_off">Mic · Off</string>

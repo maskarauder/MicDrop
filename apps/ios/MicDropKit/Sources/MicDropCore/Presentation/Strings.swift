@@ -137,6 +137,9 @@ public enum Strings {
     public static let audioSilenced = "Audio silenced"  // (49)
     public static let audioPaused = "Audio paused"  // (50)
     public static let microphoneOn = "Microphone on"  // (51)
+    public static let microphoneSelected = "Microphone selected for the next connection"
+    public static let microphonePending = "Microphone setup pending"
+    public static let microphoneStarting = "Microphone starting"
     public static let microphonePaused = "Microphone paused"
     public static let microphoneMuted = "Microphone muted"  // (52)
     public static let microphoneOff = "Microphone off"  // (53)
@@ -144,6 +147,9 @@ public enum Strings {
     public static let quickListenPaused = "Listen · Paused"
     public static let quickListenOff = "Listen · Off"
     public static let quickMicOn = "Mic · On"
+    public static let quickMicSelected = "Mic · Selected"
+    public static let quickMicPending = "Mic · Pending"
+    public static let quickMicStarting = "Mic · Starting"
     public static let quickMicPaused = "Mic · Paused"
     public static let quickMicMuted = "Mic · Muted"
     public static let quickMicOff = "Mic · Off"

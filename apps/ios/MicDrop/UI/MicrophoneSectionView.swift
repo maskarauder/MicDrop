@@ -22,6 +22,7 @@ struct MicrophoneSectionView: View {
             }
             .frame(minHeight: Theme.minimumTouchTarget)
             .disabled(!render.micToggleEnabled)
+            .accessibilityValue(render.microphoneStateText)
             HelpText(render.micToggleHelp)
             // 3-4. Input list and help.
             Button {

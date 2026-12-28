@@ -1,6 +1,25 @@
 // SPDX-License-Identifier: MPL-2.0
 package com.maskarauder.micdrop
 
+internal enum class MicIndicator(val labelRes: Int, val stateRes: Int) {
+    OFF(R.string.quick_mic_off, R.string.microphone_off),
+    SELECTED(R.string.quick_mic_selected, R.string.microphone_selected),
+    PENDING(R.string.quick_mic_pending, R.string.microphone_pending),
+    STARTING(R.string.quick_mic_starting, R.string.microphone_starting),
+    ON(R.string.quick_mic_on, R.string.microphone_on),
+    MUTED(R.string.quick_mic_muted, R.string.microphone_muted),
+    PAUSED(R.string.quick_mic_paused, R.string.microphone_paused),
+}
+
+// A checked preference survives Stop and can precede permission. Keep the choice separate from capture.
+internal fun microphoneIndicator(checked: Boolean, setupPending: Boolean, mic: MicrophoneView): MicIndicator = when {
+    !checked -> if (mic.ownsSession) MicIndicator.MUTED else MicIndicator.OFF
+    !mic.ownsSession -> if (setupPending) MicIndicator.PENDING else MicIndicator.SELECTED
+    mic.microphonePaused -> MicIndicator.PAUSED
+    mic.session.phase == SessionPhase.CONNECTING || mic.changing -> MicIndicator.STARTING
+    else -> MicIndicator.ON
+}
+
 internal enum class StatusTone {
     READY,
     CONNECTED,

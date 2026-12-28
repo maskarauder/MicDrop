@@ -41,25 +41,9 @@ struct StatusCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack(spacing: 10) {
-                QuickTogglePill(
-                    title: render.quickListenLabel,
-                    systemImage: render.outputChecked ? "speaker.wave.2.fill" : "speaker.slash.fill",
-                    active: render.quickListenActive,
-                    enabled: render.outputToggleEnabled,
-                    accessibilityValue: render.outputStateText
-                ) {
-                    model.changeOutput(!render.outputChecked)
-                }
-                QuickTogglePill(
-                    title: render.quickMicLabel,
-                    systemImage: render.micChecked ? "mic.fill" : "mic.slash.fill",
-                    active: render.quickMicActive,
-                    enabled: render.micToggleEnabled,
-                    accessibilityValue: render.quickMicLabel
-                ) {
-                    model.changeMicrophone(!render.micChecked)
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { quickControls(render) }
+                VStack(spacing: 10) { quickControls(render) }
             }
 
             if render.outputActionVisible {
@@ -78,6 +62,30 @@ struct StatusCardView: View {
         .padding(EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14))
         .frame(maxWidth: .infinity, alignment: .leading)
         .settingsCard()
+    }
+
+    @ViewBuilder
+    private func quickControls(_ render: ControlsRender) -> some View {
+        QuickTogglePill(
+            title: render.quickListenLabel,
+            systemImage: render.outputChecked ? "speaker.wave.2.fill" : "speaker.slash.fill",
+            active: render.quickListenActive,
+            enabled: render.outputToggleEnabled,
+            accessibilityLabel: Strings.enableAudio,
+            accessibilityValue: render.outputStateText
+        ) {
+            model.changeOutput(!render.outputChecked)
+        }
+        QuickTogglePill(
+            title: render.quickMicLabel,
+            systemImage: render.micChecked ? "mic.fill" : "mic.slash.fill",
+            active: render.quickMicActive,
+            enabled: render.micToggleEnabled,
+            accessibilityLabel: Strings.enableMicrophone,
+            accessibilityValue: render.microphoneStateText
+        ) {
+            model.changeMicrophone(!render.micChecked)
+        }
     }
 
     private static func titleColor(for tone: ControlsRender.StatusTone) -> Color {
@@ -103,6 +111,7 @@ private struct QuickTogglePill: View {
     let systemImage: String
     let active: Bool
     let enabled: Bool
+    let accessibilityLabel: String
     let accessibilityValue: String
     let action: () -> Void
 
@@ -122,7 +131,7 @@ private struct QuickTogglePill: View {
                 Text(title)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(textColor)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, minHeight: Theme.minimumTouchTarget)
             .padding(.horizontal, 10)
@@ -132,6 +141,7 @@ private struct QuickTogglePill: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+        .accessibilityLabel(accessibilityLabel)
         .accessibilityValue(accessibilityValue)
     }
 }

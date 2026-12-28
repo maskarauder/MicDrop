@@ -80,6 +80,8 @@
             XCTAssertEqual(microphone.mainViewModel.render.statusTitle, Strings.statusReady)
             XCTAssertEqual(microphone.mainViewModel.render.statusTone, .ready)
             XCTAssertTrue(microphone.mainViewModel.render.micChecked)
+            XCTAssertEqual(microphone.mainViewModel.render.quickMicLabel, Strings.quickMicSelected)
+            XCTAssertFalse(microphone.mainViewModel.render.quickMicActive)
             XCTAssertEqual(
                 microphone.mainViewModel.render.inputButtonLabel,
                 Strings.selectedMicrophone(MicrophoneChoice.builtInTitle))
