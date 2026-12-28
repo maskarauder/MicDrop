@@ -44,3 +44,58 @@ func TestDeviceSelectionSurvivesReorderAndStartup(t *testing.T) {
 		t.Fatalf("later refresh silently picked a phone: %d", got)
 	}
 }
+
+func TestDeviceSelectionKeepsAudioTargetAcrossHostRestart(t *testing.T) {
+	// Mirror the native lists. Read the old selection, then replace the rows.
+	var u desktopWindow
+	u.page = 2                                     // Mute and Deafen work outside the settings editor.
+	u.phoneEditor = &phoneSettingsEditor{key: "a"} // Hidden editor is unrelated.
+	var selected string
+	render := func(want string, loaded bool, keys ...string) {
+		t.Helper()
+		s := Snapshot{PhonesLoaded: loaded}
+		for _, key := range keys {
+			s.Connections = append(s.Connections, DeviceConnection{Key: key, Name: "Phone"})
+		}
+		index := u.deviceSelection(s, selected)
+		u.deviceKeys, selected = keys, ""
+		if index >= 0 {
+			selected = keys[index]
+		}
+		if selected != want {
+			t.Fatalf("Mute and Deafen target %q, want %q (phones %v, loaded %v)", selected, want, keys, loaded)
+		}
+	}
+
+	render("", true)
+	render("a", true, "a", "b") // First populated list.
+	selected = "b"
+	render("", false)
+	render("b", true, "a", "b") // Ordinary restart.
+
+	render("", false)
+	render("", false, "a") // Another phone reports before approvals.
+	render("", false)      // Host starts again before it finished loading.
+	render("", false)
+	render("b", true, "a", "b")
+
+	render("", false)
+	render("", false, "a")
+	selected = "a"
+	render("a", true, "a", "b") // The user explicitly changed the target.
+
+	selected = "b"
+	render("", false)
+	render("", false, "a")
+	render("", true, "a")      // Same rows, but B's removal is now confirmed.
+	render("", true, "a", "b") // Re-approval must not revive the target.
+	render("", false)
+	render("", true, "a", "b") // Restart with selection already cleared.
+
+	selected = "a"
+	render("", false)
+	render("", true) // Empty approvals arrived without any visible list change.
+	render("", true, "c")
+	selected = "c"
+	render("c", true, "c")
+}
