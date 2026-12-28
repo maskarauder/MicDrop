@@ -103,7 +103,7 @@ public struct ControlsInput: Equatable {
     /// (`AppConnectionSettings.load(this)[ConnectionTimeout.RECOVERY]`, `MainActivity.kt:1388-1389`). The default is
     /// `ConnectionPreferences()[.recovery]`.
     public var recoveryWindowMs: Int
-    /// `Int((AVAudioSession.outputVolume * 100).rounded())`; nil when it could not be read
+    /// Rounded system volume, reserving 0 for silence. Nil when it could not be read
     /// (label falls back to `Playback volume` and the slider is disabled, `MainActivity.kt:1300`).
     public var volumePercent: Int?
     /// `MicrophoneRouteProviding.processingCapabilities.echoCancellation`.

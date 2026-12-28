@@ -260,7 +260,7 @@ protocol PermissionGateway: AnyObject {
 /// The system output volume for the volume label.
 @MainActor
 protocol VolumeReading: AnyObject {
-    /// `Int((AVAudioSession.outputVolume * 100).rounded())`, nil when unreadable.
+    /// Rounded system volume, reserving 0 for silence. Nil when unreadable.
     var percent: Int? { get }
     /// Called on the main actor after `percent` changed.
     var onChange: (() -> Void)? { get set }

@@ -7,6 +7,21 @@ internal enum class StatusTone {
     ATTENTION,
 }
 
+// Only advise raising the phone's media volume when nothing else is holding playback.
+internal fun mediaVolumeHint(
+    current: SessionView,
+    mode: StreamMode,
+    ready: Boolean,
+    mediaStream: Boolean,
+    volume: Int?,
+    confirmAdjustableZero: () -> Boolean,
+): String? {
+    if (!ready || !mediaStream || volume != 0 || !mode.playback || current.phase != SessionPhase.PLAYING ||
+        !current.outputEnabled || current.outputPaused || current.hostDeafened) return null
+    val confirmed = try { confirmAdjustableZero() } catch (_: RuntimeException) { false }
+    return if (confirmed) "Media volume is at zero. Press Volume Up on your phone." else null
+}
+
 internal fun shouldShowSectionSummary(
     summaryText: CharSequence,
     expanded: Boolean,
