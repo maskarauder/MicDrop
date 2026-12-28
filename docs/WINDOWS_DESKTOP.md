@@ -203,7 +203,12 @@ editing and **Reload**, and shows "Waiting for the phone to share its
 settings…".
 
 Live controls adjust Android's media/voice volume, desktop-audio output, and mute
-within an already authorized microphone session. Unmute is offered only after
+within an already authorized microphone session. If Android temporarily reports
+a volume outside its range or cannot read it during a route change, only the
+volume control is omitted. Select **Reload** when the phone reports an updated
+range. Other settings and audio can continue during the gap.
+
+Unmute is offered only after
 the phone itself enabled capture in that session and while its microphone
 permission is granted. Windows Unmute and **Play desktop audio** changes last
 only for the current phone session; a Windows Mute is saved like the phone's

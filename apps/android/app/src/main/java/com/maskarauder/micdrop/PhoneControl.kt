@@ -19,6 +19,15 @@ internal data class PhoneSetting(val key: String, val label: String, val group: 
     }
 }
 
+// Android can report zero for a muted stream even if its minimum is positive.
+// A route change can also invalidate a read. The host rejects the whole status
+// request for an out-of-range field, including the retry without diagnostics.
+internal fun readPhoneVolume(read: () -> PhoneSetting?): PhoneSetting? = try {
+    read()?.takeIf { it.accepts(it.value) }
+} catch (_: RuntimeException) {
+    null
+}
+
 internal data class PhoneSettingsSnapshot(val enabled: Boolean, val settings: List<PhoneSetting>) {
     // Length-delimited canonical descriptors include availability/choice changes,
     // so a stale picker cannot select a newly rebound Android device port.

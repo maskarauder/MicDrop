@@ -173,9 +173,12 @@ internal class AppPhoneControl(private val context: Context, private val binding
         if (live != null) {
             live.outputEnabled?.let { fields += PhoneSetting("live.output_enabled", "Audio output enabled", "Live", "bool", it, "live") }
             live.microphoneMuted?.let { fields += PhoneSetting("live.microphone_muted", "Microphone muted", "Live", "bool", it, "live") }
-            if (!audio.isVolumeFixed) fields += PhoneSetting("live.volume", if (live.volumeStream == AudioManager.STREAM_VOICE_CALL)
-                "Android voice volume" else "Android media volume", "Live", "int", audio.getStreamVolume(live.volumeStream),
-                "live", audio.getStreamMinVolume(live.volumeStream), audio.getStreamMaxVolume(live.volumeStream))
+            readPhoneVolume {
+                if (audio.isVolumeFixed) null else PhoneSetting("live.volume",
+                    if (live.volumeStream == AudioManager.STREAM_VOICE_CALL) "Android voice volume" else "Android media volume",
+                    "Live", "int", audio.getStreamVolume(live.volumeStream), "live",
+                    audio.getStreamMinVolume(live.volumeStream), audio.getStreamMaxVolume(live.volumeStream))
+            }?.let { fields += it }
         }
         return PhoneSettingsSnapshot(live != null && AppPhoneControlSettings.enabled(context), fields)
     }
