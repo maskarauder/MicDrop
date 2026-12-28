@@ -62,6 +62,12 @@ returned early. The same authenticated recovery answer commits a new exchange
 for that generation; status snapshots are rejected while the answer is pending.
 The recovery deadlines, throttles and gates below still apply.
 
+During a status update, each native candidate change, local ICE read and
+statistics request must start within the session's remaining time. If an
+operation runs past that limit, the host skips the rest of the exchange,
+tries to silence open audio paths and returns HTTP 410 without renewing the
+heartbeat. A completed candidate change is discarded with the closing peer.
+
 ## Implemented paired ICE recovery, version 1
 
 A v3 offer response advertises `ice_restart_version:1` only for a native peer

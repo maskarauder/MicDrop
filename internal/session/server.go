@@ -343,7 +343,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Invalid status update", 400)
 				return
 			}
-			if s.sessionExpired(w, s.now()) {
+			if s.statusExpired(w, s.now()) {
 				return
 			}
 			incomingICE = request.ICE
@@ -374,15 +374,19 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		var outgoingICE *rtc.ICEDelta
 		if incomingICE != nil {
-			if s.recoveryExpired(w) {
+			p := s.peer.(rtc.TricklePeer)
+			err := s.trickle.Accept(*incomingICE, s.timedICEChange(p.AddICE))
+			if s.statusExpired(w, s.now()) {
 				return
 			}
-			p := s.peer.(rtc.TricklePeer)
-			if err := s.trickle.Accept(*incomingICE, p.AddICE); err != nil {
+			if err != nil {
 				http.Error(w, "Invalid ICE update", 400)
 				return
 			}
 			sdp, complete, err := p.LocalICE()
+			if s.statusExpired(w, s.now()) {
+				return
+			}
 			if err == nil {
 				err = s.trickle.Observe(sdp, complete)
 			}
@@ -396,15 +400,19 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		var outgoingContinuous *rtc.ICESnapshot
 		if incomingContinuous != nil {
-			if s.recoveryExpired(w) {
+			p := s.peer.(rtc.ContinuousPeer)
+			err := s.continuous.Accept(*incomingContinuous, s.timedICEChange(p.AddICE), s.timedICEChange(p.RemoveICE))
+			if s.statusExpired(w, s.now()) {
 				return
 			}
-			p := s.peer.(rtc.ContinuousPeer)
-			if err := s.continuous.Accept(*incomingContinuous, p.AddICE, p.RemoveICE); err != nil {
+			if err != nil {
 				http.Error(w, "Invalid ICE snapshot", 400)
 				return
 			}
 			sdp, _, err := p.LocalICE()
+			if s.statusExpired(w, s.now()) {
+				return
+			}
 			if err == nil {
 				err = s.continuous.Observe(sdp)
 			}
@@ -416,13 +424,19 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			snapshot := s.continuous.Snapshot()
 			outgoingContinuous = &snapshot
 		}
+		if s.statusExpired(w, s.now()) {
+			return
+		}
 		status, err := s.peer.Status()
+		now := s.now()
+		if s.statusExpired(w, now) {
+			return
+		}
 		if err != nil {
 			s.stop("statistics_unavailable")
 			http.Error(w, "Statistics unavailable", 500)
 			return
 		}
-		now := s.now()
 		if err := s.checkMedia(status, now); err != nil {
 			http.Error(w, "Audio session ended", 410)
 			return
@@ -552,13 +566,12 @@ func (s *Server) applyInitialDesktopMute() error {
 	return errors.New("desktop audio mute unavailable")
 }
 
-// A native audio call can hold s.mu past either deadline, keeping the
-// watchdog out. Check between gates as well as before acknowledging success.
-func (s *Server) audioControlExpired() bool {
+// Native audio and ICE calls hold s.mu, keeping the watchdog out. Check
+// between operations as well as before acknowledging success.
+func (s *Server) nativeWorkExpired(now time.Time) bool {
 	if s.stopped || !s.answered {
 		return s.stopped
 	}
-	now := s.now()
 	switch {
 	case s.heartbeatExpired(now):
 		s.stop("receiver_timeout")
@@ -600,7 +613,7 @@ func (s *Server) setPhoneMute(w http.ResponseWriter, muted bool, failure string)
 		http.Error(w, failure, http.StatusInternalServerError)
 		return false
 	}
-	if s.audioControlExpired() {
+	if s.nativeWorkExpired(s.now()) {
 		http.Error(w, "Session expired", http.StatusGone)
 		return false
 	}
@@ -617,7 +630,7 @@ func (s *Server) applyHostAudioMute(gen uint64, muted, deafened bool) (applied H
 	s.hostAudioGen = gen
 	// The UI can race the watchdog. Keep offline preferences, but never
 	// reopen either native audio path on a session past its deadline.
-	if s.audioControlExpired() {
+	if s.nativeWorkExpired(s.now()) {
 		return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, true, false, nil
 	}
 	// A desktop playback error is returned only after the microphone gate
@@ -627,7 +640,7 @@ func (s *Server) applyHostAudioMute(gen uint64, muted, deafened bool) (applied H
 		if dp, ok := s.peer.(rtc.DesktopPeer); ok {
 			if desktopErr = dp.SetDesktopMuted(deafened); desktopErr == nil {
 				s.hostDeafened = deafened
-				if s.audioControlExpired() {
+				if s.nativeWorkExpired(s.now()) {
 					return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, true, false, nil
 				}
 			}
@@ -646,7 +659,7 @@ func (s *Server) applyHostAudioMute(gen uint64, muted, deafened bool) (applied H
 				s.stop("microphone_bridge_failed")
 				return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, false, false, micErr
 			}
-			if desktopErr == nil && s.audioControlExpired() {
+			if desktopErr == nil && s.nativeWorkExpired(s.now()) {
 				return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, true, false, nil
 			}
 		}
