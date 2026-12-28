@@ -22,6 +22,19 @@ internal class StopReportJournal(private val header: String, private val save: (
         persist()
     }
 
+    // A plain Stop can succeed even after Windows rejects the optional report.
+    // Put its receipt before the bounded measurements and never include response text.
+    fun terminalSnapshot(value: String, hasToken: Boolean, pendingCancellation: Boolean, acknowledged: Boolean?) {
+        val outcome = when {
+            !hasToken && !pendingCancellation -> "not sent (no session token)"
+            acknowledged == null -> "unknown"
+            !hasToken -> if (acknowledged) "pending offer cancelled" else "pending offer cancellation not confirmed"
+            acknowledged -> "acknowledged"
+            else -> "not confirmed"
+        }
+        snapshot("Windows Stop: $outcome\n$value")
+    }
+
     fun checkpoint(value: String) {
         point = value
         persist()

@@ -947,9 +947,13 @@ internal class StreamReceiver(
             fun terminalReport() = "${copyReport(finalSnapshot)}\n\nSession result: ${failure.get() ?: mode.endedMessage(reason)}\n" +
                 (terminal?.text() ?: "Terminal connection diagnostics unavailable.") +
                 "\nWindows terminal diagnostics: $terminalDelivery"
+            fun saveTerminal(acknowledged: Boolean? = null) {
+                journal.terminalSnapshot(terminalReport(), sessionToken != null,
+                    offerAttempt.needsCancellation(sessionToken), acknowledged)
+            }
             // Commit before native teardown. A fatal native exit cannot reach
             // onEnded, but the next activity can still copy this report.
-            if (ownsSession) { journalActive = true; journal.snapshot(terminalReport()) }
+            if (ownsSession) { journalActive = true; saveTerminal() }
             cleanupStep("runtime_close") { runtime.close() }
             cleanupStep("local_audio_gates") { synchronized(audioLock) {
                 outputGate.stop(); outputRoute.stop(); defaultOutput.stop(); outputRestarts.stop(); audio?.setSpeakerMute(true)
@@ -989,8 +993,8 @@ internal class StreamReceiver(
                         if (cancelled) terminalDelivery = "not sent; pending offer cancellation acknowledged"
                     }
                 } else false
-            }, {
-                if (journalActive) journal.snapshot(terminalReport())
+            }, { confirmed ->
+                if (journalActive) saveTerminal(confirmed)
                 cleanupStep("peer_dispose") { peer?.dispose() }; peer = null
                 cleanupStep("microphone_track_dispose") { microphoneTrack?.dispose() }; microphoneTrack = null
                 cleanupStep("microphone_source_dispose") { microphoneSource?.dispose() }; microphoneSource = null
@@ -1004,7 +1008,7 @@ internal class StreamReceiver(
                 "\nWindows acknowledged Stop." else if (pendingStop != null)
                 "\nStopped locally; Windows Stop was not confirmed. Connect will retry it, or Windows will end the session after its timeout."
                 else "\nStopped locally; Windows Stop was not confirmed. Its watchdog will end the session."
-            if (journalActive) { journal.snapshot(terminalReport()); journal.completed() }
+            if (journalActive) { saveTerminal(acknowledged); journal.completed() }
             val finalDiagnostics = journal.text()
             journalActive = false
             if (ownsSession) AudioSessionOwner.lock.release()
