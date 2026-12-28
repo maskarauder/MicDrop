@@ -44,6 +44,45 @@ internal fun pausedStatus(message: String, reconnectOffered: Boolean): String =
     if (reconnectOffered && message.startsWith(PAUSED_MESSAGE)) PAUSED_RECONNECT_STATUS + message.removePrefix(PAUSED_MESSAGE)
     else message
 
+internal const val PLAYBACK_START_FAILED = "Android could not start playback. Keep MicDrop open and try Connect again."
+
+// A new invitation still requires Connect even if another link is saved.
+internal fun idleStatus(message: String, reconnectOffered: Boolean): String =
+    if (reconnectOffered && message == PLAYBACK_START_FAILED) message.replace(" Connect ", " $RECONNECT_LABEL ")
+    else message
+
+// Single-line microphone exits can also carry a retry prompt, even when a normal stop
+// has no failure ID. Only relabel the final instruction, leaving device names alone.
+private val retryPrompts = listOf(
+    " Tap Connect when ready.",
+    " Tap Connect to start again.",
+    " Tap Connect after Windows finishes the session.",
+    " tap Connect again.",
+    " then tap Connect.",
+)
+
+private fun retryHeadline(headline: String): String {
+    val prompt = retryPrompts.firstOrNull { headline.endsWith(it) } ?: return headline
+    return headline.removeSuffix(prompt) + prompt.replace(" Connect", " $RECONNECT_LABEL")
+}
+
+// ConnectionFailure.describe emits a fixed headline and one recovery line. Only that pair
+// belongs on the status card. Stop acknowledgements and reports stay in Diagnostics.
+internal fun endedStatus(current: SessionView, reconnectOffered: Boolean): String {
+    if (current.message.contains(" snapshot:")) return "Stopped."
+    val lines = current.message.lineSequence().iterator()
+    val headline = lines.next()
+    if (current.failureId == null || !headline.endsWith("].") || !headline.contains(" failed [") || !lines.hasNext())
+        return if (reconnectOffered) retryHeadline(headline) else headline
+    val detail = lines.next()
+    // A saved link offers Reconnect even after a microphone or duplex failure. A new
+    // invitation (including the identity upgrade instructions) still requires Connect.
+    val shown = if (reconnectOffered && !headline.endsWith("[PAIRING_KEY_UPDATE]."))
+        detail.replace(" Connect ", " $RECONNECT_LABEL ").replace(" Connect.", " $RECONNECT_LABEL.")
+    else detail
+    return "$headline\n$shown"
+}
+
 internal fun hostAudioNotice(
     hostMuted: Boolean,
     hostDeafened: Boolean,
@@ -68,11 +107,12 @@ internal fun statusTone(
     hasSession: Boolean,
     phase: SessionPhase,
     idleMessage: String?,
+    failed: Boolean = false,
 ): StatusTone = when {
     local || pendingConnect || pendingPermission || pairing -> StatusTone.READY
     hasSession && idleMessage != null -> StatusTone.ATTENTION
     hasSession && phase == SessionPhase.PLAYING -> StatusTone.CONNECTED
     hasSession -> StatusTone.READY
-    idleMessage != null -> StatusTone.ATTENTION
+    idleMessage != null || (phase == SessionPhase.ENDED && failed) -> StatusTone.ATTENTION
     else -> StatusTone.READY
 }
