@@ -32,7 +32,7 @@ struct SetupGuide: Decodable, Identifiable {
             case "ES": return "es-ES"
             default: return "es-419"
             }
-        case "pt": return "pt-BR"
+        case "pt": return language.region?.identifier == "PT" ? "pt-PT" : "pt-BR"
         case "zh", "yue":
             let script = language.script?.identifier
             let region = language.region?.identifier
@@ -42,7 +42,8 @@ struct SetupGuide: Decodable, Identifiable {
             return "zh-Hans"
         case "in": return "id"
         case "en", "de", "ja", "hi", "bn", "ta", "te", "ko",
-            "fr", "it", "nl", "pl", "ru", "tr", "vi", "id":
+            "fr", "it", "nl", "pl", "ru", "tr", "vi", "id",
+            "uk", "th", "ms", "mr", "gu", "kn", "ml":
             return code
         default: return nil
         }

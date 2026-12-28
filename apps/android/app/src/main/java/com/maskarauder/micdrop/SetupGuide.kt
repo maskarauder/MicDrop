@@ -29,7 +29,7 @@ internal data class SetupGuide(
                 "ES" -> "es-ES"
                 else -> "es-419"
             }
-            "pt" -> "pt-BR"
+            "pt" -> if (locale.country == "PT") "pt-PT" else "pt-BR"
             "zh", "yue" -> when {
                 locale.script == "Hans" ||
                     (locale.script.isEmpty() && locale.language == "yue" && locale.country == "CN") -> "zh-Hans"
@@ -40,7 +40,8 @@ internal data class SetupGuide(
             // Older Android versions can report Indonesian as "in" from Locale.getLanguage().
             "in" -> "id"
             "en", "de", "ja", "hi", "bn", "ta", "te", "ko",
-            "fr", "it", "nl", "pl", "ru", "tr", "vi", "id" -> locale.language
+            "fr", "it", "nl", "pl", "ru", "tr", "vi", "id",
+            "uk", "th", "ms", "mr", "gu", "kn", "ml" -> locale.language
             else -> null
         }
 

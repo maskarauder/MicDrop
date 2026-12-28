@@ -55,6 +55,35 @@ class SetupGuideTest {
     }
 
     @Test
+    fun respectsPortugueseRegionAndNewGuidePreferences() {
+        val cases = mapOf(
+            "pt-PT" to listOf("pt-PT", "pt-Latn-PT", "pt-PT-u-nu-latn"),
+            "pt-BR" to listOf("pt", "pt-BR", "pt-AO", "pt-MZ"),
+            "uk" to listOf("uk", "uk-UA", "uk-PL"),
+            "th" to listOf("th", "th-TH", "th-TH-u-nu-thai"),
+            "ms" to listOf("ms", "ms-MY", "ms-SG", "ms-BN"),
+            "mr" to listOf("mr", "mr-IN", "mr-Deva-IN"),
+            "gu" to listOf("gu", "gu-IN", "gu-GB"),
+            "kn" to listOf("kn", "kn-IN", "kn-Knda-IN"),
+            "ml" to listOf("ml", "ml-IN", "ml-AE"),
+        )
+        val packaged = available + cases.keys
+        for ((id, tags) in cases) {
+            for (tag in tags) {
+                val preferred = listOf(Locale.forLanguageTag("fi-FI"), Locale.forLanguageTag(tag), Locale.US)
+                assertEquals(tag, id, SetupGuide.selectedLanguage(null, preferred, packaged))
+                assertEquals(tag, "es-AR", SetupGuide.selectedLanguage("es-AR", preferred, packaged))
+                assertEquals(tag, "en", SetupGuide.selectedLanguage("", preferred, packaged - id))
+            }
+        }
+        val portugal = Locale.forLanguageTag("pt-PT")
+        val brazil = Locale.forLanguageTag("pt-BR")
+        assertEquals("pt-BR", SetupGuide.selectedLanguage("pt-BR", listOf(portugal), packaged))
+        assertEquals("pt-PT", SetupGuide.selectedLanguage("pt-PT", listOf(brazil), packaged))
+        assertEquals("en", SetupGuide.selectedLanguage(null, listOf(Locale.forLanguageTag("en-PT"), portugal), packaged))
+    }
+
+    @Test
     fun selectsSpanishForTheRequestedRegionOnly() {
         for (tag in listOf("es-AR", "es-Latn-AR", "es-AR-u-nu-latn")) {
             assertEquals("es-AR", SetupGuide.language(Locale.forLanguageTag(tag)))

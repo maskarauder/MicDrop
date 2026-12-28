@@ -40,6 +40,29 @@ final class SetupGuideTests: XCTestCase {
         }
     }
 
+    func testPortugueseRegionAndNewGuidePreferences() {
+        let cases = [
+            "pt-PT": ["pt-PT", "pt-Latn-PT", "pt-PT-u-nu-latn"],
+            "pt-BR": ["pt", "pt-BR", "pt-AO", "pt-MZ"],
+            "uk": ["uk", "uk-UA", "uk-PL"],
+            "th": ["th", "th-TH", "th-TH-u-nu-thai"],
+            "ms": ["ms", "ms-MY", "ms-SG", "ms-BN"],
+            "mr": ["mr", "mr-IN", "mr-Deva-IN"],
+            "gu": ["gu", "gu-IN", "gu-GB"],
+            "kn": ["kn", "kn-IN", "kn-Knda-IN"],
+            "ml": ["ml", "ml-IN", "ml-AE"],
+        ]
+        for (id, tags) in cases {
+            for tag in tags {
+                XCTAssertEqual(SetupGuide.selected("", preferred: ["fi-FI", tag, "en-US"])?.id, id, tag)
+                XCTAssertEqual(SetupGuide.selected("es-AR", preferred: [tag])?.id, "es-AR", tag)
+            }
+        }
+        XCTAssertEqual(SetupGuide.selected("pt-BR", preferred: ["pt-PT"])?.id, "pt-BR")
+        XCTAssertEqual(SetupGuide.selected("pt-PT", preferred: ["pt-BR"])?.id, "pt-PT")
+        XCTAssertEqual(SetupGuide.selected("", preferred: ["en-PT", "pt-PT"])?.id, "en")
+    }
+
     func testChineseScriptAndPhoneLanguageTakePriorityOverCountry() {
         let cases = [
             "zh-Hans": ["zh", "zh-CN", "zh-SG", "zh-Hans-TW", "zh-Hans-HK", "zh-Hans-MO", "yue-CN", "yue-Hans-CN"],
@@ -94,6 +117,7 @@ final class SetupGuideTests: XCTestCase {
             "en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja",
             "zh-Hans", "zh-Hant", "zh-Hant-HK", "hi", "bn", "ta", "te", "ko",
             "fr", "it", "nl", "pl", "ru", "tr", "vi", "id",
+            "pt-PT", "uk", "th", "ms", "mr", "gu", "kn", "ml",
         ]
         XCTAssertEqual(SetupGuide.guides.map(\.id).sorted(), ids.sorted())
         for code in ids {

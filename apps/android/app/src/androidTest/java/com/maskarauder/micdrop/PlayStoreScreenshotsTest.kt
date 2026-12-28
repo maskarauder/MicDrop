@@ -123,6 +123,7 @@ class PlayStoreScreenshotsTest {
             "en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja",
             "zh-Hans", "zh-Hant", "zh-Hant-HK", "hi", "bn", "ta", "te", "ko",
             "fr", "it", "nl", "pl", "ru", "tr", "vi", "id",
+            "pt-PT", "uk", "th", "ms", "mr", "gu", "kn", "ml",
         )
         assertEquals(ids.sorted(), guides.map { it.id }.sorted())
         for (id in ids) {
