@@ -75,19 +75,29 @@ func (ui *desktopStream) openSessionLog(directory string, source diagnostics.Sou
 	return recorder, path
 }
 
-func (ui *desktopStream) sessionLogClosed(state string, logError error, stderr io.Writer) {
-	if logError != nil {
-		fmt.Fprintln(stderr, logError)
-	}
-	// A short session can finish before the watchdog sees the size limit.
-	if logError != nil || state == "full" {
-		ui.emit(desktop.Event{Kind: "log_incomplete"})
-	}
+func (ui *desktopStream) sessionLogIncomplete(stderr io.Writer) {
+	fmt.Fprintln(stderr, "Combined log incomplete. On your phone, open Diagnostics and select Copy last stream report.")
+	ui.emit(desktop.Event{Kind: "log_incomplete"})
 }
 
-func (ui *desktopStream) sessionLogStopped(stderr io.Writer) {
-	fmt.Fprintln(stderr, "Combined logging stopped (disk error or size limit). Audio continues. On your phone, open Diagnostics and select Copy last stream report.")
-	ui.emit(desktop.Event{Kind: "log_incomplete"})
+func reportSessionLog(path, reason string, incomplete bool, logError error, stdout, stderr io.Writer) {
+	switch {
+	case path == "":
+		return // Logging was disabled or creation already reported a failure.
+	case logError != nil:
+		fmt.Fprintln(stderr, logError)
+		fmt.Fprintln(stdout, "Combined session log (finalization incomplete):", path)
+	case incomplete:
+		fmt.Fprintln(stdout, "Combined session log (missing records):", path)
+	default:
+		fmt.Fprintln(stdout, "Combined session log finalized:", path)
+		switch reason {
+		case "offer_failed":
+			fmt.Fprintln(stderr, "Check the combined log for offer_failure and host ICE gathering details.")
+		case "microphone_bridge_failed":
+			fmt.Fprintln(stderr, "Check the combined log for the final host status.")
+		}
+	}
 }
 
 func (ui *desktopStream) startDiscovery(ip net.IP, port int, key string,
@@ -312,7 +322,6 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 			var setupErr error
 			resources := session.Resources{ID: sessionID, Log: recorder, End: func(ended string, logError error, finalStatus *rtc.Status) {
 				retention.Request()
-				ui.sessionLogClosed(recorder.State(), logError, stderr)
 				fmt.Fprintln(stdout, "Session ended:", ended)
 				for _, event := range desktopSessionEnd(sessionID, ended, setupErr) {
 					ui.emit(event)
@@ -320,14 +329,9 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 				if ended == "session_initialization_failed" && setupErr != nil {
 					fmt.Fprintln(stderr, "Session could not start:", setupErr)
 				}
-				if ended == "offer_failed" {
-					if finalStatus != nil && finalStatus.ICEGathering != nil {
-						g := finalStatus.ICEGathering
-						fmt.Fprintf(stderr, "ICE gathering: %s; relay candidates: %d; elapsed: %d ms.\n", g.Result, g.RelayCandidates, g.ElapsedMS)
-					}
-					if recorder != nil {
-						fmt.Fprintln(stderr, "See offer_failure and host ICE gathering details in the combined log.")
-					}
+				if ended == "offer_failed" && finalStatus != nil && finalStatus.ICEGathering != nil {
+					g := finalStatus.ICEGathering
+					fmt.Fprintf(stderr, "ICE gathering: %s; relay candidates: %d; elapsed: %d ms.\n", g.Result, g.RelayCandidates, g.ElapsedMS)
 				}
 				if ended == "microphone_bridge_failed" {
 					if finalStatus != nil && finalStatus.BridgeErrorOperation != "" {
@@ -335,15 +339,9 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 					} else {
 						fmt.Fprintln(stderr, "Microphone bridge failed; native failure details are unavailable.")
 					}
-					fmt.Fprintln(stderr, "Check the final host status in the combined log. If the cable endpoint changed, refresh the --microphone-device render ID with bridge-devices.")
+					fmt.Fprintln(stderr, "If the cable endpoint changed, refresh the --microphone-device render ID with bridge-devices.")
 				}
-				if recorder != nil {
-					if logError == nil {
-						fmt.Fprintln(stdout, "Combined session log finalized:", path)
-					} else {
-						fmt.Fprintln(stdout, "Combined session log (finalization incomplete):", path)
-					}
-				}
+				reportSessionLog(path, ended, recorder.Incomplete(), logError, stdout, stderr)
 				// A session can finish while the entire host is stopping. Expiry
 				// closes the session inside Check, before the main loop returns.
 				if !stopping.Load() && streamContext.Err() == nil && (*paired || time.Now().Before(expires)) {
@@ -354,7 +352,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 					}
 				}
 			}, LogWarning: func() {
-				ui.sessionLogStopped(stderr)
+				ui.sessionLogIncomplete(stderr)
 			}}
 			var peer rtc.Peer
 			var openErr error

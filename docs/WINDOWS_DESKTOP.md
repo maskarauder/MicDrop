@@ -82,9 +82,10 @@ skips pruning. Save changes with the host stopped; they apply on the next Start.
 A recovery belongs to the same connection log, while an explicit new connection
 creates another. The CLI supports `--log-retention N` and `--no-log`.
 
-If the desktop cannot create or finish a log, or a log reaches the size
-limit, **Log incomplete** appears beside **Open logs**. It means at least
-one session in this host run may have missing records. Audio can continue.
+**Log incomplete** appears beside **Open logs** if the desktop cannot create
+or finish a log, reaches the size limit, or drops records while the disk
+queue is full. Later records can still be saved if the writer catches up.
+The session footer counts queue drops in `dropped_records`. Audio can continue.
 On the affected phone, open **Diagnostics** and copy the last stream report.
 The warning stays through Stop and clears at the next Start. Turning off
 **Save connection logs** does not trigger it.
