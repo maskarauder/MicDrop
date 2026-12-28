@@ -214,10 +214,11 @@ When an input switch changes that effect, the phone's settings revision
 changes, so the editor reports "Settings changed or unconfirmed. Reload before
 making another change." and needs **Reload** before
 the next edit. Other audio/routing preferences, initial/recovery ordering and
-Advanced timeouts are marked for the next connection: save them, then
-explicitly Stop and Connect on the phone; the keep-microphone option is read
-only at that explicit Connect. Windows cannot grant phone permissions, change
-pairing credentials, authorize microphone capture, or start a new microphone
+Advanced timeouts are marked for the next connection. After saving, tap
+**Stop** on the phone, then **Reconnect** for the saved computer. Use
+**Connect** for a new link. The keep-microphone option edited from Windows
+takes effect when you start that new session. Windows cannot grant phone
+permissions, change pairing credentials, authorize microphone capture, or start a new microphone
 session remotely. An iPhone advertises no volume, LE Audio stereo, or adaptive
 jitter hold setting (31 of Android's 34); the editor lists only the settings the
 phone advertises.

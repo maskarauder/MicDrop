@@ -71,7 +71,8 @@ public enum Strings {
     /// of `device_picker_stops_session` (`strings.xml:39`, D042).
     public static let routePickerPinnedCaption =
         "While a session or setup is in progress, a selected output ignores the system picker. "
-        + "Tap Stop to use it; your choice stays saved. After choosing your device, tap Connect explicitly. "
+        + "Tap Stop to use it. Your choice stays saved. After choosing your device, tap Reconnect for a "
+        + "saved PC or Connect for a new link. "
         + "Microphone capture will not restart automatically."
     /// iOS caption while no session is retained and a pinned output is the current route: the picker stays
     /// enabled without changing or erasing the remembered device (D042).
@@ -87,7 +88,7 @@ public enum Strings {
     /// choice would move it. Mode-neutral, because a microphone-only session has no playback.
     public static let routePickerHeadsetCaption =
         "The selected headset microphone owns the audio route, and the system picker would move it. "
-        + "Tap Stop to use the picker, then tap Connect explicitly."
+        + "Tap Stop to use the picker. Then tap Reconnect for a saved PC or Connect for a new link."
     /// `playback_volume` (32), ADAPTED: volume label fallback and slider accessibility label.
     public static let playbackVolume = "Playback volume"
     /// `media_volume` (33), ADAPTED to a percentage.
@@ -121,7 +122,7 @@ public enum Strings {
         "Desktop audio was not enabled when this session started. Stop, enable audio, and reconnect to listen."
     // (43)
     public static let microphoneHelp =
-        "Mute your microphone during a session, or choose whether to include it next time you tap Connect."
+        "Mute your microphone during a session, or choose whether to include it the next time you connect."
     public static let microphonePausedHelp = "This setting takes effect when listening and talking resume."
     public static let microphoneHeadsetRecoveryHelp = "This setting takes effect when your headset reconnects."
     public static let microphoneNetworkRecoveryHelp = "This setting takes effect when the microphone reconnects."
@@ -305,7 +306,8 @@ public enum Strings {
     public static let allowWindowsSettingsDetails =
         "While connected, your paired computer can adjust Audio and Advanced preferences, audio output, Play "
         + "desktop audio, and microphone mute. Pairing and microphone consent stay on this iPhone. An audio output "
-        + "change applies at once when desktop audio uses media output; other changes apply after Stop and Connect. "
+        + "change applies at once when desktop audio uses media output. To apply settings marked for the next "
+        + "connection, tap Stop, then Reconnect. Use Connect for a new link. "
         + "Your computer can unmute the microphone only after it has been on during this connection and while "
         + "microphone access is allowed; while MicDrop is in the background, only if it was kept active while muted. "
         + "iOS does not let apps set the iPhone volume. These controls are unavailable while paused or disconnected."

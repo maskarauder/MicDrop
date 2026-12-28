@@ -83,7 +83,8 @@ internal class PhoneControlSession {
         fun reject(message: String) = remember(PhoneControlAck(id, "rejected", message))
         // Keep a bounded complete history for this receiver; never evict an ID
         // and accidentally apply a delayed earlier update after a later edit.
-        if (history.size >= 1024) return reject("Settings update limit reached. Stop and Connect to make more changes.")
+        if (history.size >= 1024) return reject(
+            "Settings update limit reached. On the phone, tap Stop, then Reconnect. Use Connect for a new link.")
         if (command.keys != setOf("id", "base_revision", "changes")) return reject("Unsupported settings command.")
         val snapshot = current()
         if (!snapshot.enabled) return reject("Enable ‘Allow computer to change phone settings’ on the phone first.")
@@ -96,8 +97,10 @@ internal class PhoneControlSession {
         val patch = changes.entries.associate { (key, value) -> key as String to requireNotNull(value) }
         return try {
             apply(patch)
-            remember(PhoneControlAck(id, "applied", if (patch.keys.any { schema[it]?.effect == "next_connection" })
-                "Saved. Next-connection settings apply after Stop and Connect." else "Live settings requested."))
+            val message = if (patch.keys.any { schema[it]?.effect == "next_connection" }) {
+                "Saved. On the phone, tap Stop, then Reconnect to apply pending settings. Use Connect for a new link."
+            } else "Live settings requested."
+            remember(PhoneControlAck(id, "applied", message))
         } catch (_: Exception) { reject("Some settings could not be applied. Reload the phone settings.") }
     }
 

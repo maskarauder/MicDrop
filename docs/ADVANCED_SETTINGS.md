@@ -5,7 +5,8 @@ the local-output check, version details and notices are in **Diagnostics**.
 Each connection-settings dialog has
 **Save**, **Cancel** and **Defaults**. Defaults fills that dialog; Save commits it.
 Values persist across app restarts and in-place app updates. Each new session
-captures its settings once. Stop and Connect to apply changes to an active session.
+captures its settings once. To apply changes while connected, tap **Stop**, then
+**Reconnect** for a saved computer. Use **Connect** for a new link.
 
 ## Connection and recovery
 

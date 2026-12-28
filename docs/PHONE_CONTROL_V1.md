@@ -80,8 +80,11 @@ remains granted (on Android `RECORD_AUDIO`, plus the Bluetooth permission for
 a Bluetooth input); a Mute tapped while connecting withholds desktop Unmute
 until one unmute on the phone, and the condition survives input switches and
 duplex resumes and is cleared by Stop and by a new explicit Connect. The live
-acknowledgment reads "Live settings requested." and the saved one "Saved.
-Next-connection settings apply after Stop and Connect."
+acknowledgment reads "Live settings requested." If any change applies on the
+next connection, the phone replies "Saved. On the phone, tap Stop, then
+Reconnect to apply pending settings. Use Connect for a new link."
+The desktop displays the phone's message. Use the acknowledgment ID and
+status to match a result, since older phones may send different wording.
 Labels and choices describe ordinary app preferences, never sensitive tokens.
 Unchanged descriptors refresh every five seconds instead of adding their full
 size to every media heartbeat. Preference/availability changes and command
