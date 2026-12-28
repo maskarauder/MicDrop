@@ -58,6 +58,7 @@ extension MainViewDependencies {
             discovery: LanDiscovery.shared,
             clearPausedPlayback: { PausedPlaybackStore.shared.clear() },
             storedStreamReport: { StoredReports.stream() },
+            streamCopies: StoredReports.copies,
             latestCrashReport: { await CrashDiagnostics.latest() },
             copyToPasteboard: { text in
                 // `.localOnly`: private diagnostics never sync through Universal Clipboard.

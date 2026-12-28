@@ -293,6 +293,8 @@ struct MainViewDependencies {
     var clearPausedPlayback: () -> Void
     /// `StoredReports.stream()` (03): the last saved stream report.
     var storedStreamReport: () -> String?
+    /// Clean, in-process journal reports including writes that failed to reach disk.
+    var streamCopies: StreamReportCopies
     /// `CrashDiagnostics.latest()` (03): the "Copy crash report" text; never throws; runs off the main
     /// actor (non-isolated async).
     var latestCrashReport: () async -> String
@@ -329,6 +331,7 @@ struct MainViewDependencies {
         discovery: LanDiscovery,
         clearPausedPlayback: @escaping () -> Void,
         storedStreamReport: @escaping () -> String?,
+        streamCopies: StreamReportCopies = StreamReportCopies(),
         latestCrashReport: @escaping () async -> String,
         copyToPasteboard: @escaping (String) -> Void,
         setIdleTimerDisabled: @escaping (Bool) -> Void,
@@ -351,6 +354,7 @@ struct MainViewDependencies {
         self.discovery = discovery
         self.clearPausedPlayback = clearPausedPlayback
         self.storedStreamReport = storedStreamReport
+        self.streamCopies = streamCopies
         self.latestCrashReport = latestCrashReport
         self.copyToPasteboard = copyToPasteboard
         self.setIdleTimerDisabled = setIdleTimerDisabled
