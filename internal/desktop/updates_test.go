@@ -558,6 +558,116 @@ func TestUpdateManagerKeepsCheckingWhileRunning(t *testing.T) {
 	}
 }
 
+func TestUpdateManagerOptOutDuringCheck(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		manual, reenable bool
+	}{
+		{"automatic", false, false},
+		{"automatic then reenabled", false, true},
+		{"manual", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rel := testUpdateRelease()
+			var m *updateManager
+			m = newUpdateManager(Backend{
+				CheckUpdate: func(ctx context.Context, manual bool) (*updater.Release, error) {
+					if !tc.manual && manual {
+						if ctx.Err() != nil {
+							t.Error("later manual check was canceled")
+						}
+						return &rel, nil
+					}
+					m.SetAutoCheck(true)
+					if ctx.Err() != nil {
+						t.Error("saving unchanged settings canceled the check")
+					}
+					m.SetAutoCheck(false)
+					if canceled := ctx.Err() != nil; canceled == tc.manual {
+						t.Errorf("check canceled = %t, manual = %t", canceled, tc.manual)
+					}
+					if tc.reenable {
+						m.SetAutoCheck(true)
+					}
+					// A reply can win the race with cancellation.
+					return &rel, nil
+				},
+			})
+			defer m.Close()
+			m.SetAutoCheck(true)
+			before := m.Snapshot()
+			refreshed := false
+			m.SetWake(func() {
+				if !m.Snapshot().Checking {
+					refreshed = true
+				}
+			})
+			m.runCheck(tc.manual)
+			got, note := m.Snapshot(), m.TakeNotice()
+			if !refreshed {
+				t.Error("window did not learn that checking ended")
+			}
+			if got.Checking || got.BannerVisible != tc.manual || (note != nil) != tc.manual {
+				t.Errorf("after opt-out: checking=%t banner=%t notice=%t", got.Checking, got.BannerVisible, note != nil)
+			}
+			if !tc.manual {
+				if got.StatusText != before.StatusText || got.Available != nil {
+					t.Errorf("canceled check changed the offer: %+v", got)
+				}
+				m.runCheck(true)
+				if !m.Snapshot().BannerVisible || m.TakeNotice() == nil {
+					t.Error("manual check after opt-out did not announce the release")
+				}
+			}
+		})
+	}
+}
+
+func TestUpdateManagerOptOutWithExistingOffer(t *testing.T) {
+	offered := testUpdateRelease()
+	rebuilt := offered
+	rebuilt.AssetSHA256 = strings.Repeat("b", 64)
+	for _, tc := range []struct {
+		name   string
+		latest *updater.Release
+		err    error
+		keep   bool
+	}{
+		{"withdrawn", nil, nil, false},
+		{"rebuilt", &rebuilt, nil, false},
+		{"same", &offered, nil, true},
+		{"interrupted", nil, context.Canceled, true},
+		{"skipped", nil, updater.ErrCheckSkipped, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var m *updateManager
+			m = newUpdateManager(Backend{
+				CanInstall:    true,
+				InstallUpdate: func(context.Context, updater.Release, func() bool, func(string)) error { return nil },
+				CheckUpdate: func(_ context.Context, manual bool) (*updater.Release, error) {
+					if manual {
+						return &offered, nil
+					}
+					m.SetAutoCheck(false)
+					return tc.latest, tc.err
+				},
+			})
+			defer m.Close()
+			launched := m.Snapshot().StatusText
+			m.SetAutoCheck(true)
+			m.runCheck(true)
+			m.runCheck(false)
+			got := m.Snapshot()
+			if got.CanInstall != tc.keep || got.BannerVisible != tc.keep || (m.TakeNotice() != nil) != tc.keep {
+				t.Errorf("keep offer = %t, got %+v", tc.keep, got)
+			}
+			if !tc.keep && (got.Available != nil || got.StatusText != launched || m.StartInstall(offered, nil)) {
+				t.Error("superseded offer survived opt-out")
+			}
+		})
+	}
+}
+
 func TestUpdateManagerChecksWhenAutomaticChecksAreTurnedOn(t *testing.T) {
 	var calls atomic.Int32
 	m := newUpdateManager(Backend{
