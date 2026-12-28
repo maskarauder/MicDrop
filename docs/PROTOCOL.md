@@ -34,9 +34,17 @@ before replacement on another transport; ambiguous answers are not replayed.
 Paired remote callers opt in with `X-MicDrop-Trickle-ICE: 1` on `/offer`.
 The response confirms `trickle_ice_version:1` before either side sends an early,
 potentially candidate-free description. Later candidates are exchanged in bounded,
-ordered, idempotent `ice` batches on the existing POST `/status`. Credentials,
-media section and session ownership are checked on receipt. When `force_relay`
-is enabled, non-`relay` candidates are rejected across initial trickle,
+ordered, idempotent `ice` batches on the existing POST `/status`.
+
+The host counts unique candidates from the phone's answer and later batches
+toward one limit of 128 candidates and 64 KiB of candidate text per generation.
+The phone may observe the candidates in a different order when it prepares its
+first status update. Offsets and acknowledgments count positions in the status
+stream starting at zero. A candidate already installed from the answer takes
+its position without a second native add. Retries must match accepted positions.
+
+Credentials, media section and session ownership are checked on receipt.
+When `force_relay` is enabled, non-`relay` candidates are rejected across initial trickle,
 continuous ICE, `/offer`, `/answer`, `/recover-offer`, and `/recover-answer`
 (including non-trickle fallback).
 No candidate details enter diagnostic logs. The initial generation retires at

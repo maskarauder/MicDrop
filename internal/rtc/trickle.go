@@ -2,6 +2,7 @@ package rtc
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -156,6 +157,10 @@ type ICEExchange struct {
 	Ack                           int
 	LocalComplete, RemoteComplete bool
 	RelayOnly                     bool
+
+	// Remote holds the unique candidates installed by the answer or AddICE.
+	// Only /status assigns wire positions. Each index points into Remote.
+	remoteOrder []int
 }
 
 func (x *ICEExchange) Observe(sdp string, complete bool) error {
@@ -168,14 +173,7 @@ func (x *ICEExchange) Observe(sdp string, complete bool) error {
 	}
 	x.LocalSections = sections
 	for _, c := range candidates {
-		found := false
-		for _, old := range x.Local {
-			if old == c {
-				found = true
-				break
-			}
-		}
-		if found {
+		if slices.Contains(x.Local, c) {
 			continue
 		}
 		if x.LocalComplete || !c.Valid(sections, x.RelayOnly) || len(x.Local) >= MaxICECandidates || iceBytes(x.Local)+len(c.Candidate) > MaxICEBytes {
@@ -192,20 +190,19 @@ func (x *ICEExchange) SetRemote(sdp string) error {
 	if err != nil {
 		return err
 	}
-	bytes := 0
+	// ParseICE already bounds both the candidate count and the full SDP size.
+	// The phone also deduplicates its local descriptions before sending deltas.
+	remote := candidates[:0]
 	for _, c := range candidates {
 		if !c.Valid(sections, x.RelayOnly) {
 			return errors.New("invalid ICE answer")
 		}
-		bytes += len(c.Candidate)
+		if !slices.Contains(remote, c) {
+			remote = append(remote, c)
+		}
 	}
-	if len(candidates) > MaxICECandidates || bytes > MaxICEBytes {
-		return errors.New("invalid ICE answer")
-	}
-	// Trickle answers may already carry gathered candidates. Keep them in the
-	// remote set so later status batches replay rather than bypass the bound.
-	x.RemoteSections = sections
-	x.Remote = candidates
+	x.RemoteSections, x.Remote = sections, remote
+	x.remoteOrder = nil
 	return nil
 }
 
@@ -230,38 +227,56 @@ func iceBytes(cs []ICECandidate) int {
 
 func (x *ICEExchange) Accept(d ICEDelta, apply func(ICECandidate) error) error {
 	bad := errors.New("invalid ICE update")
-	if d.Version != 1 || d.Generation != 0 || d.Ack < x.Ack || d.Ack > len(x.Local) || d.Offset < 0 || d.Offset > len(x.Remote) ||
-		len(d.Candidates) > ICEBatchSize || d.Offset+len(d.Candidates) > MaxICECandidates {
+	if d.Version != 1 || d.Generation != 0 || d.Ack < x.Ack || d.Ack > len(x.Local) ||
+		d.Offset < 0 || d.Offset > len(x.remoteOrder) || len(d.Candidates) > ICEBatchSize ||
+		d.Offset+len(d.Candidates) > MaxICECandidates {
 		return bad
 	}
-	bytes := iceBytes(x.Remote)
+	if d.Complete && d.Offset+len(d.Candidates) < len(x.remoteOrder) {
+		return bad
+	}
+
+	// Validate the whole batch before native work. The first status may observe
+	// a different order than the answer or include only newly gathered entries.
+	count, bytes := len(x.Remote), iceBytes(x.Remote)
+	var indices [ICEBatchSize]int
 	for i, c := range d.Candidates {
 		at := d.Offset + i
-		if !c.Valid(x.RemoteSections, x.RelayOnly) {
-			return bad
-		}
-		if at < len(x.Remote) {
-			if c != x.Remote[at] {
+		if at < len(x.remoteOrder) {
+			if c != x.Remote[x.remoteOrder[at]] {
 				return bad
 			}
-		} else {
-			bytes += len(c.Candidate)
-			if x.RemoteComplete || bytes > MaxICEBytes {
-				return bad
-			}
-		}
-	}
-	if d.Complete && d.Offset+len(d.Candidates) < len(x.Remote) {
-		return bad
-	}
-	for i, c := range d.Candidates {
-		if d.Offset+i < len(x.Remote) {
 			continue
 		}
-		if err := apply(c); err != nil {
-			return err
+		if x.RemoteComplete || !c.Valid(x.RemoteSections, x.RelayOnly) || slices.Contains(d.Candidates[:i], c) {
+			return bad
 		}
-		x.Remote = append(x.Remote, c)
+		indices[i] = slices.Index(x.Remote, c)
+		if indices[i] >= 0 {
+			if slices.Contains(x.remoteOrder, indices[i]) {
+				return bad // An existing position can only be replayed at its original offset.
+			}
+			continue
+		}
+		count++
+		bytes += len(c.Candidate)
+		if count > MaxICECandidates || bytes > MaxICEBytes {
+			return bad
+		}
+	}
+	for i, c := range d.Candidates {
+		if d.Offset+i < len(x.remoteOrder) {
+			continue
+		}
+		index := indices[i]
+		if index < 0 {
+			if err := apply(c); err != nil {
+				return err
+			}
+			index = len(x.Remote)
+			x.Remote = append(x.Remote, c)
+		}
+		x.remoteOrder = append(x.remoteOrder, index)
 	}
 	x.Ack = d.Ack
 	x.RemoteComplete = x.RemoteComplete || d.Complete
@@ -270,5 +285,5 @@ func (x *ICEExchange) Accept(d ICEDelta, apply func(ICECandidate) error) error {
 
 func (x *ICEExchange) Delta() ICEDelta {
 	end := min(len(x.Local), x.Ack+ICEBatchSize)
-	return ICEDelta{Version: 1, Ack: len(x.Remote), Offset: x.Ack, Candidates: x.Local[x.Ack:end], Complete: x.LocalComplete && end == len(x.Local)}
+	return ICEDelta{Version: 1, Ack: len(x.remoteOrder), Offset: x.Ack, Candidates: x.Local[x.Ack:end], Complete: x.LocalComplete && end == len(x.Local)}
 }

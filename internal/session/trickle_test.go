@@ -84,10 +84,33 @@ func TestTrickleAnswerCandidatesAreRetainedBeforeStatusUpdates(t *testing.T) {
 		t.Fatal("answer")
 	}
 	if s.trickle == nil || len(s.trickle.Remote) != 1 {
-		t.Fatalf("trickle answer candidates were not retained: %+v", s.trickle)
+		t.Fatal("trickle answer candidates were not retained")
 	}
-	if trickleCall(s, "", "/status", offer.Session, iceStatus()).Code != 200 || p.added != 0 || len(s.trickle.Remote) != 1 {
-		t.Fatalf("replayed answer candidate reached native: added=%d remote=%d", p.added, len(s.trickle.Remote))
+	// The first status may include a new entry before the one from the answer.
+	var request struct {
+		Version int          `json:"version"`
+		ICE     rtc.ICEDelta `json:"ice"`
+	}
+	if err := json.Unmarshal([]byte(iceStatus()), &request); err != nil {
+		t.Fatal(err)
+	}
+	next := request.ICE.Candidates[0]
+	next.Candidate = "candidate:q 1 udp 123 192.0.2.2 5002 typ host"
+	request.ICE.Candidates = append([]rtc.ICECandidate{next}, request.ICE.Candidates...)
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		w := trickleCall(s, "", "/status", offer.Session, string(body))
+		var reply struct {
+			ICE     rtc.ICEDelta       `json:"ice"`
+			Trickle *rtc.TrickleStatus `json:"trickle_ice"`
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &reply) != nil || p.added != 1 ||
+			reply.ICE.Ack != 2 || reply.Trickle == nil || reply.Trickle.Received != 2 {
+			t.Fatalf("status %d: code=%d added=%d ack=%d", i, w.Code, p.added, reply.ICE.Ack)
+		}
 	}
 }
 
@@ -214,7 +237,7 @@ func TestForceRelayEnforcedOnTrickleFallbackAndAnswerCandidates(t *testing.T) {
 	}
 	relayStatus := strings.ReplaceAll(iceStatus(), "typ host", "typ relay")
 	if w := trickleCall(s, "", "/status", offer.Session, relayStatus); w.Code != 200 || p.added != 0 || len(s.trickle.Remote) != 1 {
-		t.Fatalf("relay answer candidate was not retained for replay: code=%d added=%d remote=%d", w.Code, p.added, len(s.trickle.Remote))
+		t.Fatalf("relay answer candidate was not retained for replay: code=%d added=%d", w.Code, p.added)
 	}
 	// Non-continuous recovery answer must also reject direct candidates under ForceRelay.
 	if w := call(s, "/recover-offer", offer.Session, firstRestart); w.Code != 200 {
