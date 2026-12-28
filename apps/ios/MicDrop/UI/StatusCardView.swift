@@ -10,8 +10,11 @@ struct StatusCardView: View {
 
     @ScaledMetric(relativeTo: .subheadline) private var titleSize: CGFloat = Theme.statusTitleSize
 
-    init(model: MainViewModel) {
+    let approvalFocused: AccessibilityFocusState<Bool>.Binding
+
+    init(model: MainViewModel, approvalFocused: AccessibilityFocusState<Bool>.Binding) {
         self.model = model
+        self.approvalFocused = approvalFocused
     }
 
     var body: some View {
@@ -35,6 +38,8 @@ struct StatusCardView: View {
 
             if !render.statusText.isEmpty {
                 Text(render.statusText)
+                    .accessibilityLabel(Text(verbatim: model.approvalAccessibilityLabel ?? render.statusText))
+                    .accessibilityFocused(approvalFocused)
                     .font(Theme.statusTextFont)
                     .foregroundStyle(Theme.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)

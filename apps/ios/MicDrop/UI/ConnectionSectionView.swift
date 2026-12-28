@@ -23,6 +23,7 @@ struct ConnectionSectionView: View {
             if !render.savedMessage.isEmpty {
                 HelpText(render.savedMessage)
                     .textSelection(.enabled)
+                    .accessibilityLabel(Text(verbatim: model.approvalAccessibilityLabel ?? render.savedMessage))
             }
             // 2. Concise setup instructions + tappable link to the free desktop companion app.
             HelpText(Strings.connectionHelp, padded: false)

@@ -511,6 +511,15 @@ public struct PairingClient: Sendable {
         "Waiting for approval on your computer.\nRequest ID: \(id)\nIn the desktop app, open Phones, check that this request ID matches, then select Approve."
     }
 
+    /// Only the exact pending message can direct accessibility focus. Never read arbitrary progress as an ID.
+    public static func pendingRequestID(in message: String) -> String? {
+        let lines = message.split(separator: "\n", maxSplits: 2, omittingEmptySubsequences: false)
+        guard lines.count == 3 else { return nil }
+        let id = String(lines[1].suffix(12))
+        guard isRequestID(id), message.utf8.elementsEqual(pendingText(id).utf8) else { return nil }
+        return id
+    }
+
     /// `localNetworkRetryText` after a Local Network denial, else `retryText`.
     public static func retryProgressText(for error: Error) -> String {
         PairingFailureText.isLocalNetworkDenied(error) ? localNetworkRetryText : retryText

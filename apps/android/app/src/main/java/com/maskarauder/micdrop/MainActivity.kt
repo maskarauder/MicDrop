@@ -43,6 +43,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.isGone
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
@@ -1024,6 +1025,12 @@ open class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         screenResumed = false
+        pairingConnect.approval(null, foreground = false)
+        statusView.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
+        // A pending pre-draw may never run. Keep manual readback available.
+        if (savedState.pairing && statusView.text.toString() == savedState.message) {
+            statusView.contentDescription = savedView.contentDescription
+        }
         playbackVolume.interruptTouch()
         handler.removeCallbacks(voiceCommandRunner)
         pendingVoiceCommand = null
@@ -1046,6 +1053,11 @@ open class MainActivity : ComponentActivity() {
         consumeScanResult()
         consumeMicrophonePermission()
         consumeApprovedPairing()
+        // A system dialog may have covered the first poll. onStop clears
+        // the intent, so returning from the background cannot move focus.
+        if (pairingConnect.pending && savedState.pairing && statusView.text.toString() == savedState.message) {
+            showPendingApproval(savedState.message)
+        }
         if (pendingVoiceCommand != null) {
             handler.removeCallbacks(voiceCommandRunner)
             handler.post(voiceCommandRunner)
@@ -1555,7 +1567,7 @@ open class MainActivity : ComponentActivity() {
                 copyButton.isEnabled = true
                 statusTitle.text = "Local audio test"
                 applyStatusTone(StatusTone.READY)
-                statusView.text = getString(R.string.local_output_status)
+                setStatusBody(getString(R.string.local_output_status))
                 diagnosticsView.text = report
             }
             else -> error("Unknown screenshot scene: $scene")
@@ -1999,7 +2011,7 @@ open class MainActivity : ComponentActivity() {
 
     private fun showConnectionFailure(detail: String, notice: Int = R.string.connection_failed) {
         idleMessage = detail
-        statusView.text = detail
+        setStatusBody(detail)
         statusTitle.text = "Connection needs attention"
         applyStatusTone(StatusTone.ATTENTION)
         showConnectionNotice(notice)
@@ -2393,7 +2405,7 @@ open class MainActivity : ComponentActivity() {
             renderStatus(local, current, mode, reconnectOffered)
             if (scan != null && idle && idleMessage == null) {
                 statusTitle.setText(if (scan.expired) R.string.scan_expired_title else R.string.scan_ready_title)
-                statusView.text = if (scan.expired) getString(R.string.scan_expired) else scanSummary
+                setStatusBody(if (scan.expired) getString(R.string.scan_expired) else scanSummary.orEmpty())
                 applyStatusTone(if (scan.expired) StatusTone.ATTENTION else StatusTone.READY)
             }
         } finally { renderingControls = false }
@@ -2492,6 +2504,42 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun setStatusBody(text: String) {
+        // Rebinding identical text can make TalkBack repeat a live region.
+        if (statusView.text.toString() == text) return
+        statusView.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
+        statusView.contentDescription = null
+        statusView.text = text
+        showPendingApproval(text)
+    }
+
+    private fun showPendingApproval(text: String) {
+        val id = if (savedState.pairing && savedState.working && savedState.message == text) approvalId(text) else null
+        val spoken = id?.let(::spokenApproval)
+        savedView.contentDescription = spoken
+        val action = pairingConnect.approval(id, screenVisible && screenResumed)
+        if (action == null) {
+            statusView.contentDescription = spoken
+            return
+        }
+        statusView.contentDescription = null
+        invitationInput.clearFocus()
+        window.insetsController?.hide(WindowInsets.Type.ime())
+        scrollView.doOnPreDraw {
+            if (!pairingConnect.takeApproval(action) || !screenVisible || !screenResumed ||
+                isFinishing || isDestroyed || !savedState.pairing || savedState.message != text ||
+                statusView.text.toString() != text) return@doOnPreDraw
+            // With large text or a short viewport, put the ID itself first.
+            val layout = statusView.layout
+            val top = if (layout != null && statusView.bottom > scrollView.height) {
+                statusView.top + statusView.totalPaddingTop + layout.getLineTop(layout.getLineForOffset(text.indexOf(action.id)))
+            } else 0
+            scrollView.scrollTo(0, statusCard.top + top)
+            statusView.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            statusView.contentDescription = spoken
+        }
+    }
+
     private fun renderStatus(local: Boolean, current: SessionView, mode: StreamMode?, reconnectOffered: Boolean) {
         val pendingPermission = pendingMicrophoneText != null || pendingInputChoice != null || pendingOutputPermission != null
         statusTitle.text = when {
@@ -2520,7 +2568,7 @@ open class MainActivity : ComponentActivity() {
         ))
         val message = current.message.takeUnless { it.contains(" snapshot:") }
         val idleNotice = idleMessage?.let { idleStatus(it, reconnectOffered) }
-        statusView.text = when {
+        val body = when {
             local -> getString(R.string.local_output_status)
             pendingMicrophoneText != null -> "Allow microphone access to continue, or Stop to cancel."
             pendingInputChoice != null -> "Allow the requested permissions to change input, or Stop to cancel."
@@ -2546,6 +2594,7 @@ open class MainActivity : ComponentActivity() {
             savedState.available -> savedState.message.lineSequence().firstOrNull().orEmpty()
             else -> getString(R.string.status_not_paired)
         }
+        setStatusBody(body)
         val details = listOfNotNull(idleMessage, message.takeIf { current.phase == SessionPhase.ENDED }, latestDiagnostics)
             .distinct().joinToString("\n\n")
         diagnosticsView.text = details.ifBlank { getString(R.string.no_report) }

@@ -41,6 +41,16 @@ final class MainViewModel {
     private(set) var sectionRequest: SectionRequest? = nil
     /// Incremented to move focus to the invitation field.
     private(set) var invitationFocusRequest: UInt64 = 0
+    /// In-memory only. Keep the spoken label available for manual rereading after the initial focus.
+    private(set) var approvalFocusRequest: String?
+    @ObservationIgnored private var focusedApprovalIDs: Set<String> = []
+
+    var approvalAccessibilityLabel: String? {
+        guard render.cancelPairingVisible, let id = PairingClient.pendingRequestID(in: render.statusText) else {
+            return nil
+        }
+        return PairingClient.pendingText(id.map(String.init).joined(separator: " "))
+    }
 
     let toasts: ToastCenter
     /// **Advanced > Allow computer to change phone settings** (phone settings exchange v1, D046): saved at once and
@@ -878,6 +888,19 @@ final class MainViewModel {
         var next = ControlsDeriver.derive(input)
         next.copyEnabled = reportCopy.text != nil
         if next != render { render = next }
+
+        // Enrollment polls repeat the same ID, sometimes with a retry notice in between.
+        // Only a foreground Connect may move focus. Restored or cancelled attempts never do.
+        if !pairingIntent.pending || !savedView.pairing { focusedApprovalIDs.removeAll() }
+        if screenResumed, pairingIntent.pending, next.cancelPairingVisible,
+            let id = PairingClient.pendingRequestID(in: next.statusText)
+        {
+            if approvalFocusRequest != id {
+                approvalFocusRequest = focusedApprovalIDs.insert(id).inserted ? id : nil
+            }
+        } else if approvalFocusRequest != nil {
+            approvalFocusRequest = nil
+        }
     }
 
     /// Windows saved an input or output for the next connection during a session (phone settings exchange v1):

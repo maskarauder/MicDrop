@@ -20,10 +20,10 @@
         }
 
         @MainActor
-        private func model(_ scene: ScreenshotScene = .connection) -> MainViewModel {
+        private func model(_ scene: ScreenshotScene = .connection, saved: PendingStore? = nil) -> MainViewModel {
             let fixture = ScreenshotEnvironment(
                 launch: ScreenshotLaunch(scene: scene, readyFileName: nil),
-                revision: "abcdef123456", versionName: "0.1.0")
+                revision: "abcdef123456", versionName: "0.1.0", savedOverride: saved)
             fixture.activateIfNeeded()
             return fixture.mainViewModel
         }
@@ -143,6 +143,87 @@
             screen.scenePhaseChanged(.active)
             XCTAssertNil(screen.scanPreview?.endpoint)
             XCTAssertFalse(screen.render.connectEnabled)
+        }
+
+        @MainActor
+        private final class PendingStore: SavedConnectionStoring {
+            var view = SavedConnectionView(message: "", working: false) {
+                didSet { observer?(view) }
+            }
+            var observer: ((SavedConnectionView) -> Void)?
+
+            func observe(_ observer: @escaping (SavedConnectionView) -> Void) -> ObservationToken {
+                self.observer = observer
+                observer(view)
+                return ObservationToken { [weak self] in self?.observer = nil }
+            }
+            func pair(_ text: String, label: String) throws -> Int64? {
+                view = SavedConnectionView(message: SavedConnectionView.Messages.pairingStarted, pairing: true)
+                return 7
+            }
+            func connection() -> String? { nil }
+            func cancelPairing() { view.message = SavedConnectionView.Messages.pairingCancelling }
+            func dismissPairingFailure() {}
+            func forget() {}
+            func updateAddress(host: String, port: Int) throws {}
+        }
+
+        @MainActor
+        func testMatchingIDGetsFocusOnceAndRemainsReadableWithoutChangingCopyText() throws {
+            let saved = PendingStore()
+            let screen = model(saved: saved)
+            scan(try invitation(), into: screen)
+            screen.connectTapped()
+            XCTAssertNil(screen.approvalFocusRequest)
+            let id = "012345abcdef"
+            let message = PairingClient.pendingText(id)
+            let spoken = PairingClient.pendingText("0 1 2 3 4 5 a b c d e f")
+            saved.view.message = message
+            XCTAssertEqual(screen.approvalFocusRequest, id)
+            XCTAssertEqual(screen.approvalAccessibilityLabel, spoken)
+            XCTAssertEqual(screen.render.statusText, message)
+            XCTAssertEqual(screen.render.savedMessage, message)
+            saved.view.message = message
+            XCTAssertEqual(screen.approvalFocusRequest, id)
+            saved.view.message = PairingClient.retryText
+            XCTAssertNil(screen.approvalFocusRequest)
+            XCTAssertNil(screen.approvalAccessibilityLabel)
+            saved.view.message = message
+            XCTAssertNil(screen.approvalFocusRequest)
+            XCTAssertEqual(screen.approvalAccessibilityLabel, spoken)
+            saved.view.message = PairingClient.pendingText("111111111111")
+            XCTAssertEqual(screen.approvalFocusRequest, "111111111111")
+            saved.view.message = message
+            XCTAssertNil(screen.approvalFocusRequest)
+            XCTAssertFalse(screen.render.diagnosticsText.contains(id))
+        }
+
+        @MainActor
+        func testPastedApprovalRequiresAnActiveConnectAndNeverReplaysAfterExit() throws {
+            let id = "012345abcdef"
+            let message = PairingClient.pendingText(id)
+            for exit in ["Stop", "Cancel", "Background", "Failure"] {
+                let saved = PendingStore()
+                let screen = model(saved: saved)
+                screen.invitationChanged(try invitation())
+                screen.connectTapped()
+                screen.scenePhaseChanged(.inactive)
+                saved.view.message = message
+                XCTAssertNil(screen.approvalFocusRequest)
+                screen.scenePhaseChanged(.active)
+                XCTAssertEqual(screen.approvalFocusRequest, id)
+                switch exit {
+                case "Stop": screen.stopTapped()
+                case "Cancel": screen.cancelPairingTapped()
+                case "Background": screen.scenePhaseChanged(.background)
+                default: saved.view = SavedConnectionView(message: "Pairing ended", working: false)
+                }
+                XCTAssertNil(screen.approvalFocusRequest, exit)
+                saved.view = SavedConnectionView(message: message, pairing: true)
+                screen.scenePhaseChanged(.active)
+                XCTAssertNil(screen.approvalFocusRequest, exit)
+                XCTAssertNil(model(saved: saved).approvalFocusRequest, "Restoration must not move VoiceOver focus")
+            }
         }
     }
 #endif
