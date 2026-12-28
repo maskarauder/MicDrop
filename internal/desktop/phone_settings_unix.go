@@ -268,7 +268,7 @@ func (u *desktopWindow) applyPhoneSetting() {
 	}
 	if err := u.controller.Command(command); err != nil {
 		e.validationMessage = err.Error()
-		u.updatePhoneEditor(state)
+		u.updatePhoneEditor(u.controller.Snapshot())
 		return
 	}
 	e.awaiting = true

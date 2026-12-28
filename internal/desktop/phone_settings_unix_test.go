@@ -104,6 +104,41 @@ func checkReselectAfterFailedEdits(t *testing.T, uiDo func(func()), emit func(Ev
 	if !editable {
 		t.Fatal("a later report restored the queue error after Reload")
 	}
+
+	// The desktop can reject Apply before the host gets a command. Capture
+	// the immediate state before a periodic refresh can repair the display.
+	uiDo(func() {
+		c := activeWindow.controller
+		// Keep the test host running on its original channel so it cannot
+		// drain the full queue before the click.
+		full := make(chan Command, 1)
+		full <- Command{Action: "pair"}
+		c.mu.Lock()
+		commands := c.commands
+		c.commands = full
+		c.mu.Unlock()
+		defer func() {
+			c.mu.Lock()
+			c.commands = commands
+			c.mu.Unlock()
+		}()
+		triggerControlForTest(idPhoneFieldBool, 0)
+		triggerControlForTest(idPhoneSettingsApply, 0)
+		blocked = !uiIsEnabled(idPhoneSettingsApply) && uiIsEnabled(idPhoneSettingsReload) &&
+			strings.Contains(uiTextAt(idPhoneSettingsStatus), "Change not sent")
+	})
+	if !blocked {
+		t.Error("full desktop queue left Apply enabled or hid the failure")
+	}
+	selectPhone(1)
+	selectPhone(0)
+	uiDo(func() {
+		blocked = !uiIsEnabled(idPhoneSettingsApply) && strings.Contains(uiTextAt(idPhoneSettingsStatus), "Reload")
+		triggerControlForTest(idPhoneSettingsReload, 0)
+	})
+	if !blocked {
+		t.Error("switching rows hid the full queue failure")
+	}
 }
 
 // Both native desktops run this after unchecking the live setting, before Apply.

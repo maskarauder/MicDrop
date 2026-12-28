@@ -273,6 +273,9 @@ func TestPhoneSettingsCommandRequiresFreshSelectedSessionAndCopiesPatch(t *testi
 	if got := c.Snapshot().Connections[0]; got.SettingsPending || got.SettingsMessage != "Phone declined" {
 		t.Fatal(got)
 	}
+	if _, ok := c.reloadPhoneSettings("pixel"); !ok {
+		t.Fatal("could not reload before checking stale presence and opt-out")
+	}
 	row.UpdatedAt = time.Now().Add(-11 * time.Second)
 	emit(Event{Kind: "phone_state", Session: 9, Connection: &row})
 	if err := c.Command(Command{Action: "phone_settings", Value: "pixel", Settings: queued.Settings}); err == nil {
@@ -351,6 +354,9 @@ func TestQueuedSettingsSurviveDelayedReportsAndReconnect(t *testing.T) {
 	if row := c.Snapshot().Connections[0]; row.SettingsPending || row.SettingsMessage != "Reload first." {
 		t.Fatalf("lost the queue error: %+v", row)
 	}
+	if _, ok := c.reloadPhoneSettings("one"); !ok {
+		t.Fatal("could not reload after the queue error")
+	}
 	submit()
 	checkWaiting()
 	emit(Event{Kind: "session_end", Session: 9, Message: "receiver_pause"})
@@ -361,8 +367,7 @@ func TestQueuedSettingsSurviveDelayedReportsAndReconnect(t *testing.T) {
 	}
 }
 
-func TestPhoneEditorRetainsUnsentChangeUntilReload(t *testing.T) {
-	c, emit, input := testController(t, nil)
+func twoPhonesWithPreviousReply(emit func(Event)) (DeviceConnection, Command) {
 	emit(Event{Kind: "phones", Phones: []Phone{{Key: "one"}, {Key: "two"}}})
 	row := DeviceConnection{Key: "one", UpdatedAt: time.Now(), Settings: controlSnapshot(),
 		SettingsCommandID: strings.Repeat("a", 32), SettingsMessage: "Earlier change applied."}
@@ -378,6 +383,12 @@ func TestPhoneEditorRetainsUnsentChangeUntilReload(t *testing.T) {
 	edit := Command{Action: "phone_settings", Value: "one", Session: 1, Settings: &phonecontrol.Edit{
 		BaseRevision: row.Settings.Revision, Changes: map[string]json.RawMessage{"audio.fast_recovery": json.RawMessage("false")},
 	}}
+	return row, edit
+}
+
+func TestPhoneEditorRetainsUnsentChangeUntilReload(t *testing.T) {
+	c, emit, input := testController(t, nil)
+	row, edit := twoPhonesWithPreviousReply(emit)
 	const reason = "wait for the phone to reconnect before changing its settings"
 	for attempt := range 2 {
 		if err := c.Command(edit); err != nil {
@@ -413,6 +424,9 @@ func TestPhoneEditorRetainsUnsentChangeUntilReload(t *testing.T) {
 				t.Fatal("the error disappeared during a report gap", message)
 			}
 		}
+		if err := c.Command(edit); err == nil || !strings.Contains(err.Error(), "reload") {
+			t.Fatal("retry bypassed Reload after a host queue error", err)
+		}
 		if _, ok := c.reloadPhoneSettings("one"); !ok {
 			t.Fatal("first phone could not reload")
 		}
@@ -420,6 +434,57 @@ func TestPhoneEditorRetainsUnsentChangeUntilReload(t *testing.T) {
 		if message, stale := reopen(); stale || strings.Contains(message, reason) || message == row.SettingsMessage {
 			t.Fatalf("Reload retained the failure or restored the earlier reply: %q stale=%t", message, stale)
 		}
+	}
+}
+
+func TestFullDesktopQueueKeepsUnsentEditOnItsPhoneUntilReload(t *testing.T) {
+	c, emit, input := testController(t, nil)
+	row, edit := twoPhonesWithPreviousReply(emit)
+	for range cap(input) {
+		if err := c.Command(Command{Action: "pair"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := c.Snapshot()
+	if err := c.Command(edit); err == nil {
+		t.Fatal("full queue accepted a settings edit")
+	}
+	for range cap(input) {
+		if cmd := <-input; cmd.Action != "pair" {
+			t.Fatal("unsent edit reached the host")
+		}
+	}
+	after := c.Snapshot()
+	if after.Revision == before.Revision || !after.Connections[0].queueErrorNeedsReload() {
+		t.Error("the editor was not notified of the unsent change")
+	}
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &row})
+	first := c.Snapshot().Connections[0]
+	editor := phoneSettingsEditor{key: first.Key}
+	editor.load(first)
+	message, stale := editor.statusMessage(first, true, "")
+	if !stale || first.SettingsPending || first.settingsAcknowledged() || !strings.Contains(message, "Change not sent") {
+		t.Errorf("reopening after a previous confirmation showed %q, stale=%t", message, stale)
+	}
+	other := edit
+	other.Value, other.Session = "two", 2
+	if err := c.Command(other); err != nil {
+		t.Fatal("blocked an unrelated phone", err)
+	}
+	if sent := <-input; sent.Value != other.Value {
+		t.Fatal("unexpected command target", sent.Value)
+	}
+	if err := c.Command(edit); err == nil || !strings.Contains(err.Error(), "reload") {
+		t.Fatal("draining the command queue counted as Reload", err)
+	}
+	if _, ok := c.reloadPhoneSettings("one"); !ok {
+		t.Fatal("could not reload the affected phone")
+	}
+	if err := c.Command(edit); err != nil {
+		t.Fatal("explicit retry after Reload failed", err)
+	}
+	if sent := <-input; sent.Value != edit.Value || sent.Session != edit.Session || len(input) != 0 {
+		t.Fatal("expected exactly one retry for the original session")
 	}
 }
 
