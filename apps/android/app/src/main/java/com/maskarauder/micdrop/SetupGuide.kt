@@ -37,7 +37,10 @@ internal data class SetupGuide(
                 locale.script == "Hant" || locale.country == "TW" || locale.country == "MO" -> "zh-Hant"
                 else -> "zh-Hans"
             }
-            "en", "de", "ja", "hi", "bn", "ta", "te", "ko" -> locale.language
+            // Older Android versions can report Indonesian as "in" from Locale.getLanguage().
+            "in" -> "id"
+            "en", "de", "ja", "hi", "bn", "ta", "te", "ko",
+            "fr", "it", "nl", "pl", "ru", "tr", "vi", "id" -> locale.language
             else -> null
         }
 

@@ -17,8 +17,27 @@ final class SetupGuideTests: XCTestCase {
         XCTAssertEqual(SetupGuide.language("pt-BR"), "pt-BR")
         XCTAssertEqual(SetupGuide.language("de-AT"), "de")
         XCTAssertEqual(SetupGuide.language("ja-JP"), "ja")
-        XCTAssertEqual(SetupGuide.selected("", preferred: ["fr-FR"])?.id, "en")
-        XCTAssertEqual(SetupGuide.selected("", preferred: ["fr-TW"])?.id, "en")
+        XCTAssertEqual(SetupGuide.selected("", preferred: ["fi-FI"])?.id, "en")
+        XCTAssertEqual(SetupGuide.selected("", preferred: ["fi-TW"])?.id, "en")
+    }
+
+    func testRegionalVariantsAndLegacyIndonesian() {
+        let cases = [
+            "fr": ["fr-FR", "fr-CA", "fr-TW", "fr-Latn-CH"],
+            "it": ["it-IT", "it-CH"],
+            "nl": ["nl-NL", "nl-BE"],
+            "pl": ["pl-PL", "pl-GB"],
+            "ru": ["ru-RU", "ru-KZ"],
+            "tr": ["tr-TR", "tr-CY"],
+            "vi": ["vi-VN", "vi-US"],
+            "id": ["id-ID", "in-ID", "id", "in"],
+        ]
+        for (id, tags) in cases {
+            for tag in tags {
+                XCTAssertEqual(SetupGuide.selected("", preferred: [tag, "ko-KR"])?.id, id, tag)
+                XCTAssertEqual(SetupGuide.selected("es-AR", preferred: [tag])?.id, "es-AR", tag)
+            }
+        }
     }
 
     func testChineseScriptAndPhoneLanguageTakePriorityOverCountry() {
@@ -42,21 +61,22 @@ final class SetupGuideTests: XCTestCase {
 
     func testFollowsPhoneOrderUntilAPackagedGuideMatches() {
         let cases: [([String], String)] = [
-            (["fr-FR", "ko-KR", "en-US"], "ko"),
-            (["fr-FR", "es-AR", "es-ES"], "es-AR"),
+            (["fr-FR", "ko-KR", "en-US"], "fr"),
+            (["fi-FI", "ko-KR", "en-US"], "ko"),
+            (["fi-FI", "es-AR", "es-ES"], "es-AR"),
             (["ur-PK", "hi-IN", "en-IN"], "hi"),
-            (["fr-FR", "zh-Hant-HK", "en-HK"], "zh-Hant-HK"),
-            (["fr-FR", "zh-Hans-HK", "zh-Hant-HK"], "zh-Hans"),
+            (["fi-FI", "zh-Hant-HK", "en-HK"], "zh-Hant-HK"),
+            (["fi-FI", "zh-Hans-HK", "zh-Hant-HK"], "zh-Hans"),
             (["en-IN", "hi-IN"], "en"),
-            (["fr-TW", "en-US", "ko-KR"], "en"),
-            (["fr-FR", "it-IT"], "en"),
+            (["fi-TW", "en-US", "ko-KR"], "en"),
+            (["fi-FI", "sv-SE"], "en"),
             ([], "en"),
         ]
         for (languages, expected) in cases {
             XCTAssertEqual(SetupGuide.selected("", preferred: languages)?.id, expected)
         }
         XCTAssertEqual(SetupGuide.selected("es-AR", preferred: ["en-US", "ko-KR"])?.id, "es-AR")
-        XCTAssertEqual(SetupGuide.selected("removed", preferred: ["fr-FR", "hi-IN"])?.id, "hi")
+        XCTAssertEqual(SetupGuide.selected("removed", preferred: ["fi-FI", "hi-IN"])?.id, "hi")
     }
 
     func testManualChoiceAndReturnToPhoneLanguage() {
@@ -73,6 +93,7 @@ final class SetupGuideTests: XCTestCase {
         let ids = [
             "en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja",
             "zh-Hans", "zh-Hant", "zh-Hant-HK", "hi", "bn", "ta", "te", "ko",
+            "fr", "it", "nl", "pl", "ru", "tr", "vi", "id",
         ]
         XCTAssertEqual(SetupGuide.guides.map(\.id).sorted(), ids.sorted())
         for code in ids {

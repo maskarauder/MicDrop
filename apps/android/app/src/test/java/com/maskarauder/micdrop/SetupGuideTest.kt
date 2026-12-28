@@ -32,6 +32,29 @@ class SetupGuideTest {
     }
 
     @Test
+    fun selectsRegionalVariantsAndLegacyIndonesianOnOlderPhones() {
+        val cases = mapOf(
+            "fr" to listOf("fr-FR", "fr-CA", "fr-TW", "fr-Latn-CH"),
+            "it" to listOf("it-IT", "it-CH"),
+            "nl" to listOf("nl-NL", "nl-BE"),
+            "pl" to listOf("pl-PL", "pl-GB"),
+            "ru" to listOf("ru-RU", "ru-KZ"),
+            "tr" to listOf("tr-TR", "tr-CY"),
+            "vi" to listOf("vi-VN", "vi-US"),
+            "id" to listOf("id-ID", "in-ID", "id", "in"),
+        )
+        val packaged = available + cases.keys
+        for ((id, tags) in cases) {
+            for (tag in tags) {
+                val preferred = listOf(Locale.forLanguageTag(tag), Locale.KOREA)
+                assertEquals(tag, id, SetupGuide.selectedLanguage(null, preferred, packaged))
+                assertEquals(tag, "es-AR", SetupGuide.selectedLanguage("es-AR", preferred, packaged))
+                assertEquals(tag, "ko", SetupGuide.selectedLanguage(null, preferred, packaged - id))
+            }
+        }
+    }
+
+    @Test
     fun selectsSpanishForTheRequestedRegionOnly() {
         for (tag in listOf("es-AR", "es-Latn-AR", "es-AR-u-nu-latn")) {
             assertEquals("es-AR", SetupGuide.language(Locale.forLanguageTag(tag)))

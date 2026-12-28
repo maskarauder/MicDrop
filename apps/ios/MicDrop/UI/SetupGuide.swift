@@ -40,7 +40,10 @@ struct SetupGuide: Decodable, Identifiable {
             if region == "HK" || code == "yue" { return "zh-Hant-HK" }
             if script == "Hant" || region == "TW" || region == "MO" { return "zh-Hant" }
             return "zh-Hans"
-        case "en", "de", "ja", "hi", "bn", "ta", "te", "ko": return code
+        case "in": return "id"
+        case "en", "de", "ja", "hi", "bn", "ta", "te", "ko",
+            "fr", "it", "nl", "pl", "ru", "tr", "vi", "id":
+            return code
         default: return nil
         }
     }

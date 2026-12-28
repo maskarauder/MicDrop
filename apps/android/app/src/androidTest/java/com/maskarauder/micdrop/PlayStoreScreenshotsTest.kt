@@ -122,6 +122,7 @@ class PlayStoreScreenshotsTest {
         val ids = listOf(
             "en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja",
             "zh-Hans", "zh-Hant", "zh-Hant-HK", "hi", "bn", "ta", "te", "ko",
+            "fr", "it", "nl", "pl", "ru", "tr", "vi", "id",
         )
         assertEquals(ids.sorted(), guides.map { it.id }.sorted())
         for (id in ids) {
