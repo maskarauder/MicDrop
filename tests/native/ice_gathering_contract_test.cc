@@ -75,6 +75,23 @@ int main() {
   ok &= !early.Ready(true, 700) && !early.Ready(true, 1199) && early.Ready(true, 1200);
   ok &= !disabled.Ready(true, 0) && !disabled.Ready(true, 15000);
 
+  // Stale completion from a prior generation must be cleared on new gathering or
+  // SetLocalDescription reset, and an early wake before deadline must keep waiting.
+  micdrop::IceGatheringWait wait;
+  ok &= !wait.gathered;
+  ok &= wait.OnStateChange(true) && wait.gathered;
+  ok &= !wait.OnStateChange(false) && !wait.gathered;
+  ok &= wait.OnStateChange(true) && wait.gathered;
+  ok &= wait.ShouldKeepWaiting(/*trickle=*/false, /*complete=*/false, /*deadline_reached=*/false, /*early_ready=*/false);
+  ok &= !wait.gathered;
+  ok &= !wait.ShouldKeepWaiting(false, true, false, false);
+  ok &= !wait.ShouldKeepWaiting(false, false, true, false);
+  ok &= !wait.ShouldKeepWaiting(false, false, false, true);
+  ok &= !wait.ShouldKeepWaiting(true, false, false, false);
+  ok &= wait.OnStateChange(true) && wait.gathered;
+  wait.Reset();
+  ok &= !wait.gathered;
+
   if (!ok) std::puts("ICE gathering deadline or forced-relay contract failed");
   return ok ? 0 : 1;
 }

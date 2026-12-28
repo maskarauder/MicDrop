@@ -190,7 +190,7 @@ struct mdr_peer : webrtc::PeerConnectionObserver {
   std::atomic<webrtc::PeerConnectionInterface::PeerConnectionState> state{webrtc::PeerConnectionInterface::PeerConnectionState::kNew};
   std::mutex ice_mutex;
   std::condition_variable ice_ready;
-  bool gathered = false;
+  micdrop::IceGatheringWait gathering_wait;
   micdrop::IceGatheringSummary gathering_summary;
   const char* gathering_result = "not_started";
   int64_t gathering_elapsed_ms = 0;
@@ -327,7 +327,7 @@ struct mdr_peer : webrtc::PeerConnectionObserver {
     auto description = webrtc::CreateSessionDescription(type, sdp);
     Check(description != nullptr, "Invalid session description");
     if (type == webrtc::SdpType::kOffer) {
-      std::lock_guard lock(ice_mutex); gathered = false;
+      std::lock_guard lock(ice_mutex); gathering_wait.Reset();
     }
     const bool renegotiating = Signal([&] { return connection->remote_description() != nullptr; });
     auto observer = webrtc::make_ref_counted<RemoteDone>(); auto future = observer->done.get_future();
@@ -429,7 +429,6 @@ struct mdr_peer : webrtc::PeerConnectionObserver {
           previous_ice[content.mid()] = {transport->description.ice_ufrag, transport->description.ice_pwd};
         }
       });
-      { std::lock_guard lock(ice_mutex); gathered = false; }
       auto created = webrtc::make_ref_counted<CreatedDone>(); auto result = created->done.get_future();
       Signal([&] {
         webrtc::PeerConnectionInterface::RTCOfferAnswerOptions options; options.ice_restart = true;
@@ -467,6 +466,7 @@ struct mdr_peer : webrtc::PeerConnectionObserver {
     }
     auto observer = webrtc::make_ref_counted<LocalDone>(); auto future = observer->done.get_future();
     Signal([&] {
+      { std::lock_guard lock(ice_mutex); gathering_wait.Reset(); }
       if (description) connection->SetLocalDescription(std::move(description), observer);
       else connection->SetLocalDescription(observer);
     });
@@ -481,7 +481,7 @@ struct mdr_peer : webrtc::PeerConnectionObserver {
     micdrop::InitialRelayGathering early(fast_relay);
     if (!fast_relay && !trickle) {
       std::unique_lock lock(ice_mutex);
-      ice_ready.wait_until(lock, deadline, [&] { return gathered; });
+      ice_ready.wait_until(lock, deadline, [&] { return gathering_wait.gathered; });
     }
     auto snapshot = [&](bool deadline_reached) -> std::optional<std::string> {
       const auto* local = connection->local_description();
@@ -523,7 +523,12 @@ struct mdr_peer : webrtc::PeerConnectionObserver {
       const bool complete = connection->ice_gathering_state() == webrtc::PeerConnectionInterface::kIceGatheringComplete;
       const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
       const bool ready = !complete && !deadline_reached && early.Ready(summary.Usable(), elapsed);
-      if (!trickle && !complete && !deadline_reached && !ready) return std::nullopt;
+      bool keep_waiting = false;
+      {
+        std::lock_guard lock(ice_mutex);
+        keep_waiting = gathering_wait.ShouldKeepWaiting(trickle, complete, deadline_reached, ready);
+      }
+      if (keep_waiting) return std::nullopt;
       const auto result = micdrop::FinishGathering(complete, !config.servers.empty(), summary, ready);
       {
         std::lock_guard lock(ice_mutex);
@@ -537,11 +542,11 @@ struct mdr_peer : webrtc::PeerConnectionObserver {
       return continuous ? LocalDescription(false) : sdp;
     };
     for (;;) {
-      auto value = Signal([&] { return snapshot(!fast_relay || std::chrono::steady_clock::now() >= deadline); });
+      auto value = Signal([&] { return snapshot(std::chrono::steady_clock::now() >= deadline); });
       if (value) return *value;
       std::unique_lock lock(ice_mutex);
       ice_ready.wait_until(lock, fast_relay ? std::min(deadline, std::chrono::steady_clock::now() + 50ms) : deadline,
-          [&] { return gathered; });
+          [&] { return gathering_wait.gathered; });
     }
   }
   std::string GatheringStatus() {
@@ -628,9 +633,12 @@ struct mdr_peer : webrtc::PeerConnectionObserver {
   }
   void OnConnectionChange(webrtc::PeerConnectionInterface::PeerConnectionState value) override { state = value; }
   void OnIceGatheringChange(webrtc::PeerConnectionInterface::IceGatheringState value) override {
-    if (value == webrtc::PeerConnectionInterface::kIceGatheringComplete) {
-      { std::lock_guard lock(ice_mutex); gathered = true; } ice_ready.notify_all();
+    bool notify = false;
+    {
+      std::lock_guard lock(ice_mutex);
+      notify = gathering_wait.OnStateChange(value == webrtc::PeerConnectionInterface::kIceGatheringComplete);
     }
+    if (notify) ice_ready.notify_all();
   }
 };
 
@@ -703,7 +711,11 @@ int mdr_create_duplex_configured(int probe, const char* capture_endpoint, const 
   });
 }
 int mdr_offer(mdr_peer* peer, char* sdp, size_t capacity, char* error, size_t size) {
-  return Guard(error, size, [&] { Check(peer != nullptr, "Invalid offer peer"); Copy(peer->Local(), sdp, capacity); });
+  return Guard(error, size, [&] {
+    Check(peer != nullptr, "Invalid offer peer");
+    Check(!peer->continuous, "Continual gathering requires trickle offer");
+    Copy(peer->Local(), sdp, capacity);
+  });
 }
 int mdr_trickle_offer(mdr_peer* peer, char* sdp, size_t capacity, char* error, size_t size) {
   return Guard(error, size, [&] {
