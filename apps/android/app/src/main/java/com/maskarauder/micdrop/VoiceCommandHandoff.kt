@@ -35,7 +35,7 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
     // Keep the selected target in this process. The intent only carries the action
     // and the single-use handoff ID. A late Resume must never become a new Connect.
     sealed class Target(val action: VoiceCommandAction) {
-        class Saved(val revision: Long) : Target(VoiceCommandAction.CONNECT)
+        class Saved(val start: VoiceStart) : Target(VoiceCommandAction.CONNECT)
         class Paused(val mode: StreamMode, val token: String) : Target(VoiceCommandAction.RESUME)
         class Shortcut(action: VoiceCommandAction, val revision: Long?) : Target(action)
     }
@@ -63,7 +63,7 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
                     VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME -> target.revision == revision
                     else -> true
                 }
-                is Target.Saved -> effect == VoiceCommandEffect.ConnectSaved && target.revision == revision
+                is Target.Saved -> effect == VoiceCommandEffect.ConnectSaved && target.start.revision == revision
                 is Target.Paused -> scope.mode == target.mode && scope.generation == target.token &&
                     when (effect) {
                         VoiceCommandEffect.ResumeDuplex -> target.mode == StreamMode.DUPLEX
@@ -72,6 +72,10 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
                     }
             }
         }
+
+        // An AppFunction can wait for a cold launch or service binding. Only a
+        // shortcut asks the user to confirm the audio choices after that wait.
+        val savedStart: VoiceStart? get() = (target as? Target.Saved)?.start
     }
 
     private class Launch(val id: String, val command: Command)

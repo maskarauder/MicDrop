@@ -135,9 +135,7 @@ final class MainViewModel {
     @ObservationIgnored private var localBaseline: OutputSnapshot?
     @ObservationIgnored private var pendingConnect = false
     @ObservationIgnored private var showingMicrophone = false
-    @ObservationIgnored private var pendingMicrophoneText: String?
-    @ObservationIgnored private var pendingMicrophoneMode: StreamMode = .microphone
-    @ObservationIgnored private var microphonePermissionReady = false
+    @ObservationIgnored private var pendingMicrophone: PendingMicrophone?
     @ObservationIgnored private var pendingInputChoice: PendingInputChoice?
     @ObservationIgnored private var inputChoiceReady = false
     @ObservationIgnored private var pendingScan: QRScanResult?
@@ -156,6 +154,14 @@ final class MainViewModel {
     /// Controller/store observation handles (`ObservationHandle` of each protocol) and the audio-event
     /// subscription; kept for the model's lifetime.
     @ObservationIgnored private var observationTokens: [AnyObject] = []
+
+    private struct PendingMicrophone {
+        let id = UUID()
+        let text: String
+        let mode: StreamMode
+        let forVoice: Bool
+        var ready = false
+    }
 
     private struct PendingInputChoice {
         let token: String
@@ -241,8 +247,7 @@ final class MainViewModel {
             pairingIntent.cancel()
             clearDiscovery()
             toasts.setVisible(false)
-            pendingMicrophoneText = nil
-            microphonePermissionReady = false
+            pendingMicrophone = nil
             pendingInputChoice = nil
             inputChoiceReady = false
             pendingScannerPresentation = false
@@ -308,7 +313,7 @@ final class MainViewModel {
     /// Whether a connect, microphone permission request, or pairing approval is in flight.
     var isConnectPending: Bool {
         // Cancel clears the auto-connect intent before the store finishes settling the pairing.
-        pendingConnect || pendingMicrophoneText != nil || pairingIntent.pending || savedView.pairing
+        pendingConnect || pendingMicrophone != nil || pairingIntent.pending || savedView.pairing
     }
 
     /// Starts a foreground connection to the saved computer, returning a failure description if rejected immediately.
@@ -327,7 +332,7 @@ final class MainViewModel {
             return "No paired computer is saved yet. Open MicDrop and pair with your computer first."
         }
         idleMessage = nil
-        connect(text, reconnect: true)
+        connect(text, reconnect: true, forVoice: true)
         return idleMessage
     }
 
@@ -458,7 +463,7 @@ final class MainViewModel {
     /// `Save address` (`MainActivity.kt:1067-1082`). `pendingConnect` is not checked (parity).
     func saveAddress(host: String, port: String) {
         addressForm = nil
-        guard !sessionView.busy, !micView.ownsSession, pendingMicrophoneText == nil, !savedView.working else { return }
+        guard !sessionView.busy, !micView.ownsSession, pendingMicrophone == nil, !savedView.working else { return }
         do {
             let trimmedHost = ConnectionLink.trimmed(host)
             guard let portNumber = Int(port) else { throw AddressError.invalidPort }
@@ -657,7 +662,7 @@ final class MainViewModel {
     /// `startLocalOutput` (`MainActivity.kt:1175-1200`).
     func localOutputTestTapped() {
         guard screenResumed, render.localTestEnabled else { return }
-        guard !sessionView.busy, !micView.ownsSession, pendingMicrophoneText == nil else { return }
+        guard !sessionView.busy, !micView.ownsSession, pendingMicrophone == nil else { return }
         if sessionView.phase == .paused { playback.stop() }
         guard tools.acquire() else {
             showConnectionFailure(Strings.focusDenied)
@@ -788,7 +793,7 @@ final class MainViewModel {
             session: sessionView,
             mic: micView,
             localProbeRunning: probe != nil || tools.isReleasing,
-            pendingMicrophone: pendingMicrophoneText != nil,
+            pendingMicrophone: pendingMicrophone != nil,
             pendingInputChoice: pendingInputChoice != nil,
             pendingConnect: pendingConnect,
             pairingIntentPending: pairingIntent.pending,
@@ -828,7 +833,7 @@ final class MainViewModel {
     /// such as the temporary speaker is kept when Windows changed nothing.
     private func adoptWindowsSelectionsIfIdle() {
         let idle =
-            !sessionView.retained && !micView.ownsSession && pendingMicrophoneText == nil && pendingInputChoice == nil
+            !sessionView.retained && !micView.ownsSession && pendingMicrophone == nil && pendingInputChoice == nil
             && !pendingConnect && !pairingIntent.pending
         guard
             let adoption = Self.windowsSelectionAdoption(
@@ -863,7 +868,7 @@ final class MainViewModel {
     // MARK: Connect flows
 
     /// `connect(text, reconnect)` (`MainActivity.kt:692-727`).
-    private func connect(_ text: String, reconnect: Bool) {
+    private func connect(_ text: String, reconnect: Bool, forVoice: Bool = false) {
         pairingIntent.cancel()
         guard !connectBlocked else {
             derive()
@@ -896,7 +901,7 @@ final class MainViewModel {
             return
         }
         if prefs.microphoneEnabled {
-            requestMicrophone(text, mode: mode)
+            requestMicrophone(text, mode: mode, forVoice: forVoice)
             return
         }
         idleMessage = nil
@@ -921,12 +926,12 @@ final class MainViewModel {
 
     /// `connect` step 2 guard (`MainActivity.kt:694-697`).
     private var connectBlocked: Bool {
-        sessionView.busy || micView.ownsSession || pendingMicrophoneText != nil || pendingConnect || savedView.working
+        sessionView.busy || micView.ownsSession || pendingMicrophone != nil || pendingConnect || savedView.working
     }
 
     /// `selectDiscoveredHost` guard (`MainActivity.kt:1027-1029`).
     private var discoveryActionBlocked: Bool {
-        sessionView.busy || micView.ownsSession || pendingMicrophoneText != nil || pendingConnect || savedView.working
+        sessionView.busy || micView.ownsSession || pendingMicrophone != nil || pendingConnect || savedView.working
     }
 
     /// `checkOutputChoice` (`MainActivity.kt:782-792`).
@@ -967,7 +972,7 @@ final class MainViewModel {
         prefs = settings.load()
         let ready =
             screenResumed && !sessionView.busy && !micView.ownsSession && !pendingConnect
-            && pendingMicrophoneText == nil && pendingInputChoice == nil
+            && pendingMicrophone == nil && pendingInputChoice == nil
         guard
             pairingIntent.take(
                 successID: savedView.pairingSuccessID, working: savedView.working,
@@ -985,7 +990,7 @@ final class MainViewModel {
     }
 
     /// `requestMicrophone` (`MainActivity.kt:895-918`).
-    private func requestMicrophone(_ text: String, mode: StreamMode) {
+    private func requestMicrophone(_ text: String, mode: StreamMode, forVoice: Bool) {
         guard screenResumed else { return }
         guard (try? ConnectionLink.parse(text))?.version == .paired else {
             expand(.connection)
@@ -999,43 +1004,61 @@ final class MainViewModel {
         }
         idleMessage = nil
         showingMicrophone = true
-        pendingMicrophoneText = text
-        pendingMicrophoneMode = mode
+        let request = PendingMicrophone(text: text, mode: mode, forVoice: forVoice)
+        pendingMicrophone = request
         switch permissions.recordPermission {
         case .granted:
-            microphonePermissionReady = true
-            consumeMicrophonePermission()
+            microphonePermissionAnswered(true, id: request.id)
         case .undetermined:
-            microphonePermissionReady = false
             derive()
-            permissions.requestRecordPermission { [weak self] granted in
-                self?.microphonePermissionAnswered(granted)
+            permissions.requestRecordPermission { [weak self, id = request.id] granted in
+                self?.microphonePermissionAnswered(granted, id: id)
             }
         case .denied:
-            microphonePermissionAnswered(false)
+            microphonePermissionAnswered(false, id: request.id)
         }
     }
 
-    private func microphonePermissionAnswered(_ granted: Bool) {
-        guard pendingMicrophoneText != nil else { return }
+    private func microphonePermissionAnswered(_ granted: Bool, id: UUID) {
+        // A stopped request can finish while a new connection is waiting for its own answer.
+        guard pendingMicrophone?.id == id else { return }
         guard granted else {
-            pendingMicrophoneText = nil
-            microphonePermissionReady = false
+            pendingMicrophone = nil
             showMicrophonePermissionDenied()
             return
         }
-        microphonePermissionReady = true
+        pendingMicrophone?.ready = true
         consumeMicrophonePermission()
     }
 
     /// `consumeMicrophonePermission` (`MainActivity.kt:923-954`); also run on `.active`.
     private func consumeMicrophonePermission() {
-        guard let text = pendingMicrophoneText else { return }
-        guard microphonePermissionReady, screenResumed, screenVisible else { return }
-        pendingMicrophoneText = nil
-        microphonePermissionReady = false
-        let mode = pendingMicrophoneMode
-        prefs = settings.load()
+        guard let request = pendingMicrophone, request.ready else { return }
+        let active = screenResumed && screenVisible
+        guard active || request.forVoice else { return }
+        // Check both a grant delivered while inactive and the later foreground handoff.
+        // A voice command cannot silently adopt new audio directions after the prompt.
+        if request.forVoice && !permissions.protectedDataAvailable {
+            pendingMicrophone = nil
+            showConnectionFailure("Unlock your iPhone and try again.")
+            return
+        }
+        if request.forVoice && saved.connection() != request.text {
+            pendingMicrophone = nil
+            showConnectionFailure("The saved computer changed. Check your connection and try again.")
+            return
+        }
+        let latest = settings.load()
+        if request.forVoice && latest.connectionMode != request.mode {
+            pendingMicrophone = nil
+            showConnectionFailure("Audio settings changed. Check them and try again.")
+            return
+        }
+        guard active else { return }
+        pendingMicrophone = nil
+        let text = request.text
+        let mode = request.mode
+        prefs = latest
         if sessionView.busy || micView.ownsSession || pendingConnect || savedView.working || !prefs.microphoneEnabled {
             derive()
             return
@@ -1156,8 +1179,7 @@ final class MainViewModel {
     private func stopPlayback() {
         pairingIntent.cancel()
         if savedView.pairing { saved.cancelPairing() }
-        pendingMicrophoneText = nil
-        microphonePermissionReady = false
+        pendingMicrophone = nil
         pendingInputChoice = nil
         inputChoiceReady = false
         if micView.ownsSession {

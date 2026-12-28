@@ -542,6 +542,20 @@ underway, ask again after it finishes. A change to the saved computer during
 startup cancels the earlier request, even if the previous address is restored.
 **Stop** also cancels a voice request waiting for the app to open.
 
+For a saved-computer voice start on either phone, keep the requested
+**Play desktop audio** and **Send microphone** choices through app launch
+and permission prompts. Cancel if either choice has changed when the start
+continues. An Android launcher shortcut uses the choices shown in its
+confirmation dialog. Only the current, visible dialog may start a session.
+
+To test with a paired development phone, leave **Send microphone** off and
+start from a shortcut. Check the prompt on Android and confirm that neither
+phone asks for microphone access. With a consenting tester, repeat with the
+microphone enabled and permission undecided. Cancel with **Stop** while the
+prompt is pending where the system allows it. A late answer must leave the
+session stopped. Try another manual connection and verify that only its own
+permission flow can start it.
+
 The portable Swift package `apps/ios/MicDropKit` (protocol, identity and TLS transport) builds and
 tests on Linux. With Docker Desktop on Windows, from the repository root:
 
