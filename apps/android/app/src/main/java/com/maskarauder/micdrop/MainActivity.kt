@@ -1038,7 +1038,7 @@ open class MainActivity : ComponentActivity() {
                     confirmShortcutStart(effect, plan.outcome.message)
                     return
                 }
-                connect(saved, true, VoiceStart(savedConnections.revisionForVoice(), preferences))
+                connect(saved, true, command.savedStart ?: return)
                 showVoiceFeedback(idleMessage ?: plan.outcome.message)
             }
             VoiceCommandEffect.ResumePlayback -> {

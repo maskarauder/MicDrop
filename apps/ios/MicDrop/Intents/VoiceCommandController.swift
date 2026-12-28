@@ -128,6 +128,7 @@ final class VoiceCommandController {
         let cancelled = VoiceCommandOutcome(performed: false, message: "MicDrop command cancelled.")
         var savedLink: String?
         var savedRevision: Int64?
+        var requestedAudio: AudioPreferences?
         if action == .connect || action == .resume {
             // Pairing cancellation can restore an older link. Stopping and idle also share a nil token.
             // Decide requests that are already blocked before a lookup can turn either state into idle.
@@ -143,6 +144,7 @@ final class VoiceCommandController {
                         performed: false, message: "MicDrop setup is in progress. Try again in a moment.")
                 }
                 savedRevision = revision
+                requestedAudio = initial.preferences
             }
             savedLink = await dependencies.awaitSavedConnection()
             dependencies.expireDeadlines()
@@ -177,7 +179,10 @@ final class VoiceCommandController {
         // Never redirect an old request to a different session, saved computer or idle preferences.
         guard finalEffect == effect else { return cancelled }
         if finalEffect == .connectSaved {
-            guard let savedRevision, savedRevision == dependencies.voiceStartRevision(),
+            guard let requestedAudio,
+                requestedAudio.outputEnabled == refreshedState.preferences.outputEnabled,
+                requestedAudio.microphoneEnabled == refreshedState.preferences.microphoneEnabled,
+                let savedRevision, savedRevision == dependencies.voiceStartRevision(),
                 let savedLink, savedLink == dependencies.savedConnection()
             else { return cancelled }
         }

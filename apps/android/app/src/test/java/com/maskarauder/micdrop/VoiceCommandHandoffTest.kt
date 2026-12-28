@@ -9,7 +9,7 @@ class VoiceCommandHandoffTest {
     private val handoff = VoiceCommandHandoff { now }
     private val connect = VoiceCommandAction.CONNECT
     private val resume = VoiceCommandAction.RESUME
-    private val saved = VoiceCommandHandoff.Target.Saved(3L)
+    private val saved = VoiceCommandHandoff.Target.Saved(VoiceStart(3L, AudioPreferences()))
     private val paused = VoiceCommandHandoff.Target.Paused(StreamMode.DUPLEX, "paused")
     private val idle = OutputPermissionScope(null, null)
 
@@ -113,6 +113,17 @@ class VoiceCommandHandoffTest {
             assertFalse(command.matches(effect, OutputPermissionScope(other, "original"), 3L))
             assertFalse(command.matches(VoiceCommandEffect.ConnectSaved, idle, 3L))
         }
+    }
+
+    @Test fun appFunctionRetainsTheAudioChoicesFromBeforeActivityLaunch() {
+        val listenOnly = AudioPreferences(microphoneEnabled = false, outputEnabled = true)
+        val expected = VoiceStart(3L, listenOnly)
+        val command = handoff.take(handoff.begin(VoiceCommandHandoff.Target.Saved(expected)), connect)!!
+        val start = requireNotNull(command.savedStart)
+        assertNull(start.refusal(3L, listenOnly, false))
+        assertNotNull(start.refusal(3L, listenOnly.copy(microphoneEnabled = true), false))
+        assertNotNull(start.refusal(3L, listenOnly.copy(outputEnabled = false), false))
+        assertNull(handoff.shortcut(connect, 3L).savedStart)
     }
 
     @Test fun savedConnectCannotFollowNewComputerOrPausedSession() {

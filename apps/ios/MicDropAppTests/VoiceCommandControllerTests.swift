@@ -88,6 +88,23 @@ final class VoiceCommandControllerTests: XCTestCase {
         XCTAssertTrue(harness.actions.contains("connectSaved"))
     }
 
+    func testVoiceStartDoesNotFollowChangedAudioChoicesBeforeConnecting() async {
+        for action in [VoiceCommandAction.connect, .resume] {
+            for duringLoad in [true, false] {
+                let harness = Harness()
+                harness.preferences = AudioPreferences(outputEnabled: true, microphoneEnabled: false)
+                if duringLoad {
+                    harness.duringLoad = { [weak harness] in harness?.preferences.microphoneEnabled = true }
+                } else {
+                    harness.onScreenCheck = { [weak harness] in harness?.preferences.outputEnabled = false }
+                }
+                let outcome = await harness.makeController().perform(action)
+                XCTAssertFalse(outcome.performed)
+                XCTAssertFalse(harness.actions.contains("connectSaved"))
+            }
+        }
+    }
+
     func testConnectSurfacesImmediateForegroundFailure() async {
         let harness = Harness()
         harness.connectFailure = "Choose a microphone before connecting."
