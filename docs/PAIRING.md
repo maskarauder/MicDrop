@@ -119,7 +119,10 @@ opens web links, imports saved pairing records or starts audio. Malformed/unrela
 codes and expired invitations show a brief notice plus inline recovery text.
 A successful scan shows **Ready to pair** and the computer address. The
 private invitation stays out of the editable text field. Tap **Connect**
-and approve only if both request IDs match. Connect checks expiry again.
+and approve only if both request IDs match. If the code expires before you
+tap, the phone discards the invitation and disables **Connect**. Open
+**Phones → Pair a phone** on your computer to get a fresh code and scan it.
+An expired code never switches the button to a different computer.
 
 **Clear scanned code** discards that scan without forgetting an existing
 pairing. Starting another scan, editing the manual field or leaving the app

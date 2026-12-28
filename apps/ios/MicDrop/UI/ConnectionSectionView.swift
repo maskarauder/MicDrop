@@ -60,7 +60,7 @@ struct ConnectionSectionView: View {
             if !model.scanStatus.isEmpty {
                 HelpText(model.scanStatus)
             }
-            if model.hasScannedInvitation {
+            if model.scanPreview != nil {
                 Button(Strings.clearScannedCode) { model.clearScannedInvitation() }
                     .frame(minHeight: Theme.minimumTouchTarget)
                     .disabled(!render.invitationEnabled)

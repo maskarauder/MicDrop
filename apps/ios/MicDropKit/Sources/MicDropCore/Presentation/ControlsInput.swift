@@ -31,6 +31,29 @@ public struct ControlsInput: Equatable {
         }
     }
 
+    /// Only the preview reaches the controls. Expiry removes the target but keeps the saved
+    /// computer out of the Connect action until the user clears or replaces the scan.
+    public enum ScanPreview: Equatable, Sendable {
+        case ready(LANEndpoint, expiresAt: Int64)
+        case expired
+
+        public var endpoint: LANEndpoint? {
+            guard case .ready(let endpoint, _) = self else { return nil }
+            return endpoint
+        }
+
+        /// Delay to the next wall-clock check. Bound long sleeps and recheck after early wakes.
+        public mutating func refresh(now: TimeInterval) -> TimeInterval? {
+            guard case .ready(_, let expiresAt) = self else { return nil }
+            let remaining = TimeInterval(expiresAt) - now
+            guard remaining > 0 else {
+                self = .expired
+                return nil
+            }
+            return min(remaining, 60)
+        }
+    }
+
     /// Freshly loaded preferences (`MainActivity.kt:1153`).
     public var prefs: AudioPreferences
     /// Playback controller view.
@@ -59,7 +82,7 @@ public struct ControlsInput: Equatable {
     public var selectedMicrophone: MicrophoneSelection
     /// Trimmed manual entry only. A scan supplies the display endpoint without passing its secret to the UI.
     public var entered: String
-    public var scannedEndpoint: LANEndpoint?
+    public var scanPreview: ScanPreview?
     public var latestDiagnostics: String?
     public var idleMessage: String?
     /// `OutputRouteProviding.choices()`; nil if listing threw.
@@ -110,7 +133,7 @@ public struct ControlsInput: Equatable {
         selectedOutput: OutputSelection = OutputSelection(),
         selectedMicrophone: MicrophoneSelection = MicrophoneSelection(),
         entered: String = "",
-        scannedEndpoint: LANEndpoint? = nil,
+        scanPreview: ScanPreview? = nil,
         latestDiagnostics: String? = nil,
         idleMessage: String? = nil,
         outputChoices: [OutputChoice]? = [],
@@ -143,7 +166,7 @@ public struct ControlsInput: Equatable {
         self.selectedOutput = selectedOutput
         self.selectedMicrophone = selectedMicrophone
         self.entered = entered
-        self.scannedEndpoint = scannedEndpoint
+        self.scanPreview = scanPreview
         self.latestDiagnostics = latestDiagnostics
         self.idleMessage = idleMessage
         self.outputChoices = outputChoices

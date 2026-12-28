@@ -187,6 +187,7 @@ public enum Strings {
     }
     public static let clearScannedCode = "Clear scanned code"
     public static let scanReadyTitle = "Ready to pair"
+    public static let scanExpiredTitle = "Pairing code expired"
 
     public static func scanTarget(_ endpoint: LANEndpoint) -> String {
         "Scanned computer at \(endpoint). Tap Connect."

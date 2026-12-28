@@ -19,8 +19,8 @@ final class MainViewModel {
     /// The editable field contains only manual input. Never place the scan payload in it or its undo history.
     private(set) var invitationText = ""
     @ObservationIgnored private var scannedLink: String?
-    private var scannedEndpoint: LANEndpoint?
-    var hasScannedInvitation: Bool { scannedEndpoint != nil }
+    @ObservationIgnored private var scanExpiryTask: Task<Void, Never>?
+    private(set) var scanPreview: ControlsInput.ScanPreview?
     /// Inline prompt shown below the invitation field when Connect needs a link (no failure toast).
     private(set) var invitationPrompt = ""
     /// `scanStatusView` (hidden when empty).
@@ -250,11 +250,12 @@ final class MainViewModel {
             inputChoiceReady = false
             pendingScannerPresentation = false
             pendingScan = nil
-            if hasScannedInvitation { resetScan() }
+            if scanPreview != nil { resetScan() }
             derive()
         }
         if resumed && !screenResumed {
             screenResumed = true
+            refreshScannedCode()
             derive()
             if pendingScannerPresentation {
                 pendingScannerPresentation = false
@@ -277,7 +278,13 @@ final class MainViewModel {
             derive()
             return
         }
-        let entered = scannedLink ?? ConnectionLink.trimmed(invitationText)
+        if scanPreview != nil {
+            // Recheck before taking the private link, even if the scheduled wake was delayed.
+            refreshScannedCode()
+            if let scannedLink { connect(scannedLink, reconnect: false) }
+            return
+        }
+        let entered = ConnectionLink.trimmed(invitationText)
         if !entered.isEmpty {
             connect(entered, reconnect: false)
             return
@@ -362,10 +369,31 @@ final class MainViewModel {
         derive()
     }
 
+    /// The task never captures a scan or its private link. A cancelled wake cannot clear a replacement.
+    func refreshScannedCode(now: TimeInterval = Date().timeIntervalSince1970) {
+        guard scanPreview?.endpoint != nil else { return }
+        scanExpiryTask?.cancel()
+        guard let delay = scanPreview?.refresh(now: now) else {
+            scanExpiryTask = nil
+            scannedLink = nil
+            if toasts.current?.text == Strings.scanComplete { toasts.cancel() }
+            scanStatus = Strings.scanExpired
+            derive()
+            return
+        }
+        scanExpiryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            self?.refreshScannedCode()
+        }
+    }
+
     private func resetScan() {
-        if hasScannedInvitation && toasts.current?.text == Strings.scanComplete { toasts.cancel() }
+        scanExpiryTask?.cancel()
+        scanExpiryTask = nil
+        if scanPreview != nil && toasts.current?.text == Strings.scanComplete { toasts.cancel() }
         scannedLink = nil
-        scannedEndpoint = nil
+        scanPreview = nil
         scanStatus = ""
         scanSettingsVisible = false
     }
@@ -822,7 +850,7 @@ final class MainViewModel {
             selectedOutput: selectedOutput,
             selectedMicrophone: selectedMicrophone,
             entered: ConnectionLink.trimmed(invitationText),
-            scannedEndpoint: scannedEndpoint,
+            scanPreview: scanPreview,
             latestDiagnostics: latestDiagnostics,
             idleMessage: idleMessage,
             outputChoices: try? outputs.choices(),
@@ -1270,14 +1298,14 @@ final class MainViewModel {
             let text = ConnectionLink.trimmed(payload)
             do {
                 let invitation = try PairingInvitation.parse(text)
-                if invitation.isExpired() {
-                    scanStatus = Strings.scanExpired
+                invitationPrompt = ""
+                idleMessage = nil
+                scanPreview = .ready(invitation.endpoint, expiresAt: invitation.expiresAt)
+                refreshScannedCode()
+                if scanPreview == .expired {
                     showConnectionNotice(Strings.connectionLinkExpired)
                 } else {
-                    invitationPrompt = ""
                     scannedLink = text
-                    scannedEndpoint = invitation.endpoint
-                    idleMessage = nil
                     scanStatus = Strings.scanReady(
                         host: invitation.endpoint.host.description,
                         port: Int(invitation.endpoint.port))

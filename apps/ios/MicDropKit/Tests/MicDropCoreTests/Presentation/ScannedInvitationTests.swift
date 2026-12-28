@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import Foundation
 import MicDropCore
 import XCTest
 
@@ -9,7 +10,7 @@ final class ScannedInvitationTests: XCTestCase {
             for phase: SessionPhase in [.idle, .ended] {
                 let r = PresentationFixtures.derive {
                     $0.saved = saved
-                    $0.scannedEndpoint = endpoint
+                    $0.scanPreview = .ready(endpoint, expiresAt: 2_000_000_000)
                     $0.settingsLinkSuggested = true
                     $0.session = SessionView(phase: phase, message: "Earlier attempt", failureId: "old")
                     $0.prefs.microphoneEnabled = true
@@ -31,7 +32,7 @@ final class ScannedInvitationTests: XCTestCase {
 
     func testScanDoesNotMaskAPermissionPromptOrFreshError() throws {
         let endpoint = try LANEndpoint(host: "192.168.1.50", port: 9844)
-        var input = PresentationFixtures.idle { $0.scannedEndpoint = endpoint }
+        var input = PresentationFixtures.idle { $0.scanPreview = .ready(endpoint, expiresAt: 2_000_000_000) }
         input.pendingInputChoice = true
         let prompt = ControlsDeriver.derive(input)
         XCTAssertFalse(prompt.connectEnabled)
@@ -40,10 +41,57 @@ final class ScannedInvitationTests: XCTestCase {
         input.idleMessage = Strings.outputReselect
         XCTAssertEqual(ControlsDeriver.derive(input).statusText, Strings.outputReselect)
         input.idleMessage = nil
-        input.scannedEndpoint = nil
+        input.scanPreview = nil
         let cleared = ControlsDeriver.derive(input)
         XCTAssertTrue(cleared.emphasizeScanAction)
         XCTAssertFalse(cleared.connectEnabled)
         XCTAssertEqual(cleared.statusText, Strings.statusNotPaired)
+    }
+
+    func testStagedCodeMustStopOfferingConnectAtItsDeadline() throws {
+        let endpoint = try LANEndpoint(host: "192.168.1.50", port: 9844)
+        let code = try PairingInvitation(
+            endpoint: endpoint, hostKey: String(repeating: "a", count: 64),
+            secret: String(repeating: "b", count: 43), expiresAt: 2_000_000_000, remote: nil)
+        let deadline = TimeInterval(code.expiresAt)
+        for saved in [PresentationFixtures.emptySaved, PresentationFixtures.pairedSaved] {
+            var input = PresentationFixtures.idle {
+                $0.saved = saved
+                $0.scanPreview = .ready(code.endpoint, expiresAt: code.expiresAt)
+            }
+            XCTAssertFalse(code.isExpired(now: code.expiresAt - 1))
+            XCTAssertEqual(input.scanPreview?.refresh(now: deadline - 0.25), 0.25)
+            XCTAssertTrue(ControlsDeriver.derive(input).connectEnabled)
+            XCTAssertTrue(code.isExpired(now: code.expiresAt))
+            XCTAssertNil(input.scanPreview?.refresh(now: deadline))
+            XCTAssertEqual(input.scanPreview, .expired)
+            XCTAssertNil(input.scanPreview?.endpoint)
+            let expired = ControlsDeriver.derive(input)
+            XCTAssertFalse(expired.connectEnabled)
+            XCTAssertEqual(expired.connectLabel, Strings.connect)
+            XCTAssertTrue(expired.emphasizeScanAction)
+            XCTAssertTrue(expired.scanEnabled)
+            XCTAssertEqual(expired.statusTitle, Strings.scanExpiredTitle)
+            XCTAssertEqual(expired.statusTone, .attention)
+            XCTAssertEqual(expired.statusText, Strings.scanExpired)
+            XCTAssertEqual(expired.connectionSummary, Strings.scanExpiredTitle)
+            XCTAssertEqual(expired.savedMessage, saved.message)
+            XCTAssertNil(input.scanPreview?.refresh(now: deadline - 1))
+            input.idleMessage = Strings.outputReselect
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, Strings.outputReselect)
+            input.scanPreview = nil
+            let cleared = ControlsDeriver.derive(input)
+            XCTAssertEqual(cleared.connectEnabled, saved.available)
+            XCTAssertEqual(cleared.connectLabel, saved.available ? Strings.reconnect : Strings.connect)
+        }
+    }
+
+    func testLongExpiryIsBoundedAndOldWakeRechecksCurrentDeadline() throws {
+        let endpoint = try LANEndpoint(host: "192.168.1.50", port: 9844)
+        var preview = ControlsInput.ScanPreview.ready(endpoint, expiresAt: UnixTime.maxExpiry)
+        XCTAssertEqual(preview.refresh(now: 1), 60)
+        XCTAssertEqual(preview.endpoint, endpoint)
+        XCTAssertNil(preview.refresh(now: TimeInterval(UnixTime.maxExpiry) + 1))
+        XCTAssertEqual(preview, .expired)
     }
 }

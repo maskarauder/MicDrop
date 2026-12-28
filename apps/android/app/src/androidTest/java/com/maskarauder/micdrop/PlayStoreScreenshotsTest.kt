@@ -132,7 +132,21 @@ class PlayStoreScreenshotsTest {
         assertTrue(views.none { it.text.toString().contains("micdrop://") })
         assertTrue(button(R.string.scan_ready_title).isShown)
         assertTrue(button(R.string.connect).isEnabled)
+        activity.refreshScannedCode(4_102_444_799_999L)
+        assertTrue(button(R.string.connect).isEnabled)
+        activity.refreshScannedCode(4_102_444_800_000L)
+        assertTrue(!isProtected() && !button(R.string.connect).isEnabled)
+        assertTrue(button(R.string.scan_pairing).isEnabled)
+        assertTrue(views.any { it.isShown && it.text.toString() == activity.getString(R.string.scan_expired_title) })
+        assertTrue(views.none { it.isShown && it.text.toString().contains("192.168.1.50") })
+        activity.refreshScannedCode(1L)
+        assertTrue(!button(R.string.connect).isEnabled)
+
+        activity.acceptScannedCode(invitation(4_102_444_801L))
+        activity.refreshScannedCode(4_102_444_800_000L)
+        assertTrue(isProtected() && button(R.string.connect).isEnabled)
         button(R.string.scan_clear).performClick()
+        activity.refreshScannedCode(4_102_444_801_000L)
         assertTrue(!isProtected() && !button(R.string.connect).isEnabled)
 
         activity.acceptScannedCode(code)
@@ -145,6 +159,19 @@ class PlayStoreScreenshotsTest {
             activity.acceptScannedCode(rejected)
             assertTrue(!isProtected() && !button(R.string.connect).isEnabled)
         }
+
+        // The collapsed Connection section now has a different, saved computer.
+        activity.applyDebugScreenshotScene("microphone")
+        fun reconnect() = views.single { it.isShown && it.text.toString() == RECONNECT_LABEL }
+        assertTrue(reconnect().isEnabled)
+        activity.acceptScannedCode(code)
+        assertTrue(button(R.string.connect).isEnabled)
+        activity.refreshScannedCode(4_102_444_800_000L)
+        assertTrue(!button(R.string.connect).isEnabled)
+        assertTrue(views.none { it.isShown && it.text.toString().contains("192.168.1.50") })
+        (button(R.string.connection_setup).parent as View).performClick()
+        button(R.string.scan_clear).performClick()
+        assertTrue(reconnect().isEnabled)
     }
 
     @After

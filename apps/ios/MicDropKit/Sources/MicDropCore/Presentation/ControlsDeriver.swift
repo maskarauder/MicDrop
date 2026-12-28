@@ -207,17 +207,18 @@ public enum ControlsDeriver {
         r.fastRecoveryChecked = prefs.fastRecovery
         let resume = mic.canResume && input.microphoneAvailable && !setupPending
         r.resumeDuplex = resume
-        let scan = input.scannedEndpoint
+        let scan = input.scanPreview?.endpoint
+        let expired = input.scanPreview == .expired
         r.connectEnabled =
             resume
-            || (idle && (scan != nil || !input.entered.isEmpty || input.saved.available)
+            || (idle && !expired && (scan != nil || !input.entered.isEmpty || input.saved.available)
                 && (!prefs.microphoneEnabled || scan != nil
                     || PairingInvitation.isPairingLink(input.entered) || input.microphoneAvailable))
         if resume {
             r.connectLabel = Strings.resumeDuplex
         } else if input.pendingConnect || input.pairingIntentPending || input.pendingMicrophone {
             r.connectLabel = Strings.connecting
-        } else if scan == nil && input.entered.isEmpty && input.saved.available {
+        } else if input.scanPreview == nil && input.entered.isEmpty && input.saved.available {
             r.connectLabel = Strings.reconnect
         } else {
             r.connectLabel = Strings.connect
@@ -235,7 +236,7 @@ public enum ControlsDeriver {
         r.savedMessage = input.saved.message
         r.savedPaired = input.saved.paired
         r.savedWorking = input.saved.working
-        r.emphasizeScanAction = scan == nil && !input.saved.available && isBlank(input.entered)
+        r.emphasizeScanAction = expired || (scan == nil && !input.saved.available && isBlank(input.entered))
         r.forgetEnabled = idle && input.saved.present
         r.cancelPairingVisible = input.saved.pairing
         r.cancelPairingEnabled = input.saved.pairing
@@ -268,7 +269,8 @@ public enum ControlsDeriver {
         } else {
             microphoneState = modeMicrophone ? Strings.microphoneMuted : Strings.microphoneOff
         }
-        r.connectionSummary = scan.map(Strings.scanTarget) ?? firstLine(input.saved.message)
+        r.connectionSummary =
+            expired ? Strings.scanExpiredTitle : scan.map(Strings.scanTarget) ?? firstLine(input.saved.message)
         r.outputSummary =
             r.outputStateText + " · "
             + ((modeMicrophone && selection.kind.isBluetooth)
@@ -330,10 +332,10 @@ public enum ControlsDeriver {
         } else {
             r.statusText = Strings.statusNotPaired
         }
-        if let scan, idle && input.idleMessage == nil {
-            r.statusTitle = Strings.scanReadyTitle
-            r.statusTone = .ready
-            r.statusText = Strings.scanTarget(scan)
+        if input.scanPreview != nil, idle && input.idleMessage == nil {
+            r.statusTitle = expired ? Strings.scanExpiredTitle : Strings.scanReadyTitle
+            r.statusTone = expired ? .attention : .ready
+            r.statusText = scan.map(Strings.scanTarget) ?? Strings.scanExpired
             r.openSettingsVisible = false
         } else {
             r.openSettingsVisible = input.settingsLinkSuggested

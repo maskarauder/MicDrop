@@ -30,10 +30,13 @@ internal fun canConnectFromIdle(
     savedAvailable: Boolean,
     microphoneEnabled: Boolean,
     microphoneReady: Boolean,
-    scanned: Boolean = false,
-): Boolean = idle &&
-    (scanned || entered.isNotEmpty() || savedAvailable) &&
-    (!microphoneEnabled || scanned || PairingInvitation.isPairingLink(entered) || microphoneReady)
+    scanned: ScannedInvitation? = null,
+): Boolean {
+    if (!idle) return false
+    if (scanned != null) return !scanned.expired
+    return (entered.isNotEmpty() || savedAvailable) &&
+        (!microphoneEnabled || PairingInvitation.isPairingLink(entered) || microphoneReady)
+}
 
 internal const val RECONNECT_LABEL = "Reconnect"
 internal const val PAUSED_RECONNECT_STATUS = "Paused. Tap $RECONNECT_LABEL here or Play in the media controls."

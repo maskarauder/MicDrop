@@ -20,9 +20,9 @@
         }
 
         @MainActor
-        private func model() -> MainViewModel {
+        private func model(_ scene: ScreenshotScene = .connection) -> MainViewModel {
             let fixture = ScreenshotEnvironment(
-                launch: ScreenshotLaunch(scene: .connection, readyFileName: nil),
+                launch: ScreenshotLaunch(scene: scene, readyFileName: nil),
                 revision: "abcdef123456", versionName: "0.1.0")
             fixture.activateIfNeeded()
             return fixture.mainViewModel
@@ -42,7 +42,7 @@
             screen.invitationChanged("older manual entry")
             scan(try invitation(), into: screen)
             XCTAssertTrue(screen.invitationText.isEmpty)
-            XCTAssertTrue(screen.hasScannedInvitation)
+            XCTAssertNotNil(screen.scanPreview?.endpoint)
             XCTAssertTrue(screen.render.connectEnabled)
             XCTAssertFalse(screen.isConnectPending)
             XCTAssertFalse(screen.render.stopEnabled)
@@ -51,7 +51,7 @@
             XCTAssertFalse(screen.scanStatus.contains(PairingInvitation.prefix))
             XCTAssertFalse(screen.render.diagnosticsText.contains(PairingInvitation.prefix))
             screen.clearScannedInvitation()
-            XCTAssertFalse(screen.hasScannedInvitation)
+            XCTAssertNil(screen.scanPreview?.endpoint)
             XCTAssertTrue(screen.scanStatus.isEmpty)
             XCTAssertFalse(screen.render.connectEnabled)
         }
@@ -63,16 +63,64 @@
             scan(code, into: screen)
             screen.invitationChanged("different manual entry")
             XCTAssertTrue(screen.scanStatus.isEmpty)
-            XCTAssertFalse(screen.hasScannedInvitation)
+            XCTAssertNil(screen.scanPreview?.endpoint)
             screen.invitationChanged("")
             XCTAssertFalse(screen.render.connectEnabled)
             for rejected in ["invalid", try invitation(expires: 1)] {
                 scan(code, into: screen)
                 scan(rejected, into: screen)
-                XCTAssertFalse(screen.hasScannedInvitation)
+                XCTAssertNil(screen.scanPreview?.endpoint)
                 XCTAssertFalse(screen.render.connectEnabled)
                 XCTAssertFalse(screen.scanStatus.contains("192.168.1.50"))
             }
+        }
+
+        @MainActor
+        func testExpiryUpdatesBothViewsAndCannotClearAReplacementOrRollback() throws {
+            let screen = model()
+            let expiry: Int64 = 4_102_444_800
+            scan(try invitation(expires: expiry), into: screen)
+            screen.refreshScannedCode(now: TimeInterval(expiry) - 0.01)
+            XCTAssertTrue(screen.render.connectEnabled)
+            screen.refreshScannedCode(now: TimeInterval(expiry))
+            XCTAssertEqual(screen.scanPreview, .expired)
+            XCTAssertEqual(screen.scanStatus, Strings.scanExpired)
+            XCTAssertEqual(screen.render.statusTitle, Strings.scanExpiredTitle)
+            XCTAssertEqual(screen.render.statusText, Strings.scanExpired)
+            XCTAssertEqual(screen.render.connectionSummary, Strings.scanExpiredTitle)
+            XCTAssertFalse(screen.render.connectEnabled)
+            screen.connectTapped()
+            XCTAssertFalse(screen.isConnectPending)
+            screen.scenePhaseChanged(.inactive)
+            screen.scenePhaseChanged(.active)
+            XCTAssertEqual(screen.scanPreview, .expired)
+            XCTAssertFalse(screen.render.connectEnabled)
+
+            scan(try invitation(expires: expiry + 20), into: screen)
+            screen.refreshScannedCode(now: TimeInterval(expiry))
+            XCTAssertNotNil(screen.scanPreview?.endpoint)
+            XCTAssertTrue(screen.render.connectEnabled)
+            screen.clearScannedInvitation()
+            screen.refreshScannedCode(now: TimeInterval(expiry + 21))
+            XCTAssertNil(screen.scanPreview)
+            XCTAssertTrue(screen.scanStatus.isEmpty)
+        }
+
+        @MainActor
+        func testExpiryCannotSilentlySelectASavedComputer() throws {
+            let screen = model(.microphone)
+            XCTAssertEqual(screen.render.connectLabel, Strings.reconnect)
+            let previous = screen.render.connectionSummary
+            scan(try invitation(), into: screen)
+            screen.refreshScannedCode(now: 4_102_444_800)
+            XCTAssertEqual(screen.render.connectLabel, Strings.connect)
+            XCTAssertFalse(screen.render.connectEnabled)
+            XCTAssertTrue(screen.render.emphasizeScanAction)
+            XCTAssertEqual(screen.render.connectionSummary, Strings.scanExpiredTitle)
+            screen.clearScannedInvitation()
+            XCTAssertEqual(screen.render.connectLabel, Strings.reconnect)
+            XCTAssertTrue(screen.render.connectEnabled)
+            XCTAssertEqual(screen.render.connectionSummary, previous)
         }
 
         @MainActor
@@ -82,7 +130,7 @@
             scan(code, into: screen)
             screen.scenePhaseChanged(.inactive)
             screen.scenePhaseChanged(.active)
-            XCTAssertTrue(screen.hasScannedInvitation)
+            XCTAssertNotNil(screen.scanPreview?.endpoint)
             screen.scenePhaseChanged(.background)
             screen.scenePhaseChanged(.active)
             XCTAssertFalse(screen.render.connectEnabled)
@@ -93,7 +141,7 @@
             screen.scenePhaseChanged(.background)
             screen.scannerDismissed()
             screen.scenePhaseChanged(.active)
-            XCTAssertFalse(screen.hasScannedInvitation)
+            XCTAssertNil(screen.scanPreview?.endpoint)
             XCTAssertFalse(screen.render.connectEnabled)
         }
     }
