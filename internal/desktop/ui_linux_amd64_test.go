@@ -273,9 +273,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 		t.Fatal("port must stay read-only while running")
 	}
 
-	uiClick(idPhones)
-	uiClick(idPair)
-	wait(func() bool { return uiRead(idExpiry) != "Pairing is closed." })
+	checkFirstPhoneHints(t, emit, wait, uiRead, uiClick)
 
 	phoneKey := strings.Repeat("1", 64)
 	otherKey := strings.Repeat("2", 64)

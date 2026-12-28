@@ -58,7 +58,7 @@ func (u *desktopWindow) renderConnections(state Snapshot) {
 	}
 	u.closeRemovedPhoneEditor(state)
 	device, found := deviceByKey(state, u.selectedDeviceKey())
-	metrics := strings.ReplaceAll(u.deviceMetrics(device, found), "\r\n", "\n")
+	metrics := strings.ReplaceAll(u.deviceMetrics(state, device, found), "\r\n", "\n")
 	if uiTextAt(idDeviceMetrics) != metrics {
 		uiSetText(idDeviceMetrics, metrics)
 	}
