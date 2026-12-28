@@ -75,7 +75,14 @@ func (d *desktopStream) command(command desktop.Command, manager *pairing.Manage
 			d.emit(desktop.Event{Kind: "device_audio", PhoneKey: command.Value, RequestID: command.RequestID, Message: err.Error()})
 			return
 		}
-		res, applyErr := control.ApplyHostAudioMute(command.Value, command.Audio.Muted, command.Audio.Deafened)
+		muted, deafened := &command.Audio.Muted, &command.Audio.Deafened
+		switch command.AudioOnly {
+		case desktop.MuteOnly:
+			deafened = nil
+		case desktop.DeafenOnly:
+			muted = nil
+		}
+		res, applyErr := control.UpdateHostAudio(command.Value, muted, deafened)
 		if res.Stale {
 			return
 		}

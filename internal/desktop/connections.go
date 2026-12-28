@@ -57,8 +57,8 @@ func (c *Controller) applyDeviceAudioFields(key string, row DeviceConnection) De
 	if pending, ok := c.deviceAudioPending[key]; ok {
 		row.HostAudioPending = true
 		row.HostAudioDesired = pending.desired
-		row.HostAudioMutePending = pending.mute
-		row.HostAudioDeafenPending = pending.deafen
+		row.HostAudioMutePending = pending.muteID != 0
+		row.HostAudioDeafenPending = pending.deafenID != 0
 	} else {
 		row.HostAudioPending = false
 		row.HostAudioDesired = DeviceAudioState{}
@@ -66,6 +66,36 @@ func (c *Controller) applyDeviceAudioFields(key string, row DeviceConnection) De
 		row.HostAudioDeafenPending = false
 	}
 	return row
+}
+
+// Workers run in order per phone. A reply includes the host state through
+// its request ID, even when the worker combined two unstarted clicks. It may
+// confirm one button while a newer request is still changing the other.
+func (c *Controller) confirmEarlierButton(e Event) {
+	pending, ok := c.deviceAudioPending[e.PhoneKey]
+	if !ok || e.Audio == nil {
+		return
+	}
+	mute := pending.muteID != 0 && pending.muteID <= e.RequestID
+	deafen := pending.deafenID != 0 && pending.deafenID <= e.RequestID
+	if !mute && !deafen {
+		return // Both controls already settled or superseded.
+	}
+	applied := c.deviceAudio[e.PhoneKey]
+	if mute {
+		pending.muteID = 0
+		applied.Muted, pending.desired.Muted = e.Audio.Muted, e.Audio.Muted
+	}
+	if deafen {
+		pending.deafenID = 0
+		applied.Deafened, pending.desired.Deafened = e.Audio.Deafened, e.Audio.Deafened
+	}
+	c.deviceAudioPending[e.PhoneKey] = pending
+	c.setSavedDeviceAudioLocked(e.PhoneKey, applied)
+	c.setDeviceAudioLocked(e.PhoneKey, applied)
+	if e.Message != "" {
+		c.state.Message, c.state.replaceOnStop = e.Message, false
+	}
 }
 
 func (c *Controller) connection(key string) DeviceConnection {

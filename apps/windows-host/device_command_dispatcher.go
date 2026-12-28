@@ -29,6 +29,26 @@ type deviceCommandQueue struct {
 	items []desktop.Command
 }
 
+// Preserve both clicks if they changed different controls and neither
+// has run yet. Never import the untouched value from a pending UI row.
+func coalesceAudio(previous, next desktop.Command) desktop.Command {
+	if previous.Audio == nil || next.Audio == nil || previous.AudioOnly == next.AudioOnly {
+		return next
+	}
+	audio := *next.Audio
+	switch next.AudioOnly {
+	case desktop.MuteOnly:
+		audio.Deafened = previous.Audio.Deafened
+	case desktop.DeafenOnly:
+		audio.Muted = previous.Audio.Muted
+	default:
+		return next
+	}
+	next.Audio = &audio
+	next.AudioOnly = desktop.BothControls
+	return next
+}
+
 func newDeviceCommandDispatcher(execute func(desktop.Command)) *deviceCommandDispatcher {
 	return &deviceCommandDispatcher{
 		queues:  make(map[string]*deviceCommandQueue),
@@ -47,7 +67,8 @@ func (d *deviceCommandDispatcher) Submit(cmd desktop.Command) bool {
 	}
 	if q, ok := d.queues[cmd.Value]; ok {
 		if cmd.Action == "device_audio" && len(q.items) > 0 && q.items[len(q.items)-1].Action == "device_audio" {
-			q.items[len(q.items)-1] = cmd
+			last := len(q.items) - 1
+			q.items[last] = coalesceAudio(q.items[last], cmd)
 		} else {
 			q.items = append(q.items, cmd)
 		}
