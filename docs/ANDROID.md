@@ -77,8 +77,12 @@ MicDrop supports voice controls and launcher shortcuts on Android:
   **Pause** applies to listen-only playback sessions (during duplex sessions,
   use Mute, Deafen, or Stop). Audio-enabling AppFunctions (**Connect**,
   **Resume**, **Unmute**, **Undeafen**) require an unlocked phone, and idle
-  preference changes are rejected while locked; **Stop**, **Pause**, **Mute**,
-  and **Deafen** stay usable on active sessions while locked. Starting a new
+  preference changes are rejected while locked. **Stop**, **Pause**, **Mute**,
+  and **Deafen** stay usable on active sessions while locked. If Android has
+  closed the playback service but kept the paused media card, unlock the phone
+  before changing its audio setting. **Deafen** and **Undeafen** then change
+  only the saved desktop audio choice. The session stays paused and the
+  microphone setting is unchanged. Starting a new
   connection or resuming a duplex session opens MicDrop in the foreground and
   honors all existing pairing and permission checks. Unauthenticated external
   or launcher-shortcut intents only accept the four static shortcuts

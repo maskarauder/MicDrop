@@ -31,6 +31,28 @@ internal object VoiceSessionBridge {
         if (microphoneService === service) microphoneService = null
     }
 
+    internal fun planForSession(
+        action: VoiceCommandAction, state: VoiceCommandState, restoredPlayback: Boolean, locked: Boolean
+    ): VoiceCommandPlan {
+        val requested = VoiceCommandPlanner.plan(action, state)
+        val effect = requested.effect
+        // A paused card can outlive PlaybackService. Its next onCreate reads the
+        // saved output choice. Keep the ticket, speaker protection and mic choice.
+        val plan = if (restoredPlayback && state.session.phase == SessionPhase.PAUSED &&
+            !state.microphone.ownsSession && effect is VoiceCommandEffect.SetOutputEnabled
+        ) {
+            val setting = if (effect.enabled) "enabled" else "disabled"
+            VoiceCommandPlan(
+                VoiceCommandEffect.UpdatePreferences(outputEnabled = effect.enabled, microphoneEnabled = null),
+                VoiceCommandOutcome(true, "Desktop audio is $setting. MicDrop is paused.")
+            )
+        } else requested
+        if (locked && plan.effect is VoiceCommandEffect.UpdatePreferences) {
+            return VoiceCommandPlan(null, VoiceCommandOutcome(false, "Unlock your phone first."))
+        }
+        return plan
+    }
+
     fun executeFromAppFunction(context: Context, action: VoiceCommandAction): VoiceCommandOutcome {
         val appContext = context.applicationContext ?: context
         val locked = deviceLockedCheck(appContext)
@@ -63,11 +85,8 @@ internal object VoiceSessionBridge {
             hasSavedConnection = hasSavedOrLoading,
             busyConnecting = cancelledSetup || (action != VoiceCommandAction.STOP && pairing)
         )
-        val plan = VoiceCommandPlanner.plan(action, state)
+        val plan = planForSession(action, state, restoredPlayback = ticket != null, locked = locked)
         val effect = plan.effect ?: return plan.outcome
-        if (locked && effect is VoiceCommandEffect.UpdatePreferences) {
-            return VoiceCommandOutcome(false, "Unlock your phone first.")
-        }
         return when (effect) {
             VoiceCommandEffect.ConnectSaved -> {
                 val revision = saved.revisionForVoiceStart()
