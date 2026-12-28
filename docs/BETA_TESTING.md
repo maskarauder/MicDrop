@@ -171,7 +171,8 @@ can add substantial delay outside MicDrop's network path.
   microphone** on the phone and grant microphone permission there. Use
   headphones and a private microphone test to avoid feedback or broadcasting
   test audio.
-- Check that microphone mute and Stop silence the receiving app. Try the
+- Check that muting the phone's microphone and tapping **Stop** each silence
+  that phone's voice. You may still hear other unmuted phones. Try the
   built-in phone microphone before a Bluetooth headset microphone.
 - Try desktop phone settings only after enabling the phone's
   **Advanced → Allow computer to change phone settings**. This is off by default.
