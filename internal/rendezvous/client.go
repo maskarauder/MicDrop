@@ -75,7 +75,11 @@ type tunnelConn struct {
 	writeMu   sync.Mutex
 }
 
-func (c *tunnelConn) Close() error { _ = c.websocket.CloseNow(); return c.Conn.Close() }
+func (c *tunnelConn) Close() error {
+	err := c.websocket.CloseNow()
+	_ = c.Conn.Close()
+	return err
+}
 func (c *tunnelConn) Write(b []byte) (int, error) {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()

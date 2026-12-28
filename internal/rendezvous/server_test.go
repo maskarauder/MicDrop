@@ -641,6 +641,57 @@ func TestRejectedResponsesCloseKeepAliveConnections(t *testing.T) {
 	}
 }
 
+func TestICERateLimitClosesKeepAliveConnection(t *testing.T) {
+	c := testConfig()
+	_, h := testService(t, c, func(s *Server) { s.now = timeFixture })
+	for range ICEBurst {
+		resp := request(t, h, "/v1/ice", c.Routes[0].ClientToken)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 before ICE burst limit, got %d", resp.StatusCode)
+		}
+	}
+	resp := request(t, h, "/v1/ice", c.Routes[0].ClientToken)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusTooManyRequests || !resp.Close {
+		t.Fatalf("429 /v1/ice response: status=%d close=%v", resp.StatusCode, resp.Close)
+	}
+}
+
+func TestTunnelConnFirstCloseReturnsNilAndSecondReturnsErrClosed(t *testing.T) {
+	c := testConfig()
+	s, h := testService(t, c, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	type dialResult struct {
+		conn net.Conn
+		err  error
+	}
+	hostCh := make(chan dialResult, 1)
+	go func() {
+		conn, err := Dial(ctx, h.URL, c.Routes[0].HostToken, h.Client())
+		hostCh <- dialResult{conn: conn, err: err}
+	}()
+	client, err := Dial(ctx, h.URL, c.Routes[0].ClientToken, h.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	hostRes := <-hostCh
+	if hostRes.err != nil {
+		t.Fatal(hostRes.err)
+	}
+	if err := hostRes.conn.Close(); err != nil {
+		t.Fatalf("clean first Close() returned unexpected error: %v", err)
+	}
+	if err := hostRes.conn.Close(); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("second Close() expected net.ErrClosed, got: %v", err)
+	}
+	_ = client.Close()
+	awaitEmpty(t, s)
+}
+
 func TestWaitingQueueReleasesEndpointReferences(t *testing.T) {
 	c := testConfig()
 	s, h := testService(t, c, func(s *Server) { s.waitTimeout = 10 * time.Second })

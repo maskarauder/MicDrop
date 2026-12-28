@@ -29,7 +29,7 @@ func (s *Server) ice(w http.ResponseWriter, p *principal) {
 	allowed := p.ice.allow(s.now(), 1)
 	s.mu.Unlock()
 	if !allowed {
-		http.Error(w, "Try later", http.StatusTooManyRequests)
+		rejectHTTP(w, "Try later", http.StatusTooManyRequests)
 		return
 	}
 	result := ICEConfiguration{Version: 1, ExpiresAt: s.now().Add(CredentialLifetime).Unix(), Servers: []ICEServer{}}
