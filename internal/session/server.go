@@ -258,14 +258,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Connectivity recovery keeps the cable muted", 409)
 			return
 		}
-		effectiveMuted := *request.Muted || s.hostMuted
-		if err := s.peer.(rtc.MicrophonePeer).SetMicrophoneMuted(effectiveMuted); err != nil {
-			s.stop("microphone_bridge_failed")
-			http.Error(w, "Windows microphone bridge unavailable", 500)
+		if !s.setPhoneMute(w, *request.Muted, "Windows microphone bridge unavailable") {
 			return
 		}
-		s.phoneMuted = *request.Muted
-		s.appliedMicMuted = effectiveMuted
 		// Acknowledge the phone's requested mute state (Android strictly asserts
 		// acknowledgment.muted == requested) while keeping hostMuted enforced.
 		// Control does not replace the heartbeat or revive a stalled session.
@@ -557,6 +552,62 @@ func (s *Server) applyInitialDesktopMute() error {
 	return errors.New("desktop audio mute unavailable")
 }
 
+// A native audio call can hold s.mu past either deadline, keeping the
+// watchdog out. Check between gates as well as before acknowledging success.
+func (s *Server) audioControlExpired() bool {
+	if s.stopped || !s.answered {
+		return s.stopped
+	}
+	now := s.now()
+	switch {
+	case s.heartbeatExpired(now):
+		s.stop("receiver_timeout")
+	case s.recoveryElapsed(now):
+		s.stop("audio_session_lost")
+	default:
+		return false
+	}
+	// A gate may already have opened inside a call we couldn't cancel.
+	// Silence open paths before asynchronous teardown. Even if a mute
+	// fails, the session stays stopped and Host.finish closes the peer.
+	if s.microphone && !s.appliedMicMuted {
+		_ = s.applyMicrophoneMute(true)
+	}
+	if (!s.microphone || s.duplex) && !s.hostDeafened {
+		if dp, ok := s.peer.(rtc.DesktopPeer); ok {
+			_ = dp.SetDesktopMuted(true)
+		}
+	}
+	return true
+}
+
+func (s *Server) applyMicrophoneMute(muted bool) error {
+	mp, ok := s.peer.(rtc.MicrophonePeer)
+	if !ok {
+		return errors.New("microphone mute unavailable")
+	}
+	if err := mp.SetMicrophoneMuted(muted); err != nil {
+		return err
+	}
+	s.appliedMicMuted = muted
+	return nil
+}
+
+// Both /microphone and ICE restart must wait for the cable mute to finish.
+func (s *Server) setPhoneMute(w http.ResponseWriter, muted bool, failure string) bool {
+	if err := s.applyMicrophoneMute(muted || s.hostMuted); err != nil {
+		s.stop("microphone_bridge_failed")
+		http.Error(w, failure, http.StatusInternalServerError)
+		return false
+	}
+	if s.audioControlExpired() {
+		http.Error(w, "Session expired", http.StatusGone)
+		return false
+	}
+	s.phoneMuted = muted
+	return true
+}
+
 func (s *Server) applyHostAudioMute(gen uint64, muted, deafened bool) (applied HostAudioState, stopped bool, stale bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -566,15 +617,7 @@ func (s *Server) applyHostAudioMute(gen uint64, muted, deafened bool) (applied H
 	s.hostAudioGen = gen
 	// The UI can race the watchdog. Keep offline preferences, but never
 	// reopen either native audio path on a session past its deadline.
-	if !s.stopped && s.answered {
-		now := s.now()
-		if s.heartbeatExpired(now) {
-			s.stop("receiver_timeout")
-		} else if s.recoveryElapsed(now) {
-			s.stop("audio_session_lost")
-		}
-	}
-	if s.stopped {
+	if s.audioControlExpired() {
 		return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, true, false, nil
 	}
 	// A desktop playback error is returned only after the microphone gate
@@ -584,6 +627,9 @@ func (s *Server) applyHostAudioMute(gen uint64, muted, deafened bool) (applied H
 		if dp, ok := s.peer.(rtc.DesktopPeer); ok {
 			if desktopErr = dp.SetDesktopMuted(deafened); desktopErr == nil {
 				s.hostDeafened = deafened
+				if s.audioControlExpired() {
+					return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, true, false, nil
+				}
 			}
 		} else if deafened {
 			desktopErr = errors.New("desktop audio mute unavailable")
@@ -593,32 +639,25 @@ func (s *Server) applyHostAudioMute(gen uint64, muted, deafened bool) (applied H
 	} else {
 		s.hostDeafened = deafened
 	}
-	if !(desktopErr != nil && !muted) {
-		prevMuted := s.hostMuted
-		s.hostMuted = muted
-		if s.microphone && s.answered {
-			effective := s.phoneMuted || s.hostMuted
-			if effective != s.appliedMicMuted {
-				if mp, ok := s.peer.(rtc.MicrophonePeer); ok {
-					if micErr := mp.SetMicrophoneMuted(effective); micErr != nil {
-						s.hostMuted = prevMuted
-						s.stop("microphone_bridge_failed")
-						return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, false, false, micErr
-					}
-					s.appliedMicMuted = effective
-				} else if effective {
-					s.hostMuted = prevMuted
-					s.stop("microphone_bridge_failed")
-					return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, false, false, errors.New("microphone mute unavailable")
-				}
+	if desktopErr == nil || muted {
+		effective := s.phoneMuted || muted
+		if s.microphone && s.answered && effective != s.appliedMicMuted {
+			if micErr := s.applyMicrophoneMute(effective); micErr != nil {
+				s.stop("microphone_bridge_failed")
+				return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, false, false, micErr
+			}
+			if desktopErr == nil && s.audioControlExpired() {
+				return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, true, false, nil
 			}
 		}
+		s.hostMuted = muted
 	}
 	if desktopErr != nil {
 		s.stop("audio_session_lost")
 	}
 	return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, false, false, desktopErr
 }
+
 func respond(w http.ResponseWriter, value any) {
 	// Large trickle/status replies exceed net/http's automatic length buffer.
 	// Remote HTTP/1.0 must finish at a known byte count: aborting the server's

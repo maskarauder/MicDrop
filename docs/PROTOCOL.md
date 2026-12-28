@@ -290,10 +290,13 @@ without renewing the heartbeat, accepting the report or publishing a new
 offer. This applies to initial setup and ICE restarts. Setup and heartbeat
 accept the exact deadline. Media recovery must finish before its deadline.
 
-After heartbeat or media recovery expiry, desktop mute and deafen changes
-update the saved preference for a future session. They cannot reopen either
-audio path on the expired session. The host also rejects new phone settings
-edits for that session.
+The host rechecks these deadlines after each successful native mute or
+deafen call. If a deadline passes during the call, the host stops the session
+and tries to mute any open audio paths before closing the peer. It cannot
+cancel a native call already in progress. It does not start a subsequent
+unmute or ICE restart on the expired session. A late phone control returns
+HTTP 410. Desktop changes still update the saved preference for a future
+session. The host also rejects new phone settings edits for that session.
 
 The iPhone sends its typed diagnostic snapshot under the same legacy `android`
 member of POST `/status`; that key is a wire contract, not a platform claim.

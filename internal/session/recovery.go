@@ -91,14 +91,8 @@ func (s *Server) recoverOffer(w http.ResponseWriter, r *http.Request) {
 	if s.disconnectedAt.IsZero() {
 		s.disconnectedAt = s.now()
 	}
-	if s.microphone {
-		if err := s.peer.(rtc.MicrophonePeer).SetMicrophoneMuted(true); err != nil {
-			s.stop("microphone_bridge_failed")
-			http.Error(w, "Cable mute failed", 500)
-			return
-		}
-		s.phoneMuted = true
-		s.appliedMicMuted = true
+	if s.microphone && !s.setPhoneMute(w, true, "Cable mute failed") {
+		return
 	}
 	selectSignalingRoute(s.peer, r)
 	offer, err := s.peer.(rtc.RestartPeer).RestartOffer()

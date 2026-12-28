@@ -185,6 +185,112 @@ func TestDesktopUnmuteHonorsSessionDeadlines(t *testing.T) {
 	}
 }
 
+type delayedAudioPeer struct {
+	hostAudioPeer
+	finish func(string)
+}
+
+func (p *delayedAudioPeer) SetDesktopMuted(muted bool) error {
+	err := p.hostAudioPeer.SetDesktopMuted(muted)
+	p.finish("desktop")
+	return err
+}
+
+func (p *delayedAudioPeer) SetMicrophoneMuted(muted bool) error {
+	err := p.hostAudioPeer.SetMicrophoneMuted(muted)
+	p.finish("mic")
+	return err
+}
+
+func TestDeadlinesAfterAudioControls(t *testing.T) {
+	for _, tc := range []struct {
+		name, gate string
+		phone      bool
+	}{
+		{"host playback", "desktop", false},
+		{"host microphone", "mic", false},
+		{"phone microphone", "mic", true},
+	} {
+		for _, reason := range []string{"receiver_timeout", "audio_session_lost"} {
+			t.Run(tc.name+"/"+reason, func(t *testing.T) {
+				for _, late := range []bool{false, true} {
+					h, _, _ := microphoneHost(t)
+					p := &delayedAudioPeer{finish: func(string) {}}
+					p.status = rtc.Status{State: "connected", Direction: "duplex", MicrophoneMuted: true}
+					h.EnableDuplex(func(time.Time, OfferOptions) (Resources, error) {
+						return Resources{ID: 1, Peer: p}, nil
+					})
+					now := time.Now()
+					h.now = func() time.Time { return now }
+					if !tc.phone {
+						if err := h.SetHostAudioMute("phone", true, true); err != nil {
+							t.Fatal(err)
+						}
+					}
+					token, current := duplexClaim(t, h)
+					s := current.server
+					if microphoneCall(h, "phone", "/answer", token, `{"version":3,"sdp":"answer"}`).Code != 200 {
+						t.Fatal("answer")
+					}
+					unmute := func() int {
+						return microphoneCall(h, "phone", "/microphone", token, `{"version":3,"muted":false}`).Code
+					}
+					if !tc.phone && unmute() != 200 {
+						t.Fatal("phone consent")
+					}
+					last := s.lastSeen
+					finish := last.Add(s.heartbeatLimit())
+					if reason == "audio_session_lost" {
+						p.status.State = "disconnected"
+						if _, err := s.Check(); err != nil {
+							t.Fatal(err)
+						}
+						finish = now.Add(s.recoveryLimit() - time.Nanosecond)
+					}
+					if late {
+						finish = finish.Add(time.Nanosecond)
+					}
+					now = finish.Add(-time.Second)
+					p.controls = nil
+					p.finish = func(gate string) {
+						if gate == tc.gate {
+							now = finish
+						}
+					}
+					if tc.phone {
+						code := unmute()
+						if (!late && code != http.StatusOK) || (late && code != http.StatusGone) {
+							t.Fatalf("late=%v, microphone got %d", late, code)
+						}
+					} else {
+						result, err := h.ApplyHostAudioMute("phone", false, false)
+						if err != nil || result.Stale || result.Active == late || result.Applied != (HostAudioState{}) ||
+							h.HostAudioMute("phone") != (HostAudioState{}) {
+							t.Fatalf("late=%v, desktop result=%+v, err=%v, microphone calls=%v", late, result, err, p.controls)
+						}
+					}
+					if !now.Equal(finish) || !s.lastSeen.Equal(last) {
+						t.Fatal("missed delayed gate or renewed heartbeat")
+					}
+					if !late {
+						if s.stopped || p.status.MicrophoneMuted || p.desktopMuted {
+							t.Fatal("timely control did not open the audio paths")
+						}
+						continue
+					}
+					waitSession(t, current)
+					if s.EndReason() != reason || p.closes.Load() != 1 || !p.status.MicrophoneMuted || !p.desktopMuted {
+						t.Fatalf("expired audio, reason=%q, mic=%v, desktop=%v", s.EndReason(), p.controls, p.desktopCalls)
+					}
+					if (tc.gate == "desktop" && len(p.controls) != 0) || (tc.phone && !s.phoneMuted) {
+						t.Fatal("expired session applied a new microphone command")
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestExpiredRecoveryCannotQueuePhoneSettings(t *testing.T) {
 	h, now, _ := phoneControlHost(t, nil)
 	token, current := phoneControlClaim(t, h, "phone", true)
@@ -295,6 +401,38 @@ func (p *deadlinePeer) Answer(sdp string) error {
 func (p *deadlinePeer) RestartOffer() (string, error) {
 	p.finish("restart")
 	return p.restartPeer.RestartOffer()
+}
+
+func (p *deadlinePeer) SetMicrophoneMuted(muted bool) error {
+	p.finish("mute")
+	return p.restartPeer.SetMicrophoneMuted(muted)
+}
+
+func TestRecoveryRechecksTimeAfterCableMute(t *testing.T) {
+	for _, reason := range []string{"receiver_timeout", "audio_session_lost"} {
+		t.Run(reason, func(t *testing.T) {
+			s, p, now, token := recoverySession(t, true)
+			p.status.State = "disconnected"
+			finish := now.Add(s.recoveryLimit())
+			if reason == "receiver_timeout" {
+				finish = now.Add(s.heartbeatLimit() + time.Nanosecond)
+				*now = now.Add(10 * time.Second)
+			}
+			if _, err := s.Check(); err != nil {
+				t.Fatal(err)
+			}
+			*now = finish.Add(-time.Second)
+			s.peer = &deadlinePeer{p, func(op string) {
+				if op == "mute" {
+					*now = finish
+				}
+			}}
+			w := call(s, "/recover-offer", token, firstRestart)
+			if w.Code != http.StatusGone || s.EndReason() != reason || !p.status.MicrophoneMuted || p.restarts != 0 {
+				t.Fatalf("expired mute got %d, reason=%q, restarts=%d", w.Code, s.EndReason(), p.restarts)
+			}
+		})
+	}
 }
 
 func TestDeadlinesAfterNativeWork(t *testing.T) {
