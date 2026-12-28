@@ -254,9 +254,10 @@ extension MainViewDependencies {
             }
         }
 
-        /// `Int((outputVolume * 100).rounded())`.
-        nonisolated static func percent(_ volume: Float) -> Int {
-            Int((volume * 100).rounded())
+        /// Keep exact silence distinct from low, nonzero levels in both the label and the status card.
+        nonisolated static func percent(_ volume: Float) -> Int? {
+            guard (0...1).contains(volume) else { return nil }
+            return volume == 0 ? 0 : max(1, Int((volume * 100).rounded()))
         }
 
         func volumeDidChange() {

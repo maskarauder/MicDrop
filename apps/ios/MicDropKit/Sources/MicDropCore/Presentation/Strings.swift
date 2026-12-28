@@ -94,6 +94,7 @@ public enum Strings {
     public static func mediaVolume(percent: Int) -> String { "Media volume · \(percent)%" }
     /// `voice_volume` (34), ADAPTED to a percentage.
     public static func voiceVolume(percent: Int) -> String { "Headset voice volume · \(percent)%" }
+    public static let mediaVolumeHint = "Media volume is at zero. Press Volume Up on your phone."
     public static let microphoneInput = "Choose microphone input"  // (35)
     /// `selected_microphone` (36).
     public static func selectedMicrophone(_ title: String) -> String { "Microphone input: \(title)" }

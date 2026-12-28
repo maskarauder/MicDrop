@@ -2332,6 +2332,14 @@ open class MainActivity : ComponentActivity() {
             pendingOutputPermission != null -> "Allow Nearby devices access for the selected output, or Stop to cancel."
             savedState.pairing -> savedState.message
             mode != null -> listOf(current.destination, current.networkStatus,
+                mediaVolumeHint(current, mode,
+                    ready = outputEnabled.isEnabled && idleMessage == null,
+                    mediaStream = volumeControlStream == AudioManager.STREAM_MUSIC,
+                    volume = if (volume.isEnabled && volume.max > volume.min) volume.progress else null,
+                ) {
+                    // A disabled, stale or clamped slider is not proof of silence.
+                    !audioManager.isVolumeFixed && audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+                },
                 hostAudioNotice(current.hostMuted, current.hostDeafened,
                     playbackActive = mode.playback && current.outputEnabled,
                     microphoneActive = mode.microphone).takeIf { current.active },

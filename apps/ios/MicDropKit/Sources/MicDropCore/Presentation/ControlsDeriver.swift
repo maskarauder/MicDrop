@@ -312,9 +312,13 @@ public enum ControlsDeriver {
                     hostMuted: current.hostMuted, hostDeafened: current.hostDeafened,
                     playbackActive: mode.hasPlayback && current.outputEnabled, microphoneActive: modeMicrophone)
                 : nil
+            let showVolumeHint =
+                r.statusTone == .connected && r.quickListenActive && !current.hostDeafened
+                && r.outputToggleEnabled && !input.volumeUsesVoiceStream && input.volumePercent == 0
             let lines: [String?] = [
                 current.destination,
                 current.networkStatus,
+                showVolumeHint ? Strings.mediaVolumeHint : nil,
                 hostNotice,
                 (mode.hasPlayback && current.outputEnabled) ? current.outputPauseDetail : nil,
                 input.idleMessage ?? (current.phase == .playing ? nil : shown),
