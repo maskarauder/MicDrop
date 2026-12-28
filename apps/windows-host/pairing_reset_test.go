@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -74,14 +73,18 @@ func (a resetTestAuthority) Enrollment(w http.ResponseWriter, r *http.Request) {
 	a.manager.Enrollment(w, r)
 }
 
-type resetTestPeer struct{ closed atomic.Bool }
+type resetTestPeer struct{ closed chan struct{} }
 
 func (*resetTestPeer) Offer() (string, error) { return "offer", nil }
 func (*resetTestPeer) Answer(string) error    { return nil }
 func (*resetTestPeer) Status() (rtc.Status, error) {
 	return rtc.Status{State: "connected", Opus: true}, nil
 }
-func (p *resetTestPeer) Close() { p.closed.Store(true) }
+func (p *resetTestPeer) Close() {
+	if p.closed != nil {
+		close(p.closed)
+	}
+}
 
 func resetTestOffer(host *session.Host, key string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest("POST", "https://192.168.1.2/offer", strings.NewReader(`{"version":3}`))
@@ -129,9 +132,16 @@ func TestConsoleRevokeAllEndsActiveSessionAndFinalizesLog(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer, ended := &resetTestPeer{}, make(chan string, 1)
+			peer := &resetTestPeer{closed: make(chan struct{})}
+			type result struct {
+				reason string
+				logErr error
+			}
+			ended := make(chan result, 1)
 			host, err := session.NewPairedHost(resetTestAuthority{manager}, func(time.Time, session.OfferOptions) (session.Resources, error) {
-				return session.Resources{Peer: peer, Log: log, End: func(reason string, _ error, _ *rtc.Status) { ended <- reason }}, nil
+				return session.Resources{Peer: peer, Log: log, End: func(reason string, logErr error, _ *rtc.Status) {
+					ended <- result{reason, logErr}
+				}}, nil
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -144,13 +154,20 @@ func TestConsoleRevokeAllEndsActiveSessionAndFinalizesLog(t *testing.T) {
 			if pairingCommand("revoke-all", manager, host, "192.168.1.2", 9844, &output, &stderr) {
 				t.Fatal("bulk revocation quit the listener")
 			}
+			// Host.finish closes the peer before syncing the log. Measure media
+			// shutdown separately from the two seconds allowed by Log.Close.
 			select {
-			case reason := <-ended:
-				if reason != "device_revoked" || !peer.closed.Load() {
-					t.Fatal("media was not revoked", reason)
-				}
+			case <-peer.closed:
 			case <-time.After(time.Second):
 				t.Fatal("bulk revocation left media running")
+			}
+			select {
+			case end := <-ended:
+				if end.reason != "device_revoked" || end.logErr != nil {
+					t.Fatal("unexpected revocation result", end.reason, end.logErr)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("bulk revocation did not finish the session log")
 			}
 			data, err := os.ReadFile(path)
 			if err != nil || !bytes.Contains(data, []byte(`"reason":"device_revoked"`)) || !bytes.Contains(data, []byte(`"type":"session_end"`)) {
@@ -182,7 +199,7 @@ func TestRevokeAllDuringInitializationCannotPublishAnOldApproval(t *testing.T) {
 	store := &resetTestStore{data: resetTestState(strings.Repeat("a", 64), key)}
 	manager := resetTestManager(t, store)
 	entered, release, ended := make(chan struct{}), make(chan struct{}), make(chan string, 1)
-	peer := &resetTestPeer{}
+	peer := &resetTestPeer{closed: make(chan struct{})}
 	host, err := session.NewPairedHost(resetTestAuthority{manager}, func(time.Time, session.OfferOptions) (session.Resources, error) {
 		close(entered)
 		<-release
@@ -203,8 +220,13 @@ func TestRevokeAllDuringInitializationCannotPublishAnOldApproval(t *testing.T) {
 	if result := <-response; result.Code != 403 {
 		t.Fatal("initializing revoked phone received an offer", result.Code)
 	}
-	if reason := <-ended; reason != "device_revoked" || !peer.closed.Load() {
+	if reason := <-ended; reason != "device_revoked" {
 		t.Fatal("initializing media was not revoked", reason)
+	}
+	select {
+	case <-peer.closed:
+	default:
+		t.Fatal("initializing media was not closed")
 	}
 }
 
