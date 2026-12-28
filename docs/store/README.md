@@ -2,7 +2,7 @@
 
 These descriptions apply to builds with the [offline setup guides](../../apps/shared/setup/micdrop-setup.json)
 introduced in [0.1.8](../releases/0.1.8.md). That release has seven guide
-choices, including separate Rioplatense Spanish. The 24 additional
+choices, including separate Rioplatense Spanish. The 32 additional
 listings below require a build with [the expanded guide set](https://github.com/maskarauder/MicDrop/pull/257).
 The phone controls are in English. Each translation explains where to find
 the guide and uses the control names a customer will see.
@@ -125,6 +125,36 @@ uploads anything.
 ```sh
 python tools/store_listings.py build/more-guides pt-PT uk-UA th-TH ms-MY mr-IN gu-IN kn-IN ml-IN
 python tools/store_listings.py build/more-guides-play pt-PT uk-UA th-TH ms-MY mr-IN gu-IN kn-IN ml-IN --store play --descriptions-only
+```
+
+## Arabic, Hebrew, Romanian, Czech, Greek, Hungarian, Swedish and Danish
+
+Use the file stem as the input for each language. The exporter writes the
+codes used by [App Store Connect](https://developer.apple.com/documentation/appstoreconnectapi/managing-metadata-in-your-app-by-using-locale-shortcodes)
+and [Google Play](https://support.google.com/googleplay/android-developer/answer/9844778?hl=en).
+
+| Listing language | App Store Connect | Play Console |
+| --- | --- | --- |
+| [العربية](ar-SA.md) | ar-SA | ar |
+| [עברית](he-IL.md) | he | iw-IL |
+| [Română](ro-RO.md) | ro | ro |
+| [Čeština](cs-CZ.md) | cs | cs-CZ |
+| [Ελληνικά](el-GR.md) | el | el-GR |
+| [Magyar](hu-HU.md) | hu | hu-HU |
+| [Svenska](sv-SE.md) | sv | sv-SE |
+| [Dansk](da-DK.md) | da | da-DK |
+
+Hebrew uses `he` in the phone guide and on Apple, and `iw-IL` on Play.
+For Arabic and Hebrew, preview the description on a narrow screen and
+try both help sections in the corresponding build. Read the English button
+names and menu paths from left to right within each right-to-left paragraph.
+Switch back to English in the guide and check both sections again.
+
+To review the eight descriptions on each store, export just those fields
+first. Omit `--descriptions-only` and pick a fresh directory for all 64 fields.
+
+```sh
+python tools/store_listings.py build/guide-previews ar-SA he-IL ro-RO cs-CZ el-GR hu-HU sv-SE da-DK --descriptions-only
 ```
 
 ## Use the copy

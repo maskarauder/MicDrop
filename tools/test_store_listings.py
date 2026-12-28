@@ -162,6 +162,15 @@ class StoreListingsTests(unittest.TestCase):
         }
         self._check_listing_exports(locales)
 
+    def test_arabic_hebrew_and_european_listings_use_each_stores_language_codes(self):
+        locales = {
+            "ar-SA": ("ar-SA", "ar"), "he-IL": ("he", "iw-IL"),
+            "ro-RO": ("ro", "ro"), "cs-CZ": ("cs", "cs-CZ"),
+            "el-GR": ("el", "el-GR"), "hu-HU": ("hu", "hu-HU"),
+            "sv-SE": ("sv", "sv-SE"), "da-DK": ("da", "da-DK"),
+        }
+        self._check_listing_exports(locales)
+
     def _check_listing_exports(self, locales):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "both"
@@ -216,6 +225,10 @@ class StoreListingsTests(unittest.TestCase):
             "th-TH": ("th", "ไทย"), "ms-MY": ("ms", "Bahasa Melayu"),
             "mr-IN": ("mr", "मराठी"), "gu-IN": ("gu", "ગુજરાતી"),
             "kn-IN": ("kn", "ಕನ್ನಡ"), "ml-IN": ("ml", "മലയാളം"),
+            "ar-SA": ("ar", "العربية"), "he-IL": ("he", "עברית"),
+            "ro-RO": ("ro", "Română"), "cs-CZ": ("cs", "Čeština"),
+            "el-GR": ("el", "Ελληνικά"), "hu-HU": ("hu", "Magyar"),
+            "sv-SE": ("sv", "Svenska"), "da-DK": ("da", "Dansk"),
         }
         if any(key in guides for key, _ in upcoming.values()):
             for key, name in upcoming.values():

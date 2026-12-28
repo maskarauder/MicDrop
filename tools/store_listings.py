@@ -40,6 +40,14 @@ LOCALES = {
     "gu-IN": ("gu-IN", "gu"),
     "kn-IN": ("kn-IN", "kn-IN"),
     "ml-IN": ("ml-IN", "ml-IN"),
+    "ar-SA": ("ar-SA", "ar"),
+    "he-IL": ("he", "iw-IL"),
+    "ro-RO": ("ro", "ro"),
+    "cs-CZ": ("cs", "cs-CZ"),
+    "el-GR": ("el", "el-GR"),
+    "hu-HU": ("hu", "hu-HU"),
+    "sv-SE": ("sv", "sv-SE"),
+    "da-DK": ("da", "da-DK"),
 }
 LIMITS = {
     "Play title": 30,
