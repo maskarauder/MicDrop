@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -87,6 +88,26 @@ func (ui *desktopStream) sessionLogClosed(state string, logError error, stderr i
 func (ui *desktopStream) sessionLogStopped(stderr io.Writer) {
 	fmt.Fprintln(stderr, "Combined logging stopped (disk error or size limit). Audio continues. On your phone, open Diagnostics and select Copy last stream report.")
 	ui.emit(desktop.Event{Kind: "log_incomplete"})
+}
+
+func (ui *desktopStream) startDiscovery(ip net.IP, port int, key string,
+	start func(ip net.IP, port int, key, adapter string) (*discovery.Advertisement, error),
+) (*discovery.Advertisement, string) {
+	var adapter string
+	if ui != nil {
+		adapter = ui.Interface
+	}
+	ad, err := start(ip, port, key, adapter)
+	if err == nil {
+		return ad, ""
+	}
+	if errors.Is(err, discovery.ErrAdapterMismatch) {
+		return nil, "LAN discovery off. Stop and choose a unique LAN address."
+	}
+	if ui == nil {
+		return nil, "LAN discovery unavailable. Try QR/manual setup or check multicast and Private-network firewall access."
+	}
+	return nil, "LAN discovery unavailable. Try QR or enter this address."
 }
 
 func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.Writer, ui *desktopStream) int {
@@ -435,6 +456,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 		stopWatchdogOnce.Do(func() { close(stopWatchdog) })
 	}
 	var advertisement *discovery.Advertisement
+	var discoveryWarning string
 	var deviceCommands *deviceCommandDispatcher
 	defer func() {
 		stopping.Store(true)
@@ -456,11 +478,11 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 	var commands <-chan string
 	if *paired {
 		if !*noDiscovery && !*remote {
-			advertisement, err = discovery.Start(ip, *port, manager.HostKey())
-			if err != nil {
-				fmt.Fprintln(stderr, "LAN discovery unavailable. QR/manual connections still work; check multicast and Private-network firewall access.")
-			} else {
+			advertisement, discoveryWarning = ui.startDiscovery(ip, *port, manager.HostKey(), discovery.Start)
+			if advertisement != nil {
 				fmt.Fprintln(stdout, "LAN discovery:", advertisement.Name, "(Phone: Find computer on Wi-Fi).")
+			} else if ui == nil {
+				fmt.Fprintln(stderr, discoveryWarning)
 			}
 		} else {
 			fmt.Fprintln(stdout, "LAN discovery disabled. QR/manual connections remain available.")
@@ -498,6 +520,9 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 			}
 		})
 		message := "LAN control: " + net.JoinHostPort(*host, strconv.Itoa(*port))
+		if discoveryWarning != "" {
+			message += " · " + discoveryWarning
+		}
 		if *remote {
 			message += " · Remote configured (reachability checked when connecting)"
 			if localListener == nil {

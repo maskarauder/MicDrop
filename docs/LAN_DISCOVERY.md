@@ -34,17 +34,21 @@ manual **Change computer address** action and QR/paste flow remain available.
 
 - Only the opt-in `--paired` listener advertises, by default. Add `--no-discovery`
   to disable advertisements. Legacy v2 links remain manual.
-- The responder joins mDNS on the active multicast-capable adapter that owns the
-  exact `--host` address. It advertises only that private IPv4 and the listening
-  HTTPS port. It does not fall back to broadcasting on every adapter.
+- The responder requires one active adapter to own the listening IPv4 address.
+  In the desktop app it must also match the selected adapter. If the address
+  moved or two adapters share it, discovery stays off. Stop the host, refresh
+  and choose a LAN address used by just one adapter. The listener and QR code
+  use the IP address alone, so scanning again cannot resolve an overlap.
+- The selected adapter must support multicast. The responder advertises only
+  the private IPv4 and listening HTTPS port, never on every adapter as a fallback.
 - The HTTPS listener and WebRTC media still need their existing firewall access.
   mDNS additionally uses UDP 5353 multicast. Allow the executable on the Windows
   **Private** network profile for a trusted LAN. No automatic firewall rules,
   router forwarding, public-network allowance or firewall disabling are added.
 - Guest Wi-Fi, client isolation, VPNs and multicast filtering can hide hosts.
   A zero-result search cannot distinguish those conditions from no host running.
-  The timeout message gives LAN/firewall and QR/paste recovery steps. If Windows
-  cannot start its responder, it prints a warning and keeps the listener usable.
+  The timeout message gives LAN/firewall and QR/paste recovery steps. If the
+  responder fails, the desktop or console warns you and keeps the listener running.
 - Discovery needs no internet, DNS server, STUN, cloud account or external scanner.
   Complete offline LAN operation still needs the device check in the matrix.
 

@@ -23,6 +23,7 @@ type desktopStream struct {
 	Commands    <-chan desktop.Command
 	Emit        func(desktop.Event)
 	DeviceAudio map[string]session.HostAudioState
+	Interface   string
 }
 
 func (d *desktopStream) emit(event desktop.Event) {
@@ -233,7 +234,9 @@ func desktopBackend(directory string) desktop.Backend {
 				}
 			}
 			output := &desktopErrors{}
-			code := runStreamControlled(ctx, args, io.Discard, output, &desktopStream{Commands: commands, Emit: emit, DeviceAudio: initialAudio})
+			code := runStreamControlled(ctx, args, io.Discard, output, &desktopStream{
+				Commands: commands, Emit: emit, DeviceAudio: initialAudio, Interface: network.Interface,
+			})
 			if code != 0 {
 				return fmt.Errorf("host stopped: %s", strings.TrimSpace(output.String()))
 			}
