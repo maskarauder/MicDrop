@@ -261,11 +261,23 @@ public enum ControlsDeriver {
 
         // MARK: Section summaries (`MainActivity.kt:1379-1390`)
         // Advanced shows the saved recovery window (`ConnectionTimeout.seconds`), Diagnostics the app version.
-        let microphoneState: String
-        if r.micChecked {
-            microphoneState = microphonePaused ? Strings.microphonePaused : Strings.microphoneOn
+        // A checked preference survives Stop and can precede permission. Only show On for a live mic.
+        if !r.micChecked {
+            r.quickMicLabel = modeMicrophone ? Strings.quickMicMuted : Strings.quickMicOff
+            r.microphoneStateText = modeMicrophone ? Strings.microphoneMuted : Strings.microphoneOff
+        } else if !modeMicrophone {
+            r.quickMicLabel = setupPending ? Strings.quickMicPending : Strings.quickMicSelected
+            r.microphoneStateText = setupPending ? Strings.microphonePending : Strings.microphoneSelected
+        } else if microphonePaused {
+            r.quickMicLabel = Strings.quickMicPaused
+            r.microphoneStateText = Strings.microphonePaused
+        } else if mic.session.phase == .connecting || mic.changing {
+            r.quickMicLabel = Strings.quickMicStarting
+            r.microphoneStateText = Strings.microphoneStarting
         } else {
-            microphoneState = modeMicrophone ? Strings.microphoneMuted : Strings.microphoneOff
+            r.quickMicLabel = Strings.quickMicOn
+            r.microphoneStateText = Strings.microphoneOn
+            r.quickMicActive = true
         }
         r.connectionSummary = firstLine(input.saved.message)
         r.outputSummary =
@@ -274,7 +286,7 @@ public enum ControlsDeriver {
                 ? Strings.selectedHeadset
                 : (r.outputNeedsSelection ? Strings.chooseOutput : input.selectedOutput.kind.label))
         r.microphoneSummary =
-            microphoneState + " · "
+            r.microphoneStateText + " · "
             + (input.inputNeedsSelection ? Strings.microphoneInput : selection.kind.label)
         r.advancedSummary = Strings.advancedSummary(
             recoverySeconds: ConnectionPreferences.seconds(input.recoveryWindowMs))
@@ -287,12 +299,6 @@ public enum ControlsDeriver {
         r.quickListenActive = r.outputChecked && !showsPause
         r.quickListenLabel =
             !r.outputChecked ? Strings.quickListenOff : (showsPause ? Strings.quickListenPaused : Strings.quickListenOn)
-        r.quickMicActive = r.micChecked && !microphonePaused
-        if r.micChecked {
-            r.quickMicLabel = microphonePaused ? Strings.quickMicPaused : Strings.quickMicOn
-        } else {
-            r.quickMicLabel = modeMicrophone ? Strings.quickMicMuted : Strings.quickMicOff
-        }
         // Periodic diagnostics published as the message carry `" snapshot:"` (`MainActivity.kt:1330`).
         let message: String? = current.messageIsDiagnosticSnapshot ? nil : current.message
         let reconnectOffered = r.connectEnabled && r.connectLabel == Strings.reconnect

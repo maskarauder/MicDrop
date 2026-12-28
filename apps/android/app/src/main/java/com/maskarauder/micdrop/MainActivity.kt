@@ -412,12 +412,36 @@ open class MainActivity : ComponentActivity() {
             setPadding(0, dp(10), 0, 0)
         }
         status.addView(statusView)
-        val quickRow = LinearLayout(this).apply {
+        val quickRow = object : LinearLayout(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                // Include the drawable and padding. Large text and split-screen can each exhaust a half row.
+                fun required(button: Button) = button.paint.measureText(button.text.toString()) +
+                    button.compoundPaddingLeft + button.compoundPaddingRight
+                val widest = maxOf(required(quickListenButton), required(quickMicButton))
+                val stack = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED &&
+                    widest * 2 + dp(12) > MeasureSpec.getSize(widthMeasureSpec)
+                val direction = if (stack) VERTICAL else HORIZONTAL
+                if (direction != orientation) {
+                    orientation = direction
+                    for (button in listOf(quickListenButton, quickMicButton)) {
+                        (button.layoutParams as LayoutParams).apply {
+                            width = if (stack) LayoutParams.MATCH_PARENT else 0
+                            weight = if (stack) 0f else 1f
+                            marginEnd = if (!stack && button === quickListenButton) dp(6) else 0
+                            marginStart = if (!stack && button === quickMicButton) dp(6) else 0
+                            topMargin = if (stack && button === quickMicButton) dp(8) else 0
+                        }
+                    }
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }.apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(12), 0, 0)
         }
         quickListenButton = Button(this).apply {
-            isAllCaps = false; textSize = 13.5f; minHeight = dp(44); minWidth = 0; maxLines = 1
+            isAllCaps = false; textSize = 13.5f; minHeight = dp(48); minWidth = 0; setSingleLine(false)
+            contentDescription = getString(R.string.enable_audio)
             gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -425,7 +449,8 @@ open class MainActivity : ComponentActivity() {
             setOnClickListener { if (outputEnabled.isEnabled) changeOutput(!outputEnabled.isChecked) }
         }
         quickMicButton = Button(this).apply {
-            isAllCaps = false; textSize = 13.5f; minHeight = dp(44); minWidth = 0; maxLines = 1
+            isAllCaps = false; textSize = 13.5f; minHeight = dp(48); minWidth = 0; setSingleLine(false)
+            contentDescription = getString(R.string.enable_microphone)
             gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -2192,24 +2217,14 @@ open class MainActivity : ComponentActivity() {
                 enabled = outputEnabled.isEnabled,
                 stateDesc = getString(outputStateResource(current, mode)),
             )
-            val micPaused = microphoneView.microphonePaused
-            val microphoneState = getString(when {
-                micPaused -> R.string.microphone_paused
-                microphoneEnabled.isChecked -> R.string.microphone_on
-                mode?.microphone == true -> R.string.microphone_muted
-                else -> R.string.microphone_off
-            })
-            microphoneEnabled.stateDescription = microphoneState.takeIf { mode?.microphone == true }
+            val micIndicator = microphoneIndicator(microphoneEnabled.isChecked, setupPending, microphoneView)
+            val microphoneState = getString(micIndicator.stateRes)
+            microphoneEnabled.stateDescription = microphoneState.takeIf { mode?.microphone == true || microphoneEnabled.isChecked }
             updateQuickPill(
                 quickMicButton,
                 iconRes = R.drawable.ic_microphone,
-                labelRes = when {
-                    micPaused -> R.string.quick_mic_paused
-                    microphoneEnabled.isChecked -> R.string.quick_mic_on
-                    mode?.microphone == true -> R.string.quick_mic_muted
-                    else -> R.string.quick_mic_off
-                },
-                active = microphoneEnabled.isChecked && !micPaused,
+                labelRes = micIndicator.labelRes,
+                active = micIndicator == MicIndicator.ON,
                 enabled = microphoneEnabled.isEnabled,
                 stateDesc = microphoneState,
             )
