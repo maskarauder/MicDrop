@@ -227,7 +227,7 @@ renewed Caddy certificates, follow [the systemd installation guide](SERVICE_DEPL
    Windows alone does not update an older saved connection on the phone.
 
 Both endpoints cache issued credentials in memory and refresh before subsequent
-ICE gathering/restarts when less than a minute remains. Refresh failures do not
+ICE gathering/restarts when a minute or less remains. Refresh failures do not
 fall back to expired credentials or public default servers. Coturn allocation
 renewal beyond the ten-minute credential lifetime and fresh-allocation recovery
 after a coturn interruption have been verified on Android; credential values are
@@ -240,9 +240,9 @@ address/port while preserving the saved remote route.
 
 The clocks have to agree. Each `/v1/ice` response is stamped to expire ten
 minutes after the time on the service's clock, and the host and both phones
-accept it only if that expiry is 61 to 660 seconds ahead on their own clock. A
-computer or phone that is more than a minute behind the service, or nine minutes
-or more ahead of it, therefore refuses every response and remote ICE setup fails.
+check how much time remains when they receive the full response. They accept
+61 to 660 seconds, inclusive, on their own clocks. A slow response can move a
+device near either limit across that boundary and prevent remote audio setup.
 Keep the server's time synchronized, and leave automatic date and time on for
 the computer and the phone. In the host's combined log this case is an
 `offer_failure` with code `ice_configuration_clock`; other failures to fetch the

@@ -131,23 +131,26 @@ func (c *ICECache) Get(ctx context.Context) (ICEConfiguration, error) {
 	}
 	r.Header.Set("Authorization", "Bearer "+c.config.HostToken)
 	response, err := copyClient.Do(r)
-	finished := clock()
 	if err != nil {
 		// Local network handoffs can fail transiently before the new route stabilizes;
 		// allow a retry within the ICE recovery window while still bounding loops.
-		c.nextAttempt = finished.Add(3 * time.Second)
+		c.nextAttempt = clock().Add(3 * time.Second)
 		return ICEConfiguration{}, errors.New("cannot reach remote ICE service")
 	}
-	c.nextAttempt = finished.Add(30 * time.Second)
 	defer response.Body.Close()
 	if response.StatusCode != 200 {
+		c.nextAttempt = clock().Add(30 * time.Second)
 		return ICEConfiguration{}, errors.New("remote ICE service rejected request")
 	}
+	// Do returns after headers. The body can consume the rest of the
+	// request budget before the credentials are available for use.
 	b, err := io.ReadAll(io.LimitReader(response.Body, 16385))
+	defer clear(b)
+	finished := clock()
+	c.nextAttempt = finished.Add(30 * time.Second)
 	if err != nil || len(b) > 16384 {
 		return ICEConfiguration{}, errors.New("invalid remote ICE response")
 	}
-	defer clear(b)
 	var value ICEConfiguration
 	d := json.NewDecoder(strings.NewReader(string(b)))
 	d.DisallowUnknownFields()

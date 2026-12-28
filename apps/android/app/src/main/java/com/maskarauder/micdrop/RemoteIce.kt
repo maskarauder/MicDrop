@@ -33,9 +33,8 @@ internal object RemoteIce {
             return minOf(timeoutMs.toLong(), remaining).toInt()
         }
         budget()
-        val now = System.currentTimeMillis() / 1000
         val selected = remote.url to remote.token
-        if (key == selected && expires > now + 60) {
+        if (key == selected && expires > System.currentTimeMillis() / 1000 + 60) {
             if (remote.forceRelay && !hasTurn) throw IOException("Forced relay requires TURN on the server")
             return servers
         }
@@ -60,6 +59,7 @@ internal object RemoteIce {
             val bytes = request.inputStream.use { input ->
                 input.readNBytesBounded(16384) { request.readTimeout = budget() }
             }
+            val receivedAt = System.currentTimeMillis() / 1000
             nextAttempt = android.os.SystemClock.elapsedRealtime() + 30_000L
             val json = JSONObject(String(bytes, Charsets.UTF_8))
             require(json.length() == 3 && json.getInt("version") == 1)
@@ -91,7 +91,7 @@ internal object RemoteIce {
                 }
             }
             // Judged after the servers, so that only a response with nothing else wrong is put down to the clock.
-            iceExpiryFault(expiry, now, remote.forceRelay && !turnFound)?.let { throw it }
+            iceExpiryFault(expiry, receivedAt, remote.forceRelay && !turnFound)?.let { throw it }
             if (remote.forceRelay && !turnFound) throw IOException("Forced relay requires TURN on the server")
             budget(); expires = expiry; servers = result; hasTurn = turnFound; nextAttempt = 0L
             return result

@@ -149,10 +149,10 @@ public enum RemoteICEParser {
 /// Kotlin `RemoteIce.fetch`, `RemoteIce.kt:275-332`).
 ///
 /// One instance lives for the app process (owned by the app's `RemoteICEService`) and survives
-/// Stop/reconnect. The cache is refreshed only when fewer than 60 s of credential lifetime remain at
+/// Stop/reconnect. The cache is refreshed when at most 60 s of credential lifetime remain at
 /// the moment servers are needed (initial setup, each new restart generation); a started attempt
-/// blocks another attempt for the same route for 30 s, success or failure (rendezvous issuance
-/// bucket: burst 2, one per 30 s). A different route resets the throttle. A failed or cancelled
+/// blocks another attempt for the same route for 30 s unless a network interruption reopens the gate.
+/// A different route resets the throttle. A failed or cancelled
 /// fetch never commits.
 ///
 /// Serialization (Android `@Synchronized`): either call `fetch(...)`, which holds an internal gate across `perform`
@@ -181,7 +181,7 @@ public final class RemoteICECache: @unchecked Sendable, CustomReflectable {
         /// Exact `Authorization` header value: `Bearer <43-char token>` (50 bytes).
         public let authorization: String
         public let forceRelay: Bool
-        /// Wall-clock seconds at the start of the fetch; the expiry rule is evaluated against it.
+        /// Wall-clock seconds used for the initial cache lookup.
         public let nowSeconds: Int64
         fileprivate let key: RouteKey
 
@@ -251,7 +251,8 @@ public final class RemoteICECache: @unchecked Sendable, CustomReflectable {
         guard body.count <= RemoteICEParser.maxBodyBytes else {
             throw ControlIOError(.iceUnavailable(.tooLarge))
         }
-        let result = try RemoteICEParser.parse(body, now: attempt.nowSeconds, forceRelay: attempt.forceRelay)
+        // Evaluate the remaining lifetime when the full response is available.
+        let result = try RemoteICEParser.parse(body, now: wallSeconds(), forceRelay: attempt.forceRelay)
         try checkpoint()
         stateLock.lock()
         defer { stateLock.unlock() }

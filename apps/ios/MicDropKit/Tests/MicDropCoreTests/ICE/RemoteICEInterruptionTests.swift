@@ -6,6 +6,29 @@ import XCTest
 final class RemoteICEInterruptionTests: XCTestCase {
     private struct Clock: MonotonicClock { func nowMs() -> Int64 { 1_000 } }
 
+    func testLifetimeIsMeasuredAfterTheResponseArrives() throws {
+        for seconds in [60, 61, 660, 661] {
+            let wall = Locked<Int64>(1_000)
+            let cache = RemoteICECache(clock: Clock(), wallSeconds: { wall.value })
+            func fetch() throws -> RemoteICEConfiguration {
+                try cache.fetch(
+                    url: "https://relay.example", token: "test", forceRelay: false, checkpoint: {},
+                    perform: { _ in
+                        wall.value += 6
+                        let expiry = wall.value + Int64(seconds)
+                        return Data("{\"version\":1,\"expires_at\":\(expiry),\"ice_servers\":[]}".utf8)
+                    })
+            }
+            if (61...660).contains(seconds) {
+                XCTAssertEqual(try fetch().expiresAt, 1_006 + Int64(seconds))
+            } else {
+                XCTAssertThrowsError(try fetch()) {
+                    XCTAssertEqual($0 as? ICEProtocolError, .clockMismatch)
+                }
+            }
+        }
+    }
+
     func testInterruptedNetworkReopensThrottleForReplacementNetwork() throws {
         let cache = RemoteICECache(clock: Clock(), wallSeconds: { 1_000 })
         _ = try cache.lookup(url: "https://relay.example", token: "test", forceRelay: false)

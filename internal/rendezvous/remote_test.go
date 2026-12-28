@@ -371,6 +371,68 @@ type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+type delayedICEBody struct {
+	io.Reader
+	atEOF func()
+}
+
+func (b delayedICEBody) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	if err == io.EOF {
+		b.atEOF()
+	}
+	return n, err
+}
+
+func TestICECacheMeasuresLifetimeAfterReadingTheWholeBody(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		seconds  int
+		badClock bool
+	}{
+		{"too short", 60, true}, {"minimum", 61, false},
+		{"maximum", 660, false}, {"too long", 661, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Unix(1_800_000_000, 0)
+			hits := 0
+			client := &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				hits++
+				finish := now.Add(6 * time.Second)
+				body, _ := json.Marshal(ICEConfiguration{
+					Version:   1,
+					ExpiresAt: finish.Add(time.Duration(tc.seconds) * time.Second).Unix(),
+					Servers:   []ICEServer{},
+				})
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(delayedICEBody{
+					Reader: strings.NewReader(string(body)),
+					atEOF:  func() { now = finish },
+				})}, nil
+			})}
+			cache := NewICECache(remoteFixture(testConfig(), "https://relay.example.test"), client)
+			cache.now = func() time.Time { return now }
+			result, err := cache.Get(context.Background())
+			if !tc.badClock {
+				if err != nil || result.ExpiresAt-now.Unix() != int64(tc.seconds) {
+					t.Fatal("valid lifetime at body completion", err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrICEClock) {
+				t.Fatal("expected clock error at body completion", err)
+			}
+			now = now.Add(29 * time.Second)
+			if _, err := cache.Get(context.Background()); !errors.Is(err, ErrICEClock) || hits != 1 {
+				t.Fatalf("lost clock reason or retried before 30 seconds after body completion: %v, hits=%d", err, hits)
+			}
+			now = now.Add(time.Second)
+			if _, err := cache.Get(context.Background()); !errors.Is(err, ErrICEClock) || hits != 2 {
+				t.Fatalf("did not retry at 30 seconds: %v, hits=%d", err, hits)
+			}
+		})
+	}
+}
+
 func TestICECacheUsesCompletionClockForBackoffAndValidation(t *testing.T) {
 	c := testConfig()
 	c.STUNURLs = []string{"stun:relay.example.test:3478"}
