@@ -151,9 +151,21 @@ class StoreListingsTests(unittest.TestCase):
             "ru-RU": ("ru", "ru-RU"), "tr-TR": ("tr", "tr-TR"),
             "vi-VN": ("vi", "vi"), "id-ID": ("id", "id"),
         }
+        self._check_listing_exports(locales)
+
+    def test_more_european_and_asian_listings_reach_the_right_store_folders(self):
+        locales = {
+            "pt-PT": ("pt-PT", "pt-PT"), "uk-UA": ("uk", "uk"),
+            "th-TH": ("th", "th"), "ms-MY": ("ms", "ms-MY"),
+            "mr-IN": ("mr-IN", "mr-IN"), "gu-IN": ("gu-IN", "gu"),
+            "kn-IN": ("kn-IN", "kn-IN"), "ml-IN": ("ml-IN", "ml-IN"),
+        }
+        self._check_listing_exports(locales)
+
+    def _check_listing_exports(self, locales):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "both"
-            self.assertEqual(listings.export(out, locales), 64)
+            self.assertEqual(listings.export(out, locales), 8 * len(locales))
             for source, (apple, play) in locales.items():
                 with self.subTest(locale=source):
                     text = (listings.LISTINGS / f"{source}.md").read_text(encoding="utf-8")
@@ -200,6 +212,10 @@ class StoreListingsTests(unittest.TestCase):
             "nl-NL": ("nl", "Nederlands"), "pl-PL": ("pl", "Polski"),
             "ru-RU": ("ru", "Русский"), "tr-TR": ("tr", "Türkçe"),
             "vi-VN": ("vi", "Tiếng Việt"), "id-ID": ("id", "Bahasa Indonesia"),
+            "pt-PT": ("pt-PT", "Português (Portugal)"), "uk-UA": ("uk", "Українська"),
+            "th-TH": ("th", "ไทย"), "ms-MY": ("ms", "Bahasa Melayu"),
+            "mr-IN": ("mr", "मराठी"), "gu-IN": ("gu", "ગુજરાતી"),
+            "kn-IN": ("kn", "ಕನ್ನಡ"), "ml-IN": ("ml", "മലയാളം"),
         }
         if any(key in guides for key, _ in upcoming.values()):
             for key, name in upcoming.values():

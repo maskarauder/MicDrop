@@ -2,7 +2,7 @@
 
 These descriptions apply to builds with the [offline setup guides](../../apps/shared/setup/micdrop-setup.json)
 introduced in [0.1.8](../releases/0.1.8.md). That release has seven guide
-choices, including separate Rioplatense Spanish. The 16 additional
+choices, including separate Rioplatense Spanish. The 24 additional
 listings below require a build with [the expanded guide set](https://github.com/maskarauder/MicDrop/pull/257).
 The phone controls are in English. Each translation explains where to find
 the guide and uses the control names a customer will see.
@@ -91,6 +91,40 @@ prepares 40 Apple files and 24 Play files.
 ```sh
 python tools/store_listings.py build/europe-sea fr-FR it-IT nl-NL pl-PL ru-RU tr-TR vi-VN id-ID
 python tools/store_listings.py build/europe-sea-play fr-FR it-IT nl-NL pl-PL ru-RU tr-TR vi-VN id-ID --store play --descriptions-only
+```
+
+## Portuguese for Portugal, Ukrainian, Thai, Malay, Marathi, Gujarati, Kannada and Malayalam
+
+These AI translations include a listening example, microphone requirements
+and pairing instructions with the English button names. Confirm the wording
+with a fluent reader. Check both help topics on a small phone with large text
+before publishing. In particular, check line breaks in Thai and the rendering
+of consonant clusters in the Indian scripts.
+
+| Listing language | App Store Connect | Play Console |
+| --- | --- | --- |
+| [Português (Portugal)](pt-PT.md) | pt-PT | pt-PT |
+| [Українська](uk-UA.md) | uk | uk |
+| [ไทย](th-TH.md) | th | th |
+| [Bahasa Melayu](ms-MY.md) | ms | ms-MY |
+| [मराठी](mr-IN.md) | mr-IN | mr-IN |
+| [ગુજરાતી](gu-IN.md) | gu-IN | gu |
+| [ಕನ್ನಡ](kn-IN.md) | kn-IN | kn-IN |
+| [മലയാളം](ml-IN.md) | ml-IN | ml-IN |
+
+Keep the Brazilian and European Portuguese listings separate. In the apps,
+`pt-PT` selects the Portugal guide. The existing `pt` and `pt-BR` choices
+still open the Brazilian guide. For Gujarati, pass `gu-IN` to the exporter
+to get `apple/gu-IN` and `play/gu`. For Malay, `ms-MY` produces `apple/ms`
+and `play/ms-MY`.
+
+The first command exports 40 Apple fields and 24 Play fields. The second
+writes just the eight Play descriptions for a separate test. Neither command
+uploads anything.
+
+```sh
+python tools/store_listings.py build/more-guides pt-PT uk-UA th-TH ms-MY mr-IN gu-IN kn-IN ml-IN
+python tools/store_listings.py build/more-guides-play pt-PT uk-UA th-TH ms-MY mr-IN gu-IN kn-IN ml-IN --store play --descriptions-only
 ```
 
 ## Use the copy

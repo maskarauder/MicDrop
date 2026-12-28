@@ -32,6 +32,14 @@ LOCALES = {
     "tr-TR": ("tr", "tr-TR"),
     "vi-VN": ("vi", "vi"),
     "id-ID": ("id", "id"),
+    "pt-PT": ("pt-PT", "pt-PT"),
+    "uk-UA": ("uk", "uk"),
+    "th-TH": ("th", "th"),
+    "ms-MY": ("ms", "ms-MY"),
+    "mr-IN": ("mr-IN", "mr-IN"),
+    "gu-IN": ("gu-IN", "gu"),
+    "kn-IN": ("kn-IN", "kn-IN"),
+    "ml-IN": ("ml-IN", "ml-IN"),
 }
 LIMITS = {
     "Play title": 30,
