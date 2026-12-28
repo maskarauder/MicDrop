@@ -32,6 +32,11 @@
 
 ## Launching and Desktop Menu Integration
 
+If **Start host when I sign in** stays unchecked, your edits are still on
+screen. Refresh the audio devices and choose separate outputs for desktop
+audio and microphone return. Check the LAN adapter and, if enabled, the
+imported remote config in **Connection**. Then try enabling startup again.
+
 Runtime requirements for the desktop UI on Ubuntu/Debian-based distributions:
 - `libgtk-3-0t64` (Ubuntu 24.04+) or `libgtk-3-0` (Ubuntu 22.04 / Debian 12)
 - `libpulse0` with an active PipeWire (`pipewire-pulse`) or PulseAudio session

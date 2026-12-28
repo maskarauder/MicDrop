@@ -61,6 +61,11 @@ the lock file or your saved pairing as part of a passing test.
 - **Host identity, paired phones & remote config:** `~/Library/Application Support/MicDrop/identity/` and `~/Library/Application Support/MicDrop/keystore/` (mode `0700` directories, `0600` AES-256-GCM keystore envelope + `flock`).
 - **Optional login LaunchAgent:** `~/Library/LaunchAgents/com.maskarauder.micdrop.host.plist` (created only when `Start host when I sign in to macOS` is enabled; removed when unchecked).
 
+If the login option stays unchecked, your edits are still on screen.
+Use **Audio → Refresh devices** and choose separate outputs for desktop
+audio and microphone return. Check the LAN adapter and, if enabled, the
+imported remote config in **Connection**. Then try enabling startup again.
+
 ## Permissions on macOS 14.2+
 
 1. **System Audio Recording (`NSAudioCaptureUsageDescription`):** CoreAudio Process Tap (`CATapDescription`) prompts for `Screen & System Audio Recording` -> **System Audio Recording Only** when an authenticated phone starts desktop playback capture. Capture never opens at app launch or during pairing.
