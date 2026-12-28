@@ -965,15 +965,15 @@ internal class StreamReceiver(
             val acknowledged = SessionShutdown.complete({
                 if (journalActive) journal.checkpoint("windows_stop")
                 val stopTimeout = connectionPreferences[if (invitation.remote != null) ConnectionTimeout.REMOTE_STOP else ConnectionTimeout.LAN_STOP]
-                sessionToken?.let {
+                sessionToken?.let { token ->
                     val body = JSONObject().put("reason", reason.wireFor(lifecycleVersion))
                     if (includeConnection && terminal != null) body.put("diagnostics", JSONObject(terminal.fields(includeIceGathering)))
-                    val response = try { request("/stop", it, body, stopTimeout, true) } catch (error: HttpFailure) {
-                        // Diagnostics are optional: explicit schema rejection
-                        // must not prevent a graceful legacy Stop.
-                        if (!body.has("diagnostics") || error.status !in listOf(400, 413, 422)) throw error
-                        terminalDelivery = "rejected; retained in Android copy report"
-                        request("/stop", it, JSONObject().put("reason", reason.wireFor(lifecycleVersion)), stopTimeout, true)
+                    val response = SessionShutdown.sendStop(body.has("diagnostics"), android.os.SystemClock::elapsedRealtime) { plain, started ->
+                        val payload = if (plain) {
+                            terminalDelivery = "rejected; retained in Android copy report"
+                            JSONObject().put("reason", reason.wireFor(lifecycleVersion))
+                        } else body
+                        request("/stop", token, payload, stopTimeout, stopping = true, cleanupStartedAt = started)
                     }
                     if (includeConnection && !terminalDelivery.startsWith("rejected"))
                         terminalDelivery = TerminalLabels.receiverDiagnostics(response.optString("receiver_diagnostics", ""))
@@ -1893,9 +1893,9 @@ internal class StreamReceiver(
     } ?: emptyList()
 
     private fun request(path: String, token: String, body: JSONObject? = null,
-                        timeout: Int? = null, stopping: Boolean = false): JSONObject {
+                        timeout: Int? = null, stopping: Boolean = false, cleanupStartedAt: Long? = null): JSONObject {
         check(stopping || !closed.get())
-        val started = android.os.SystemClock.elapsedRealtime()
+        val started = cleanupStartedAt ?: android.os.SystemClock.elapsedRealtime()
         val localTimeout = timeout ?: connectionPreferences[ConnectionTimeout.LAN_REQUEST]
         val cleanup = stopping || path in listOf("/stop", "/cancel-offer")
         val total = when {
@@ -1904,13 +1904,17 @@ internal class StreamReceiver(
             else -> maxOf(localTimeout, connectionPreferences[ConnectionTimeout.REMOTE_REQUEST])
         }
         fun budget(requested: Int): Int {
-            val remaining = if (cleanup) total - (android.os.SystemClock.elapsedRealtime() - started)
-                else operationBudget(requested.toLong())
+            if (cleanup) return SessionShutdown.remainingMs(total, requested, started, android.os.SystemClock.elapsedRealtime())
+            val remaining = operationBudget(requested.toLong())
             if (remaining <= 0) throw java.net.SocketTimeoutException("Control request deadline reached")
             return minOf(requested.toLong(), remaining).toInt()
         }
         return signalingRoute.exchange(path,
-            local = { localRequest(path, token, body, budget(if (cleanup) minOf(localTimeout, connectionPreferences[ConnectionTimeout.LAN_STOP] * 3 / 4) else localTimeout), stopping) },
+            local = {
+                val limit = if (cleanup) SessionShutdown.localLimitMs(localTimeout, path, invitation.remote != null,
+                    connectionPreferences[ConnectionTimeout.LAN_STOP]) else localTimeout
+                localRequest(path, token, body, budget(limit), stopping)
+            },
             rendezvous = { remoteExchange(path, token, body, budget(if (cleanup) minOf(total, connectionPreferences[ConnectionTimeout.REMOTE_STOP] * 3 / 5) else total), stopping) },
             probeLocal = { probeLocal(stopping, if (cleanup) minOf(budget(connectionPreferences[ConnectionTimeout.LAN_PROBE]) / 2,
                 connectionPreferences[ConnectionTimeout.LAN_PROBE] / 2) else connectionPreferences[ConnectionTimeout.LAN_PROBE]) },

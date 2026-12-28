@@ -87,8 +87,10 @@ ask whenever combined logging is on or phone settings exchange was negotiated.
 Status has independent LAN and rendezvous limits. Initial and recovery offers
 use their longer operation budgets below; transport connection establishment is
 still capped by the corresponding control-request setting (`Other LAN control
-requests` or `Rendezvous control request`). Stop splits its total
-budget between routes and verification, preserving bounded cleanup. Individual
+requests` or `Rendezvous control request`). A LAN-only link can use the full
+LAN Stop budget. A remote link splits its Stop budget between routes and
+verification. If Windows rejects optional diagnostics, the phone retries
+Stop without them only while time remains in the same budget. Individual
 operations are capped by the remaining setup/recovery window. Making every
 request longer can leave less time to try the other route.
 

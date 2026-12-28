@@ -77,16 +77,18 @@ extension SessionController {
         if let token = sessionToken {
             let diagnostics = includeConnection ? terminalEvidence : nil
             let response: ControlJSON
+            // Both attempts and any change of transport share the original Stop budget.
+            let started = nowMs()
             do {
                 response = try request(
                     "/stop", token: token, body: stopBody(reason: wire, diagnostics: diagnostics),
-                    timeoutMs: stopTimeoutMs, stopping: true)
+                    timeoutMs: stopTimeoutMs, stopping: true, cleanupStartedAt: started)
             } catch let failure as HTTPFailure where diagnostics != nil && [400, 413, 422].contains(failure.status) {
                 // Diagnostics are optional: an explicit schema rejection must not prevent a graceful Stop.
                 terminalDelivery = Messages.terminalRejected
                 response = try request(
                     "/stop", token: token, body: WireBody.stop(reason: wire),
-                    timeoutMs: stopTimeoutMs, stopping: true)
+                    timeoutMs: stopTimeoutMs, stopping: true, cleanupStartedAt: started)
             }
             if includeConnection && !terminalDelivery.hasPrefix("rejected") {
                 let reported = response.receiverDiagnostics
