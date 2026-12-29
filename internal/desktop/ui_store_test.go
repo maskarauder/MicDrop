@@ -28,10 +28,28 @@ func TestStoreStepFollowsCurrentPairing(t *testing.T) {
 		{Snapshot{Phase: "ready", Link: secret, Phones: []Phone{{Name: secret}}}, "private code"},
 		{Snapshot{Phase: "ready", Link: secret, Pending: Pending{ID: secret}}, "request IDs"},
 	} {
-		step := tc.state.storeStep()
+		step := tc.state.storeStep(false)
 		if !strings.Contains(step, tc.want) || strings.Contains(step, secret) ||
 			(tc.state.Link != "" && strings.Contains(step, "Pair a phone")) {
 			t.Errorf("store step %q for %q, want %q", step, tc.state.Phase, tc.want)
+		}
+	}
+}
+
+func TestStoreStepWhileStartIsUnavailable(t *testing.T) {
+	s := Snapshot{Phase: "stopped"}
+	if step := s.storeStep(true); !strings.Contains(step, "Wait") || strings.Contains(step, "Start") {
+		t.Fatalf("Get phone app suggested a disabled action: %q", step)
+	}
+	// A check can finish or be canceled without a new controller revision.
+	if step := s.storeStep(false); step != storeNext {
+		t.Fatalf("the Start hint did not return: %q", step)
+	}
+	// Startup can bring the host online during the initial device refresh.
+	for _, phase := range []string{"starting", "ready", "stopping"} {
+		s.Phase = phase
+		if got, want := s.storeStep(true), s.storeStep(false); got != want {
+			t.Errorf("busy window hid %s guidance: %q, want %q", phase, got, want)
 		}
 	}
 }
@@ -41,7 +59,7 @@ func TestStoreStepDistinguishesSavedPhonesFromActiveStreams(t *testing.T) {
 	phones := fullPhoneList()
 	check := func(want string) {
 		t.Helper()
-		step := c.Snapshot().storeStep()
+		step := c.Snapshot().storeStep(false)
 		if !strings.Contains(step, want) || strings.Contains(step, "private-fixture") {
 			t.Errorf("Get phone app shows %q, want %q without private details", step, want)
 		}

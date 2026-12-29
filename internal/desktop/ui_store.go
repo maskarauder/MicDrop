@@ -83,7 +83,12 @@ const (
 
 // Pair a phone replaces a live invitation and can cancel a pending request.
 // Follow the same snapshot as the Phones tab without copying any private data.
-func (s Snapshot) storeStep() string {
+func (s Snapshot) storeStep(busy bool) string {
+	// Start is disabled during a desktop job. The job can finish without
+	// changing the controller revision, so check on every render.
+	if s.Phase == "stopped" && busy {
+		return "Wait for MicDrop to finish. The next step will appear here."
+	}
 	switch s.Phase {
 	case "starting":
 		return "Wait for the host to start, then open Phones."

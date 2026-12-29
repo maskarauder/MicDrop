@@ -61,7 +61,7 @@ func (u *desktopWindow) renderConnections(state Snapshot) {
 	if uiTextAt(idDeviceMetrics) != metrics {
 		uiSetText(idDeviceMetrics, metrics)
 	}
-	if step := state.storeStep(); uiTextAt(idStoreNext) != step {
+	if step := state.storeStep(u.busy); uiTextAt(idStoreNext) != step {
 		uiSetText(idStoreNext, step)
 	}
 	uiEnabled(idDeviceSettings, found && phoneSettingsAvailable(device, time.Now()) && !u.closing)
