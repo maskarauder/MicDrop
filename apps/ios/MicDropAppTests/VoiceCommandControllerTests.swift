@@ -259,6 +259,29 @@ final class VoiceCommandControllerTests: XCTestCase {
         XCTAssertFalse(harness.actions.contains("resumePlayback"))
     }
 
+    func testPendingPairingCannotGainAMicrophoneWhileWaitingForActivation() async {
+        for action in [VoiceCommandAction.unmute, .undeafen] {
+            for alreadyPending in [true, false] {
+                let harness = Harness()
+                harness.connectPending = alreadyPending
+                harness.preferences = AudioPreferences(outputEnabled: true, microphoneEnabled: false)
+                harness.onScreenCheck = { [weak harness] in harness?.connectPending = true }
+                let controller = harness.makeController()
+                let blocked = await controller.perform(action)
+                XCTAssertFalse(blocked.performed)
+                XCTAssertTrue(blocked.message.contains("setup"))
+                XCTAssertEqual(harness.preferences.connectionMode, .playback)
+                XCTAssertFalse(harness.actions.contains("refresh"))
+
+                harness.connectPending = false
+                harness.onScreenCheck = nil
+                let fresh = await controller.perform(action)
+                XCTAssertTrue(fresh.performed)
+                XCTAssertEqual(harness.preferences.connectionMode, .duplex)
+            }
+        }
+    }
+
     func testStopStillCancelsPendingSetupWithoutWaitingForTheSavedLink() async {
         let harness = Harness()
         harness.connectPending = true
