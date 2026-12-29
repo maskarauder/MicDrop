@@ -8,6 +8,7 @@
 
 import MicDropCore
 import SwiftUI
+import UIKit
 
 private enum MainViewAnchor: Hashable {
     case top
@@ -270,44 +271,55 @@ struct MainView: View {
 
 private struct AddressEditor: View {
     @Bindable var model: MainViewModel
+    private static let saveError = "Could not confirm the address change. Check the saved computer and try again."
+
+    private func field(_ key: WritableKeyPath<MainViewModel.AddressForm, String>) -> Binding<String> {
+        Binding(
+            get: { model.addressForm?[keyPath: key] ?? "" },
+            set: { if model.addressForm?.saving == false { model.addressForm?[keyPath: key] = $0 } })
+    }
 
     var body: some View {
+        let saving = model.addressForm?.saving == true
         NavigationStack {
             Form {
                 Section {
-                    TextField(
-                        Strings.addressHostHint,
-                        text: Binding(get: { model.addressForm?.host ?? "" }, set: { model.addressForm?.host = $0 })
-                    )
-                    .keyboardType(.numbersAndPunctuation)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    TextField(
-                        Strings.addressPortHint,
-                        text: Binding(get: { model.addressForm?.port ?? "" }, set: { model.addressForm?.port = $0 })
-                    )
-                    .keyboardType(.numberPad)
+                    TextField(Strings.addressHostHint, text: field(\.host))
+                        .keyboardType(.numbersAndPunctuation)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .accessibilityHint("Enter a private IPv4 address, for example 192.168.1.2.")
+                    TextField(Strings.addressPortHint, text: field(\.port))
+                        .keyboardType(.numberPad)
+                        .accessibilityHint("Enter a port from 1 to 65535.")
                 } footer: {
                     if let form = model.addressForm {
-                        if form.endpoint == nil {
+                        if saving {
+                            ProgressView("Saving address…")
+                        } else if form.endpoint == nil {
                             Text(Strings.addressInvalid).foregroundStyle(.red)
-                        } else if form.saveFailed {
-                            Text("Could not change the address. Check the saved computer and try again.")
-                                .foregroundStyle(.red)
+                        } else if form.saveFailure != nil {
+                            Text(Self.saveError).foregroundStyle(.red)
                         }
                         Text(Strings.changeAddressMessage)
                     }
+                }
+            }
+            .disabled(saving)
+            .onChange(of: model.addressForm?.saveFailure) { _, failure in
+                if failure != nil && model.isScreenResumed {
+                    UIAccessibility.post(notification: .announcement, argument: Self.saveError)
                 }
             }
             .navigationTitle(Strings.changeAddress)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(Strings.cancel) { model.addressForm = nil }
+                    Button(saving ? "Close" : Strings.cancel) { model.addressForm = nil }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(Strings.saveAddress) { model.saveAddress() }
-                        .disabled(!model.render.addressEnabled || model.addressForm?.endpoint == nil)
+                        .disabled(saving || !model.render.addressEnabled || model.addressForm?.endpoint == nil)
                 }
             }
         }

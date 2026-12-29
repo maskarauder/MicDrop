@@ -104,9 +104,16 @@ final class MainViewModel {
     struct AddressForm: Equatable {
         let original: LANEndpoint
         let computer: String
-        var host: String { didSet { saveFailed = false } }
-        var port: String { didSet { saveFailed = false } }
-        var saveFailed = false
+        var host: String { didSet { saveFailure = nil } }
+        var port: String { didSet { saveFailure = nil } }
+        // Distinguish a second failed attempt with identical text from a redraw of the first.
+        var saveFailure: UUID?
+        var saving = false
+
+        mutating func failed() {
+            saving = false
+            saveFailure = UUID()
+        }
 
         var endpoint: LANEndpoint? {
             guard let number = Int(ConnectionLink.trimmed(port)) else { return nil }
@@ -548,29 +555,41 @@ final class MainViewModel {
             host: link.endpoint.host.description, port: String(link.endpoint.port))
     }
 
+    private func stillEditing(_ form: AddressForm) -> Bool {
+        guard let text = saved.connection(), let current = try? ConnectionLink.parse(text) else { return false }
+        return current.version == .paired && current.pinHex == form.computer && current.endpoint == form.original
+    }
+
     /// A cancelled, invalid or stale edit must leave paused playback and its ticket alone.
     func saveAddress() {
-        guard let form = addressForm, screenResumed, render.addressEnabled, let endpoint = form.endpoint else { return }
-        guard let text = saved.connection(), let current = try? ConnectionLink.parse(text),
-            current.version == .paired, current.pinHex == form.computer, current.endpoint == form.original
-        else {
+        guard let form = addressForm, !form.saving, screenResumed, render.addressEnabled, let endpoint = form.endpoint
+        else { return }
+        guard stillEditing(form) else {
             addressForm = nil
             showConnectionNotice("The saved computer changed. Check the address and try again.")
             return
         }
-        guard endpoint != current.endpoint else {
+        guard endpoint != form.original else {
             addressForm = nil
             return
         }
+        addressForm?.saveFailure = nil
+        addressForm?.saving = true
         do {
             try saved.updateAddress(host: endpoint.host.description, port: Int(endpoint.port))
-            addressForm = nil
-            if sessionView.phase == .paused { playback.stop() }
-            clearPausedPlayback()
-            derive()
         } catch {
-            addressForm?.saveFailed = true
+            addressForm?.failed()
+            return
         }
+        // A real submission publishes working synchronously. Cancel the old ticket now,
+        // never in a later observer that could belong to another session.
+        guard savedView.working, addressForm?.saving == true else {
+            addressForm?.failed()
+            return
+        }
+        if sessionView.phase == .paused { playback.stop() }
+        clearPausedPlayback()
+        derive()
     }
 
     /// `Forget saved connection` (`MainActivity.kt:385-390`).
@@ -812,8 +831,10 @@ final class MainViewModel {
 
     /// Saved store observer (`MainActivity.kt:95-103`).
     private func savedChanged(_ view: SavedConnectionView) {
-        // A new pairing may reuse the same computer and address.
-        if view.destinationCommitted { addressForm = nil }
+        // A second operation can replace the edit, even at the same computer and address.
+        if view.destinationCommitted || (view.working && (savedView.working || addressForm?.saving != true)) {
+            addressForm = nil
+        }
         let newFailure = view.pairingFailure != nil && view.pairingFailure?.id != savedView.pairingFailure?.id
         if view.working && !savedView.working {
             let current = (micView.ownsSession || showingMicrophone) ? micView.session : sessionView
@@ -829,6 +850,13 @@ final class MainViewModel {
         savedView = view
         if view.available && !invitationPrompt.isEmpty { invitationPrompt = "" }
         derive()
+        if let form = addressForm, form.saving, !view.working {
+            if render.addressEnabled && stillEditing(form) {
+                addressForm?.failed()
+            } else {
+                addressForm = nil
+            }
+        }
         consumeApprovedPairing()
         if newFailure { showConnectionNotice() }
     }

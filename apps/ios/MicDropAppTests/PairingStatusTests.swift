@@ -130,12 +130,17 @@
                 XCTAssertFalse(screen.isConnectPending)
                 if edit == .invalid { XCTAssertEqual(screen.addressForm?.port, "65536") }
                 if edit == .rejected {
-                    XCTAssertEqual(screen.addressForm?.saveFailed, true)
+                    let failure = try XCTUnwrap(screen.addressForm?.saveFailure)
+                    screen.saveAddress()
+                    XCTAssertNotEqual(try XCTUnwrap(screen.addressForm?.saveFailure), failure)
                     screen.addressForm?.port = "65535"
-                    XCTAssertEqual(screen.addressForm?.saveFailed, false)
+                    XCTAssertNil(screen.addressForm?.saveFailure)
                     screen.addressForm = nil
                 }
-                if changes { XCTAssertNil(screen.addressForm) }
+                if changes {
+                    XCTAssertTrue(screen.render.savedWorking)
+                    XCTAssertEqual(screen.addressForm?.endpoint, expected)
+                }
             }
         }
 
@@ -167,10 +172,85 @@
             let next = try LANEndpoint(host: "172.16.0.4", port: 65535)
             XCTAssertEqual(saved.updates, [next])
             saved.record = try link.withEndpoint(next).pairedRecord()
-            saved.view = .saved(link.withEndpoint(next), now: 0)
+            var confirmed = SavedConnectionView.saved(link.withEndpoint(next), now: 0)
+            confirmed.destinationCommitted = true
+            saved.view = confirmed
+            XCTAssertNil(screen.addressForm)
             XCTAssertEqual(screen.render.statusTone, .ready)
             XCTAssertTrue(screen.render.statusText.contains(next.description))
             XCTAssertFalse(screen.render.statusText.contains(Strings.addressInvalid))
+        }
+
+        @MainActor
+        func testAddressWriteKeepsDraftForRetryOnlyWhileEditingTheSameComputer() throws {
+            enum Result: CaseIterable { case retry, dismissed, replaced, superseded, otherSession }
+            let original = try LANEndpoint(host: "192.168.1.2", port: 8443)
+            let next = try LANEndpoint(host: "10.0.0.4", port: 1)
+            let link = try ConnectionLink(
+                version: .paired, endpoint: original, token: "", pin: Array(repeating: 1, count: 32),
+                expiresAt: 0, clientKey: String(repeating: "a", count: 64), remote: nil)
+            for result in Result.allCases {
+                let saved = Saved()
+                saved.record = try link.pairedRecord()
+                saved.view = .saved(link, now: 0)
+                let playback = Playback()
+                playback.view = SessionView(phase: .paused)
+                var clears = 0
+                var deps = ScreenshotEnvironment(
+                    launch: ScreenshotLaunch(scene: .connection, readyFileName: nil)
+                ).dependencies
+                deps.playback = playback
+                deps.saved = saved
+                deps.clearPausedPlayback = { clears += 1 }
+                let screen = MainViewModel(dependencies: deps)
+                screen.scenePhaseChanged(.active)
+                screen.changeAddressTapped()
+                screen.addressForm?.host = " 10.0.0.4 "
+                screen.addressForm?.port = "1"
+                screen.saveAddress()
+                XCTAssertTrue(screen.render.savedWorking)
+                XCTAssertFalse(screen.render.addressEnabled)
+                XCTAssertEqual(screen.addressForm?.saving, true)
+                XCTAssertEqual(screen.addressForm?.endpoint, next)
+                screen.saveAddress()
+                XCTAssertEqual(saved.updates, [next])
+                XCTAssertEqual(playback.stops, 1)
+                XCTAssertEqual(clears, 1)
+                playback.view = SessionView(phase: .ended)
+                switch result {
+                case .retry: break
+                case .dismissed: screen.addressForm = nil
+                case .replaced: saved.record = try link.withEndpoint(next).pairedRecord()
+                case .superseded: saved.view.working = true
+                case .otherSession: playback.view = SessionView(phase: .playing)
+                }
+                saved.view.saveFailed()
+                XCTAssertEqual(playback.stops, 1)
+                XCTAssertEqual(clears, 1)
+                guard result == .retry else {
+                    XCTAssertNil(screen.addressForm)
+                    screen.saveAddress()
+                    XCTAssertEqual(saved.updates, [next])
+                    continue
+                }
+                XCTAssertTrue(screen.render.addressEnabled)
+                XCTAssertEqual(screen.addressForm?.host, " 10.0.0.4 ")
+                XCTAssertEqual(screen.addressForm?.port, "1")
+                let failure = try XCTUnwrap(screen.addressForm?.saveFailure)
+                XCTAssertEqual(screen.addressForm?.saving, false)
+                screen.derive()
+                XCTAssertEqual(screen.addressForm?.saveFailure, failure)
+                screen.saveAddress()
+                XCTAssertEqual(saved.updates, [next, next])
+                XCTAssertNil(screen.addressForm?.saveFailure)
+                saved.record = try link.withEndpoint(next).pairedRecord()
+                var confirmed = SavedConnectionView.saved(link.withEndpoint(next), now: 0)
+                confirmed.destinationCommitted = true
+                saved.view = confirmed
+                XCTAssertNil(screen.addressForm)
+                XCTAssertEqual(playback.stops, 1)
+                XCTAssertFalse(screen.isConnectPending)
+            }
         }
 
         @MainActor
