@@ -157,8 +157,7 @@ open class MainActivity : ComponentActivity() {
         idleMessage = state.idleMessageAfter(savedState, idleMessage)
         receivedSavedView = true
         savedState = state
-        savedView.text = state.message
-        savedView.visibility = if (state.message.isBlank()) View.GONE else View.VISIBLE
+        setStatusNote(savedView, state.message)
         if (!autoCollapsedConnection && !state.working) {
             autoCollapsedConnection = true
             if (shouldAutoCollapseConnection(state.paired, userToggledConnection, hasRestoredSectionState)) {
@@ -1498,7 +1497,7 @@ open class MainActivity : ComponentActivity() {
         val pairedSummary = "Paired computer: 192.168.1.42:8443\n" +
             "Saved for this phone. Ready to connect."
         savedState = if (scene == "connection") {
-            SavedConnectionView("No saved connection. Scan a QR code or paste a pairing link.", working = false)
+            SavedConnectionView.unpaired()
         } else {
             SavedConnectionView(pairedSummary, available = true, present = true, working = false, paired = true)
         }
@@ -2543,7 +2542,8 @@ open class MainActivity : ComponentActivity() {
                 if (it.expired) getString(R.string.scan_expired_title)
                 else getString(R.string.scan_target, it.host, it.port)
             }
-            connectionSection.summarize(scanSummary ?: savedState.message.lineSequence().firstOrNull().orEmpty())
+            connectionSection.summarize(scanSummary ?: savedState.message.lineSequence().firstOrNull().orEmpty()
+                .ifEmpty { getString(R.string.status_not_paired) })
             outputSection.summarize(getString(outputStateResource(current, mode)) + " · " +
                 (if (mode?.microphone == true && selection.kind.bluetooth) "selected headset" else
                     if (outputNeedsSelection) getString(R.string.choose_output) else selectedOutput.kind.label))

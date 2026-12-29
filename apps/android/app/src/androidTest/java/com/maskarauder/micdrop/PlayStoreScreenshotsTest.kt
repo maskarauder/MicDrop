@@ -9,6 +9,7 @@ import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.CheckBox
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -94,7 +95,9 @@ class PlayStoreScreenshotsTest {
             "connection" -> {
                 visible(activity.getString(R.string.status_not_paired))
                 visible(activity.getString(R.string.quick_mic_off))
+                visible(activity.getString(R.string.connection_help))
                 assertTrue(visible(activity.getString(R.string.scan_pairing)).isEnabled)
+                assertTrue(visible(activity.getString(R.string.find_windows)).isEnabled)
                 assertTrue(!visible(activity.getString(R.string.connect)).isEnabled)
             }
             "connected_output" -> {
@@ -102,6 +105,17 @@ class PlayStoreScreenshotsTest {
                 visible(activity.getString(R.string.quick_listen_on))
                 visible(activity.getString(R.string.quick_mic_on))
                 visible(activity.getString(R.string.enable_audio))
+            }
+            "microphone" -> {
+                // The saved choice is checked, but this scene has no live microphone.
+                val selected = activity.getString(R.string.microphone_selected)
+                visible(selected + " · " + MicrophoneKind.BUILT_IN.label)
+                val toggle = visible(activity.getString(R.string.enable_microphone)) as CheckBox
+                assertTrue(toggle.isChecked)
+                assertEquals(selected, toggle.stateDescription?.toString())
+                visible(activity.getString(R.string.microphone_help))
+                assertTrue(visible(RECONNECT_LABEL).isEnabled)
+                assertTrue(!visible(activity.getString(R.string.stop)).isEnabled)
             }
         }
     }

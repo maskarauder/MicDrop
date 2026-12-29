@@ -63,7 +63,7 @@
   <string name="le_stereo">LE Audio stereo playback (experimental)</string>
   <string name="build_label">Build %1$s</string>
   <string name="version_label">MicDrop %1$s · Reports and notices</string>
-  <string name="connection_help">In the MicDrop desktop app, open Phones → Pair a phone. Scan the QR code or paste the link, tap Connect, then approve on your computer.</string>
+  <string name="connection_help">On your computer, open Phones → Pair a phone. Scan here and tap Connect. Approve only if the request IDs match.</string>
   <string name="output_help">Mute desktop audio without disconnecting. Follows Android\'s active media device unless you pick one above.</string>
   <string name="output_help_details">Turning this off silences desktop audio while keeping the connection open. Checked means playback is requested; paused means it is temporarily held. Android media output follows the system default between Bluetooth devices. Losing Bluetooth pauses playback on phone-speaker fallback; the microphone keeps its current setting. Tap Use phone speaker for temporary speaker playback. When Bluetooth returns, Android media output resumes automatically. Follow Android media output remains available as a fallback. Choosing a device in the output menu keeps that choice pinned.</string>
   <string name="headset_output_help">Playback follows your selected headset microphone. Turning audio off silences desktop audio without changing the headset device.</string>

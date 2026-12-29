@@ -23,6 +23,12 @@ internal data class SavedConnectionView(val message: String = "Loading saved con
     // Keep the connection description separate. Reconnect may still target the old computer.
     data class PairingFailure(val id: Long, val detail: String)
 
+    companion object {
+        // The status card already explains scanning and pasting. Keep the detail row for saved
+        // computers, progress and errors so both pairing actions fit on the first screen.
+        fun unpaired(present: Boolean = false) = SavedConnectionView("", present = present, working = false)
+    }
+
     fun failedPairing(id: Long, reason: String): SavedConnectionView {
         val detail = if (available) "$reason\nReconnect still uses the previously saved computer." else reason
         return copy(pairingFailure = PairingFailure(id, detail), pairingSuccessId = 0)
@@ -129,8 +135,7 @@ internal class SavedConnections private constructor(context: Context) {
             } catch (_: FileNotFoundException) {
                 loaded = null
                 if (file.baseFile.exists()) SavedConnectionView("Saved connection could not be read. Tap Forget and connect again.", present = true, working = false, needsForget = true)
-                else SavedConnectionView("No saved connection. Scan a QR code or paste a pairing link.",
-                    present = try { AndroidIdentity.exists() } catch (_: Exception) { true }, working = false)
+                else SavedConnectionView.unpaired(present = try { AndroidIdentity.exists() } catch (_: Exception) { true })
             } catch (_: PairingKeyUpgradeRequired) {
                 loaded = null
                 SavedConnectionView("Phone pairing key needs updating. Tap Forget saved connection, then connect with a new pairing invitation from the desktop app.",
@@ -261,8 +266,7 @@ internal class SavedConnections private constructor(context: Context) {
                     link = completed
                     publish(savedView(completed).copy(pairingSuccessId = if (!attempt.cancelled.get()) operation else 0))
                 } else {
-                    val restored = previous?.let { savedView(it) } ?: SavedConnectionView(
-                        "No saved connection. Scan a QR code or paste a pairing link.", present = true, working = false)
+                    val restored = previous?.let { savedView(it) } ?: SavedConnectionView.unpaired(present = true)
                     if (failed && !attempt.cancelled.get()) publish(restored.failedPairing(operation, message))
                     else publish(restored.copy(message = applicationContext.getString(R.string.pairing_cancelled)))
                 }
