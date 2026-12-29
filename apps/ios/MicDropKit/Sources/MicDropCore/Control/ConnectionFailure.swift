@@ -240,7 +240,7 @@ public enum ConnectionFailure {
             return ("TIMEOUT", stage == .pairing ? pairingTimeoutDetail : stageTimeoutDetail)
         }
         // NATIVE_LOAD: no Swift error type produces it on iOS.
-        if chain.contains(where: { $0 is ControlIOError }) {
+        if chain.contains(where: isIOClassCause) {
             return ("NETWORK_IO", networkIODetail)
         }
         return ("SETUP_FAILED", setupFailedDetail)

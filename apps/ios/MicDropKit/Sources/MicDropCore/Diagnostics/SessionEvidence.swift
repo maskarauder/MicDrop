@@ -258,6 +258,43 @@ public final class SessionEvidence: @unchecked Sendable {
     public func connection(runtime: RuntimeSnapshot?, uptimeMs: Int64) -> ConnectionSnapshot {
         lock.lock()
         defer { lock.unlock() }
+        return connectionLocked(runtime: runtime, uptimeMs: uptimeMs)
+    }
+
+    /// Owned copy of the events at or before `uptimeMs`.
+    public func tail(uptimeMs: Int64) -> [EvidenceEvent] {
+        lock.lock()
+        defer { lock.unlock() }
+        return tailLocked(uptimeMs)
+    }
+
+    /// Earlier observations evicted before the retained tail (never counting events timestamped after `uptimeMs`).
+    public func omitted(uptimeMs: Int64) -> Int64 {
+        lock.lock()
+        defer { lock.unlock() }
+        return max(0, total - Int64(events.count))
+    }
+
+    /// Atomically records final runtime flags and captures a consistent terminal snapshot under one lock acquisition.
+    func captureTerminal(runtime: RuntimeSnapshot?, uptimeMs: Int64) -> (
+        uptimeMs: Int64, connection: ConnectionSnapshot, events: [EvidenceEvent], omittedEvents: Int64
+    ) {
+        lock.lock()
+        defer { lock.unlock() }
+        let observedUptime = max(0, uptimeMs)
+        let connection = connectionLocked(runtime: runtime, uptimeMs: observedUptime)
+        let finalUptime = max(observedUptime, events.last?.uptimeMs ?? 0)
+        return (finalUptime, connection, tailLocked(finalUptime), max(0, total - Int64(events.count)))
+    }
+
+    /// Latest value of `kind`, if observed.
+    public func value(_ kind: EvidenceKind) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return values[kind]
+    }
+
+    private func connectionLocked(runtime: RuntimeSnapshot?, uptimeMs: Int64) -> ConnectionSnapshot {
         if let runtime {
             let flags: [Bool?] = [
                 runtime.screenOn, runtime.deviceIdle, runtime.batterySaver, runtime.batteryExempt,
@@ -272,27 +309,6 @@ public final class SessionEvidence: @unchecked Sendable {
         return ConnectionSnapshot(
             peer: values[.peer] ?? "connecting", ice: values[.ice] ?? "new",
             host: values[.host] ?? "unavailable", runtime: runtime)
-    }
-
-    /// Owned copy of the events at or before `uptimeMs`.
-    public func tail(uptimeMs: Int64) -> [EvidenceEvent] {
-        lock.lock()
-        defer { lock.unlock() }
-        return tailLocked(uptimeMs)
-    }
-
-    /// Observations not present in `tail(uptimeMs:)`.
-    public func omitted(uptimeMs: Int64) -> Int64 {
-        lock.lock()
-        defer { lock.unlock() }
-        return max(0, total - Int64(tailLocked(uptimeMs).count))
-    }
-
-    /// Latest value of `kind`, if observed.
-    public func value(_ kind: EvidenceKind) -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return values[kind]
     }
 
     private func observeLocked(_ kind: EvidenceKind, _ value: String, _ uptimeMs: Int64) {
@@ -361,24 +377,35 @@ public struct TerminalEvidence: Sendable, Equatable {
         self.iceGathering = iceGathering
     }
 
-    /// Capture rule of (`K:StreamReceiver.kt:783-794`): observe the final runtime flags, then take the uptime; code
-    /// `none` unless `failed` (then the stamp's code or `session_exception`); stage from the stamp or `currentStage`;
-    /// failure uptime only when `failed` (stamp's or now); HTTP status from the stamp.
+    /// Capture rule of (`K:StreamReceiver.kt:783-794`) and host `ReceiverEnd.Valid` (`session.go:96-122`):
+    /// atomically observe the final runtime flags and snapshot the tail; code is `none` unless `failed` (then the
+    /// stamp's non-`.none` code or `session_exception`); failure uptime and valid HTTP status (100...599) are emitted
+    /// only when `failed`, with failure uptime clamped to `0...uptimeMs`.
     public static func capture(
         failed: Bool, stamp: FailureEvidence?, currentStage: ConnectionStage,
         evidence: SessionEvidence, runtime: RuntimeSnapshot?, clock: any MonotonicClock,
         now: Date, outputControl: OutputControlSnapshot?,
         iceGathering: IceGatheringSnapshot?
     ) -> TerminalEvidence {
-        let connection = evidence.connection(runtime: runtime, uptimeMs: clock.nowMs())
-        let uptime = clock.nowMs()
-        let code: SessionFailure = failed ? (stamp?.code ?? .sessionException) : .none
-        let failureUptime: Int64? = failed ? (stamp?.uptimeMs ?? uptime) : nil
+        let captured = evidence.captureTerminal(runtime: runtime, uptimeMs: clock.nowMs())
+        let uptime = captured.uptimeMs
+        let code: SessionFailure
+        if failed {
+            if let stamped = stamp?.code, stamped != .none {
+                code = stamped
+            } else {
+                code = .sessionException
+            }
+        } else {
+            code = .none
+        }
+        let failureUptime: Int64? = failed ? min(max(0, stamp?.uptimeMs ?? uptime), uptime) : nil
+        let httpStatus: Int? = failed ? stamp?.httpStatus.flatMap { (100...599).contains($0) ? $0 : nil } : nil
         return TerminalEvidence(
             capturedAt: DiagnosticTime.rfc3339(now), uptimeMs: uptime, code: code,
             stage: stamp?.stage ?? currentStage, failureUptimeMs: failureUptime,
-            connection: connection, events: evidence.tail(uptimeMs: uptime),
-            omittedEvents: evidence.omitted(uptimeMs: uptime), httpStatus: stamp?.httpStatus,
+            connection: captured.connection, events: captured.events,
+            omittedEvents: captured.omittedEvents, httpStatus: httpStatus,
             outputControl: outputControl, iceGathering: iceGathering)
     }
 
