@@ -10,6 +10,46 @@ import (
 	"unsafe"
 )
 
+// Dismiss only the error box owned by this fixture, without system key
+// input. Stop the watcher before the UI thread tears down its window.
+func checkHostErrorFocus(t *testing.T, u *desktopWindow) {
+	t.Helper()
+	window := &installWindow{hwnd: u.hwnd}
+	finished := make(chan struct{})
+	observed := make(chan bool, 1)
+	go func() {
+		ticker := time.NewTicker(10 * time.Millisecond)
+		defer ticker.Stop()
+		deadline := time.NewTimer(5 * time.Second)
+		defer deadline.Stop()
+		for {
+			select {
+			case <-finished:
+				observed <- false
+				return
+			case <-deadline.C:
+				if box, _ := window.dialog(); box != 0 {
+					postMessage.Call(box, 0x10, 0, 0) // WM_CLOSE
+				}
+				observed <- false
+				return
+			case <-ticker.C:
+				if box, message := window.dialog(); box != 0 && message == "Start rejected in fixture" {
+					if ok, _, _ := postMessage.Call(box, 0x111, boxDismiss, 0); ok != 0 {
+						observed <- true
+						return
+					}
+				}
+			}
+		}
+	}()
+	u.showErr(errors.New("Start rejected in fixture"))
+	close(finished)
+	if !<-observed {
+		t.Fatal("expected a host error dialog")
+	}
+}
+
 func TestWindowsHostButtonFocus(t *testing.T) {
 	u := newWindowsTestWindow(t)
 	u.settings.Notifications = false
@@ -44,24 +84,7 @@ func TestWindowsHostButtonFocus(t *testing.T) {
 	setFocus.Call(child(idStart))
 	u.tick()
 	want("editable", idStart)
-	// A rejected Start opens a modal error on the UI thread. Dismiss
-	// only a dialog owned by this fixture, without sending keyboard input.
-	window := &installWindow{hwnd: u.hwnd}
-	done := make(chan struct{})
-	defer close(done)
-	go func() {
-		for {
-			select {
-			case <-done:
-				return
-			case <-time.After(10 * time.Millisecond):
-				if box, message := window.dialog(); box != 0 && message != "" {
-					postMessage.Call(box, 0x111, boxDismiss, 0)
-				}
-			}
-		}
-	}()
-	u.showErr(errors.New("Start rejected in fixture"))
+	checkHostErrorFocus(t, u)
 	want("after error", idDeviceList)
 	tab(idStart)
 	if err := u.controller.Start(Defaults()); err != nil {
@@ -135,6 +158,28 @@ func TestWindowsHostButtonFocus(t *testing.T) {
 	u.tick()
 	if focus, _, _ := getFocus.Call(); focus == child(idDeviceList) {
 		t.Error("moved focus during a modal prompt")
+	}
+
+	// Windows can retain a child focus handle on a hidden window.
+	// Tray actions must never move focus to its invisible device list.
+	u.modal, u.busy = false, false
+	u.tick()
+	showWindow.Call(u.hwnd, 0)
+	setFocus.Call(child(idStart))
+	want("hidden before tray start", idStart)
+	u.controller, _, _ = testController(t, nil)
+	u.tick()
+	if focus, _, _ := getFocus.Call(); focus == child(idDeviceList) {
+		t.Error("moved focus to the hidden device list on tray start")
+	}
+	setFocus.Call(child(idStop))
+	want("hidden before tray stop", idStop)
+	u.action(idStop)
+	if focus, _, _ := getFocus.Call(); focus == child(idDeviceList) {
+		t.Error("moved focus to the hidden device list on tray stop")
+	}
+	if visible, _, _ := user32.NewProc("IsWindowVisible").Call(u.hwnd); visible != 0 {
+		t.Error("tray actions opened the window")
 	}
 }
 

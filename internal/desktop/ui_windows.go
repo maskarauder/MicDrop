@@ -1036,6 +1036,10 @@ func (u *desktopWindow) inventory(r uiResult) {
 // next host action. A repeated Space there cannot undo Start or Stop.
 // For Refresh, keep the user on the tab containing the choices they asked for.
 func (u *desktopWindow) hostFocusTarget(id int) uintptr {
+	// The tray can start and stop a hidden window that still owns focus.
+	if visible, _, _ := user32.NewProc("IsWindowVisible").Call(u.hwnd); visible == 0 {
+		return 0
+	}
 	switch id {
 	case idStart, idStop, idDeviceList:
 		return u.controls[idDeviceList].handle
