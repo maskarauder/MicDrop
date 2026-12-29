@@ -8,10 +8,9 @@ MicDrop is publicly released on Windows 11 (GitHub Releases), Android
 ([Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)),
 and iPhone ([App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)
 as **MicDrop Audio**), with experimental Linux x64 and Apple Silicon macOS
-14.2+ hosts. Official Windows packages are Authenticode-signed and macOS
-packages are Developer ID signed and Apple-notarized (check the **Package
-signing** note in the release notes and `MicDrop-*-build.json` for your build's
-verified status; Linux packages are unsigned). The Google Play and Apple App
+14.2+ hosts. Check **Package signing** in the release notes and the matching
+`MicDrop-*-build.json` for Windows and Mac signing and Apple notarization.
+Status can vary by build. Linux packages are unsigned. The Google Play and Apple App
 Store builds are one-time paid convenience builds with signed automatic updates;
 the GitHub Releases Android development APK (`com.maskarauder.micdrop.dev`) and
 TestFlight / optional unsigned iPhone IPA remain free options for development
@@ -51,27 +50,41 @@ developer certificate on the phone.
      Windows user (`%LOCALAPPDATA%\Programs\MicDrop`), or extract
      `MicDrop-<version>-windows-x64-portable.zip` into a fresh folder and open
      `MicDrop.exe`.
-   - **macOS (Apple Silicon, 14.2+, experimental)**: Extract
-     `MicDrop-<version>-macos-arm64-app.zip` (for example with Finder or
-     `ditto -x -k`) and open `MicDrop.app`, or extract
-     `MicDrop-<version>-macos-arm64-host.tar.gz` for `./micdrop-host`.
-   - **Linux (x64, experimental)**: Extract
-     `MicDrop-<version>-linux-x64-host.tar.gz` (`tar -xzf`) and run
-     `./micdrop-host desktop` (use `./micdrop-host desktop --install-launcher`
-     for an application-menu entry).
-2. Open **MicDrop**. Under **Audio**, choose the desktop playback device whose
+   - **macOS (Apple Silicon, 14.2+, experimental)** · Extract
+     `MicDrop-<version>-macos-arm64-app.zip` with Finder and open `MicDrop.app`.
+     For the terminal option, extract `MicDrop-<version>-macos-arm64-host.tar.gz`
+     into an empty folder. Open Terminal there and run
+     `cd MicDrop-macos-arm64-host && ./micdrop-host desktop`.
+   - **Linux (x64, experimental)** · Extract
+     `MicDrop-<version>-linux-x64-host.tar.gz` into an empty folder. Open a
+     terminal there and run `cd MicDrop-linux-x64-host && ./micdrop-host desktop`.
+     To add a menu entry, run `./micdrop-host desktop --install-launcher` from
+     inside `MicDrop-linux-x64-host` in its permanent location.
+
+   On Mac and Linux, choose **Quit** in the old copy before opening an update.
+   Closing its window can leave it running. Check the version in the window
+   title. If you launched MicDrop from a terminal, keep that terminal open
+   while listening. Closing it can stop the host. If you moved the app and
+   use login startup, enable it again in the new copy before starting the host.
+
+2. In **MicDrop**, under **Audio**, choose the desktop playback device whose
    audio you want to send. Leave microphone return disabled.
 3. Under **Connection**, select your physical home-network adapter and address,
-   save, and choose **Start host**. Permit MicDrop on your trusted local network
-   if your OS firewall or macOS Local Network / System Audio Recording prompt
-   asks. Do not disable your firewall.
+   save, and choose **Start host**. Leave your firewall on.
+   - If Windows asks, allow the `MicDrop.exe` you just opened only on your trusted
+     **Private** home network. If you dismissed the prompt, use
+     **Connection → Windows Firewall…**.
+   - On macOS or Linux, permit MicDrop on your trusted local network if your
+     firewall asks. On macOS, allow Local Network and System Audio Recording
+     when prompted.
 4. Install the matching phone app:
    - **Android**: Install **MicDrop** (`com.maskarauder.micdrop`) from
      [Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop),
      or sideload the separate GitHub Releases development build
      `MicDrop-<version>-android-arm64-dev.apk` (`com.maskarauder.micdrop.dev`,
-     which installs side-by-side with the Play Store release). For an existing
-     development installation, update it in place. If Android reports an
+     which installs beside the Google Play app). Switching from the APK?
+     Open the new app from its Google Play page and pair it with a fresh code.
+     To keep using the APK, update it in place. If Android reports an
      incompatible signature, stop and report it before uninstalling;
      uninstalling removes saved app data and pairing.
    - **iPhone**: Install **MicDrop Audio** (`com.maskarauder.micdrop`) from the
@@ -86,10 +99,15 @@ developer certificate on the phone.
      then open MicDrop and allow **Local Network** access when prompted. Free Apple ID
      signatures expire after 7 days; re-sideload with the same Apple ID to keep saved
      pairings and settings.
-5. On your computer, choose **Phones → Pair a phone**. On the phone, scan the QR
-   or paste the pairing link and tap **Connect**. Camera permission is needed
-   only for scanning. Compare the request ID and approve the phone on your
-   computer.
+5. On the computer, choose **Phones → Pair a phone**. In MicDrop on your phone,
+   tap **Scan pairing QR** and scan the code on the **Phones** page.
+
+   To test without camera permission, choose **Copy pairing link** below that
+   code on the computer. Transfer the link privately to the phone. In
+   **Connection setup**, use the field labeled **Or paste a pairing link**.
+
+   After scanning or pasting, tap **Connect** on the phone. Click **Approve**
+   on the computer only if the request IDs match. Otherwise click **Reject**.
 6. Play familiar audio on your computer and check the phone speaker. Keep
    pairing links and QR images private.
 
@@ -164,12 +182,12 @@ can add substantial delay outside MicDrop's network path.
 ## Optional second session
 
 - Test phone microphone return or duplex only after setting up a virtual audio
-  cable or sink on your computer (such as VB-CABLE on Windows, BlackHole 2ch on
-  macOS, or a PipeWire/PulseAudio virtual sink on Linux; see
-  [virtual audio cable setup](VIRTUAL_AUDIO_CABLE.md)). MicDrop does not include
-  a virtual audio driver. Select the virtual cable's playback endpoint in
-  MicDrop (for example **CABLE Input** on Windows) and its recording endpoint in
-  the receiving app (for example **CABLE Output** on Windows). Enable **Send
+  cable or sink on your computer, such as VB-CABLE on Windows, BlackHole 2ch on
+  macOS, or a PipeWire/PulseAudio virtual sink on Linux. See the
+  [virtual audio cable setup guide](https://github.com/maskarauder/MicDrop/blob/main/docs/VIRTUAL_AUDIO_CABLE.md).
+  MicDrop does not include a virtual audio driver. In MicDrop, select the cable's
+  playback endpoint (**CABLE Input** for VB-CABLE). In the receiving app, choose
+  the recording endpoint (**CABLE Output** for VB-CABLE). Enable **Send
   microphone** on the phone and grant microphone permission there. Use
   headphones and a private microphone test to avoid feedback or broadcasting
   test audio.
@@ -188,10 +206,11 @@ can add substantial delay outside MicDrop's network path.
   - **iPhone (Siri & Apple Shortcuts):** Try `"Connect MicDrop"`, `"Mute MicDrop"`, `"Deafen MicDrop"`, `"Undeafen MicDrop"`, `"Pause MicDrop"` (listen-only), `"Resume MicDrop"`, and `"Stop MicDrop"`. Verify that `Stop`/`Pause`/`Mute`/`Deafen` run in the background without opening MicDrop, while `Connect`/`Resume`/`Unmute`/`Undeafen` require unlocking the iPhone and open MicDrop in the foreground.
   - **Android (launcher shortcuts & Android 16+ AppFunctions):** Long-press the MicDrop app icon to test **Connect** (verifying the in-app confirmation prompt before starting audio/mic), **Stop**, **Mute**, and **Deafen**. On Android 16+, optionally verify registered AppFunctions via `adb shell cmd app_function list-app-functions` and confirm locked-screen requests block audio-enabling commands while active-session Stop/Mute/Deafen still work.
 - Test remote access only after configuring a self-hosted rendezvous/TURN
-  service (see [remote access](REMOTE_ACCESS.md)). Local-network playback does
-  not need it.
+  service. See the [remote access guide](https://github.com/maskarauder/MicDrop/blob/main/docs/REMOTE_ACCESS.md).
+  Local-network playback does not need it.
 
-On experimental macOS, the [manual shutdown regression check](MACOS_DESKTOP.md#optional-manual-shutdown-regression-check)
+On experimental macOS, the
+[manual shutdown regression check](https://github.com/maskarauder/MicDrop/blob/main/docs/MACOS_DESKTOP.md#optional-manual-shutdown-regression-check)
 covers quitting while a native alert or picker is open.
 
 Hardware you do not have can be marked skipped. Classic Bluetooth microphone
@@ -234,7 +253,9 @@ update from it, and other copies open the download page. Sideloaded mobile
 development builds update manually: download the Android `.dev` APK, or
 re-sideload the matching iPhone IPA with the same Apple ID, from
 [GitHub Releases](https://github.com/maskarauder/MicDrop/releases).
-Keep the desktop host and phone app on matching versions.
+Keep both apps up to date. The iPhone App Store and GitHub can show
+different version numbers. When reporting a problem, include the phone
+app's source and version along with the desktop version.
 
 Windows uninstall retains settings and pairings. Deleting the phone app removes
 its saved app data and pairing; an in-place update through the same store or

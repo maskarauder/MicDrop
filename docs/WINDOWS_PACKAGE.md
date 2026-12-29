@@ -1,10 +1,21 @@
 # MicDrop for Windows
 
-Start with **BETA_TESTING.md** for Windows, Android (Google Play or optional
-development APK), and iPhone (App Store or optional sideload IPA) installation,
-pairing, background settings, and the hardware troubleshooting checklist. Use
-matching Windows and phone versions. Windows 11 x64 is the supported host
-platform.
+This free Windows 11 x64 app sends PC audio to your phone over your home
+network. Keep your headphones connected to your phone. Listening requires
+no extra driver or microphone access.
+
+## Get the phone app
+
+The store versions are one-time purchases. Open the link for your phone.
+
+**Android 12+ (arm64) · MicDrop: PC Audio & Phone Mic · Google Play**
+<https://play.google.com/store/apps/details?id=com.maskarauder.micdrop>
+
+**iPhone (iOS 17+) · MicDrop Audio · App Store**
+<https://apps.apple.com/us/app/micdrop-audio/id6834570593>
+
+See **BETA_TESTING.md** for the free developer builds, pairing, background
+settings and troubleshooting. Use compatible Windows and phone versions.
 
 ## Install or run portable
 
@@ -13,26 +24,36 @@ open **MicDrop** from Start. Setup installs to `%LOCALAPPDATA%\Programs\MicDrop`
 It does not require an administrator, install a driver, enable startup, or change
 firewall policy. The optional desktop shortcut is off by default.
 
-Alternatively, extract the entire `MicDrop-<version>-windows-x64-portable.zip`
-to a writable folder and open **MicDrop.exe**. Keep its DLL and notices
-together. Extract each update to a fresh folder so files from old portable
-packages do not linger. The developer console program `windows-host.exe` is not
-needed for normal use.
+For portable use, extract the entire `MicDrop-<version>-windows-x64-portable.zip`
+to a fresh, writable folder for each version. Keep the DLL and notices with
+the app. If another copy is running, choose **Exit** first. Closing the window
+can leave MicDrop in the tray, so launching it again brings back the old copy.
+Open **MicDrop.exe** in the new folder. Check that the title bar shows the
+version in the ZIP filename.
 
-Closing the app window leaves it running in the tray. Use **Exit** to stop it.
-Only one host may use the same identity store at a time. On a trusted home
-network, allow `MicDrop.exe` through Windows Firewall for the **Private** profile
-when prompted. A rule for an old portable path does not cover the installed app.
+If you used sign-in startup and want to keep it after moving to a new folder,
+enable **Options → Start host when I sign in to Windows** in the new copy.
+Otherwise Windows can still launch the old one.
+
+The developer console program `windows-host.exe` is not needed for normal use.
+Only one host may use the same identity store at a time.
 
 ## Audio and phone controls
 
 - Under **Audio**, select the Windows playback device to capture.
 - Under **Connection**, select your home-network adapter/address, save, and
   choose **Start host**. Start host waits for a phone; it does not start capture.
+- If Windows asks, allow the `MicDrop.exe` you just opened only on your trusted
+  **Private** home network. If you dismissed the prompt, use
+  **Connection → Windows Firewall…**.
+  A rule for an old portable path does not cover the installed app.
 - For the first listen, enable **Play desktop audio** on the phone and leave
-  **Send microphone** off. Choose **Phones → Pair a phone** on the PC. Scan
-  the QR code in MicDrop or paste the private link, then tap **Connect** on
-  the phone. Keep the invitation private.
+  **Send microphone** off. Choose **Phones → Pair a phone** on the PC. Tap
+  **Scan pairing QR** in MicDrop and scan the code on the **Phones** page.
+- Without a camera, choose **Copy pairing link** below the code on the PC.
+  Transfer the link privately to your phone. In **Connection setup**, use the
+  field labeled **Or paste a pairing link**. Keep the QR code and link private.
+- After scanning or pasting, tap **Connect** on the phone.
 - The request ID replaces the QR code on the PC. Choose **Approve** only if
   the IDs on the PC and phone match. Otherwise choose **Reject**. Play audio
   on the PC. If the phone saved the pairing but stayed idle, tap **Reconnect**.

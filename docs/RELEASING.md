@@ -259,6 +259,13 @@ Choose a new version/code and notes before the build. A draft already tied to on
 source build cannot be reused for a different build, and both Google Play and
 App Store Connect / TestFlight reject duplicate version/build numbers.
 
+After publishing a stable release, update the Windows desktop version and
+release link near the top of the [README](../README.md). Copy the published
+installer and portable ZIP URLs from that release into the `windows-setup`
+and `windows-zip` link definitions. Check that both filenames and both URL
+tags match the displayed version. Keep these links on the last public stable
+release while a new build is a draft or prerelease.
+
 ### Build and assemble from PowerShell
 
 After merging the candidate changes to `main`, use the push-triggered `main`
