@@ -734,18 +734,17 @@ func TestWaitingQueueReleasesEndpointReferences(t *testing.T) {
 func TestPreMatchWaitDoesNotConsumeActiveIdleTimeout(t *testing.T) {
 	c := testConfig()
 	s, h := testService(t, c, func(s *Server) {
-		s.waitTimeout = 250 * time.Millisecond
-		s.idleTimeout = 300 * time.Millisecond
+		s.waitTimeout = 5 * time.Second
+		s.idleTimeout = 500 * time.Millisecond
 	})
 	host := rawDial(t, h, c.Routes[0].HostToken)
-	// Wait most of waitTimeout before a peer arrives (same 5:6 ratio as 25s:30s).
-	time.Sleep(200 * time.Millisecond)
+	// Let an entire idle interval pass before matching. The separate wait
+	// timeout leaves room for scheduling and the second connection's handshake.
+	time.Sleep(s.idleTimeout + 100*time.Millisecond)
 	client := rawDial(t, h, c.Routes[0].ClientToken)
 	ready(t, host)
 	ready(t, client)
 
-	// Half of idleTimeout after Ready (total wall time ~350ms > 300ms): tunnel must still be alive.
-	time.Sleep(150 * time.Millisecond)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if err := host.Write(ctx, websocket.MessageBinary, []byte("hello")); err != nil {
