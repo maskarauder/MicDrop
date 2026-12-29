@@ -827,13 +827,23 @@ final class MainViewModel {
     /// refreshes idle selections (side effects) and re-derives `render`.
     func derive() {
         prefs = settings.load()
-        // The user can switch to listening only or grant access in Settings. In either case,
-        // restore the usual connection status and leave the next Connect to the user.
-        if failureNeedsSettings, idleMessage == MicrophonePermissions.deniedText,
-            (!micView.ownsSession && !prefs.microphoneEnabled) || permissions.recordPermission == .granted
+        // Only guide a switch to listening after a denial. Both switches off is otherwise
+        // a valid silent choice. Neither step should start a connection.
+        if (failureNeedsSettings && idleMessage == MicrophonePermissions.deniedText)
+            || idleMessage == MicrophonePermissions.listeningStep
         {
-            idleMessage = nil
-            failureNeedsSettings = false
+            let hasTarget = savedView.available || !ConnectionLink.trimmed(invitationText).isEmpty
+            if permissions.recordPermission == .granted {
+                idleMessage = nil
+                failureNeedsSettings = false
+            } else if !micView.ownsSession && !prefs.microphoneEnabled {
+                let needsOutput = !prefs.outputEnabled && !sessionView.retained && hasTarget && !savedView.working
+                idleMessage = needsOutput ? MicrophonePermissions.listeningStep : nil
+                failureNeedsSettings = false
+            } else {
+                idleMessage = MicrophonePermissions.deniedText
+                failureNeedsSettings = true
+            }
         }
         adoptWindowsSelectionsIfIdle()
         if !sessionView.retained && !micView.ownsSession, let refreshed = outputs.refresh(selectedOutput) {

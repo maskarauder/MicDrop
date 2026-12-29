@@ -368,7 +368,9 @@ public enum ControlsDeriver {
 
     /// A new invitation still requires Connect even if another link is saved.
     private static func idleStatus(_ message: String, reconnectOffered: Bool) -> String {
-        guard reconnectOffered, message == MicrophonePermissions.deniedText || message == Strings.connectStartFailed
+        guard reconnectOffered,
+            message == MicrophonePermissions.deniedText || message == MicrophonePermissions.listeningStep
+                || message == Strings.connectStartFailed
         else {
             return message
         }

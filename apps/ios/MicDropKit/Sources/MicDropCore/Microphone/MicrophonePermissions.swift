@@ -19,6 +19,10 @@ public enum MicrophonePermissions {
         "Microphone permission was denied. To listen only, turn on Play desktop audio, then turn off Send microphone. "
         + "To talk, allow microphone access for MicDrop in Settings. Then tap Connect."
 
+    /// The user turned off the microphone first. A silent connection is still allowed.
+    public static let listeningStep =
+        "Both switches are off. To listen, turn on \(Strings.enableAudio), then tap \(Strings.connect)."
+
     /// `denial(kind, granted)` (`A/MicrophonePermissions.kt:10-16`): `nil` iff the record permission is granted.
     /// `.undetermined` counts as not granted (Android evaluates `denial` after the request result; the iOS flow
     /// requests first, and a background re-check never prompts). `kind` is kept for parity: every iOS kind needs only

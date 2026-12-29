@@ -82,9 +82,9 @@
             let settings: any AudioSettingsStore
             let saved: Saved
 
-            init() {
+            init(scene: ScreenshotScene = .microphone) {
                 var deps = ScreenshotEnvironment(
-                    launch: ScreenshotLaunch(scene: .microphone, readyFileName: nil)
+                    launch: ScreenshotLaunch(scene: scene, readyFileName: nil)
                 ).dependencies
                 settings = deps.settings
                 saved = Saved(deps.saved)
@@ -228,6 +228,101 @@
                 XCTAssertTrue(f.model.isConnectPending)
                 XCTAssertTrue(f.microphone.starts.isEmpty)
             }
+        }
+
+        @MainActor
+        func testTurningOffMicrophoneFirstKeepsTheRemainingListeningStep() throws {
+            for pasted in [false, true] {
+                let f = Fixture()
+                f.setOutput(false)
+                if pasted { f.model.invitationChanged(try XCTUnwrap(f.saved.record)) }
+                f.model.connectTapped()
+                f.permissions.answer(false)
+                f.model.changeMicrophone(false)
+                let action = pasted ? Strings.connect : Strings.reconnect
+                XCTAssertEqual(f.model.render.connectLabel, action)
+                XCTAssertEqual(
+                    f.model.render.statusText,
+                    "Both switches are off. To listen, turn on \(Strings.enableAudio), then tap \(action).")
+                XCTAssertFalse(f.model.render.openSettingsVisible)
+                XCTAssertFalse(f.model.render.micChecked)
+                XCTAssertFalse(f.model.render.outputChecked)
+                XCTAssertFalse(f.model.isConnectPending)
+                XCTAssertTrue(f.model.render.connectEnabled)
+
+                f.model.changeOutput(true)
+                XCTAssertEqual(f.model.render.statusText, ControlsDeriver.firstLine(f.saved.view.message))
+                XCTAssertEqual(f.model.render.statusTone, .ready)
+                XCTAssertFalse(f.model.isConnectPending)
+                XCTAssertTrue(f.microphone.starts.isEmpty)
+                f.model.connectTapped()
+                XCTAssertTrue(f.model.isConnectPending)
+                XCTAssertTrue(f.microphone.starts.isEmpty)
+            }
+        }
+
+        @MainActor
+        func testRemovingOnlyLinkClearsTheRemainingListeningStep() throws {
+            let invitation = try XCTUnwrap(Fixture().saved.record)
+            let f = Fixture(scene: .connection)
+            f.model.invitationChanged(invitation)
+            f.model.changeMicrophone(true)
+            f.model.changeOutput(false)
+            f.model.connectTapped()
+            f.permissions.answer(false)
+            f.model.changeMicrophone(false)
+            XCTAssertTrue(f.model.render.statusText.contains("tap Connect"))
+            f.model.invitationChanged(" ")
+            XCTAssertFalse(f.model.render.connectEnabled)
+            XCTAssertFalse(f.model.render.openSettingsVisible)
+            XCTAssertEqual(f.model.render.statusText, Strings.statusNotPaired)
+            XCTAssertTrue(f.microphone.starts.isEmpty)
+        }
+
+        @MainActor
+        func testSilentConnectRemainsAnExplicitChoiceWithOrWithoutADenial() {
+            for declined in [false, true] {
+                let f = Fixture()
+                f.setOutput(false)
+                if declined {
+                    XCTAssertNil(f.model.connectSavedForVoice())
+                    f.permissions.answer(false)
+                }
+                f.model.changeMicrophone(false)
+                if !declined {
+                    XCTAssertEqual(f.model.render.statusText, ControlsDeriver.firstLine(f.saved.view.message))
+                }
+                XCTAssertFalse(f.model.isConnectPending)
+                f.model.connectTapped()
+                XCTAssertTrue(f.model.isConnectPending)
+                XCTAssertFalse(f.settings.load().outputEnabled)
+                XCTAssertFalse(f.settings.load().microphoneEnabled)
+                XCTAssertTrue(f.microphone.starts.isEmpty)
+            }
+        }
+
+        @MainActor
+        func testRemainingListeningStepTracksMicrophoneReselectionAndSettingsGrant() {
+            let f = Fixture()
+            f.setOutput(false)
+            f.model.connectTapped()
+            f.permissions.answer(false)
+            let denial = f.model.render.statusText
+            f.model.changeMicrophone(false)
+            f.model.changeMicrophone(true)
+            XCTAssertTrue(f.model.render.openSettingsVisible)
+            XCTAssertEqual(f.model.render.statusText, denial)
+
+            f.model.changeMicrophone(false)
+            f.model.scenePhaseChanged(.background)
+            f.permissions.recordPermission = .granted
+            f.model.scenePhaseChanged(.active)
+            XCTAssertEqual(f.model.render.statusText, ControlsDeriver.firstLine(f.saved.view.message))
+            XCTAssertFalse(f.model.render.openSettingsVisible)
+            XCTAssertFalse(f.model.render.micChecked)
+            XCTAssertFalse(f.model.render.outputChecked)
+            XCTAssertFalse(f.model.isConnectPending)
+            XCTAssertTrue(f.microphone.starts.isEmpty)
         }
 
         @MainActor
