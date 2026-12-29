@@ -951,7 +951,7 @@ internal class StreamReceiver(
                 it.startsWith("Media recovery:") || it.startsWith("LAN media recovery:")
             }.joinToString("\n") + "\n" + TerminalLabels.mediaRecovery(offerReply, lanRecovery, android.os.SystemClock.elapsedRealtime())
             var terminalDelivery = TerminalLabels.delivery(offerReply, includeConnection)
-            fun terminalReport() = "${copyReport(finalSnapshot)}\n\nSession result: ${failure.get() ?: mode.endedMessage(reason)}\n" +
+            fun terminalReport() = "${copyReport(finalSnapshot)}\n\nSession result: ${TerminalLabels.sessionResult(mode, reason, failure.get())}\n" +
                 (terminal?.text() ?: "Terminal connection diagnostics unavailable.") +
                 "\nWindows terminal diagnostics: $terminalDelivery"
             fun saveTerminal(acknowledged: Boolean? = null) {

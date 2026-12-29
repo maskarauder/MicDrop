@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TerminalLabelsTest {
+    @Test fun reportDescribesWhatClosedTheWorkerWithoutPromisingPlay() {
+        val events = mapOf(
+            StopReason.PAUSE to "Pause requested.",
+            StopReason.FOCUS_TRANSIENT to "Temporary audio focus loss.",
+            StopReason.FOCUS_PERMANENT to "Audio focus lost.",
+        )
+        for (mode in StreamMode.entries) {
+            for (reason in StopReason.entries) {
+                val result = TerminalLabels.sessionResult(mode, reason, null)
+                assertEquals(events[reason] ?: mode.endedMessage(reason), result)
+                assertEquals("Worker failed.", TerminalLabels.sessionResult(mode, reason, "Worker failed."))
+            }
+        }
+    }
+
     @Test fun beforeAnOfferReplyTerminalDiagnosticsWereNotSent() {
         for (includeConnection in listOf(false, true))
             assertEquals("not sent; no Windows offer reply", TerminalLabels.delivery(OfferReply.NONE, includeConnection))
