@@ -194,6 +194,11 @@ queue). None measures physical speaker or microphone delay. Live
 statistics continue while Windows file logging is off; the phone reports that
 Windows is not recording them.
 
+For **Mic only**, the second line shows **Desktop playback off**, **Muted on
+phone** or **Waiting for input** in place of Buffer and Queue. Check the phone
+if it reports a mute. **Unmute** on the computer clears only the computer's
+own `[Muted]` setting.
+
 With matching updated Windows and phone builds, connect the phone and select
 its row, then choose **Device settings…** (double-clicking the row also opens
 the editor). The Live, Audio and Advanced groups display the phone's current

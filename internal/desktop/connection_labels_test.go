@@ -30,6 +30,45 @@ func TestConnectionDetailsDoNotPresentOldMeasurementsAsLive(t *testing.T) {
 	}
 }
 
+func TestMicrophoneOnlyDetailsDistinguishPhoneMuteFromHostMute(t *testing.T) {
+	now := time.Now()
+	rtt, jitter := 24.0, 3.0
+	row := DeviceConnection{State: "connected", MetricsAt: now, Metrics: ConnectionMetrics{RTTMS: &rtt, JitterMS: &jitter}}
+	for _, tc := range []struct{ mode, detail string }{
+		{ModeMicOnly, "Desktop playback off"},
+		{ModeMicOnlyMuted, "Muted on phone"},
+		{ModeMicOnlyWaiting, "Waiting for input"},
+	} {
+		row.Mode = tc.mode
+		for _, hostMuted := range []bool{false, true} {
+			row.HostMuted = hostMuted
+			got := connectionMetricsLabel(row, now)
+			if got != "RTT 24 ms · Jitter 3 ms\r\nMic only · "+tc.detail {
+				t.Errorf("%s, host mute %v: %q", tc.mode, hostMuted, got)
+			}
+			if strings.Contains(deviceRowLabel(row), "[Muted]") != hostMuted {
+				t.Error("phone status changed the host mute tag")
+			}
+		}
+		if stale := connectionMetricsLabel(row, now.Add(11*time.Second)); strings.Contains(stale, "Mic only") {
+			t.Errorf("stale report still visible: %q", stale)
+		}
+		row.State = "reconnecting"
+		if got := connectionMetricsLabel(row, now); strings.Contains(got, "Mic only") {
+			t.Errorf("old report during reconnect: %q", got)
+		}
+		row.State = "connected"
+	}
+	buffer, queue := 60.0, 80.0
+	row.Metrics.PlaybackBufferMS, row.Metrics.OutputQueueMS = &buffer, &queue
+	for _, mode := range []string{"Desktop playback", "Duplex", "Duplex · microphone muted", ""} {
+		row.Mode = mode
+		if got := connectionMetricsLabel(row, now); !strings.Contains(got, "Buffer 60 ms · Queue ~80 ms") {
+			t.Errorf("%q lost playback measurements: %q", row.Mode, got)
+		}
+	}
+}
+
 func TestUnavailablePhoneSettingsExplainTheCause(t *testing.T) {
 	const (
 		offline = "Available only while connected. Resume or reconnect it to make changes."
