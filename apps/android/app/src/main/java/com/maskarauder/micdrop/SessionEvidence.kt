@@ -115,7 +115,30 @@ internal class SessionEvidence {
     }
 
     @Synchronized fun tail(uptimeMs: Long): List<EvidenceEvent> = events.filter { it.uptimeMs <= uptimeMs }
-    @Synchronized fun omitted(uptimeMs: Long): Long = maxOf(0, total - tail(uptimeMs).size)
+    // Only observations evicted from the front are "earlier observations omitted".
+    @Synchronized fun omitted(): Long = maxOf(0, total - events.size)
+
+    // A callback can win the lock after the worker reads its clock. Freeze the labels,
+    // timeline and eviction count together, including that callback in the cutoff.
+    @Synchronized fun terminal(
+        runtime: RuntimeSnapshot?, uptimeMs: Long, capturedAt: String,
+        reason: StopReason, stamp: FailureEvidence?, stage: ConnectionStage,
+        outputControl: OutputControlSnapshot? = null, iceGathering: IceGatheringSnapshot? = null,
+    ): TerminalEvidence {
+        val cutoff = maxOf(0L, uptimeMs, events.lastOrNull()?.uptimeMs ?: 0L)
+        val connection = connection(runtime, cutoff)
+        val failed = reason == StopReason.FAILURE
+        val code = when {
+            !failed -> SessionFailure.NONE
+            stamp == null || stamp.code == SessionFailure.NONE -> SessionFailure.SESSION_EXCEPTION
+            else -> stamp.code
+        }
+        // The host rejects the entire diagnostic payload for an invalid HTTP status.
+        val http = stamp?.httpStatus?.takeIf { failed && it in 100..599 }
+        val failureTime = if (failed) (stamp?.uptimeMs ?: cutoff).coerceIn(0, cutoff) else null
+        return TerminalEvidence(capturedAt, cutoff, code, stamp?.stage ?: stage, failureTime,
+            connection, events.toList(), omitted(), http, outputControl, iceGathering)
+    }
 }
 
 internal data class FailureEvidence(val code: SessionFailure, val stage: ConnectionStage, val uptimeMs: Long,
