@@ -926,9 +926,8 @@ final class MainViewModel {
     }
 
     /// Windows saved an input or output for the next connection during a session (phone settings exchange v1):
-    /// once no session is retained and no setup is pending, the idle rows and the next Connect use the saved
-    /// selections (`MainActivity.kt:1273-1277`). Only a new `selectionGeneration` re-reads them, so idle-only state
-    /// such as the temporary speaker is kept when Windows changed nothing.
+    /// once no session is retained and no setup is pending, adopt only the rows Windows changed.
+    /// Restoring the other row from disk would lose a wired pin or temporary speaker.
     private func adoptWindowsSelectionsIfIdle() {
         let idle =
             !sessionView.retained && !micView.ownsSession && pendingMicrophone == nil && pendingInputChoice == nil
@@ -938,15 +937,8 @@ final class MainViewModel {
                 idle: idle, adopted: adoptedSelectionGeneration, settings: settings)
         else { return }
         adoptedSelectionGeneration = adoption.generation
-        selectedOutput = adoption.output
-        selectedMicrophone = adoption.microphone
-    }
-
-    /// The saved selections the idle rows adopt, with the generation to record.
-    struct WindowsSelectionAdoption: Equatable {
-        let generation: UInt64
-        let output: OutputSelection
-        let microphone: MicrophoneSelection
+        if let output = adoption.output { selectedOutput = output }
+        if let microphone = adoption.microphone { selectedMicrophone = microphone }
     }
 
     /// The rule of `adoptWindowsSelectionsIfIdle` without the view model's state (simulator tests). Nil keeps the
@@ -956,11 +948,7 @@ final class MainViewModel {
     static func windowsSelectionAdoption(
         idle: Bool, adopted: UInt64, settings: any AudioSettingsStore
     ) -> WindowsSelectionAdoption? {
-        let generation = settings.selectionGeneration
-        guard idle, generation != adopted else { return nil }
-        return WindowsSelectionAdoption(
-            generation: generation, output: settings.restoredOutputSelection(),
-            microphone: settings.restoredMicrophoneSelection())
+        idle ? settings.windowsSelections(since: adopted) : nil
     }
 
     // MARK: Connect flows

@@ -145,6 +145,14 @@ protocol SavedConnectionStoring: AnyObject {
 
 // MARK: - Preferences, routes
 
+/// Only next-connection choices Windows saved since the last idle update.
+/// A nil field leaves the corresponding in-process selection untouched.
+struct WindowsSelectionAdoption: Equatable, Sendable {
+    let generation: UInt64
+    let output: OutputSelection?
+    let microphone: MicrophoneSelection?
+}
+
 /// Preferences store (`AudioPreferencesStore` conforms).
 @MainActor
 protocol AudioSettingsStore: AnyObject {
@@ -166,6 +174,7 @@ protocol AudioSettingsStore: AnyObject {
     /// Changes only when Windows saved an input or output for the next connection (phone settings exchange v1);
     /// the idle rows then adopt the saved selections.
     var selectionGeneration: UInt64 { get }
+    func windowsSelections(since adopted: UInt64) -> WindowsSelectionAdoption?
 }
 
 /// `PhoneControlPreferenceStore`: "Allow computer to change phone settings" (phone settings exchange v1), read by
