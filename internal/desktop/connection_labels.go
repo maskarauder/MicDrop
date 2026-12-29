@@ -145,7 +145,25 @@ const (
 	ModeMicOnly        = "Phone microphone"
 	ModeMicOnlyMuted   = ModeMicOnly + " · microphone muted"
 	ModeMicOnlyWaiting = ModeMicOnly + " · microphone waiting"
+	ModeDuplex         = "Duplex"
+	ModeDuplexMuted    = ModeDuplex + " · microphone muted"
+	ModeDuplexWaiting  = ModeDuplex + " · microphone waiting"
 )
+
+// Duplex uses both statistics lines for playback. Keep the selected phone's
+// report separate so a mute change doesn't rebuild the list or move focus.
+func duplexMicLabel(device DeviceConnection, now time.Time) string {
+	if device.State != "connected" || !freshPhoneTime(device.MetricsAt, now) {
+		return ""
+	}
+	switch device.Mode {
+	case ModeDuplexMuted:
+		return "Selected phone mic\r\nMuted on phone"
+	case ModeDuplexWaiting:
+		return "Selected phone mic\r\nWaiting for input"
+	}
+	return ""
+}
 
 func connectionMetricsLabel(device DeviceConnection, now time.Time) string {
 	if device.State != "connected" {

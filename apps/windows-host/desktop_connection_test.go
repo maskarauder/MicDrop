@@ -39,17 +39,21 @@ func TestDesktopPhoneMicrophoneStateComesFromReport(t *testing.T) {
 	now := time.Now()
 	mic := &diagnostics.Microphone{}
 	phone := &session.PhoneStatus{ReportAt: now, Report: &diagnostics.AndroidReport{Microphone: mic}}
-	for _, tc := range []struct{ state, mode string }{
-		{"muted", "Phone microphone · microphone muted"},
-		{"waiting", "Phone microphone · microphone waiting"},
-		{"running", "Phone microphone"},
+	for _, tc := range []struct{ direction, state, mode string }{
+		{"phone_microphone", "muted", "Phone microphone · microphone muted"},
+		{"phone_microphone", "waiting", "Phone microphone · microphone waiting"},
+		{"phone_microphone", "running", "Phone microphone"},
+		{"duplex", "muted", "Duplex · microphone muted"},
+		{"duplex", "waiting", "Duplex · microphone waiting"},
+		{"duplex", "running", "Duplex"},
+		{"desktop_playback", "muted", "Desktop playback"},
 	} {
 		mic.State = tc.state
 		for _, muted := range []bool{false, true} {
 			phone.HostMuted = muted
-			view := desktopPhoneState(phone, &rtc.Status{Direction: "phone_microphone", MicrophoneMuted: muted})
+			view := desktopPhoneState(phone, &rtc.Status{Direction: tc.direction, MicrophoneMuted: muted})
 			if view.Mode != tc.mode || view.HostMuted != muted || !view.MetricsAt.Equal(now) {
-				t.Errorf("phone %s, host mute %v: %+v", tc.state, muted, view)
+				t.Errorf("%s, phone %s, host mute %v: %+v", tc.direction, tc.state, muted, view)
 			}
 		}
 	}

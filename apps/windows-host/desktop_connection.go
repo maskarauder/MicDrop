@@ -18,7 +18,7 @@ func desktopPhoneState(phone *session.PhoneStatus, native *rtc.Status) desktop.D
 	if native != nil {
 		switch native.Direction {
 		case "duplex":
-			row.Mode = "Duplex"
+			row.Mode = desktop.ModeDuplex
 		case "phone_microphone":
 			row.Mode = desktop.ModeMicOnly
 		default:
@@ -38,8 +38,10 @@ func desktopPhoneState(phone *session.PhoneStatus, native *rtc.Status) desktop.D
 				row.Mode = desktop.ModeMicOnlyMuted
 			case row.Mode == desktop.ModeMicOnly && mic.State == "waiting":
 				row.Mode = desktop.ModeMicOnlyWaiting
-			case mic.State == "muted":
-				row.Mode += " · microphone muted"
+			case row.Mode == desktop.ModeDuplex && mic.State == "muted":
+				row.Mode = desktop.ModeDuplexMuted
+			case row.Mode == desktop.ModeDuplex && mic.State == "waiting":
+				row.Mode = desktop.ModeDuplexWaiting
 			}
 		}
 	}

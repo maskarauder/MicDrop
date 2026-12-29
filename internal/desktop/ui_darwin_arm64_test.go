@@ -269,6 +269,16 @@ func TestDarwinDesktopControls(t *testing.T) {
 	if !strings.Contains(uiRead(idDeviceMetrics), "RTT 8 ms") {
 		t.Fatal("connection statistics did not render with their measured meaning")
 	}
+	checkDuplexMic(t, emit, wait, uiRead, phoneState, "\n")
+	uiDo(func() {
+		ok, x, y, w, h, _, _ := controlBoundsForTest(idDeviceMicStatus)
+		_, _, statusY, _, statusH, _, _ := controlBoundsForTest(idStatus)
+		_, metricsX, metricsY, _, metricsH, _, _ := controlBoundsForTest(idDeviceMetrics)
+		if !ok || !controlVisibleForTest(idDeviceMicStatus) || x < 0 || w <= 0 || x+w > metricsX ||
+			y < statusY+statusH || y != metricsY || h != metricsH {
+			t.Errorf("selected phone mic is missing, overlaps the host status or is outside the statistics row: %d,%d %dx%d", x, y, w, h)
+		}
+	})
 
 	// Verify all primary controls lie strictly inside contentView bounds across every page.
 	previewDir := os.Getenv("MICDROP_DESKTOP_PREVIEW_DIR")

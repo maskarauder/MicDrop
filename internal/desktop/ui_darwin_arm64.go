@@ -94,6 +94,7 @@ const (
 	idUpdateBannerAction
 	idUpdateBannerDismiss
 	idLogWarning
+	idDeviceMicStatus
 )
 
 type uiResult struct {
@@ -519,7 +520,8 @@ func (u *desktopWindow) build() error {
 
 	// Persistent header card & navigation tabs.
 	add(idTitle, C.MD_KIND_TITLE, "MicDrop", -1, 30, 18, 148, 32)
-	add(idStatus, C.MD_KIND_STATUS, "Stopped", -1, 30, 54, 148, 74)
+	add(idStatus, C.MD_KIND_STATUS, "Stopped", -1, 30, 54, 148, 40)
+	add(idDeviceMicStatus, C.MD_KIND_HINT, "", -1, 30, 96, 148, 38)
 	add(idDeviceCount, C.MD_KIND_LABEL, "0 devices connected", -1, 188, 16, -268, 20)
 	add(idDeviceList, C.MD_KIND_LIST, "", -1, 188, 38, -268, 52)
 	add(idDeviceMetrics, C.MD_KIND_HINT, "Select a phone to view its connection.", -1, 188, 96, -268, 38)
