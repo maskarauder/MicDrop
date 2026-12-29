@@ -124,6 +124,10 @@ func (s Snapshot) storeStep(busy bool) string {
 		case s.Link != "":
 			return "In MicDrop, scan the private code on the Phones tab, then tap Connect."
 		case len(s.Phones) > 0 && !s.HasActiveSession():
+			// The phone's resume action depends on the audio mode.
+			if s.SessionState == "paused" || s.SessionState == "interrupted" {
+				return "Resume on your phone when ready. New phone? Choose Phones → Pair a phone."
+			}
 			return "Paired phone? Tap Reconnect in MicDrop. New phone? Choose Phones → Pair a phone."
 		default:
 			return "For a new phone, open Phones → Pair a phone. Scan the private code in MicDrop."
