@@ -76,4 +76,47 @@ class TrickleIceTest {
         val parsed = TrickleIce.parse(sdp("host", 1, "relay"), relayOnly = true)
         assertEquals(1, parsed.second.size)
     }
+
+    @Test fun echoedOfferCandidatesAreNotReappliedAndCountTowardGenerationBound() {
+        val candidates = TrickleIce.parse(sdp("host", 3)).second
+        val (c0, c1, c2) = candidates
+        val exchange = TrickleIce(sdp("host", 2), false)
+        assertEquals(0, exchange.delta().ack)
+
+        val applied = mutableListOf<TrickleCandidate>()
+        exchange.accept(TrickleDelta(0, 0, listOf(c1, c0, c2), false)) { applied.add(it); true }
+        assertEquals(listOf(c2), applied)
+        assertEquals(3, exchange.delta().ack)
+        assertTrue(exchange.text().contains("Remote candidates: 3"))
+
+        exchange.accept(TrickleDelta(0, 0, listOf(c1, c0), false)) { applied.add(it); true }
+        assertEquals(listOf(c2), applied)
+        assertThrows(IllegalArgumentException::class.java) {
+            exchange.accept(TrickleDelta(0, 0, listOf(c0), false)) { true }
+        }
+
+        val full = TrickleIce(sdp("host", TrickleIce.MAX_CANDIDATES), false)
+        val extra = TrickleCandidate("0", 0, "host", "candidate:extra 1 udp 123 192.0.2.9 6000 typ host")
+        assertThrows(IllegalArgumentException::class.java) {
+            full.accept(TrickleDelta(0, 0, listOf(extra), false)) { fail("must not apply over limit"); true }
+        }
+    }
+
+    @Test fun duplicateCandidatesWithinBatchOrAtNewOffsetAreRejectedBeforeApply() {
+        val exchange = TrickleIce(sdp("host"), false)
+        val c0 = TrickleIce.parse(sdp("host", 1)).second.single()
+        var calls = 0
+        assertThrows(IllegalArgumentException::class.java) {
+            exchange.accept(TrickleDelta(0, 0, listOf(c0, c0), false)) { calls++; true }
+        }
+        assertEquals(0, calls)
+
+        exchange.accept(TrickleDelta(0, 0, listOf(c0), false)) { calls++; true }
+        assertEquals(1, calls)
+        assertThrows(IllegalArgumentException::class.java) {
+            exchange.accept(TrickleDelta(0, 1, listOf(c0), false)) { calls++; true }
+        }
+        assertEquals(1, calls)
+        assertEquals(1, exchange.delta().ack)
+    }
 }

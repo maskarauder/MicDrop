@@ -16,16 +16,29 @@ internal data class TrickleSection(val mid: String, val ufrag: String, val index
 }
 
 internal class TrickleIce(remote: String, private val relayOnly: Boolean) {
-    private val remoteSections = parse(remote, relayOnly).first
+    private val remoteSections: List<TrickleSection>
     private var localSections: List<TrickleSection>? = null
     private val local = mutableListOf<TrickleCandidate>()
     private val received = mutableListOf<TrickleCandidate>()
+    private val remoteOrder = mutableListOf<Int>()
     private var ack = 0
     private var sentAck = -1
     private var localComplete = false
     private var remoteComplete = false
     var finished = false
         private set
+
+    init {
+        val (sections, candidates) = parse(remote, relayOnly)
+        remoteSections = sections
+        var bytes = 0
+        for (c in candidates) {
+            if (c in received) continue
+            require(received.size < MAX_CANDIDATES && bytes + c.candidate.length <= MAX_BYTES) { "ICE candidate limit" }
+            received.add(c)
+            bytes += c.candidate.length
+        }
+    }
 
     fun observe(sdp: String, complete: Boolean) {
         val (sections, candidates) = parse(sdp)
@@ -42,31 +55,47 @@ internal class TrickleIce(remote: String, private val relayOnly: Boolean) {
 
     fun delta(): TrickleDelta {
         val end = minOf(local.size, ack + BATCH_SIZE)
-        sentAck = received.size
-        return TrickleDelta(received.size, ack, local.subList(ack, end).toList(), localComplete && end == local.size)
+        sentAck = remoteOrder.size
+        return TrickleDelta(remoteOrder.size, ack, local.subList(ack, end).toList(), localComplete && end == local.size)
     }
 
     fun accept(d: TrickleDelta, apply: (TrickleCandidate) -> Boolean) {
-        require(d.ack in ack..local.size && d.offset in 0..received.size && d.candidates.size <= BATCH_SIZE &&
+        require(d.ack in ack..local.size && d.offset in 0..remoteOrder.size && d.candidates.size <= BATCH_SIZE &&
             d.offset + d.candidates.size <= MAX_CANDIDATES) { "Invalid ICE update" }
+        var count = received.size
         var bytes = received.sumOf { it.candidate.length }
+        val indices = IntArray(d.candidates.size) { -1 }
         for ((i, c) in d.candidates.withIndex()) {
             val at = d.offset + i
             require(valid(c, remoteSections, relayOnly)) { "Invalid ICE candidate" }
-            if (at < received.size) require(received[at] == c) { "Conflicting ICE update" }
-            else {
-                bytes += c.candidate.length
-                require(!remoteComplete && bytes <= MAX_BYTES) { "ICE candidate limit" }
+            if (at < remoteOrder.size) {
+                require(received[remoteOrder[at]] == c) { "Conflicting ICE update" }
+                continue
             }
+            require(!remoteComplete) { "ICE candidate limit" }
+            require(c !in d.candidates.subList(0, i)) { "Duplicate ICE candidate" }
+            val existing = received.indexOf(c)
+            if (existing >= 0) {
+                require(existing !in remoteOrder) { "Duplicate ICE candidate" }
+                indices[i] = existing
+                continue
+            }
+            count++
+            bytes += c.candidate.length
+            require(count <= MAX_CANDIDATES && bytes <= MAX_BYTES) { "ICE candidate limit" }
         }
-        require(!d.complete || d.offset + d.candidates.size >= received.size) { "Invalid ICE completion" }
+        require(!d.complete || d.offset + d.candidates.size >= remoteOrder.size) { "Invalid ICE completion" }
         for ((i, c) in d.candidates.withIndex()) {
-            if (d.offset + i < received.size) continue
-            check(apply(c)) { "ICE candidate rejected" }
-            received.add(c)
+            if (d.offset + i < remoteOrder.size) continue
+            val index = if (indices[i] >= 0) indices[i] else {
+                check(apply(c)) { "ICE candidate rejected" }
+                received.add(c)
+                received.lastIndex
+            }
+            remoteOrder.add(index)
         }
         ack = d.ack; remoteComplete = remoteComplete || d.complete
-        finished = localComplete && remoteComplete && ack == local.size && sentAck == received.size
+        finished = localComplete && remoteComplete && ack == local.size && sentAck == remoteOrder.size
     }
 
     fun text() = "Incremental ICE: ${if (finished) "complete" else "exchanging"} · Local candidates: ${local.size} · Acknowledged: $ack · Remote candidates: ${received.size}"

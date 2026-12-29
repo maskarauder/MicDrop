@@ -97,7 +97,10 @@ public final class TrickleExchange: CustomStringConvertible, CustomReflectable {
     private let remoteSections: [ICEDescription.Section]
     private var localSections: [ICEDescription.Section]?
     private var local: [ICECandidateWire] = []
+    /// Unique remote candidates installed by the offer SDP or `apply`.
     private var received: [ICECandidateWire] = []
+    /// Wire positions assigned by incoming deltas; each index points into `received`.
+    private var remoteOrder: [Int] = []
     /// UTF-8 bytes of every `candidate` in `local` / `received` (Kotlin recomputes `sumOf`).
     private var localBytes = 0
     private var receivedBytes = 0
@@ -110,11 +113,20 @@ public final class TrickleExchange: CustomStringConvertible, CustomReflectable {
     /// Both sides complete and fully acknowledged; status bodies then omit `ice`.
     public private(set) var finished = false
 
-    /// `init(remote, relayOnly)`: parses the host's offer for its sections; an invalid offer throws (fatal
-    /// `SETUP_FAILED`).
+    /// `init(remote, relayOnly)`: parses the host's offer for its sections and embedded candidates; an invalid offer
+    /// throws (fatal `SETUP_FAILED`).
     public init(remoteDescription: String, relayOnly: Bool) throws {
+        let parsed = try ICEDescription.parse(remoteDescription, relayOnly: relayOnly)
         self.relayOnly = relayOnly
-        self.remoteSections = try ICEDescription.parse(remoteDescription, relayOnly: relayOnly).sections
+        self.remoteSections = parsed.sections
+        for candidate in parsed.candidates where !received.contains(candidate) {
+            let size = candidate.candidate.utf8.count
+            guard received.count < Self.maxCandidates, receivedBytes + size <= Self.maxBytes else {
+                throw ICEProtocolError.candidateLimit
+            }
+            received.append(candidate)
+            receivedBytes += size
+        }
     }
 
     /// Adds the local description's new candidates (`observe`, `TrickleIce.kt:30-41`). Read `complete` (gathering
@@ -139,9 +151,9 @@ public final class TrickleExchange: CustomStringConvertible, CustomReflectable {
     /// Next outgoing delta (`delta`, `TrickleIce.kt:43-47`).
     public func delta() -> Delta {
         let end = min(local.count, ack + Self.batchSize)
-        sentAck = received.count
+        sentAck = remoteOrder.count
         return Delta(
-            ack: received.count, offset: ack, candidates: Array(local[ack..<end]),
+            ack: remoteOrder.count, offset: ack, candidates: Array(local[ack..<end]),
             complete: localComplete && end == local.count)
     }
 
@@ -150,35 +162,58 @@ public final class TrickleExchange: CustomStringConvertible, CustomReflectable {
     public func accept(_ delta: Delta, apply: (ICECandidateWire) throws -> Bool) throws {
         let count = delta.candidates.count
         guard ack <= delta.ack, delta.ack <= local.count,
-            delta.offset >= 0, delta.offset <= received.count,
+            delta.offset >= 0, delta.offset <= remoteOrder.count,
             count <= Self.batchSize,
             delta.offset + count <= Self.maxCandidates
         else { throw ICEProtocolError.invalidUpdate }
+        var totalCount = received.count
         var bytes = receivedBytes
+        var indices = Array(repeating: -1, count: count)
         for (i, candidate) in delta.candidates.enumerated() {
             let at = delta.offset + i
             guard ICEDescription.isValid(candidate, sections: remoteSections, relayOnly: relayOnly) else {
                 throw ICEProtocolError.invalidCandidate
             }
-            if at < received.count {
-                guard received[at] == candidate else { throw ICEProtocolError.conflictingUpdate }
-            } else {
-                bytes += candidate.candidate.utf8.count
-                guard !remoteComplete, bytes <= Self.maxBytes else { throw ICEProtocolError.candidateLimit }
+            if at < remoteOrder.count {
+                guard received[remoteOrder[at]] == candidate else { throw ICEProtocolError.conflictingUpdate }
+                continue
+            }
+            guard !remoteComplete else { throw ICEProtocolError.candidateLimit }
+            if delta.candidates[..<i].contains(candidate) {
+                throw ICEProtocolError.duplicateCandidate
+            }
+            if let existing = received.firstIndex(of: candidate) {
+                if remoteOrder.contains(existing) {
+                    throw ICEProtocolError.duplicateCandidate
+                }
+                indices[i] = existing
+                continue
+            }
+            totalCount += 1
+            bytes += candidate.candidate.utf8.count
+            guard totalCount <= Self.maxCandidates, bytes <= Self.maxBytes else {
+                throw ICEProtocolError.candidateLimit
             }
         }
-        guard !delta.complete || delta.offset + count >= received.count else {
+        guard !delta.complete || delta.offset + count >= remoteOrder.count else {
             throw ICEProtocolError.invalidCompletion
         }
         // All validation is done; native work starts here (`TrickleIce.kt:63-67`).
-        for (i, candidate) in delta.candidates.enumerated() where delta.offset + i >= received.count {
-            guard try apply(candidate) else { throw ICEProtocolError.candidateRejected }
-            received.append(candidate)
-            receivedBytes += candidate.candidate.utf8.count
+        for (i, candidate) in delta.candidates.enumerated() where delta.offset + i >= remoteOrder.count {
+            let index: Int
+            if indices[i] >= 0 {
+                index = indices[i]
+            } else {
+                guard try apply(candidate) else { throw ICEProtocolError.candidateRejected }
+                index = received.count
+                received.append(candidate)
+                receivedBytes += candidate.candidate.utf8.count
+            }
+            remoteOrder.append(index)
         }
         ack = delta.ack
         remoteComplete = remoteComplete || delta.complete
-        finished = localComplete && remoteComplete && ack == local.count && sentAck == received.count
+        finished = localComplete && remoteComplete && ack == local.count && sentAck == remoteOrder.count
     }
 
     /// Phone-side checks on the host's `ice` object before `accept` (`StreamReceiver.kt:1624-1626`):

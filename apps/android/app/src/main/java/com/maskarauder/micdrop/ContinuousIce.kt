@@ -17,6 +17,9 @@ internal class ContinuousIce(remote: String, private val relayOnly: Boolean, val
     private var revision = 0L
     private var remoteRevision = 0L
     private var ack = 0L
+    private var remoteDirty = false
+
+    private fun canonical(cs: List<TrickleCandidate>) = cs.sortedWith(compareBy({ it.index }, { it.candidate }))
 
     private fun checked(cs: List<TrickleCandidate>, sections: List<TrickleSection>): List<TrickleCandidate> {
         require(cs.size <= MAX_CANDIDATES && cs.sumOf { it.candidate.length } <= MAX_BYTES) { "ICE snapshot limit" }
@@ -24,7 +27,7 @@ internal class ContinuousIce(remote: String, private val relayOnly: Boolean, val
             (c.mid + c.ufrag + c.candidate).none { it in "\"\\<>&" } &&
             c.candidate.all { it.code in 32..126 }) { "Invalid ICE snapshot" }
         require(cs.distinct().size == cs.size) { "Duplicate ICE candidate" }
-        return cs.sortedWith(compareBy({ it.index }, { it.candidate }))
+        return canonical(cs)
     }
 
     fun observe(sdp: String) {
@@ -43,13 +46,32 @@ internal class ContinuousIce(remote: String, private val relayOnly: Boolean, val
     fun accept(d: IceSnapshot, add: (TrickleCandidate) -> Boolean, remove: (TrickleCandidate) -> Boolean) {
         require(d.version == 1 && d.generation == generation && d.revision in maxOf(1, remoteRevision)..MAX_REVISION &&
             d.ack in ack..revision) { "Invalid ICE snapshot" }
-        if (d.candidates == null) require(d.revision == remoteRevision) { "Missing ICE snapshot" }
+        if (d.candidates == null) require(d.revision == remoteRevision && !remoteDirty) { "Missing ICE snapshot" }
         else {
             val cs = checked(d.candidates, remoteSections)
-            require(d.revision != remoteRevision || cs == remote) { "Conflicting ICE snapshot" }
-            for (c in remote) if (c !in cs) check(remove(c)) { "ICE removal rejected" }
-            for (c in cs) if (c !in remote) check(add(c)) { "ICE candidate rejected" }
+            require(remoteDirty || d.revision != remoteRevision || cs == remote) { "Conflicting ICE snapshot" }
+            val applied = remote.toMutableList()
+            var mutated = false
+            try {
+                for (c in remote) if (c !in cs) {
+                    check(remove(c)) { "ICE removal rejected" }
+                    mutated = true
+                    applied.remove(c)
+                }
+                for (c in cs) if (c !in applied) {
+                    check(add(c)) { "ICE candidate rejected" }
+                    mutated = true
+                    applied.add(c)
+                }
+            } catch (error: Throwable) {
+                if (mutated) {
+                    remote = canonical(applied)
+                    remoteDirty = true
+                }
+                throw error
+            }
             remote = cs
+            remoteDirty = false
         }
         remoteRevision = d.revision; ack = d.ack
     }
