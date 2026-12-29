@@ -16,7 +16,8 @@ session.
    Leave microphone return disabled for playback only, or explicitly select the
    virtual cable's playback endpoint (usually **CABLE Input**) for microphone/
    duplex. The receiving Windows app uses **CABLE Output**. MicDrop neither
-   installs nor bundles a virtual audio driver.
+   installs nor bundles a virtual audio driver. Before a call, you can
+   [check your phone mic in Audacity without recording](VIRTUAL_AUDIO_CABLE.md#check-your-phone-mic-in-audacity-without-recording).
 3. Under **Connection**, select the physical home-LAN adapter and its private
    IPv4 address. Adapter names and current addresses are shown, including virtual
    adapters; MicDrop does not guess which one is your home network. Save and

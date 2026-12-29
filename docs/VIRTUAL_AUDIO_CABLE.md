@@ -24,12 +24,37 @@ With VB-CABLE, open **Audio** in MicDrop and click **Refresh devices**.
 If **Default Windows output** points to **CABLE Input**, switch the Windows
 output back to your usual speakers or headphones. MicDrop requires different
 devices for the desktop audio source and microphone destination to prevent
-feedback. Keep Windows **Listen to this device** and input monitoring off
+feedback. Keep Windows **Listen to this device** and audible input monitoring off
 so your voice doesn't play back through the PC.
 
 For a first connection, put both devices on the same home network and
 choose its **LAN adapter** under **Connection**. Click **Save settings**,
 then **Start host** in MicDrop.
+
+#### Check your phone mic in Audacity without recording
+
+Use one phone and close any call or streaming apps first. This check sends
+your voice to the PC. You can watch the level without saving a recording
+or hearing yourself through the speakers.
+
+1. Follow the [Windows setup](#windows-11) above. In Audacity, open
+   [Audio Setup](https://manual.audacityteam.org/man/audio_setup_toolbar.html).
+   Set **Recording Device** to **CABLE Output** and **Playback Device** to
+   your usual headphones. A loopback input would measure desktop sound.
+   If the cable is missing, try **Rescan Audio Devices**.
+2. Under **Transport → Transport Options**, leave
+   [Enable audible input monitoring](https://manual.audacityteam.org/man/transport_menu_transport_options.html)
+   unchecked. Right-click the [recording meter](https://manual.audacityteam.org/man/meter_toolbar.html)
+   and select **Enable Silent Monitoring**. You can leave **Record** off.
+3. [Connect the phone](#connecting-from-the-phone) with **Send microphone**
+   on and **Play desktop audio** off. Say a few words as you tap **Mute**
+   and **Unmute** on the phone. The moving bars should fall and return. Tap **Stop**
+   on the phone and check that the bars fall again. The peak marker can stay
+   put. Turn silent monitoring off from the same menu when you're done.
+
+If the bars still follow your voice after **Stop**, check that Audacity
+isn't using the PC mic. If they never move, check whether the computer
+has muted that phone and confirm MicDrop sends to **CABLE Input**.
 
 ### Linux (PipeWire / PulseAudio)
 
