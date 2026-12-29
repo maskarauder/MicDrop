@@ -8,6 +8,43 @@ class MicrophonePermissionsTest {
     private val microphone = Manifest.permission.RECORD_AUDIO
     private val nearby = Manifest.permission.BLUETOOTH_CONNECT
 
+    @Test fun declinedMicrophoneShowsHowToListenOrAllowAccessAndNamesTheAvailableAction() {
+        val denied = checkNotNull(MicrophonePermissions.denial(MicrophoneKind.BUILT_IN) { false })
+        val fresh = idleStatus(denied, reconnectOffered = false)
+        assertTrue(fresh, fresh.contains("turn on Play desktop audio, then turn off Send microphone"))
+        assertTrue(fresh, fresh.contains("Settings"))
+        assertTrue(fresh, fresh.contains("tap Connect"))
+        assertEquals(fresh.replace("tap Connect", "tap Reconnect"), idleStatus(denied, reconnectOffered = true))
+    }
+
+    @Test fun denialStaysThroughTheFirstStepAndClearsOnListenOnlyOrSettingsGrant() {
+        val denied = checkNotNull(MicrophonePermissions.denial(MicrophoneKind.BUILT_IN) { false })
+        val micOnly = AudioPreferences(microphoneEnabled = true, outputEnabled = false)
+        val both = micOnly.copy(outputEnabled = true)
+        val listen = both.copy(microphoneEnabled = false)
+        for (options in listOf(micOnly, both)) {
+            assertEquals(denied, MicrophonePermissions.idleMessage(denied, options) { it == nearby })
+            assertNull(MicrophonePermissions.idleMessage(denied, options) { it == microphone })
+        }
+        assertNull(MicrophonePermissions.idleMessage(denied, listen) { error("Playback needs no microphone") })
+        assertNull(MicrophonePermissions.idleMessage(null, both) { error("Do not revive a cleared warning") })
+    }
+
+    @Test fun permissionRefreshLeavesUnrelatedFailuresAndInputSwitchInstructionsAlone() {
+        for (message in listOf(PLAYBACK_START_FAILED, MicrophoneRouteProblem.BLUETOOTH_PERMISSION.detail,
+            "Microphone permission was denied. Try another input.")) {
+            assertEquals(message, MicrophonePermissions.idleMessage(message, AudioPreferences()) { true })
+        }
+        val input = checkNotNull(MicrophonePermissions.inputDenial(MicrophoneKind.LE) { false })
+        assertFalse(idleStatus(input, reconnectOffered = true).contains("connect", ignoreCase = true))
+        assertFalse(input.contains("Send microphone"))
+        assertEquals(input, MicrophonePermissions.idleMessage(input, AudioPreferences()) { false })
+        assertNull(MicrophonePermissions.idleMessage(input, AudioPreferences()) { it == microphone })
+        assertEquals(MicrophoneRouteProblem.BLUETOOTH_PERMISSION.detail,
+            MicrophonePermissions.inputDenial(MicrophoneKind.LE) { it == microphone })
+        assertNull(MicrophonePermissions.inputDenial(MicrophoneKind.LE) { true })
+    }
+
     @Test fun phoneAndDirectInputsNeverRequestNearbyDevices() {
         for (kind in listOf(MicrophoneKind.BUILT_IN, MicrophoneKind.WIRED, MicrophoneKind.USB)) {
             assertEquals(listOf(microphone), MicrophonePermissions.missing(kind) { false })

@@ -85,9 +85,15 @@ internal fun pausedStatus(message: String, reconnectOffered: Boolean): String =
 internal const val PLAYBACK_START_FAILED = "Android could not start playback. Keep MicDrop open and try Connect again."
 
 // A new invitation still requires Connect even if another link is saved.
-internal fun idleStatus(message: String, reconnectOffered: Boolean): String =
-    if (reconnectOffered && message == PLAYBACK_START_FAILED) message.replace(" Connect ", " $RECONNECT_LABEL ")
-    else message
+internal fun idleStatus(message: String, reconnectOffered: Boolean): String = when {
+    message == MicrophonePermissions.DENIED -> {
+        val action = if (reconnectOffered) RECONNECT_LABEL else "Connect"
+        "$message To listen only, turn on Play desktop audio, then turn off Send microphone. " +
+            "To talk, allow microphone access for MicDrop in Settings. Then tap $action."
+    }
+    reconnectOffered && message == PLAYBACK_START_FAILED -> message.replace(" Connect ", " $RECONNECT_LABEL ")
+    else -> message
+}
 
 // Single-line microphone exits can also carry a retry prompt, even when a normal stop
 // has no failure ID. Only relabel the final instruction, leaving device names alone.

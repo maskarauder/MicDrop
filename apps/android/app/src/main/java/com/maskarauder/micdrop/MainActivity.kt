@@ -218,7 +218,7 @@ open class MainActivity : ComponentActivity() {
     }
     private val inputChoicePermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val pending = pendingInputChoice ?: return@registerForActivityResult
-        val denial = MicrophonePermissions.denial(pending.selection.kind, ::permissionGranted)
+        val denial = MicrophonePermissions.inputDenial(pending.selection.kind, ::permissionGranted)
             ?: if (microphoneView.mode.playback && !pending.selection.kind.bluetooth)
                 OutputPermissions.denial(selectedOutput.kind, ::permissionGranted) else null
         if (denial != null) {
@@ -1729,7 +1729,7 @@ open class MainActivity : ComponentActivity() {
         if (!inputChoiceReady || !screenResumed || !screenVisible || microphone == null) return
         pendingInputChoice = null; inputChoiceReady = false
         if (microphone?.inputActionToken() != pending.generation) { updateControls(); return }
-        MicrophonePermissions.denial(pending.selection.kind, ::permissionGranted)?.let {
+        MicrophonePermissions.inputDenial(pending.selection.kind, ::permissionGranted)?.let {
             showConnectionFailure(it); updateControls(); return
         }
         val selected = MicrophoneRouting.refresh(this, pending.selection, revealAddress = true)
@@ -2190,6 +2190,7 @@ open class MainActivity : ComponentActivity() {
         renderingControls = true
         try {
             preferences = AppAudioSettings.load(this)
+            idleMessage = MicrophonePermissions.idleMessage(idleMessage, preferences, ::permissionGranted)
             val local = localProbe != null
             val awaitingVoiceStart = pendingVoiceCommand?.action == VoiceCommandAction.CONNECT ||
                 pendingVoiceCommand?.action == VoiceCommandAction.RESUME
