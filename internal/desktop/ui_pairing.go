@@ -30,7 +30,7 @@ func (s Snapshot) pairingCard(canPair, canStart bool) pairingView {
 		case !canStart:
 			view.idleHint = "Please wait for MicDrop\nto finish."
 		case s.Failed:
-			view.idleHint = "Resolve the host error,\nthen click Start host."
+			view.idleHint = "Check your settings,\nthen retry Start host."
 		default:
 			view.idleHint = "In Connection, check\nyour LAN adapter.\nThen click Start host."
 		}

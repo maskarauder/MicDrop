@@ -89,7 +89,7 @@ func TestPairingCardFollowsAvailableActions(t *testing.T) {
 	}{
 		{"refresh", stopped, false, false, "wait"},
 		{"refresh complete", stopped, false, true, "Connection"},
-		{"failed", Snapshot{Phase: "stopped", Failed: true, Message: pairingSaveFailure}, false, true, "error"},
+		{"failed", Snapshot{Phase: "stopped", Failed: true, Message: pairingSaveFailure}, false, true, "retry"},
 		{"checking settings", Snapshot{Phase: "starting"}, false, false, "wait"},
 		{"stopping", Snapshot{Phase: "stopping"}, false, false, "wait"},
 		{"closing", Snapshot{Phase: "ready"}, false, false, "wait"},
@@ -110,5 +110,15 @@ func TestPairingCardFollowsAvailableActions(t *testing.T) {
 		if view := state.pairingCard(!state.pairingBusy(), false); view != (pairingView{link: state.Link, pending: request}) {
 			t.Fatal("idle guidance changed a live invitation's identity")
 		}
+	}
+}
+
+func TestPairingCardAfterSaveFollowingFailure(t *testing.T) {
+	// Save replaces the footer with "Settings saved." but leaves the host
+	// snapshot unchanged. The card must work without the old error in view.
+	state := Snapshot{Phase: "stopped", Failed: true, Message: "Cannot listen on that port"}
+	_, hint := state.pairingCard(false, true).qrDisplay()
+	if !strings.Contains(hint, "settings") || !strings.Contains(hint, "Start host") || strings.Contains(hint, "error") {
+		t.Fatalf("after Save, pairing card = %q", hint)
 	}
 }
