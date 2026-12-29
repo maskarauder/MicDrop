@@ -1539,7 +1539,7 @@ int md_ui_popup_find_exact(int controlID, const char* title) {
   }
 }
 
-void md_ui_set_list_items(int controlID, char** items, int count, int selected) {
+void md_ui_set_list_items(int controlID, char** items, int count, int selected, int reveal) {
   @autoreleasepool {
     MicDropControlEntry* entry = mdEntry(controlID);
     if (entry == nil || entry.listSource == nil || entry.tableView == nil) {
@@ -1554,6 +1554,9 @@ void md_ui_set_list_items(int controlID, char** items, int count, int selected) 
     if (selected >= 0 && selected < count) {
       NSIndexSet* indexes = [NSIndexSet indexSetWithIndex:(NSUInteger)selected];
       [entry.tableView selectRowIndexes:indexes byExtendingSelection:NO];
+      if (reveal) {
+        [entry.tableView scrollRowToVisible:selected];
+      }
     } else {
       [entry.tableView deselectAll:nil];
     }
@@ -1804,6 +1807,19 @@ int md_ui_control_visible_for_test(int id) {
   @autoreleasepool {
     MicDropControlEntry* entry = mdEntry(id);
     return entry.view != nil && !entry.view.hidden;
+  }
+}
+
+int md_ui_selected_row_visible_for_test(int id) {
+  @autoreleasepool {
+    [gApp.contentView layoutSubtreeIfNeeded];
+    NSTableView* table = mdEntry(id).tableView;
+    if (table == nil || table.selectedRow < 0 || !md_ui_control_visible_for_test(id)) {
+      return 0;
+    }
+    NSRect row = [table rectOfRow:table.selectedRow];
+    NSRect view = table.enclosingScrollView.documentVisibleRect;
+    return NSHeight(row) > 0 && NSMinY(row) >= NSMinY(view) && NSMaxY(row) <= NSMaxY(view);
   }
 }
 

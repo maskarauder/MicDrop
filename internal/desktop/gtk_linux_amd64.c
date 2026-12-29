@@ -326,6 +326,7 @@ typedef struct {
   void* (*gtk_tree_view_column_new_with_attributes)(const char* title, void* cell, ...);
   gint (*gtk_tree_view_append_column)(void* tree_view, void* column);
   void* (*gtk_tree_view_get_selection)(void* tree_view);
+  void (*gtk_tree_view_set_cursor)(void* tree_view, void* path, void* column, gboolean start_editing);
   void (*gtk_tree_selection_set_mode)(void* selection, int type);
   void (*gtk_tree_selection_unselect_all)(void* selection);
   void (*gtk_tree_selection_select_path)(void* selection, void* path);
@@ -607,6 +608,7 @@ static int mdLoadGtkSymbols(char* err_buf, size_t err_cap) {
   LOAD_SYM(gtk, gtk_tree_view_column_new_with_attributes);
   LOAD_SYM(gtk, gtk_tree_view_append_column);
   LOAD_SYM(gtk, gtk_tree_view_get_selection);
+  LOAD_SYM(gtk, gtk_tree_view_set_cursor);
   LOAD_SYM(gtk, gtk_tree_selection_set_mode);
   LOAD_SYM(gtk, gtk_tree_selection_unselect_all);
   LOAD_SYM(gtk, gtk_tree_selection_select_path);
@@ -2281,7 +2283,7 @@ int md_ui_popup_find_exact(int id, const char* title) {
   return -1;
 }
 
-void md_ui_set_list_items(int id, char** items, int count, int selected) {
+void md_ui_set_list_items(int id, char** items, int count, int selected, int reveal) {
   MdControlEntry* e = mdFindEntry(id);
   if (e == NULL || e->kind != MD_KIND_LIST || e->extra == NULL || e->selection == NULL) {
     return;
@@ -2298,7 +2300,13 @@ void md_ui_set_list_items(int id, char** items, int count, int selected) {
   if (selected >= 0 && selected < count) {
     void* path = gGtk.gtk_tree_path_new_from_indices(selected, -1);
     if (path != NULL) {
-      gGtk.gtk_tree_selection_select_path(e->selection, path);
+      if (reveal) {
+        // Restore keyboard navigation as well as the selection. GTK scrolls
+        // just enough to bring the cursor into view without taking focus.
+        gGtk.gtk_tree_view_set_cursor(e->widget, path, NULL, 0);
+      } else {
+        gGtk.gtk_tree_selection_select_path(e->selection, path);
+      }
       gGtk.gtk_tree_path_free(path);
     }
   } else {
@@ -2682,6 +2690,30 @@ int md_ui_open_url(const char* url) {
 int md_ui_control_visible_for_test(int id) {
   MdControlEntry* e = mdFindEntry(id);
   return e != NULL && e->outer != NULL && gGtk.gtk_widget_get_visible(e->outer);
+}
+
+int md_ui_selected_row_visible_for_test(int id) {
+  // Newly inserted rows all report the same cell position until layout.
+  mdSyncLayout();
+  MdControlEntry* e = mdFindEntry(id);
+  int row = md_ui_list_selected(id);
+  if (row < 0 || !md_ui_control_visible_for_test(id)) {
+    return 0;
+  }
+  void (*get_cell_area)(void*, void*, void*, GtkAllocation*);
+  *(void**)(&get_cell_area) = dlsym(gGtk.gtk, "gtk_tree_view_get_cell_area");
+  if (get_cell_area == NULL) {
+    return 0;
+  }
+  void* path = gGtk.gtk_tree_path_new_from_indices(row, -1);
+  if (path == NULL) {
+    return 0;
+  }
+  GtkAllocation cell = {0}, view;
+  get_cell_area(e->widget, path, NULL, &cell);
+  gGtk.gtk_tree_path_free(path);
+  gGtk.gtk_widget_get_allocation(e->widget, &view);
+  return cell.height > 0 && cell.y >= 0 && cell.y + cell.height <= view.height;
 }
 
 int md_ui_check_bounds(int id, int* out_x, int* out_y, int* out_w, int* out_h, int* win_w, int* win_h) {

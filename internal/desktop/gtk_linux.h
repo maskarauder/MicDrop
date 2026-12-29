@@ -78,7 +78,7 @@ int md_ui_popup_selected(int id);
 int md_ui_popup_count(int id);
 int md_ui_popup_find_exact(int id, const char* title);
 
-void md_ui_set_list_items(int id, char** items, int count, int selected);
+void md_ui_set_list_items(int id, char** items, int count, int selected, int reveal);
 int md_ui_list_selected(int id);
 void md_ui_list_select(int id, int selected);
 
@@ -98,6 +98,7 @@ int md_ui_open_path(const char* path);
 int md_ui_open_url(const char* url);
 
 int md_ui_control_visible_for_test(int id);
+int md_ui_selected_row_visible_for_test(int id);
 int md_ui_check_bounds(int id, int* out_x, int* out_y, int* out_w, int* out_h, int* win_w, int* win_h);
 int md_ui_capture_png(const char* out_path);
 void md_ui_trigger(int id, int event_kind);

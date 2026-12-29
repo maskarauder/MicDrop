@@ -460,8 +460,13 @@ func uiComboSelected(id int) int {
 }
 
 func uiListItems(id int, labels []string, selected int) {
+	// Keep the target of Mute and Deafen visible when phone rows move.
+	reveal := C.int(0)
+	if id == idDeviceList {
+		reveal = 1
+	}
 	withCStringArray(labels, func(arr **C.char, count C.int) {
-		C.md_ui_set_list_items(C.int(id), arr, count, C.int(selected))
+		C.md_ui_set_list_items(C.int(id), arr, count, C.int(selected), reveal)
 	})
 }
 
@@ -1269,6 +1274,10 @@ func popupFindExactForTest(id int, title string) int {
 
 func controlVisibleForTest(id int) bool {
 	return C.md_ui_control_visible_for_test(C.int(id)) != 0
+}
+
+func selectedRowVisibleForTest(id int) bool {
+	return C.md_ui_selected_row_visible_for_test(C.int(id)) != 0
 }
 
 func controlBoundsForTest(id int) (bool, int, int, int, int, int, int) {
