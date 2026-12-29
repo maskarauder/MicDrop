@@ -657,7 +657,9 @@ func (u *desktopWindow) build() error {
 	add(idPhoneSettingsList, "LISTBOX", "", 0x10000|0x800000|0x200000|1|0x10|0x40, 4, 34, 284, 332, 266)
 	add(idPhoneFieldLabel, "STATIC", "Select a setting.", 0, 4, 388, 246, -34, 44)
 	u.setLabelRole(idPhoneFieldLabel, labelRoleSection)
-	add(idPhoneFieldBool, "BUTTON", "Enabled", 0x10000|3, 4, 388, 298, -34, 28)
+	// BS_AUTOCHECKBOX | BS_MULTILINE. Keep the center aligned with the
+	// other fields and allow two lines at the minimum window width.
+	add(idPhoneFieldBool, "BUTTON", "", 0x10000|3|0x2000, 4, 388, 290, -34, 44)
 	add(idPhoneFieldInt, "EDIT", "", 0x10000|0x800000, 4, 388, 298, 140, 28)
 	combo(idPhoneFieldChoice, 4, 388, 298, -34)
 	add(idPhoneFieldEffect, "STATIC", "", 0, 4, 388, 336, -34, 44)

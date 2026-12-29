@@ -233,7 +233,15 @@ func (u *desktopWindow) themeTextFont(dc uintptr, area rect, text string, color 
 	gdi32.NewProc("SetBkMode").Call(dc, 1) // TRANSPARENT: never embossed.
 	setTextColor.Call(dc, uintptr(color))
 	wideText := wide(text)
-	user32.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(wideText)), ^uintptr(0), uintptr(unsafe.Pointer(&area)), flags|4|0x20|0x8000)
+	draw := user32.NewProc("DrawTextW")
+	if flags&0x10 != 0 { // DT_WORDBREAK: DT_VCENTER only works on single lines.
+		measure := area
+		draw.Call(dc, uintptr(unsafe.Pointer(wideText)), ^uintptr(0), uintptr(unsafe.Pointer(&measure)), flags|0x400) // DT_CALCRECT
+		area.Top += max(0, (area.Bottom-measure.Bottom)/2)
+	} else {
+		flags |= 4 | 0x20 // DT_VCENTER | DT_SINGLELINE
+	}
+	draw.Call(dc, uintptr(unsafe.Pointer(wideText)), ^uintptr(0), uintptr(unsafe.Pointer(&area)), flags|0x8000)
 	runtime.KeepAlive(wideText)
 	runtime.KeepAlive(&area)
 }
@@ -416,6 +424,9 @@ func (u *desktopWindow) drawCheckbox(hwnd, dc uintptr) {
 	flags := uintptr(0)
 	if uiState&2 != 0 {
 		flags |= 0x100000
+	}
+	if u.controlByHandle[hwnd] == idPhoneFieldBool {
+		flags |= 0x10 // DT_WORDBREAK
 	}
 	u.themeText(dc, label, textAt(hwnd), foreground, flags)
 	if send(hwnd, 0xF2, 0, 0)&8 != 0 && uiState&1 == 0 { // BST_FOCUS.

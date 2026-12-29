@@ -160,7 +160,19 @@ func (u *desktopWindow) phoneSettingSelected() {
 		setText(u.controls[idPhoneFieldEffect].handle, "")
 	} else {
 		u.phoneEditor.field = field.Key
-		setText(u.controls[idPhoneFieldLabel].handle, field.Label)
+		// Windows names edit boxes and pickers from the preceding label,
+		// but reads a checkbox's own caption. Keep ampersands literal.
+		heading := field.Label
+		if field.Kind == "bool" {
+			heading = "Selected setting"
+			box := u.controls[idPhoneFieldBool].handle
+			if caption := strings.ReplaceAll(field.Label, "&", "&&"); textAt(box) != caption {
+				setText(box, caption)
+			}
+		}
+		if label := u.controls[idPhoneFieldLabel].handle; textAt(label) != heading {
+			setText(label, heading)
+		}
 		effect := "Saved for the next connection."
 		if field.Effect == "live" {
 			effect = "Applies to the current connection."

@@ -212,6 +212,7 @@ func TestWindowsDesktopControls(t *testing.T) {
 	phoneSettings := &phonecontrol.Snapshot{Version: 1, Revision: strings.Repeat("a", 64), Enabled: true, Fields: []phonecontrol.Field{
 		{Key: "live.audio_enabled", Label: "Play desktop audio", Group: "Live", Kind: "bool", Value: json.RawMessage("true"), Effect: "live"},
 		{Key: "audio.fast_recovery", Label: "Fast buffer recovery", Group: "Audio", Kind: "bool", Value: json.RawMessage("true"), Effect: "next_connection"},
+		{Key: "audio.echo_cancellation", Label: "Echo reduction (phone & wired)", Group: "Audio", Kind: "bool", Value: json.RawMessage("false"), Effect: "next_connection"},
 		{Key: "connection.recovery_ms", Label: "Recovery window (ms)", Group: "Advanced", Kind: "int", Value: json.RawMessage("90000"), Minimum: &minimum, Maximum: &maximum, Effect: "next_connection"},
 	}}
 	rtt, jitter, buffer, outputQueue := 8.0, 2.0, 60.0, 310.0
@@ -290,6 +291,17 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if !checked(child(idPhoneFieldBool)) || !themeEnabled(child(idPhoneSettingsApply)) {
 		t.Fatal("live phone setting did not load")
 	}
+	checkWindowsPhoneCheckbox(t, child, "Play desktop audio", true)
+	// A second switch reuses the same HWND. Its label must not register
+	// an unintended keyboard shortcut, even on a hidden page.
+	send(child(idPhoneSettingsGroup), 0x14E, 1, 0)            // CB_SETCURSEL -> Audio
+	send(hwnd, 0x111, uintptr(idPhoneSettingsGroup)|1<<16, 0) // CBN_SELCHANGE
+	send(child(idPhoneSettingsList), 0x186, 1, 0)             // LB_SETCURSEL
+	send(hwnd, 0x111, uintptr(idPhoneSettingsList)|1<<16, 0)  // LBN_SELCHANGE
+	checkWindowsPhoneCheckbox(t, child, "Echo reduction (phone && wired)", false)
+	send(child(idPhoneSettingsGroup), 0x14E, 0, 0)
+	send(hwnd, 0x111, uintptr(idPhoneSettingsGroup)|1<<16, 0)
+	checkWindowsPhoneCheckbox(t, child, "Play desktop audio", true)
 	if status := textAt(child(idPhoneSettingsStatus)); !strings.Contains(status, "phone permissions stay on the phone") || strings.Contains(status, "Android") {
 		t.Fatal("platform-specific editor guidance", status)
 	}
@@ -325,6 +337,9 @@ func TestWindowsDesktopControls(t *testing.T) {
 	}
 	send(child(idPhoneSettingsGroup), 0x14E, 2, 0)            // CB_SETCURSEL -> Advanced
 	send(hwnd, 0x111, uintptr(idPhoneSettingsGroup)|1<<16, 0) // CBN_SELCHANGE
+	if got := textAt(child(idPhoneFieldLabel)); got != "Recovery window (ms)" {
+		t.Fatalf("number field lost its label: %q", got)
+	}
 	if got := textAt(child(idPhoneSettingsStatus)); strings.Contains(got, "already has that value") {
 		t.Fatalf("changing group did not clear validation message: %q", got)
 	}
@@ -761,6 +776,23 @@ func TestWindowsDesktopControls(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("missing Deafen after restart")
+	}
+}
+
+// Windows exposes a checkbox's caption as its accessible name. The title
+// labels the other field types, but cannot distinguish two checkboxes.
+func checkWindowsPhoneCheckbox(t *testing.T, child func(int) uintptr, caption string, wantChecked bool) {
+	t.Helper()
+	box := child(idPhoneFieldBool)
+	if got := textAt(box); got != caption || checked(box) != wantChecked {
+		t.Errorf("phone checkbox = %q (%t), want %q (%t)", got, checked(box), caption, wantChecked)
+	}
+	if got := textAt(child(idPhoneFieldLabel)); got != "Selected setting" {
+		t.Errorf("checkbox heading = %q", got)
+	}
+	style, _, _ := user32.NewProc("GetWindowLongPtrW").Call(box, ^uintptr(15))
+	if style&0x2000 == 0 { // BS_MULTILINE, including native high-contrast painting.
+		t.Error("phone checkbox cannot wrap a long setting name")
 	}
 }
 
