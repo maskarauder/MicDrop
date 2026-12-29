@@ -332,6 +332,30 @@ func TestLinuxDesktopControls(t *testing.T) {
 		t.Fatal("connection statistics did not render with their measured meaning")
 	}
 
+	// Traverse GTK's real focus chain. A negative ID denotes the slot
+	// around a control, which should only take focus for scrolling.
+	checkTab := func(from, want int) {
+		t.Helper()
+		var got int
+		uiDo(func() { got = tabFromForTest(from) })
+		if got != want {
+			t.Errorf("Tab from %d reached %d, want %d", from, got, want)
+		}
+	}
+	uiClick(idAudio)
+	checkTab(idGetApp, idCableHelp) // host running, both pickers and Refresh disabled
+	uiClick(idPhones)
+	checkTab(idGetApp, idPhoneList)
+	checkTab(idPhoneList, idPair)
+	uiClick(idGetApp)
+	checkTab(idOptions, idGetApp)
+	checkTab(idGetApp, idPlayStore)
+	checkTab(idPlayStore, idAppleStore)
+	uiDo(func() { uiSetText(idStoreGuide, "One\nTwo\nThree\nFour") })
+	checkTab(idGetApp, -idStoreGuide)
+	uiDo(func() { uiSetText(idStoreGuide, storeGuide) })
+	checkTab(idGetApp, idPlayStore)
+
 	// Verify all primary controls lie strictly inside root bounds and do not overlap per page.
 	headerFooterIDs := []int{
 		idTitle, idStatus, idDeviceCount, idDeviceList, idDeviceMetrics,
@@ -607,6 +631,8 @@ func TestLinuxDesktopControls(t *testing.T) {
 	if !uiEnabledAt(idCapture) {
 		t.Fatal("settings still disabled after cleanup")
 	}
+	uiClick(idAudio)
+	checkTab(idGetApp, idCapture)
 	if uiReadOnlyAt(idPort) {
 		t.Fatal("port remains read-only after cleanup")
 	}

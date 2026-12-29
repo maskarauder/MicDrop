@@ -1362,6 +1362,10 @@ func controlBoundsForTest(id int) (bool, int, int, int, int, int, int) {
 	return ok != 0, int(x), int(y), int(w), int(h), int(winW), int(winH)
 }
 
+func tabFromForTest(id int) int {
+	return int(C.md_ui_tab_from_for_test(C.int(id)))
+}
+
 func capturePNGForTest(path string) bool {
 	cs := C.CString(path)
 	defer C.free(unsafe.Pointer(cs))

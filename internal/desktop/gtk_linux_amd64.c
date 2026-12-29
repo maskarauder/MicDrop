@@ -1753,8 +1753,17 @@ void md_app_wake_test(void) {
   }
 }
 
+// Keep a layout slot in the Tab order only when there's content to scroll.
+// Its interactive child keeps its own focus behavior.
+static void mdOnSlotAllocated(void* slot, GtkAllocation* area, gpointer child) {
+  GtkAllocation content;
+  gGtk.gtk_widget_get_allocation(child, &content);
+  gGtk.g_object_set(slot, "can-focus", content.width > area->width || content.height > area->height, NULL);
+}
+
 static void* mdWrapSlot(void* child, int w, int h) {
   void* sw = gGtk.gtk_scrolled_window_new(NULL, NULL);
+  gGtk.g_signal_connect_data(sw, "size-allocate", (GCallback)mdOnSlotAllocated, child, NULL, 1);
   gGtk.gtk_scrolled_window_set_policy(sw, MD_GTK_POLICY_EXTERNAL, MD_GTK_POLICY_EXTERNAL);
   gGtk.gtk_widget_set_size_request(sw, w > 0 ? w : 100, h > 0 ? h : 28);
   mdAddClass(sw, "micdrop-slot");
@@ -2743,6 +2752,37 @@ int md_ui_check_bounds(int id, int* out_x, int* out_y, int* out_w, int* out_h, i
   if (win_w != NULL) *win_w = root_alloc.width;
   if (win_h != NULL) *win_h = root_alloc.height;
   return 1;
+}
+
+int md_ui_tab_from_for_test(int id) {
+  MdControlEntry* start = mdFindEntry(id);
+  if (start == NULL || !gApp.headless_test) {
+    return 0;
+  }
+  gboolean (*child_focus)(void*, int);
+  void* (*get_focus)(void*);
+  gboolean (*is_ancestor)(void*, void*);
+  *(void**)(&child_focus) = dlsym(gGtk.gtk, "gtk_widget_child_focus");
+  *(void**)(&get_focus) = dlsym(gGtk.gtk, "gtk_window_get_focus");
+  *(void**)(&is_ancestor) = dlsym(gGtk.gtk, "gtk_widget_is_ancestor");
+  if (child_focus == NULL || get_focus == NULL || is_ancestor == NULL) {
+    return 0;
+  }
+  mdSyncLayout();
+  gGtk.g_object_set(start->widget, "is-focus", 1, NULL);
+  if (get_focus(gApp.window) != start->widget || !child_focus(gApp.window, 0 /* GTK_DIR_TAB_FORWARD */)) {
+    return 0;
+  }
+  void* focus = get_focus(gApp.window);
+  for (MdControlEntry* e = gApp.controls; focus != NULL && e != NULL; e = e->next) {
+    if (focus == e->widget || is_ancestor(focus, e->widget)) {
+      return e->id; // Includes the button inside a picker.
+    }
+    if (focus == e->outer) {
+      return -e->id; // The scroll pane itself.
+    }
+  }
+  return 0;
 }
 
 int md_ui_capture_png(const char* out_path) {
