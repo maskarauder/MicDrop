@@ -50,15 +50,17 @@
             let host = DiscoveredHost(host: "192.168.1.3", port: 9844, keyHint: remote.pinHex)
             let local = try host.connection(for: remote)
             XCTAssertNil(local.remote)
-            let warning = MainViewModel.DiscoveryAlert(host: host, saved: remote)
+            let preferences = AudioPreferences()
+            let warning = MainViewModel.DiscoveryAlert(host: host, saved: remote, preferences: preferences)
             XCTAssertTrue(warning.message.contains("192.168.1.3:9844"))
             XCTAssertTrue(warning.message.contains("only your local network"))
             XCTAssertTrue(warning.message.contains("Cancel to keep your saved remote settings"))
             XCTAssertTrue(warning.message.contains("remote invitation"))
             XCTAssertFalse(warning.message.contains("relay.example"))
-            let ordinary = MainViewModel.DiscoveryAlert(host: host, saved: local)
+            let ordinary = MainViewModel.DiscoveryAlert(host: host, saved: local, preferences: preferences)
             XCTAssertEqual(ordinary.message, Strings.discoveredConnectMessage(host: host.host, port: host.port))
-            XCTAssertEqual(MainViewModel.DiscoveryAlert(host: host, saved: nil).message, Strings.discoveryPairFirst)
+            let unknown = MainViewModel.DiscoveryAlert(host: host, saved: nil, preferences: preferences)
+            XCTAssertEqual(unknown.message, Strings.discoveryPairFirst)
 
             for (alert, current, changed) in [
                 (warning, local, true), (ordinary, remote, true), (warning, remote, false), (ordinary, local, false),

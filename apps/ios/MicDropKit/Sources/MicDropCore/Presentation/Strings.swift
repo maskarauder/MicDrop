@@ -179,6 +179,7 @@ public enum Strings {
             + "and remembers this address after connecting."
     }
     public static let discoveredRouteChanged = "The saved connection changed. Select the computer again to review it."
+    public static let audioSettingsChanged = "Audio settings changed. Check them and try again."
     public static let discoveryPairTitle = "Pair with your computer first"  // (63)
     // (64) discovery_pair_first, strings.xml:80
     public static let discoveryPairFirst =

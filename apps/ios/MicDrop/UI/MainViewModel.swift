@@ -49,17 +49,30 @@ final class MainViewModel {
 
     /// Discovered-host dialog state; the tapped host is re-validated on confirmation.
     enum DiscoveryAlert: Identifiable, Equatable {
-        case savedHost(DiscoveredHost, replacesRemote: Bool)
+        struct SavedChoice: Equatable {
+            let replacesRemote: Bool
+            let outputEnabled: Bool
+            let microphoneEnabled: Bool
+        }
+
+        case savedHost(DiscoveredHost, SavedChoice)
         case unknownHost(DiscoveredHost)
 
-        init(host: DiscoveredHost, saved: ConnectionLink?) {
+        init(host: DiscoveredHost, saved: ConnectionLink?, preferences: AudioPreferences) {
             // Keep the consent decision with the presented alert, never the remote credentials.
-            self = host.matches(saved) ? .savedHost(host, replacesRemote: saved?.remote != nil) : .unknownHost(host)
+            guard host.matches(saved) else {
+                self = .unknownHost(host)
+                return
+            }
+            let choice = SavedChoice(
+                replacesRemote: saved?.remote != nil, outputEnabled: preferences.outputEnabled,
+                microphoneEnabled: preferences.microphoneEnabled)
+            self = .savedHost(host, choice)
         }
 
         var id: String {
             switch self {
-            case .savedHost(let host, let replacesRemote): return (replacesRemote ? "remote/" : "saved/") + host.id
+            case .savedHost(let host, let choice): return (choice.replacesRemote ? "remote/" : "saved/") + host.id
             case .unknownHost(let host): return "unknown/" + host.id
             }
         }
@@ -79,9 +92,9 @@ final class MainViewModel {
 
         var message: String {
             switch self {
-            case .savedHost(let host, let replacesRemote):
+            case .savedHost(let host, let choice):
                 return Strings.discoveredConnectMessage(
-                    host: host.host, port: host.port, replacesRemote: replacesRemote)
+                    host: host.host, port: host.port, replacesRemote: choice.replacesRemote)
             case .unknownHost: return Strings.discoveryPairFirst
             }
         }
@@ -467,13 +480,13 @@ final class MainViewModel {
     func discoveredHostTapped(_ host: DiscoveredHost) {
         guard !discoveryActionBlocked, discoveryView.hosts.contains(host) else { return }
         let current = saved.connection().flatMap { try? ConnectionLink.parse($0) }
-        discoveryAlert = DiscoveryAlert(host: host, saved: current)
+        discoveryAlert = DiscoveryAlert(host: host, saved: current, preferences: prefs)
     }
 
     /// SwiftUI can dismiss the alert before this action runs. Check the choice the user actually saw.
     func confirmDiscoveredConnect(_ alert: DiscoveryAlert) {
         discoveryAlert = nil
-        guard case .savedHost(let host, let replacesRemote) = alert, !discoveryActionBlocked else { return }
+        guard case .savedHost(let host, let choice) = alert, !discoveryActionBlocked else { return }
         guard let current = saved.connection().flatMap({ try? ConnectionLink.parse($0) }),
             host.matches(current),
             let record = try? host.connection(for: current).pairedRecord()
@@ -481,8 +494,15 @@ final class MainViewModel {
             showConnectionFailure(Strings.discoveryPairFirst)
             return
         }
-        guard replacesRemote == (current.remote != nil) else {
+        guard choice.replacesRemote == (current.remote != nil) else {
             showConnectionFailure(Strings.discoveredRouteChanged)
+            return
+        }
+        // A shortcut can change the next connection while the alert is open. Silent and
+        // audible playback share the same StreamMode, so check both switches.
+        let latest = settings.load()
+        guard choice.outputEnabled == latest.outputEnabled, choice.microphoneEnabled == latest.microphoneEnabled else {
+            showConnectionFailure(Strings.audioSettingsChanged)
             return
         }
         connect(record, reconnect: true)
@@ -1117,7 +1137,7 @@ final class MainViewModel {
         let latest = settings.load()
         if request.forVoice && latest.connectionMode != request.mode {
             pendingMicrophone = nil
-            showConnectionFailure("Audio settings changed. Check them and try again.")
+            showConnectionFailure(Strings.audioSettingsChanged)
             return
         }
         guard active else { return }
