@@ -122,6 +122,30 @@ final class SetupGuideTests: XCTestCase {
         XCTAssertEqual(SetupGuide.selected("unknown", preferred: ["ja-JP"])?.id, "ja")
     }
 
+    func testPickerUsesAutomaticForAStaleChoiceAndPreservesManualOverrides() {
+        for choice in ["", "removed"] {
+            let tag = SetupGuide.pickerChoice(choice)
+            XCTAssertEqual(tag, "")
+            XCTAssertEqual(SetupGuide.selected(tag, preferred: ["fi-FI", "es-AR"])?.id, "es-AR")
+            XCTAssertEqual(SetupGuide.selected(tag, preferred: ["ar-EG"])?.id, "ar")
+        }
+        for guide in SetupGuide.guides {
+            XCTAssertEqual(SetupGuide.pickerChoice(guide.id), guide.id)
+        }
+    }
+
+    func testAutomaticRowNamesThePhoneLanguageEvenWhileReadingAnotherGuide() throws {
+        let english = try XCTUnwrap(SetupGuide.selected("en", preferred: []))
+        let argentina = try XCTUnwrap(SetupGuide.selected("es-AR", preferred: []))
+        let arabic = try XCTUnwrap(SetupGuide.selected("ar", preferred: []))
+        XCTAssertEqual(
+            english.automaticLabel(preferred: ["fi-FI", "es-AR", "en-US"]),
+            "Español (Argentina) · Use phone language")
+        XCTAssertEqual(argentina.automaticLabel(preferred: ["ar-EG"]), "العربية · \(argentina.automatic)")
+        XCTAssertEqual(arabic.automaticLabel(preferred: ["en-GB", "es-AR"]), "English · \(arabic.automatic)")
+        XCTAssertEqual(argentina.automaticLabel(preferred: ["fi-FI"]), "English · \(argentina.automatic)")
+    }
+
     func testPackagedGuidesKeepButtonNamesAndCableDirections() throws {
         let audioPath = "\(SettingsSectionID.output.title) → \(Strings.enableAudio)"
         let micPath = "\(SettingsSectionID.microphone.title) → \(Strings.enableMicrophone)"

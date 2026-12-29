@@ -26,6 +26,14 @@ internal data class SetupGuide(
 ) {
     val rightToLeft: Boolean get() = id == "ar" || id == "he"
 
+    // Show where Automatic leads even when the current guide is in a
+    // different script. Keep the native name first on narrow phones.
+    fun automaticLabel(preferred: List<Locale>, available: Map<String, SetupGuide>,
+        label: (String, String) -> String): String {
+        val phone = available[selectedLanguage(null, preferred, available.keys)] ?: return automatic
+        return label(phone.name, automatic)
+    }
+
     companion object {
         // Share the public download page only. Never use a pairing link or discovery result.
         fun desktopAppIntent(context: Context) = Intent(Intent.ACTION_SEND).apply {
@@ -100,11 +108,12 @@ internal class SetupGuideSelection(private val context: Context) {
 
     private fun selected() = prefs.getString("language", "")
 
-    fun current(): SetupGuide? {
+    private fun preferred(): List<Locale> {
         val locales = LocaleList.getDefault()
-        val preferred = (0 until locales.size()).mapNotNull { locales[it] }
-        return byId[SetupGuide.selectedLanguage(selected(), preferred, byId.keys)]
+        return (0 until locales.size()).mapNotNull { locales[it] }
     }
+
+    fun current(): SetupGuide? = byId[SetupGuide.selectedLanguage(selected(), preferred(), byId.keys)]
 
     fun bind(render: (SetupGuide) -> Unit) {
         val guide = current() ?: return
@@ -114,7 +123,10 @@ internal class SetupGuideSelection(private val context: Context) {
 
     fun picker(): AlertDialog {
         val guide = checkNotNull(current())
-        val names = listOf(guide.automatic) + guides.map { it.name }
+        val automatic = guide.automaticLabel(preferred(), byId) { name, action ->
+            context.getString(R.string.setup_guide_label, name, action)
+        }
+        val names = listOf(automatic) + guides.map { it.name }
         val choice = selected()
         return AlertDialog.Builder(context)
             .setTitle(guide.languages)

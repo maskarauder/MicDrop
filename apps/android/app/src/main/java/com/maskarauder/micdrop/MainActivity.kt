@@ -803,7 +803,7 @@ open class MainActivity : ComponentActivity() {
         view.refreshDrawableState()
         view.jumpDrawablesToCurrentState()
     }
-    private fun applyButtonIcon(view: Button, iconRes: Int, tintColor: Int) {
+    private fun applyButtonIcon(view: TextView, iconRes: Int, tintColor: Int) {
         val icon = getDrawable(iconRes)?.mutate() ?: return
         val size = dp(18)
         icon.setBounds(0, 0, size, size)
@@ -837,6 +837,7 @@ open class MainActivity : ComponentActivity() {
             label.stateDescription = getString(if (open) R.string.section_expanded else R.string.section_collapsed)
         }.apply {
             minHeight = dp(48)
+            applyButtonIcon(this, R.drawable.ic_language, getColor(R.color.accent))
             stateDescription = getString(R.string.section_collapsed)
         }
         val picker = linkButton { showDialog(selection.picker()) }.apply { minHeight = dp(48) }
