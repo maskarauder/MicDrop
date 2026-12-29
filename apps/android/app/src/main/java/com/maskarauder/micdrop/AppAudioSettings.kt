@@ -11,6 +11,7 @@ import android.os.Looper
 // One store per process, so an in-memory port (see AudioSettingsStore)
 // is shared by the activity, both services and Windows phone control.
 internal object AppAudioSettings {
+    const val STORE = "audio-settings"
     @Volatile private var opened: AudioSettingsStore? = null
 
     private fun store(context: Context): AudioSettingsStore = opened ?: synchronized(this) {
@@ -18,7 +19,7 @@ internal object AppAudioSettings {
     }
 
     private fun open(context: Context): AudioSettingsStore {
-        val preferences = context.getSharedPreferences("audio-settings", Context.MODE_PRIVATE)
+        val preferences = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
         return AudioSettingsStore({ preferences.all }) { fields ->
             val editor = preferences.edit()
             fields.forEach { (key, value) -> when (value) {

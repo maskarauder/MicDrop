@@ -29,3 +29,13 @@ internal object OutputPermissions {
 internal data class OutputPermissionScope(val mode: StreamMode?, val generation: String?) {
     fun matches(current: OutputPermissionScope) = this == current
 }
+
+// Hold the original directions and PC revision across pairing and both
+// permission prompts. Never keep the link, an Activity or a device identity.
+internal class ConnectionConsent(revision: Long, shown: AudioPreferences, voice: VoiceStart? = null) {
+    private val expected = voice ?: VoiceStart(revision, shown)
+    private val fromVoice = voice != null
+
+    fun refusal(revision: Long, current: AudioPreferences, locked: Boolean): String? =
+        expected.refusal(revision, current, fromVoice && locked)
+}

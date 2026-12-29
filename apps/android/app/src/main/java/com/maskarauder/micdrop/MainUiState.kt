@@ -73,6 +73,10 @@ internal fun shouldEmphasizeScanAction(
     entered: String,
 ): Boolean = !savedAvailable && entered.isBlank()
 
+// An expired scan still owns the next tap. Never fall back to a different saved computer.
+internal fun hasConnectionTarget(entered: String, savedAvailable: Boolean, scanned: ScannedInvitation?): Boolean =
+    scanned?.let { !it.expired } ?: (entered.isNotBlank() || savedAvailable)
+
 internal fun canConnectFromIdle(
     idle: Boolean,
     entered: String,
@@ -81,10 +85,8 @@ internal fun canConnectFromIdle(
     microphoneReady: Boolean,
     scanned: ScannedInvitation? = null,
 ): Boolean {
-    if (!idle) return false
-    if (scanned != null) return !scanned.expired
-    return (entered.isNotEmpty() || savedAvailable) &&
-        (!microphoneEnabled || PairingInvitation.isPairingLink(entered) || microphoneReady)
+    if (!idle || !hasConnectionTarget(entered, savedAvailable, scanned)) return false
+    return scanned != null || !microphoneEnabled || PairingInvitation.isPairingLink(entered) || microphoneReady
 }
 
 internal const val RECONNECT_LABEL = "Reconnect"
@@ -100,9 +102,15 @@ internal fun pausedStatus(message: String, reconnectOffered: Boolean): String =
 internal const val PLAYBACK_START_FAILED = "Android could not start playback. Keep MicDrop open and try Connect again."
 
 // A new invitation still requires Connect even if another link is saved.
-internal fun idleStatus(message: String, reconnectOffered: Boolean): String =
-    if (reconnectOffered && message == PLAYBACK_START_FAILED) message.replace(" Connect ", " $RECONNECT_LABEL ")
-    else message
+internal fun idleStatus(message: String, reconnectOffered: Boolean): String = when {
+    message == MicrophonePermissions.DENIED || message == MicrophonePermissions.HEADSET_DENIED ||
+        message == MicrophonePermissions.LISTENING_STEP -> {
+        val action = if (reconnectOffered) RECONNECT_LABEL else "Connect"
+        "${MicrophonePermissions.guidance(message)} Then tap $action."
+    }
+    reconnectOffered && message == PLAYBACK_START_FAILED -> message.replace(" Connect ", " $RECONNECT_LABEL ")
+    else -> message
+}
 
 // Single-line microphone exits can also carry a retry prompt, even when a normal stop
 // has no failure ID. Only relabel the final instruction, leaving device names alone.

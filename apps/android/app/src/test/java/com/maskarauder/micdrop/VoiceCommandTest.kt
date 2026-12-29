@@ -8,6 +8,29 @@ import org.junit.Test
 
 class VoiceCommandTest {
     @Test
+    fun idleVoiceCommandsCannotAddAudioWhilePairingOrWaitingForConsent() {
+        val pending = VoiceCommandState(busyConnecting = true)
+        for (action in listOf(VoiceCommandAction.UNMUTE, VoiceCommandAction.UNDEAFEN)) {
+            val blocked = VoiceCommandPlanner.plan(action, pending)
+            assertNull(blocked.effect)
+            assertFalse(blocked.outcome.performed)
+            assertEquals("MicDrop setup is in progress. Try again in a moment.", blocked.outcome.message)
+            assertTrue(VoiceCommandPlanner.plan(action, pending.copy(busyConnecting = false)).outcome.performed)
+            for (phase in listOf(SessionPhase.PAUSED, SessionPhase.PLAYING)) {
+                val retained = pending.copy(microphone = liveDuplex(phase, muted = true))
+                assertEquals(VoiceCommandPlanner.plan(action, retained.copy(busyConnecting = false)),
+                    VoiceCommandPlanner.plan(action, retained))
+            }
+        }
+        val sending = pending.copy(preferences = AudioPreferences(microphoneEnabled = true))
+        assertEquals(VoiceCommandEffect.UpdatePreferences(null, false),
+            VoiceCommandPlanner.plan(VoiceCommandAction.MUTE, sending).effect)
+        assertEquals(VoiceCommandEffect.UpdatePreferences(false, false),
+            VoiceCommandPlanner.plan(VoiceCommandAction.DEAFEN, sending).effect)
+        assertEquals(VoiceCommandEffect.Stop, VoiceCommandPlanner.plan(VoiceCommandAction.STOP, pending).effect)
+    }
+
+    @Test
     fun shortcutConfirmationAndPermissionWaitsKeepBothAudioChoices() {
         val choices = listOf(true, false)
         for (mic in choices) for (listen in choices) {
