@@ -1288,8 +1288,42 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 	drainPaint := func() {
 		redrawWindow.Call(hwnd, 0, 0, 0x0100|rdwAllChildren) // RDW_UPDATENOW | RDW_ALLCHILDREN
 	}
+	// Windows can deliver WM_PAINT before the assertion. Observe the actual
+	// dirty rectangle before BeginPaint consumes it. A WM_PAINT without a
+	// dirty region (or one from a previous layout) proves nothing.
+	painted := make(map[uintptr]rect)
+	observe := windows.NewCallback(func(h uintptr, msg uint32, wp, lp, id, data uintptr) uintptr {
+		if msg == 0xF { // WM_PAINT
+			var update rect
+			if dirty, _, _ := getUpdateRect.Call(h, uintptr(unsafe.Pointer(&update)), 0); dirty != 0 {
+				painted[h] = update
+			}
+		}
+		r, _, _ := themeDefSubclass.Call(h, uintptr(msg), wp, lp)
+		return r
+	})
+	watch := func(h uintptr) {
+		t.Helper()
+		if ok, _, _ := themeSetSubclass.Call(h, observe, 1, 0); ok == 0 {
+			t.Fatal("could not observe layout paints")
+		}
+	}
+	defer func() {
+		for _, c := range u.controls {
+			themeRemoveSubclass.Call(c.handle, observe, 1)
+		}
+		themeRemoveSubclass.Call(hwnd, observe, 1)
+		painted = nil
+	}()
+	watch(hwnd)
+	for _, c := range u.controls {
+		watch(c.handle)
+	}
 	assertClean := func(stage string) {
 		t.Helper()
+		if dirty, _, _ := getUpdateRect.Call(hwnd, 0, 0); dirty != 0 {
+			t.Fatalf("%s: parent still had a pending update after paint drain", stage)
+		}
 		for id, c := range u.controls {
 			visible, _, _ := isWindowVisible.Call(c.handle)
 			if visible == 0 {
@@ -1300,11 +1334,12 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 				t.Fatalf("%s: visible control %d (%s) still had pending update rect %+v after paint drain", stage, id, c.class, upd)
 			}
 		}
+		clear(painted)
 	}
 	assertVisibleChildrenInvalidated := func(stage string) {
 		t.Helper()
 		var parentUpd rect
-		if dirty, _, _ := getUpdateRect.Call(hwnd, uintptr(unsafe.Pointer(&parentUpd)), 0); dirty == 0 {
+		if dirty, _, _ := getUpdateRect.Call(hwnd, uintptr(unsafe.Pointer(&parentUpd)), 0); dirty == 0 && painted[hwnd] == (rect{}) {
 			t.Fatalf("%s: parent window was not invalidated", stage)
 		}
 		visibleCount := 0
@@ -1319,7 +1354,10 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 				t.Fatalf("%s: visible control %d (%s) had empty client rect %+v", stage, id, c.class, client)
 			}
 			dirty, _, _ := getUpdateRect.Call(c.handle, uintptr(unsafe.Pointer(&upd)), 0)
-			if dirty == 0 || upd != client {
+			if dirty == 0 {
+				upd = painted[c.handle]
+			}
+			if upd != client {
 				t.Fatalf("%s: visible control %d (%s) was not fully invalidated: dirty=%d upd=%+v want=%+v", stage, id, c.class, dirty, upd, client)
 			}
 			visibleCount++
@@ -1345,6 +1383,8 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 	assertVisibleChildrenInvalidated("show update banner")
 
 	drainPaint()
+	// The same invalidation must still be observable after a synchronous paint.
+	assertVisibleChildrenInvalidated("show update banner after paint")
 	assertClean("after show update banner")
 
 	// Hide the update banner and verify the upward shift also invalidates every
