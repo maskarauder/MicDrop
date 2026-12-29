@@ -104,6 +104,10 @@ func (s Snapshot) storeStep(busy bool) string {
 			}
 		}
 		switch {
+		case s.removing != "":
+			return removalWait
+		case s.Pending.deciding:
+			return decisionWait
 		case s.needsPairingSlot():
 			return "Phone list full. In Phones, review the request and the saved phones."
 		case s.Pending.ID != "":
