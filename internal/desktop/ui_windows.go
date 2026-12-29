@@ -1031,13 +1031,44 @@ func (u *desktopWindow) inventory(r uiResult) {
 	comboItems(u.controls[idNetwork].handle, labels, selection)
 	setText(u.controls[idRemoteStatus].handle, r.remote)
 }
+
+// The device list stays available even when empty, one Tab before the
+// next host action. A repeated Space there cannot undo Start or Stop.
+// For Refresh, keep the user on the tab containing the choices they asked for.
+func (u *desktopWindow) hostFocusTarget(id int) uintptr {
+	switch id {
+	case idStart, idStop, idDeviceList:
+		return u.controls[idDeviceList].handle
+	case idRefreshAudio, idAudio:
+		if u.page == 0 {
+			return u.controls[idAudio].handle
+		}
+	case idRefreshNetwork, idConnection:
+		if u.page == 1 {
+			return u.controls[idConnection].handle
+		}
+	}
+	return 0
+}
+
 func (u *desktopWindow) showErr(err error) {
 	if err == nil || u.closing || u.destroyed || u.modal {
 		return
 	}
+	before, _, _ := getFocus.Call()
+	id := u.controlByHandle[before]
 	u.modal = true
 	defer func() { u.modal = false }()
 	showError(u.hwnd, err)
+	// A failed check can finish while Stop has focus. Windows may return
+	// focus to the frame after the prompt, even when the button is gone.
+	if !u.closing && !u.destroyed {
+		if focus, _, _ := getFocus.Call(); focus == u.hwnd {
+			if target := u.hostFocusTarget(id); target != 0 {
+				setFocus.Call(target)
+			}
+		}
+	}
 }
 func (u *desktopWindow) askConfirm(text string) bool {
 	if u.closing || u.destroyed || u.modal {
@@ -1088,14 +1119,14 @@ func (u *desktopWindow) tick() {
 	}
 	editable := stopped && !u.busy && !u.closing
 	stopEnabled := !stopped && state.Phase != "stopping" && !u.closing
-	// Disabling the focused button clears keyboard focus. The device list
-	// stays available even when empty, one Tab before the next host action.
-	// Avoid focusing the opposite action where a repeated Space could undo it.
+	// Disabling the focused button clears keyboard focus.
 	if !u.closing && !u.modal {
 		focus, _, _ := getFocus.Call()
 		id := u.controlByHandle[focus]
-		if (id == idStart && !editable) || (id == idStop && !stopEnabled) {
-			setFocus.Call(u.controls[idDeviceList].handle)
+		if (!editable && (id == idStart || id == idRefreshAudio || id == idRefreshNetwork)) || (!stopEnabled && id == idStop) {
+			if target := u.hostFocusTarget(id); target != 0 {
+				setFocus.Call(target)
+			}
 		}
 	}
 	// A mnemonic on an enabled label skips a disabled combo and focuses
