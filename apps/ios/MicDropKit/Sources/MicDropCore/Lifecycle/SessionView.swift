@@ -92,6 +92,11 @@ public struct SessionView: Equatable, Sendable {
     /// session's selected-Bluetooth window when known (`detail(bluetoothRecoveryMs:)`, e.g. "(up to 7.5 seconds)").
     public var outputPauseDetail: String? {
         guard let outputPause else { return nil }
+        // A closing worker no longer probes the route or owns a Bluetooth recovery timer.
+        // Keep the underlying hold and speaker protection. A ticket lookup only looks like Connecting.
+        if outputPause == .selectedBluetooth || outputPause == .route {
+            guard active, phase != .pausing, phase != .stopping, !playLookupPending else { return nil }
+        }
         guard let bluetoothRecoveryMs else { return outputPause.detail }
         return outputPause.detail(bluetoothRecoveryMs: bluetoothRecoveryMs)
     }

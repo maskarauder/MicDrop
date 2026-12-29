@@ -312,6 +312,43 @@ final class PlaybackSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testInterruptedBluetoothRecoveryStopsAdvertisingTheOldWaitOnTheMediaCard() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        defer { controller.stop() }
+        let worker = try playing(made)
+        XCTAssertTrue(controller.setOutputSelection(Self.pin))
+        worker.callbacks.onOutputState(.selectedBluetooth, false)
+        worker.callbacks.onPhase(.routeRecovering)
+        func card() throws -> NowPlayingPublisher.Card {
+            try XCTUnwrap(NowPlayingPublisher.playbackCard(controller.nowPlayingState))
+        }
+        let wait = try XCTUnwrap(controller.view.outputPauseDetail)
+        XCTAssertEqual(try card().artist, wait)
+        controller.interruptionBegan()
+        XCTAssertEqual(controller.view.phase, .pausing)
+        XCTAssertEqual(try card().artist, NowPlayingPublisher.defaultArtist)
+        worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+        XCTAssertEqual(controller.view.phase, .interrupted)
+        XCTAssertEqual(try card().artist, NowPlayingPublisher.defaultArtist)
+        XCTAssertEqual(try card().album, SessionPhase.interrupted.label)
+        controller.toggleFromMediaControls()
+        XCTAssertEqual(controller.view.phase, .paused)
+        XCTAssertEqual(try card().artist, NowPlayingPublisher.defaultArtist)
+        XCTAssertEqual(try card().rate, 0)
+        controller.interruptionEnded(shouldResume: true)
+        XCTAssertEqual(made.configurations.count, 1)
+        controller.playFromMediaControls()
+        XCTAssertTrue(controller.view.playLookupPending)
+        XCTAssertEqual(try card().artist, NowPlayingPublisher.defaultArtist)
+        waitUntil { made.configurations.count == 2 }
+        XCTAssertEqual(made.configurations.last?.outputSelection, Self.pin)
+        let next = try playing(made)
+        next.callbacks.onOutputState(.selectedBluetooth, false)
+        XCTAssertEqual(try card().artist, wait)
+    }
+
+    @MainActor
     func testUnhandledRouteLossStillStopsTheLivePinnedWorker() throws {
         let made = Made()
         let controller = try connectedController(made)

@@ -105,6 +105,35 @@ final class RouteRecoveryWindowTests: XCTestCase {
         }
     }
 
+    func testPausedSessionDoesNotAdvertiseAClosedWorkersRecoveryWindow() throws {
+        var view = PresentationFixtures.session(
+            .routeRecovering, outputSelection: PresentationFixtures.a2dp, outputPause: .selectedBluetooth)
+        view.bluetoothRecoveryMs = 7_500
+        let wait = try XCTUnwrap(view.outputPauseDetail)
+        for phase in [SessionPhase.pausing, .interrupted, .paused, .stopping] {
+            view.phase = phase
+            let render = PresentationFixtures.derive {
+                $0.session = view
+                $0.selectedOutput = view.outputSelection
+            }
+            XCTAssertFalse(render.statusText.contains(wait), "\(phase): \(render.statusText)")
+            XCTAssertFalse(render.outputHelp.contains(wait), "\(phase): \(render.outputHelp)")
+            XCTAssertEqual(view.outputPause, .selectedBluetooth)
+            XCTAssertEqual(view.outputSelection, PresentationFixtures.a2dp)
+        }
+        // The media controls present a paused ticket lookup as Connecting.
+        view.phase = .connecting
+        view.playLookupPending = true
+        XCTAssertNil(view.outputPauseDetail)
+        view.playLookupPending = false
+        view.outputPause = .route
+        XCTAssertEqual(view.outputPauseDetail, OutputPause.route.detail)
+        view.phase = .paused
+        XCTAssertNil(view.outputPauseDetail)
+        view.outputPause = .bluetooth
+        XCTAssertEqual(view.outputPauseDetail, OutputPause.bluetooth.detail, "Keep the speaker protection warning")
+    }
+
     func testStatusOutputHelpAndDuplexNameTheSessionWindow() {
         let expected = "Playback paused while waiting for the selected Bluetooth output to return (up to 7.5 seconds)."
         var view = PresentationFixtures.session(
