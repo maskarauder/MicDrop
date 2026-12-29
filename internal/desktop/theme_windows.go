@@ -52,8 +52,9 @@ var (
 func init() { themeSubclass = windows.NewCallback(themeControlProcedure) }
 
 const (
-	themeCheckbox = 1
-	themeCombo    = 2
+	themeCheckbox       = 1
+	themeCombo          = 2
+	themePairingDetails = 3
 )
 
 func themeSystemColor(index uintptr) uint32 {
@@ -162,6 +163,8 @@ func (u *desktopWindow) themeControl(hwnd uintptr, class string, style uintptr) 
 		kind = themeCheckbox
 	} else if class == "COMBOBOX" {
 		kind = themeCombo
+	} else if u.controlByHandle[hwnd] == idPending {
+		kind = themePairingDetails
 	}
 	if kind != 0 {
 		ok, _, _ := themeSetSubclass.Call(hwnd, themeSubclass, 1, kind)
@@ -480,6 +483,14 @@ func themeControlProcedure(hwnd uintptr, message uint32, wparam, lparam, subclas
 		}
 	}
 	r, _, _ := themeDefSubclass.Call(hwnd, uintptr(message), wparam, lparam)
+	if kind == themePairingDetails {
+		// The read-only multiline EDIT claims Tab. Let IsDialogMessage
+		// navigate in either direction, including in high contrast.
+		if message == 0x87 && wparam == 9 { // WM_GETDLGCODE, VK_TAB
+			return r &^ 0x4 // DLGC_WANTALLKEYS
+		}
+		return r
+	}
 	if u == nil || u.highContrast {
 		return r
 	}

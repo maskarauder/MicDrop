@@ -1406,6 +1406,7 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 	// invalidates all visible children.
 	setWindowPos.Call(hwnd, 0, 0, 0, uintptr(u.scale(minWindowWidth)), uintptr(u.scale(minWindowHeight)), 0x16)
 	assertVisibleChildrenInvalidated("resize to compact layout")
+	checkWindowsPairingFocus(t, u)
 	checkWindowsAccessKeys(t, u)
 }
 
@@ -1461,4 +1462,72 @@ func checkWindowsAccessKeys(t *testing.T, u *desktopWindow) {
 	if got := u.updates.Snapshot().StatusText; u.page != 3 || got == before {
 		t.Errorf("visible Check for updates lost its shortcut, page=%d status=%s", u.page, got)
 	}
+}
+
+func checkWindowsPairingFocus(t *testing.T, u *desktopWindow) {
+	t.Helper()
+	previous, notifications := u.controller, u.settings.Notifications
+	seen, restart := u.deviceListSeen, u.restartDeviceKey
+	defer func() {
+		// A saved phone consumes the window's first automatic list selection.
+		// Restore the empty layout fixture before other keyboard checks.
+		u.controller, u.settings.Notifications = previous, notifications
+		u.tick()
+		u.deviceListSeen, u.restartDeviceKey = seen, restart
+	}()
+	c, emit, _ := testController(t, nil)
+	u.controller, u.settings.Notifications = c, false
+	u.selectPage(2)
+	child := func(id int) uintptr { return u.controls[id].handle }
+	wantFocus := func(stage string, id int) {
+		t.Helper()
+		if got, _, _ := getFocus.Call(); got != child(id) {
+			t.Errorf("%s: focus on %d, want %d", stage, u.controlByHandle[got], id)
+		}
+	}
+	tab := func(from, to int) {
+		t.Helper()
+		setFocus.Call(child(from))
+		wantFocus("before Tab", from)
+		msg := windowMessage{Window: child(from), Message: 0x100, WParam: 9, LParam: 1} // WM_KEYDOWN, VK_TAB
+		isDialogMessage.Call(u.hwnd, uintptr(unsafe.Pointer(&msg)))
+		wantFocus("after Tab", to)
+	}
+	for _, action := range []int{idApprove, idReject} {
+		emit(Event{Kind: "invitation", Link: "fixture", Expires: time.Now().Add(time.Minute)})
+		u.tick()
+		setFocus.Call(child(idCopy)) // Don't click or use the clipboard.
+		wantFocus("before request", idCopy)
+		emit(Event{Kind: "pending", Pending: Pending{ID: "request123", Name: "Example", Key: strings.Repeat("a", 64)}})
+		u.tick()
+		wantFocus("request arrived", idPending)
+		if !strings.Contains(textAt(child(idPending)), "request123") || themeEnabled(child(idCopy)) {
+			t.Fatal("request did not replace the invitation")
+		}
+		tab(idPair, idPending)
+		tab(idPending, idApprove)
+		tab(idApprove, idReject)
+		if action == idReject {
+			contrast := u.highContrast
+			u.highContrast = true
+			tab(idPending, idApprove)
+			u.highContrast = contrast
+		}
+		setFocus.Call(child(action))
+		u.tick()
+		wantFocus("same request", action)
+		emit(Event{Kind: "pairing_closed"})
+		u.tick()
+		wantFocus("request closed", idPending)
+	}
+
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: "saved", Name: "Phone"}}})
+	u.tick()
+	setFocus.Call(child(idRemove))
+	wantFocus("before removal", idRemove)
+	if err := c.Command(Command{Action: "revoke", Value: "saved"}); err != nil {
+		t.Fatal(err)
+	}
+	u.tick()
+	wantFocus("removal queued", idPending)
 }

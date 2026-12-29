@@ -1056,6 +1056,19 @@ func (u *desktopWindow) pickConfig() (string, error) {
 	defer func() { u.modal = false }()
 	return chooseConfig(u.hwnd)
 }
+
+// Disabling the focused button clears keyboard focus. Keep the user on
+// the updated request text, never on a decision they could trigger by mistake.
+func (u *desktopWindow) enablePairingAction(id int, yes bool) {
+	hwnd := u.controls[id].handle
+	if !yes && u.page == 2 && !u.closing && !u.modal {
+		if focus, _, _ := getFocus.Call(); focus == hwnd && focus != 0 {
+			setFocus.Call(u.controls[idPending].handle)
+		}
+	}
+	enabled(hwnd, yes)
+}
+
 func (u *desktopWindow) tick() {
 	if u.hwnd == 0 || u.destroyed || len(u.controls) == 0 {
 		return
@@ -1102,15 +1115,19 @@ func (u *desktopWindow) tick() {
 	readOnly(u.controls[idLogRetention].handle, !editable || !checked(u.controls[idSaveLogs].handle))
 	enabled(u.controls[idStop].handle, !stopped && state.Phase != "stopping" && !u.closing)
 	enabled(u.controls[idStartup].handle, !u.closing)
+	pending := u.pairingDetails(state, "\r\n", time.Now())
+	if textAt(u.controls[idPending].handle) != pending {
+		setText(u.controls[idPending].handle, pending)
+	}
 	canPair := ready && !state.pairingBusy() && !u.closing
-	enabled(u.controls[idPair].handle, canPair)
-	enabled(u.controls[idRemove].handle, canPair && len(state.Phones) != 0)
+	u.enablePairingAction(idPair, canPair)
+	u.enablePairingAction(idRemove, canPair && len(state.Phones) != 0)
 	enabled(u.controls[idPhoneList].handle, ready && !u.closing)
 	view := state.pairingCard(canPair, editable)
 	canDecide := ready && view.canDecide(state) && !u.closing
-	enabled(u.controls[idApprove].handle, canDecide && !state.needsPairingSlot())
-	enabled(u.controls[idReject].handle, canDecide)
-	enabled(u.controls[idCopy].handle, view.offersLink() && !u.closing)
+	u.enablePairingAction(idApprove, canDecide && !state.needsPairingSlot())
+	u.enablePairingAction(idReject, canDecide)
+	u.enablePairingAction(idCopy, view.offersLink() && !u.closing)
 	if textAt(u.controls[idStatus].handle) != state.Status {
 		setText(u.controls[idStatus].handle, state.Status)
 	}
@@ -1151,10 +1168,6 @@ func (u *desktopWindow) tick() {
 				}
 			}
 		}
-	}
-	pending := u.pairingDetails(state, "\r\n", time.Now())
-	if textAt(u.controls[idPending].handle) != pending {
-		setText(u.controls[idPending].handle, pending)
 	}
 	if view != u.pairing {
 		u.pairing = view
