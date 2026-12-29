@@ -4,6 +4,7 @@
 package desktop
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,13 +18,27 @@ const (
 	missingReturn  = "Destination unavailable — Refresh devices or choose Disabled for listening"
 )
 
+// Use exactly the text available in the default preview when checking for
+// ambiguous names. Keep full device names in both pickers.
+func audioPreviewName(name string) string {
+	name = strings.Join(strings.Fields(name), " ")
+	const limit = 23
+	if runes := []rune(name); len(runes) > limit {
+		return strings.TrimSpace(string(runes[:limit])) + "…"
+	}
+	return name
+}
+
 // Both pickers use the same numbers. Order each group by ID so refreshing
 // in another order doesn't swap the labels. Adding or removing a device
-// with the same name can change the numbers, so never use them for routing.
+// with a similar name can change the numbers, so never use them for routing.
 func audioChoiceLabels(first string, devices []AudioDevice) (string, []AudioDevice) {
-	key := func(name string) string { return strings.ToLower(strings.Join(strings.Fields(name), " ")) }
+	key := func(name string) string { return strings.ToLower(audioPreviewName(name)) }
 	rows := slices.Clone(devices)
 	groups := make(map[string][]int)
+	// A real device can even be named like a complete default preview.
+	// Reserve its beginning regardless of which device is default today.
+	defaultPrefix := key(first + " — ")
 	reserved := map[string]bool{
 		"": true, key(first): true, key(disabledReturn): true,
 		key(missingOutput): true, key(missingReturn): true,
@@ -32,9 +47,13 @@ func audioChoiceLabels(first string, devices []AudioDevice) (string, []AudioDevi
 		k := key(d.Name)
 		groups[k] = append(groups[k], i)
 	}
-	// Put the number first so it's visible even if a long name is clipped.
-	// Skip numbers that would duplicate a real name like "Device 1 — USB".
-	number := func(indices []int) {
+	// Numbering hides more of a long name. Process groups in a stable order
+	// and reserve each new preview so even different groups stay distinct.
+	for _, name := range slices.Sorted(maps.Keys(groups)) {
+		indices := groups[name]
+		if len(indices) == 1 && !reserved[name] && !strings.HasPrefix(name, defaultPrefix) {
+			continue
+		}
 		slices.SortFunc(indices, func(i, j int) int { return strings.Compare(devices[i].ID, devices[j].ID) })
 		n := 0
 		for _, i := range indices {
@@ -45,24 +64,16 @@ func audioChoiceLabels(first string, devices []AudioDevice) (string, []AudioDevi
 			for {
 				n++
 				label := "Device " + strconv.Itoa(n) + suffix
-				if groups[key(label)] == nil {
+				short := key(label)
+				if groups[short] == nil && !reserved[short] {
 					rows[i].Name = label
+					reserved[short] = true
 					break
 				}
 			}
 		}
 	}
-	for name, indices := range groups {
-		if len(indices) > 1 || reserved[name] {
-			number(indices)
-		}
-	}
-	preview := defaultOutputLabel(first, rows)
-	// A device can even be named like the complete default preview.
-	if indices := groups[key(preview)]; len(indices) == 1 && preview != first {
-		number(indices)
-	}
-	return preview, rows
+	return defaultOutputLabel(first, rows), rows
 }
 
 // Show what the default meant at refresh, not a promise about the next
@@ -71,14 +82,9 @@ func audioChoiceLabels(first string, devices []AudioDevice) (string, []AudioDevi
 func defaultOutputLabel(first string, devices []AudioDevice) string {
 	for _, device := range devices {
 		if device.Default {
-			name := strings.Join(strings.Fields(device.Name), " ")
+			name := audioPreviewName(device.Name)
 			if name == "" {
 				break
-			}
-			// Leave room for the snapshot qualifier in the narrow layout.
-			const limit = 23
-			if runes := []rune(name); len(runes) > limit {
-				name = strings.TrimSpace(string(runes[:limit])) + "…"
 			}
 			return first + " — " + name + " at last refresh"
 		}

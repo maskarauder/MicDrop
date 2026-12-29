@@ -146,3 +146,55 @@ func TestAudioLabelsKeepLongTwinsAndBuiltInChoicesDistinct(t *testing.T) {
 		}
 	})
 }
+
+func TestAudioPreviewDistinguishesSimilarDevicesWhenDefaultChanges(t *testing.T) {
+	const first = "Default Windows output"
+	const stem = "Speakers (Realtek(R) Audio"
+	devices := []AudioDevice{
+		{ID: "a", Name: stem + ")"},
+		{ID: "b", Name: stem + " 2)"},
+		{ID: "c", Name: "CABLE Input (VB-Audio Virtual Cable A)"},
+		{ID: "d", Name: "CABLE Input (VB-Audio Virtual Cable B)"},
+		// Numbering the long names above must not create another ambiguous preview.
+		{ID: "e", Name: "Device 1 — " + stem + " 3)"},
+		{ID: "f", Name: stem + " 2)"},
+		{ID: "g", Name: strings.Repeat("🎧", 23) + " 左"},
+		{ID: "h", Name: strings.Repeat("🎧", 23) + " 右"},
+		{ID: "i", Name: "Speakers (Realtek Digital)"},
+		{ID: "j", Name: "Speakers (Realtek Digital)"},
+	}
+	shown := Defaults()
+	shown.MicrophoneDevice = "b"
+	labels := map[string]string{}
+	previous := map[string]string{}
+	for i := range devices {
+		devices[i].Default = true
+		if err := ValidateDevices(shown, devices); (err != nil) != (devices[i].ID == "b") {
+			t.Fatal("unexpected feedback check", err)
+		}
+		var u desktopWindow
+		u.audioInventory(uiResult{devices: devices, shown: shown}, first, func(id int, rows []string, index int) {
+			for j, d := range devices {
+				label := rows[j+1]
+				if !strings.HasSuffix(label, d.Name) || (labels[d.ID] != "" && labels[d.ID] != label) {
+					t.Fatalf("full label changed in control %d: %q, previous %q", id, label, labels[d.ID])
+				}
+				labels[d.ID] = label
+			}
+			if id == idMicrophone && (index == 0 || devices[index-1].ID != shown.MicrophoneDevice) {
+				t.Fatal("the default changed the explicit return destination")
+			}
+			if id == idCapture {
+				number, _, ok := strings.Cut(rows[i+1], " — ")
+				if index != 0 || !ok || !strings.HasPrefix(rows[0], first+" — "+number+" — ") {
+					t.Errorf("default preview %q must identify %q", rows[0], rows[i+1])
+				}
+				if other := previous[rows[0]]; other != "" {
+					t.Errorf("default preview %q identifies both %q and %q", rows[0], other, devices[i].Name)
+				}
+				previous[rows[0]] = devices[i].Name
+			}
+		})
+		devices[i].Default = false
+	}
+}

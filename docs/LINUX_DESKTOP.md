@@ -54,7 +54,8 @@ ln -s "$PWD/micdrop-host" ~/.local/bin/micdrop-desktop
 ./micdrop-host desktop --uninstall-launcher
 ```
 
-If two outputs share a name, **Audio** adds numbers such as **Device 1 — USB Audio**.
+If two outputs would look the same in the default preview, **Audio** adds
+numbers such as **Device 1 — USB Audio**.
 The same numbers appear in both lists and in the default output preview.
 Numbers can change when devices are added or removed. **Refresh devices**
 keeps your selection by device ID. Check both lists before starting the host.
