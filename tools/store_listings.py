@@ -147,10 +147,16 @@ def check_package(package, store, locales):
     # One malformed entry can prevent the entire picker from loading.
     names = {}
     labels = ("id", "name", "languages", "automatic", "listenTitle", "micTitle")
+    # Older builds have no share action. Newer phone decoders require
+    # its label in every guide, even those outside this store export.
+    if any(isinstance(g, dict) and "shareDesktopApp" in g for g in guides):
+        labels += ("shareDesktopApp",)
     for guide in guides:
-        if not isinstance(guide, dict) or not all(
-                isinstance(guide.get(k), str) and guide[k].strip() for k in labels):
-            raise ValueError("Incomplete guide labels")
+        if not isinstance(guide, dict):
+            raise ValueError("Expected a setup guide object")
+        for key in labels:
+            if not isinstance(guide.get(key), str) or not guide[key].strip():
+                raise ValueError(f"Missing {key} in setup guide {guide.get('id', '?')}")
         for key in ("listen", "mic"):
             lines = guide.get(key)
             if not isinstance(lines, list) or not lines or not all(isinstance(s, str) and s.strip() for s in lines):
@@ -158,6 +164,8 @@ def check_package(package, store, locales):
         if guide["id"] in names:
             raise ValueError(f"Duplicate setup guide {guide['id']}")
         names[guide["id"]] = guide["name"]
+    if "en" not in names:
+        raise ValueError(f"Missing English fallback guide in {package.name}")
     source = LISTINGS.parents[1] / "apps/shared/setup/micdrop-setup.json"
     expected = {g["id"]: g["name"] for g in json.loads(source.read_text(encoding="utf-8"))}
     for locale in locales:

@@ -51,6 +51,48 @@ class StoreListingsTests(unittest.TestCase):
             self.assertFalse(out.exists())
             self.assertEqual(listings.export(out, ["en-US", "es-MX", "ja-JP"], store="play", package=package), 9)
 
+    def test_picker_needs_english_when_the_phone_language_is_unsupported(self):
+        # A phone set to an unsupported language has no way to choose Japanese
+        # if its fallback guide is missing. Both apps hide the picker then.
+        with tempfile.TemporaryDirectory() as tmp:
+            for store, suffix, member in (
+                ("play", "apk", "assets/micdrop-setup.json"),
+                ("apple", "ipa", "Payload/MicDrop.app/micdrop-setup.json"),
+            ):
+                with self.subTest(store=store):
+                    package = Path(tmp) / f"candidate.{suffix}"
+                    out = Path(tmp) / store
+                    with ZipFile(package, "w") as archive:
+                        archive.writestr(member, json.dumps([g for g in self.guides if g["id"] != "en"]))
+                    with self.assertRaisesRegex(ValueError, "English fallback"):
+                        listings.export(out, ["ja-JP"], store=store, package=package)
+                    self.assertFalse(out.exists())
+
+    def test_desktop_share_label_is_optional_only_for_the_entire_guide_set(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / "candidate.aab"
+            old = [dict(g) for g in self.guides]
+            for g in old:
+                g.pop("shareDesktopApp", None)
+            new = [dict(g, shareDesktopApp="Share") for g in old]
+            idx = next(j for j, g in enumerate(old) if g["id"] == "ko")
+            # A missing label in an unrelated language can stop the whole
+            # guide file loading even if the selected language is complete.
+            for i, label in enumerate((None, "  ", 42)):
+                with self.subTest(label=label):
+                    out = Path(tmp) / f"preview-{i}"
+                    entries = list(new)
+                    entries[idx] = old[idx] if label is None else dict(old[idx], shareDesktopApp=label)
+                    with ZipFile(package, "w") as archive:
+                        archive.writestr("base/assets/micdrop-setup.json", json.dumps(entries))
+                    with self.assertRaisesRegex(ValueError, "shareDesktopApp"):
+                        listings.export(out, ["en-US"], store="play", package=package)
+                    self.assertFalse(out.exists())
+            for name, entries in (("old", old), ("new", new)):
+                with ZipFile(package, "w") as archive:
+                    archive.writestr("base/assets/micdrop-setup.json", json.dumps(entries))
+                self.assertEqual(listings.export(Path(tmp) / name, ["en-US"], store="play", package=package), 3)
+
     def test_package_must_match_store_and_contain_valid_complete_guide_options(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "preview"
@@ -60,11 +102,12 @@ class StoreListingsTests(unittest.TestCase):
                 listings.export(out, ["es-MX"], store="apple", package=package)
             latam = next(g for g in self.guides if g["id"] == "es-419")
             argentina = next(g for g in self.guides if g["id"] == "es-AR")
+            english = next(g for g in self.guides if g["id"] == "en")
             for entries in ([], [latam], [argentina], [latam, argentina, latam],
                             [latam, argentina, {"id": "other"}], [dict(latam, mic=[]), argentina],
                             [dict(latam, name="Unknown language"), argentina]):
                 with ZipFile(package, "w") as archive:
-                    archive.writestr("Payload/MicDrop.app/micdrop-setup.json", json.dumps(entries))
+                    archive.writestr("Payload/MicDrop.app/micdrop-setup.json", json.dumps([english, *entries]))
                 with self.assertRaises(ValueError):
                     listings.export(out, ["es-MX"], store="apple", package=package)
                 self.assertFalse(out.exists())

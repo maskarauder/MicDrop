@@ -207,9 +207,14 @@ python tools/store_listings.py build/apple-ko ko-KR --store apple --package buil
 The exporter checks that the package includes both help sections and the
 expected language names for the selected descriptions. For example, the
 seven-guide build cannot pass the Korean check. The Latin American Spanish
-description also mentions the Argentina option, so it needs both. The check
-cannot tell which build a store is serving or verify a translation. Without
-`--package`, you can still prepare drafts ahead of a release.
+description also mentions the Argentina option, so it needs both.
+
+Both apps need the English guide to show the language picker when none
+of the phone's preferred languages match. If one guide has a label for
+sharing the Windows app link, every guide needs one. The check accepts
+older packages with no such labels. Verify the sharing action on the
+phone, the translation and the version the store is serving separately.
+Without `--package`, you can still prepare drafts ahead of a release.
 
 For example, to prepare only the German and Japanese long descriptions for
 Google Play, run this from the repository root with a new output path.
