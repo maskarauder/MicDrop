@@ -5,6 +5,7 @@
 package desktop
 
 import (
+	"maps"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -30,7 +31,15 @@ func TestWindowsSessionEndingsFitTheMessageLine(t *testing.T) {
 	previous, _, _ := gdi32.NewProc("SelectObject").Call(dc, font)
 	defer gdi32.NewProc("SelectObject").Call(dc, previous)
 	widest := int32(0)
-	for reason, text := range sessionEndings {
+	messages := maps.Clone(sessionEndings)
+	messages["audio_session_lost (capture)"] = captureFailureMessage
+	// A failed setup can replace the generic ending with device-specific advice.
+	for _, s := range []Settings{{CaptureDevice: "missing"}, {MicrophoneDevice: "missing"}} {
+		if err := ValidateDevices(s, nil); err != nil {
+			messages[err.Error()] = SessionSetupMessage(err)
+		}
+	}
+	for reason, text := range messages {
 		units, err := syscall.UTF16FromString(text)
 		if err != nil {
 			t.Fatal(err)

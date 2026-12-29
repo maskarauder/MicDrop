@@ -321,6 +321,24 @@ type AudioDevice struct {
 	Default  bool
 }
 
+type audioSelectionError struct {
+	cause, whileRunning string
+}
+
+func (e *audioSelectionError) Error() string { return e.cause }
+
+// SessionSetupMessage is for the desktop after a phone fails to connect.
+// Audio controls are locked while the host serves other phones. The last
+// error remains visible after Stop and Refresh, even if a device came back.
+// Startup checks and the CLI use the ordinary error instead.
+func SessionSetupMessage(err error) string {
+	var selection *audioSelectionError
+	if errors.As(err, &selection) {
+		return selection.whileRunning
+	}
+	return err.Error()
+}
+
 func ValidateDevices(s Settings, devices []AudioDevice) error {
 	_, err := resolveDevices(s, devices, true, true)
 	return err
@@ -338,7 +356,10 @@ func ResolveSessionCapture(s Settings, devices []AudioDevice, loopback, micropho
 		return "", err
 	}
 	if id == "" {
-		return "", errors.New("no default audio output is available; select an output and reconnect")
+		return "", &audioSelectionError{
+			cause:        "no default audio output is available; select an output and reconnect",
+			whileRunning: "No default output was found. Set one on this computer, then reconnect.",
+		}
 	}
 	return id, nil
 }
@@ -349,11 +370,11 @@ func (s Settings) feedbackLoop(capture string) bool {
 
 func resolveDevices(s Settings, devices []AudioDevice, loopback, microphoneReturn bool) (string, error) {
 	for _, selection := range []struct {
-		id, name string
-		required bool
+		id, name, label string
+		required        bool
 	}{
-		{s.CaptureDevice, "desktop audio output", loopback},
-		{s.MicrophoneDevice, "microphone return destination", microphoneReturn},
+		{s.CaptureDevice, "desktop audio output", "Desktop audio source", loopback},
+		{s.MicrophoneDevice, "microphone return destination", "Phone microphone destination", microphoneReturn},
 	} {
 		if !selection.required || selection.id == "" {
 			continue
@@ -366,7 +387,10 @@ func resolveDevices(s Settings, devices []AudioDevice, loopback, microphoneRetur
 			}
 		}
 		if !found {
-			return "", fmt.Errorf("the selected %s is unavailable; refresh and explicitly select a replacement", selection.name)
+			return "", &audioSelectionError{
+				cause:        fmt.Sprintf("the selected %s is unavailable; refresh and explicitly select a replacement", selection.name),
+				whileRunning: selection.label + " was missing. Restore it or Stop host (if running) → Audio → Refresh devices.",
+			}
 		}
 	}
 	capture := s.CaptureDevice
@@ -379,7 +403,14 @@ func resolveDevices(s Settings, devices []AudioDevice, loopback, microphoneRetur
 		}
 	}
 	if s.feedbackLoop(capture) {
-		return "", errors.New("desktop capture and microphone return must use different endpoints to avoid a feedback loop")
+		hint := "To avoid feedback, Stop host if running, then choose different devices in Audio."
+		if s.CaptureDevice == "" {
+			hint = "To avoid feedback, change this computer’s default output, then reconnect from the phone."
+		}
+		return "", &audioSelectionError{
+			cause:        "desktop capture and microphone return must use different endpoints to avoid a feedback loop",
+			whileRunning: hint,
+		}
 	}
 	if len(s.DeviceAudio) > maxSavedDeviceAudio {
 		return "", errors.New("too many saved device audio entries")

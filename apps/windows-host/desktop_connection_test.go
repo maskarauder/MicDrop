@@ -359,8 +359,8 @@ func TestDesktopSaysWhyASessionCouldNotStart(t *testing.T) {
 		host, err := session.NewPairedHost(resetTestAuthority{manager}, func(_ time.Time, offer session.OfferOptions) (session.Resources, error) {
 			begun := desktopSessionBegin(offer)
 			emit(begun)
-			return session.Resources{ID: begun.Session, End: func(reason string, _ error, _ *rtc.Status) {
-				for _, event := range desktopSessionEnd(begun.Session, reason, cause) {
+			return session.Resources{ID: begun.Session, End: func(reason string, _ error, finalStatus *rtc.Status) {
+				for _, event := range desktopSessionEnd(begun.Session, reason, cause, finalStatus) {
 					emit(event)
 				}
 				close(ended)
@@ -385,8 +385,75 @@ func TestDesktopSaysWhyASessionCouldNotStart(t *testing.T) {
 		t.Fatal("the failed session never ended")
 	}
 	state := controller.Snapshot()
-	if code := <-answered; code != 500 || state.Phase != "ready" || state.Status != "Ready for a paired phone" || state.Message != cause.Error() {
+	if code := <-answered; code != 500 || state.Phase != "ready" || state.Status != "Ready for a paired phone" ||
+		!strings.Contains(state.Message, "Desktop audio source") || !strings.Contains(state.Message, "Stop host") ||
+		!strings.Contains(state.Message, "Audio") || !strings.Contains(state.Message, "Refresh devices") {
 		t.Fatal(code, state.Phase, state.Status, state.Message)
+	}
+}
+
+// A computer output can fail mid-stream while the transport is still connected.
+// The watchdog only sends the failed phone's last status through the end callback.
+func TestDesktopIdentifiesCaptureFailureDuringPlayback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		peer := newDispatcherTestPeer()
+		h := newDispatcherHarness(t, peer, nil)
+		defer h.stop()
+		h.ui.emit(desktop.Event{Kind: "phones", Phones: []desktop.Phone{
+			{Name: "Alpha", Key: h.keyA}, {Name: "Beta", Key: h.keyB},
+		}})
+		h.connectDuplex(h.keyA)
+		h.connectDuplex(h.keyB)
+		h.triggerCheck(nil)
+		synctest.Wait()
+		h.controller.Notices()
+
+		peer.mu.Lock()
+		peer.failCapture = true
+		peer.mu.Unlock()
+		h.triggerCheck(nil)
+		synctest.Wait()
+		state := h.controller.Snapshot()
+		if state.SessionState != "connected" || state.PhoneKey != h.keyB {
+			t.Fatalf("the other phone should still be connected: %q %q", state.SessionState, state.PhoneKey)
+		}
+		if !strings.Contains(state.Message, "computer's output") || !strings.Contains(state.Message, "reconnect") {
+			t.Errorf("missing desktop audio recovery instructions: %q", state.Message)
+		}
+		if notices := h.controller.Notices(); len(notices) != 1 || !notices[0].Warning || notices[0].Message != "Alpha: "+state.Message {
+			t.Errorf("wrong capture failure warning: %+v", notices)
+		}
+	})
+}
+
+func TestDesktopAudioRecoveryMatchesTheFailedRoute(t *testing.T) {
+	for _, tc := range []struct {
+		name, capture, mic string
+		device             desktop.AudioDevice
+		want               []string
+	}{
+		{"no default", "", "", desktop.AudioDevice{ID: "speaker"}, []string{"default output was found", "computer", "reconnect"}},
+		{"missing output", "unplugged", "", desktop.AudioDevice{ID: "speaker"}, []string{"Desktop audio source was missing", "Restore it", "Stop host", "if running", "Refresh devices"}},
+		{"missing cable", "", "cable", desktop.AudioDevice{ID: "speaker", Default: true}, []string{"microphone destination was missing", "Restore it", "Stop host", "if running", "Audio", "Refresh devices"}},
+		{"default became cable", "", "cable", desktop.AudioDevice{ID: "cable", Default: true}, []string{"feedback", "default output", "reconnect"}},
+		{"same explicit device", "cable", "cable", desktop.AudioDevice{ID: "cable"}, []string{"feedback", "Stop host", "if running", "Audio"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := desktop.Settings{CaptureDevice: tc.capture, MicrophoneDevice: tc.mic}
+			_, err := desktop.ResolveSessionCapture(s, []desktop.AudioDevice{tc.device}, true, tc.mic != "")
+			if err == nil || strings.Contains(err.Error(), "Stop host") {
+				t.Fatalf("expected a device error without desktop commands for the CLI, got %v", err)
+			}
+			events := desktopSessionEnd(8, "session_initialization_failed", err, nil)
+			if len(events) != 2 || events[1].Kind != "message" {
+				t.Fatal(events)
+			}
+			for _, part := range tc.want {
+				if !strings.Contains(events[1].Message, part) {
+					t.Errorf("missing %q in desktop recovery %q", part, events[1].Message)
+				}
+			}
+		})
 	}
 }
 
@@ -399,13 +466,14 @@ func TestOnlyAFailedSetupAddsItsCauseToTheSessionEnd(t *testing.T) {
 	}{
 		{"session_initialization_failed", cause, true},
 		{"session_initialization_failed", nil, false},
+		{"audio_session_lost", nil, false},
 		// The host stopped, or the phone cancelled, before a failed setup was reported.
 		{"host_stopped", cause, false},
 		{"offer_cancelled", cause, false},
 		{"receiver_stop", nil, false},
 	} {
-		events := desktopSessionEnd(7, tc.ended, tc.cause)
-		if end := events[0]; end.Kind != "session_end" || end.Session != 7 || end.Message != tc.ended {
+		events := desktopSessionEnd(7, tc.ended, tc.cause, nil)
+		if end := events[0]; end.Kind != "session_end" || end.Session != 7 || end.Message != tc.ended || end.CaptureFailed {
 			t.Fatal(tc, events)
 		}
 		if tc.extra {

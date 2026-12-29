@@ -28,6 +28,7 @@ type dispatcherTestPeer struct {
 	micMuted     bool
 	desktopCalls []bool
 	micCalls     []bool
+	failCapture  bool
 	failDesktop  bool
 	failMic      bool
 	statusCalls  atomic.Int32
@@ -81,6 +82,7 @@ func (p *dispatcherTestPeer) Status() (rtc.Status, error) {
 	return rtc.Status{
 		State:           "connected",
 		Direction:       "duplex",
+		CaptureFailed:   p.failCapture,
 		DesktopMuted:    p.desktopMuted,
 		MicrophoneMuted: p.micMuted,
 	}, nil
@@ -180,8 +182,8 @@ func newDispatcherHarness(t *testing.T, peerA, peerB *dispatcherTestPeer) *dispa
 		return session.Resources{
 			ID:   id,
 			Peer: peer,
-			End: func(reason string, _ error, _ *rtc.Status) {
-				for _, ev := range desktopSessionEnd(id, reason, nil) {
+			End: func(reason string, _ error, finalStatus *rtc.Status) {
+				for _, ev := range desktopSessionEnd(id, reason, nil, finalStatus) {
 					h.ui.emit(ev)
 				}
 			},

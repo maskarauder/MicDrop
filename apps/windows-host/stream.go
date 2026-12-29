@@ -323,7 +323,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 			resources := session.Resources{ID: sessionID, Log: recorder, End: func(ended string, logError error, finalStatus *rtc.Status) {
 				retention.Request()
 				fmt.Fprintln(stdout, "Session ended:", ended)
-				for _, event := range desktopSessionEnd(sessionID, ended, setupErr) {
+				for _, event := range desktopSessionEnd(sessionID, ended, setupErr, finalStatus) {
 					ui.emit(event)
 				}
 				if ended == "session_initialization_failed" && setupErr != nil {

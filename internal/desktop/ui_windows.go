@@ -592,7 +592,7 @@ func (u *desktopWindow) build() error {
 	section("Audio routing", 0, 34, 208, -34, 24)
 	add(idCaptureLabel, "STATIC", "&Desktop audio source", 0, 0, 34, 244, -34, 20)
 	combo(idCapture, 0, 34, 268, -34)
-	hint("Uses the current default output when a phone connects.", 0, 34, 304, -34, 22)
+	hint("Each connection uses the current Windows default unless you choose a specific device.", 0, 34, 304, -34, 22)
 	add(idMicrophoneLabel, "STATIC", "Phone &microphone destination", 0, 0, 34, 344, -34, 20)
 	combo(idMicrophone, 0, 34, 368, -34)
 	hint("Select your virtual cable playback endpoint (e.g. CABLE Input); pick its recording end in voice apps.", 0, 34, 404, -34, 36)
