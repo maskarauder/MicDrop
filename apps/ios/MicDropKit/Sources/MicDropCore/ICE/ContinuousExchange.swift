@@ -99,6 +99,7 @@ public final class ContinuousExchange: CustomStringConvertible, CustomReflectabl
     private var revision: Int64 = 0
     private var remoteRevision: Int64 = 0
     private var ack: Int64 = 0
+    private var remoteDirty = false
 
     /// `init(remote, relayOnly, generation)`: parses the host's (restart) offer; its embedded candidates must pass
     /// `checked`. Throws on an invalid offer (fatal).
@@ -144,21 +145,38 @@ public final class ContinuousExchange: CustomStringConvertible, CustomReflectabl
         else { throw ICEProtocolError.invalidSnapshot }
         if let candidates = snapshot.candidates {
             let replacement = try Self.checked(candidates, sections: remoteSections, relayOnly: relayOnly)
-            guard snapshot.revision != remoteRevision || replacement == remote else {
+            guard remoteDirty || snapshot.revision != remoteRevision || replacement == remote else {
                 throw ICEProtocolError.conflictingSnapshot
             }
             // Whole replacement validated; removals (old − new) precede additions (new − old).
+            // Keep `remote` synchronized with native state if a mid-batch call fails.
             let incoming = Set(replacement)
-            let accepted = Set(remote)
-            for candidate in remote where !incoming.contains(candidate) {
-                guard try remove(candidate) else { throw ICEProtocolError.removalRejected }
-            }
-            for candidate in replacement where !accepted.contains(candidate) {
-                guard try add(candidate) else { throw ICEProtocolError.candidateRejected }
+            var applied = remote
+            var mutated = false
+            do {
+                for candidate in remote where !incoming.contains(candidate) {
+                    guard try remove(candidate) else { throw ICEProtocolError.removalRejected }
+                    mutated = true
+                    if let index = applied.firstIndex(of: candidate) {
+                        applied.remove(at: index)
+                    }
+                }
+                for candidate in replacement where !applied.contains(candidate) {
+                    guard try add(candidate) else { throw ICEProtocolError.candidateRejected }
+                    mutated = true
+                    applied.append(candidate)
+                }
+            } catch {
+                if mutated {
+                    remote = Self.canonical(applied)
+                    remoteDirty = true
+                }
+                throw error
             }
             remote = replacement
+            remoteDirty = false
         } else {
-            guard snapshot.revision == remoteRevision else { throw ICEProtocolError.missingSnapshot }
+            guard snapshot.revision == remoteRevision, !remoteDirty else { throw ICEProtocolError.missingSnapshot }
         }
         remoteRevision = snapshot.revision
         ack = snapshot.ack
@@ -192,7 +210,11 @@ public final class ContinuousExchange: CustomStringConvertible, CustomReflectabl
             else { throw ICEProtocolError.invalidSnapshot }
         }
         guard Set(candidates).count == candidates.count else { throw ICEProtocolError.duplicateCandidate }
-        return candidates.sorted { lhs, rhs in
+        return canonical(candidates)
+    }
+
+    private static func canonical(_ candidates: [ICECandidateWire]) -> [ICECandidateWire] {
+        candidates.sorted { lhs, rhs in
             if lhs.index != rhs.index { return lhs.index < rhs.index }
             return lhs.candidate.utf8.lexicographicallyPrecedes(rhs.candidate.utf8)
         }

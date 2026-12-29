@@ -79,4 +79,37 @@ class ContinuousIceTest {
         assertFalse(evidence.description(sdp("new", 5000)).contains("a=candidate:"))
         assertFalse(ContinuousIce.withoutCandidates(sdp("new", 5000)).contains("a=candidate:"))
     }
+
+    @Test fun partialNativeFailureKeepsRemoteSyncedAndRequiresFullReconciliation() {
+        fun candidate(port: Int) = TrickleCandidate("0", 0, "host",
+            "candidate:$port 1 udp 123 192.0.2.${port % 250 + 1} $port typ host")
+        val c1 = candidate(5001)
+        val c2 = candidate(5002)
+        val c3 = candidate(5003)
+        val cBad = candidate(5009)
+        for ((nextRevision, target) in listOf(2L to listOf(c1), 2L to listOf(c3), 1L to listOf(c1))) {
+            val exchange = ContinuousIce(sdp("host"), false, 2)
+            val native = mutableSetOf<TrickleCandidate>()
+            val add: (TrickleCandidate) -> Boolean = { c ->
+                if (c == cBad) false else { assertTrue("duplicate native add", native.add(c)); true }
+            }
+            val remove: (TrickleCandidate) -> Boolean = { c ->
+                assertTrue("unknown native remove", native.remove(c)); true
+            }
+            exchange.accept(IceSnapshot(2, 1, 0, listOf(c1)), add, remove)
+            assertEquals(setOf(c1), native)
+
+            assertThrows(IllegalStateException::class.java) {
+                exchange.accept(IceSnapshot(2, 2, 0, listOf(c2, cBad)), add, remove)
+            }
+            assertEquals(setOf(c2), native)
+
+            assertThrows(IllegalArgumentException::class.java) {
+                exchange.accept(IceSnapshot(2, 1, 0, null), add, remove)
+            }
+            exchange.accept(IceSnapshot(2, nextRevision, 0, target), add, remove)
+            assertEquals(target.toSet(), native)
+            exchange.accept(IceSnapshot(2, nextRevision, 0, null), add, remove)
+        }
+    }
 }
