@@ -1012,13 +1012,49 @@ func (u *desktopWindow) inventory(r uiResult) {
 	labels, selection := u.networkChoices(r.shown, r.networks)
 	comboItems(u.controls[idNetwork].handle, labels, selection)
 }
+
+// The device list stays available even when empty, one Tab before the
+// next host action. A repeated Space there cannot undo Start or Stop.
+// For Refresh, keep the user on the tab containing the choices they asked for.
+func (u *desktopWindow) hostFocusTarget(id int) uintptr {
+	// The tray can start and stop a hidden window that still owns focus.
+	if visible, _, _ := user32.NewProc("IsWindowVisible").Call(u.hwnd); visible == 0 {
+		return 0
+	}
+	switch id {
+	case idStart, idStop, idDeviceList:
+		return u.controls[idDeviceList].handle
+	case idRefreshAudio, idAudio:
+		if u.page == 0 {
+			return u.controls[idAudio].handle
+		}
+	case idRefreshNetwork, idConnection:
+		if u.page == 1 {
+			return u.controls[idConnection].handle
+		}
+	}
+	return 0
+}
+
 func (u *desktopWindow) showErr(err error) {
 	if err == nil || u.closing || u.destroyed || u.modal {
 		return
 	}
+	before, _, _ := getFocus.Call()
+	id := u.controlByHandle[before]
 	u.modal = true
 	defer func() { u.modal = false }()
 	showError(u.hwnd, err)
+	// A failed check can finish while Stop has focus. Windows may return
+	// focus to the frame after the prompt, even when the button is gone.
+	if u.closing || u.destroyed {
+		return
+	}
+	if focus, _, _ := getFocus.Call(); focus == u.hwnd {
+		if target := u.hostFocusTarget(id); target != 0 {
+			setFocus.Call(target)
+		}
+	}
 }
 func (u *desktopWindow) askConfirm(text string) bool {
 	if u.closing || u.destroyed || u.modal {
@@ -1103,6 +1139,18 @@ func (u *desktopWindow) tick() {
 		return
 	}
 	editable := stopped && !u.busy && !u.closing
+	stopEnabled := !stopped && state.Phase != "stopping" && !u.closing
+	// Disabling the focused button clears keyboard focus.
+	if !u.closing && !u.modal {
+		focus, _, _ := getFocus.Call()
+		id := u.controlByHandle[focus]
+		startOrRefresh := id == idStart || id == idRefreshAudio || id == idRefreshNetwork
+		if (!editable && startOrRefresh) || (!stopEnabled && id == idStop) {
+			if target := u.hostFocusTarget(id); target != 0 {
+				setFocus.Call(target)
+			}
+		}
+	}
 	// A mnemonic on an enabled label skips a disabled combo and focuses
 	// the next available control, e.g. Cable setup instead of Microphone.
 	for _, id := range []int{idCaptureLabel, idMicrophoneLabel, idNetworkLabel} {
@@ -1115,7 +1163,7 @@ func (u *desktopWindow) tick() {
 	// during a session; a disabled native EDIT forces Windows' gray text color.
 	readOnly(u.controls[idPort].handle, !editable)
 	readOnly(u.controls[idLogRetention].handle, !editable || !checked(u.controls[idSaveLogs].handle))
-	enabled(u.controls[idStop].handle, !stopped && state.Phase != "stopping" && !u.closing)
+	enabled(u.controls[idStop].handle, stopEnabled)
 	enabled(u.controls[idStartup].handle, !u.closing)
 	pending := u.pairingDetails(state, "\r\n", time.Now())
 	if textAt(u.controls[idPending].handle) != pending {
