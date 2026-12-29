@@ -55,13 +55,14 @@ func (e *phoneSettingsEditor) canLoadFirstReport(device DeviceConnection) bool {
 
 // The opt-in hint replaces the stale warning, so read-only controls must
 // show the phone's latest values, even when an unsent draft was on screen.
+// A row reopened during a timeout can have no cached fields at all.
 // Refreshing the fields keeps pending edits and any required Reload intact.
 func (e *phoneSettingsEditor) refreshReadOnly(device DeviceConnection) bool {
-	if e.snapshot == nil || device.Settings == nil || device.Settings.Enabled ||
+	if device.Settings == nil || device.Settings.Enabled ||
 		device.Session == 0 || e.session != device.Session || e.key != device.Key {
 		return false
 	}
-	if !e.snapshot.Enabled && e.snapshot.Revision == device.Settings.Revision {
+	if e.snapshot != nil && !e.snapshot.Enabled && e.snapshot.Revision == device.Settings.Revision {
 		return false
 	}
 	e.snapshot = phonecontrol.CloneSnapshot(device.Settings)

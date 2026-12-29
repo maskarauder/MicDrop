@@ -65,6 +65,32 @@ func TestReadOnlyPhoneSettingsKeepPendingAndUnconfirmedChanges(t *testing.T) {
 	}
 }
 
+func TestReadOnlyPhoneSettingsReturnAfterAnExpiredEdit(t *testing.T) {
+	// The user returned to this row after timeout, while its fields were
+	// absent. The phone's next report has computer changes turned off.
+	row := DeviceConnection{Key: "one", Session: 1, SettingsCommandID: strings.Repeat("a", 32)}
+	editor := phoneSettingsEditor{key: row.Key}
+	editor.load(row)
+	row.Settings = controlSnapshot()
+	row.Settings.Enabled = false
+	other := row
+	other.Key = "two"
+	if editor.refreshReadOnly(other) {
+		t.Fatal("another phone populated the empty editor")
+	}
+	if editor.canLoadFirstReport(row) || !editor.refreshReadOnly(row) || editor.snapshot == nil || editor.snapshot.Enabled {
+		t.Fatal("the first read-only report after timeout left the fields hidden")
+	}
+	if editor.refreshReadOnly(row) {
+		t.Fatal("an unchanged report rebuilt the controls")
+	}
+	row.Settings.Enabled = true
+	row.Settings.Revision = strings.Repeat("b", 64)
+	if msg, stale := editor.statusMessage(row, true, ""); !stale || !strings.Contains(msg, "Reload") {
+		t.Fatalf("the read-only report cleared the timeout: %q", msg)
+	}
+}
+
 func TestExpiredAcknowledgedSettingsDoNotLockPhoneSettingsEditor(t *testing.T) {
 	c, emit, input := testController(t, nil)
 	emit(Event{Kind: "phones", Phones: []Phone{{Key: "one", Name: "Phone 1"}}})
