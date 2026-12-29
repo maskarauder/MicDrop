@@ -114,8 +114,6 @@ final class LanDiscovery {
     /// browser), so repeated Find taps never accumulate browsers.
     private var browser: BrowseTask?
     private let index = DiscoveryIndex()
-    /// Service key → its current ticket.
-    private var tickets: [String: DiscoveryIndex.Ticket] = [:]
     /// Service key → in-flight resolution.
     private var resolutions: [String: BonjourCancellable] = [:]
     private var timeout: BonjourCancellable?
@@ -144,7 +142,6 @@ final class LanDiscovery {
         }
         generation &+= 1
         index.clear()
-        tickets.removeAll()
         cancelResolutions()
         searching = true
         policyDenied = false
@@ -178,7 +175,6 @@ final class LanDiscovery {
         update = nil
         finish("")
         index.clear()
-        tickets.removeAll()
     }
 
     // MARK: Private
@@ -268,20 +264,16 @@ final class LanDiscovery {
             switch change {
             case .added(let result):
                 add(result, task)
-            case .removed(let result):
+            case .removed(let result), .metadataChanged(let result):
+                // Retire this service before resolving its replacement. The search can
+                // stop while resolution is pending, and a late callback needs a stale
+                // ticket even if the service name is unchanged.
                 let key = result.key
-                index.remove(key)
-                tickets[key] = nil
-                resolutions.removeValue(forKey: key)?.cancel()
-                emit(Strings.Discovery.looking)
-            case .metadataChanged(let result):
-                let key = result.key
-                if let ticket = tickets[key], index.contains(ticket) {
+                if index.remove(key) != nil {
                     resolutions.removeValue(forKey: key)?.cancel()
-                    resolve(result, ticket: ticket, task: task)
-                } else {
-                    add(result, task)
+                    emit(Strings.Discovery.looking)
                 }
+                if case .metadataChanged = change, current(task) { add(result, task) }
             }
         }
     }
@@ -293,7 +285,6 @@ final class LanDiscovery {
         else { return }
         let key = result.key
         guard let ticket = index.claim(key) else { return }
-        tickets[key] = ticket
         resolve(result, ticket: ticket, task: task)
     }
 
@@ -322,7 +313,6 @@ final class LanDiscovery {
                 self.emit(Strings.Discovery.select)
             case .failure:
                 self.index.remove(ticket.service)
-                self.tickets[key] = nil
                 self.emit(Strings.Discovery.unresolved)
             }
         }

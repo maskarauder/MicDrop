@@ -18,17 +18,24 @@ final class LanDiscoveryTests: XCTestCase {
 
     private final class FakeResolver: BonjourResolving {
         var address: BonjourResolvedAddress?
+        var deferred: [@MainActor (Result<BonjourResolvedAddress, Error>) -> Void] = []
+        var cancellations = 0
 
         private final class Handle: BonjourCancellable {
-            func cancel() {}
+            private var cancelled: (() -> Void)?
+            init(_ cancelled: @escaping () -> Void) { self.cancelled = cancelled }
+            func cancel() {
+                cancelled?()
+                cancelled = nil
+            }
         }
 
         func resolve(
             _ endpoint: NWEndpoint,
             completion: @escaping @MainActor (Result<BonjourResolvedAddress, Error>) -> Void
         ) -> BonjourCancellable {
-            if let address { completion(.success(address)) }
-            return Handle()
+            if let address { completion(.success(address)) } else { deferred.append(completion) }
+            return Handle { [weak self] in self?.cancellations += 1 }
         }
     }
 
@@ -105,6 +112,99 @@ final class LanDiscoveryTests: XCTestCase {
                 model.confirmDiscoveredConnect(shown)
                 XCTAssertEqual(model.isConnectPending, retained, "\(event)")
             }
+        }
+
+        func testResolvingChangedServiceRetiresOnlyItsOldResultBeforeStopOrTimeout() throws {
+            enum Finish: CaseIterable { case running, stopped, timedOut }
+            for finish in Finish.allCases {
+                let browser = FakeBrowser()
+                let resolver = FakeResolver()
+                let scheduler = FakeScheduler()
+                let (model, service) = startSearch(browser, resolver, scheduler)
+                let old = try XCTUnwrap(model.render.discoveryRows.first).host
+                let other = BonjourBrowseResult(
+                    name: "Other", type: service.type, domain: service.domain, attributes: service.attributes,
+                    endpoint: .service(name: "Other", type: service.type, domain: service.domain, interface: nil))
+                resolver.address = BonjourResolvedAddress(host: "192.168.1.22", port: 9844)
+                browser.onChanges?([.added(other)])
+                model.discoveredHostTapped(old)
+                let shown = try XCTUnwrap(model.discoveryAlert)
+                resolver.address = nil
+                browser.onChanges?([.metadataChanged(service)])
+                XCTAssertNil(model.discoveryAlert)
+                XCTAssertEqual(model.render.discoveryRows.map(\.host.host), ["192.168.1.22"])
+                switch finish {
+                case .running: break
+                case .stopped: model.findTapped()
+                case .timedOut: scheduler.fire?()
+                }
+                XCTAssertEqual(resolver.cancellations, finish == .running ? 0 : 1)
+                model.confirmDiscoveredConnect(shown)
+                XCTAssertFalse(model.isConnectPending)
+                let resolve = try XCTUnwrap(resolver.deferred.first)
+                resolve(.success(BonjourResolvedAddress(host: "192.168.1.23", port: 9844)))
+                XCTAssertEqual(
+                    model.render.discoveryRows.map(\.host.host),
+                    finish == .running ? ["192.168.1.22", "192.168.1.23"] : ["192.168.1.22"])
+            }
+        }
+
+        func testRetiredResolveCannotReplaceOrCancelItsSuccessor() throws {
+            let browser = FakeBrowser()
+            let resolver = FakeResolver()
+            let (model, result) = startSearch(browser, resolver, FakeScheduler())
+            resolver.address = nil
+            browser.onChanges?([.metadataChanged(result), .metadataChanged(result)])
+            let late = try XCTUnwrap(resolver.deferred.first)
+            let fresh = try XCTUnwrap(resolver.deferred.last)
+            XCTAssertEqual(resolver.cancellations, 1)
+            // Deliver even a cancelled callback to exercise the service ticket check.
+            late(.success(BonjourResolvedAddress(host: "192.168.1.24", port: 9844)))
+            XCTAssertTrue(model.render.discoveryRows.isEmpty)
+            fresh(.success(BonjourResolvedAddress(host: "192.168.1.25", port: 9844)))
+            XCTAssertEqual(model.render.discoveryRows.map(\.host.host), ["192.168.1.25"])
+        }
+
+        func testRefreshAtServiceLimitReusesItsSlotAndKeepsOnlyCurrentResolution() throws {
+            let browser = FakeBrowser()
+            let resolver = FakeResolver()
+            let (model, result) = startSearch(browser, resolver, FakeScheduler())
+            resolver.address = nil
+            for i in 1...DiscoveryRecord.maxServices {
+                let name = "Other\(i)"
+                let other = BonjourBrowseResult(
+                    name: name, type: result.type, domain: result.domain, attributes: result.attributes,
+                    endpoint: .service(name: name, type: result.type, domain: result.domain, interface: nil))
+                browser.onChanges?([.added(other)])
+            }
+            XCTAssertEqual(resolver.deferred.count, DiscoveryRecord.maxServices - 1)
+            browser.onChanges?([.metadataChanged(result), .metadataChanged(result)])
+            XCTAssertEqual(resolver.deferred.count, DiscoveryRecord.maxServices + 1)
+            XCTAssertEqual(resolver.cancellations, 1)
+            resolver.deferred[DiscoveryRecord.maxServices - 1](
+                .success(BonjourResolvedAddress(host: "192.168.1.24", port: 9844)))
+            model.findTapped()
+            XCTAssertEqual(resolver.cancellations, DiscoveryRecord.maxServices + 1)
+            XCTAssertTrue(model.render.discoveryRows.isEmpty)
+        }
+
+        func testSecondServiceCanStillOfferTheSameEndpoint() throws {
+            let browser = FakeBrowser()
+            let resolver = FakeResolver()
+            let (model, result) = startSearch(browser, resolver, FakeScheduler())
+            let other = BonjourBrowseResult(
+                name: "Other", type: result.type, domain: result.domain, attributes: result.attributes,
+                endpoint: .service(name: "Other", type: result.type, domain: result.domain, interface: nil))
+            browser.onChanges?([.added(other)])
+            let row = try XCTUnwrap(model.render.discoveryRows.first)
+            model.discoveredHostTapped(row.host)
+            let shown = try XCTUnwrap(model.discoveryAlert)
+            resolver.address = nil
+            browser.onChanges?([.metadataChanged(result)])
+            XCTAssertEqual(model.render.discoveryRows, [row])
+            XCTAssertEqual(model.discoveryAlert, shown)
+            model.confirmDiscoveredConnect(shown)
+            XCTAssertTrue(model.isConnectPending)
         }
 
         func testLateDiscoveryActionsNeverConsumeAReplacementPrompt() throws {
