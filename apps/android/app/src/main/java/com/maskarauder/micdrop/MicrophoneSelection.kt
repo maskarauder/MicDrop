@@ -75,6 +75,11 @@ internal data class MicrophoneSelection(val kind: MicrophoneKind = MicrophoneKin
             (kind == MicrophoneKind.BUILT_IN || (actual.id == expected.id && actual.type == expected.type))
 }
 
+// A forgotten port retains only its kind. A restored, verified headset still
+// has a real profile even before permission allows a fresh port lookup.
+internal val MicrophoneSelection.requiresReselection: Boolean get() =
+    kind != MicrophoneKind.BUILT_IN && deviceId < 0 && deviceType == 0
+
 // A menu can outlive an audio port. Names, list position and LE stereo settings
 // do not identify a microphone. Reject a reused Bluetooth port or an ambiguous row.
 internal fun MicrophoneSelection.listedChoice(choices: List<MicrophoneChoice>?): MicrophoneChoice? {

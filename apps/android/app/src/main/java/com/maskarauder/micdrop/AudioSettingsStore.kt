@@ -45,6 +45,11 @@ internal class AudioSettingsStore(private val read: () -> Map<String, *>,
         return load()
     }
 
+    @Synchronized fun devicesRemoved(removed: List<RemovedAudioPort>) {
+        if (heldInput?.lostPort(removed) == true) heldInput = null
+        if (heldOutput?.lostPort(removed) == true) heldOutput = null
+    }
+
     @Synchronized fun selectOutput(selection: OutputSelection): AudioPreferences {
         write(AudioDevicePreferences.outputFields(selection) +
             ("preferredOutputKind" to selection.preferenceKind.name))
@@ -94,6 +99,39 @@ internal class AudioSettingsStore(private val read: () -> Map<String, *>,
         (!selection.kind.bluetooth || selection.maskedPort)
     private fun holds(selection: MicrophoneSelection) = selection.kind != MicrophoneKind.BUILT_IN &&
         selection.deviceId > 0 && (!selection.kind.bluetooth || selection.maskedPort)
+}
+
+// Android can reuse a port before the next inventory read. Only an explicit
+// removal breaks continuity here, never a failed query or missing permission.
+internal data class RemovedAudioPort(val id: Int, val type: Int, val source: Boolean, val sink: Boolean)
+
+// Bluetooth microphones are selected by communication sink, direct mics by source.
+internal fun MicrophoneSelection.lostPort(removed: List<RemovedAudioPort>): Boolean =
+    deviceId > 0 && kind != MicrophoneKind.BUILT_IN &&
+        (!kind.bluetooth || headsetEndpoint?.hasStableAddress != true) &&
+        removed.any { it.id == deviceId && it.type == deviceType && (if (kind.bluetooth) it.sink else it.source) }
+
+internal fun MicrophoneSelection.afterRemoval(removed: List<RemovedAudioPort>): MicrophoneSelection =
+    if (lostPort(removed)) MicrophoneSelection(kind, -1, 0, leStereo) else this
+
+internal fun OutputSelection.lostPort(removed: List<RemovedAudioPort>): Boolean =
+    explicit && deviceId > 0 && kind != OutputKind.PHONE &&
+        (!kind.bluetooth || BluetoothAudioIdentity.stableAddress(address) == null) &&
+        removed.any { it.id == deviceId && it.type == deviceType && it.sink }
+
+internal fun OutputSelection.afterRemoval(removed: List<RemovedAudioPort>): OutputSelection =
+    if (lostPort(removed)) OutputSelection(kind, -1) else this
+
+// Keep the displayed indices fixed until the picker is dismissed. Never let
+// a replacement at the same port revive a row from an earlier inventory.
+internal class AudioDeviceMenu<T : Any>(choices: List<T>, private val lost: (T, List<RemovedAudioPort>) -> Boolean) {
+    private var selections: List<T?> = choices
+
+    fun devicesRemoved(removed: List<RemovedAudioPort>) {
+        selections = selections.map { it?.takeUnless { choice -> lost(choice, removed) } }
+    }
+
+    fun selection(index: Int): T? = selections.getOrNull(index)
 }
 
 internal val MicrophoneSelection.maskedPort: Boolean get() =

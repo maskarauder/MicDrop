@@ -34,6 +34,9 @@ internal object AppAudioSettings {
     fun selectInput(context: Context, selection: MicrophoneSelection): AudioPreferences =
         store(context).selectInput(selection)
 
+    fun devicesRemoved(context: Context, removed: List<RemovedAudioPort>) =
+        store(context).devicesRemoved(removed)
+
     fun selectOutput(context: Context, selection: OutputSelection): AudioPreferences =
         store(context).selectOutput(selection)
 

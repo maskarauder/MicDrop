@@ -32,6 +32,7 @@ internal data class OutputSelection(val kind: OutputKind = OutputKind.DEFAULT, v
     val deviceType: Int = 0, val address: String = "", val returnOnBluetooth: Boolean = false,
     val fallbackPorts: Set<Pair<Int, Int>>? = null) {
     val explicit get() = kind != OutputKind.DEFAULT
+    val requiresReselection get() = explicit && kind != OutputKind.PHONE && deviceId < 0 && deviceType == 0
     val temporarySpeaker get() = kind == OutputKind.PHONE && returnOnBluetooth
     val preferenceKind get() = if (temporarySpeaker) OutputKind.DEFAULT else kind
     fun matches(device: OutputDevice?): Boolean = device != null && device.sink &&

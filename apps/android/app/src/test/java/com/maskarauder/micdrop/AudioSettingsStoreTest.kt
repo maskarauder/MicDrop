@@ -364,6 +364,107 @@ class AudioSettingsStoreTest {
         assertEquals(MicrophoneSelection(MicrophoneKind.WIRED, -1, 0), mic.input())
     }
 
+    @Test fun aRemovalWhileWaitingForPermissionOrPairingBreaksPortContinuityEvenWithoutAnIdleRead() {
+        val masked = headsetSink.copy(address = "XX:XX:XX:XX:90:AB")
+        for (device in listOf(wiredMic, usbMic, masked, masked.copy(type = AudioDeviceInfo.TYPE_BLE_HEADSET))) {
+            val prefs = Preferences()
+            val selected = chosen(device, leStereo = false).copy(
+                headsetEndpoint = if (device.source) null else HeadsetEndpoint(device))
+            prefs.store.selectInput(selected)
+            val saved = prefs.fields
+            // The next enumeration already has a replacement at the same ID.
+            // Even a matching Bluetooth suffix no longer proves continuity.
+            val replacement = if (device.source) device else device.copy(address = address)
+            val current = listOf(phoneMic, replacement)
+            val removed = listOf(RemovedAudioPort(device.id, device.type, device.source, !device.source))
+            prefs.store.devicesRemoved(removed)
+            val pending = selected.afterRemoval(removed)
+            assertEquals(MicrophoneSelection(selected.kind, -1, 0, leStereo = false), pending)
+            assertNull(pending.resolveInput(current))
+            assertNull(pending.refreshBluetooth(current, revealAddress = true))
+            assertEquals(pending, prefs.input(current))
+            assertEquals(saved, prefs.fields)
+            prefs.store.selectInput(selected)
+            assertEquals(selected, prefs.input(current))
+        }
+    }
+
+    @Test fun unrelatedRemovalsKeepTheOriginalChoiceAcrossPermissionChangesAndVerifiedReconnections() {
+        val masked = headsetSink.copy(address = "XX:XX:XX:XX:90:AB")
+        for (device in listOf(usbMic, masked)) {
+            val prefs = Preferences()
+            val selected = chosen(device).copy(headsetEndpoint = if (device.source) null else HeadsetEndpoint(device))
+            prefs.store.selectInput(selected)
+            val port = RemovedAudioPort(device.id, device.type, device.source, !device.source)
+            val unrelated = listOf(port.copy(id = 77), port.copy(type = wiredMic.type),
+                port.copy(source = !device.source, sink = device.source))
+            prefs.store.devicesRemoved(unrelated)
+            assertSame(selected, selected.afterRemoval(unrelated))
+            assertEquals(selected, prefs.input(listOf(usbMic, headsetSink)))
+        }
+        val stable = headsetMic()
+        val prefs = Preferences()
+        prefs.store.selectInput(stable)
+        val removed = inputs.map { RemovedAudioPort(it.id, it.type, it.source, !it.source) }
+        prefs.store.devicesRemoved(removed)
+        assertSame(stable, stable.afterRemoval(removed))
+        assertEquals(83, prefs.input(listOf(headsetSink.copy(id = 83))).deviceId)
+        assertEquals(MicrophoneSelection(), MicrophoneSelection().afterRemoval(removed))
+    }
+
+    @Test fun aRemovedTransientSinkCannotReturnThroughASettingsReadPermissionOrAnOpenMenu() {
+        val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
+        for (device in listOf(usb, wired, hdmi, masked, masked.copy(type = AudioDeviceInfo.TYPE_BLE_HEADSET),
+                masked.copy(type = AudioDeviceInfo.TYPE_HEARING_AID))) {
+            val prefs = Preferences()
+            val choice = chosen(device)
+            val other = choice.copy(deviceId = 45)
+            val port = RemovedAudioPort(device.id, device.type, source = false, sink = true)
+            val current = listOf(speaker, if (choice.kind.bluetooth) device.copy(address = address) else device)
+            val rows = listOf(choice, other, OutputSelection(), chosen(speaker), OutputSelection.fallbackSpeaker())
+            val menu = AudioDeviceMenu(rows, OutputSelection::lostPort)
+            prefs.store.selectOutput(choice)
+            val saved = prefs.fields
+            val unrelated = listOf(port.copy(source = true, sink = false), port.copy(type = speaker.type),
+                port.copy(id = 77), RemovedAudioPort(speaker.id, speaker.type, false, true))
+            menu.devicesRemoved(unrelated)
+            prefs.store.devicesRemoved(unrelated)
+            rows.forEachIndexed { index, row -> assertSame(row, menu.selection(index)) }
+            assertEquals(choice, prefs.output(current))
+
+            val removed = listOf(port)
+            menu.devicesRemoved(removed)
+            prefs.store.devicesRemoved(removed)
+            assertNull(menu.selection(0))
+            for (index in 1..rows.lastIndex) assertSame(rows[index], menu.selection(index))
+            val pending = choice.afterRemoval(removed)
+            assertTrue(pending.requiresReselection)
+            assertNull(pending.refresh(current, revealAddress = true))
+            assertEquals(pending, prefs.output(current))
+            assertEquals(saved, prefs.fields)
+            val reopened = AudioDeviceMenu(rows, OutputSelection::lostPort)
+            prefs.store.selectOutput(checkNotNull(reopened.selection(0)))
+            assertEquals(choice, prefs.output(current))
+        }
+    }
+
+    @Test fun removingOneSinkDoesNotResetALaterSaveOrAStableBluetoothChoice() {
+        val prefs = Preferences()
+        val removed = listOf(RemovedAudioPort(usb.id, usb.type, false, true),
+            RemovedAudioPort(headset.id, headset.type, false, true))
+        prefs.store.selectOutput(chosen(usb))
+        prefs.store.selectOutput(chosen(usbOther))
+        prefs.store.devicesRemoved(removed)
+        assertEquals(chosen(usbOther), prefs.output())
+        val stable = chosen(headset)
+        prefs.store.selectOutput(stable)
+        prefs.store.devicesRemoved(removed)
+        assertSame(stable, stable.afterRemoval(removed))
+        assertEquals(74, prefs.output(listOf(headset.copy(id = 74))).deviceId)
+        assertFalse(stable.copy(deviceId = -1).requiresReselection)
+        assertTrue(stable.copy(address = "").afterRemoval(removed).requiresReselection)
+    }
+
     @Test fun aKindChangeThroughUpdateClearsTheHeldPort() {
         val prefs = Preferences()
         prefs.store.selectOutput(chosen(wired))

@@ -19,6 +19,36 @@ class MicrophoneSelectionTest {
         assertNull(usb.listedChoice(listOf(row.copy(selection = usb.copy(deviceType = AudioDeviceInfo.TYPE_USB_DEVICE)))))
     }
 
+    @Test fun onlyTheRemovedTransientMenuRowExpiresUntilTheUserReopensThePicker() {
+        val phone = MicrophoneSelection()
+        val usb = MicrophoneSelection(MicrophoneKind.USB, 23, AudioDeviceInfo.TYPE_USB_HEADSET)
+        val wired = MicrophoneSelection(MicrophoneKind.WIRED, 24, AudioDeviceInfo.TYPE_WIRED_HEADSET)
+        val sco = sink(31, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, "XX:XX:XX:XX:EE:10")
+        val le = sink(32, AudioDeviceInfo.TYPE_BLE_HEADSET, sco.address)
+        val known = sco.copy(id = 33, address = "AA:BB:CC:DD:EE:10")
+        val external = listOf(sco, le, known).map {
+            MicrophoneSelection(requireNotNull(MicrophoneKind.forType(it.type)), it.id, it.type,
+                headsetEndpoint = HeadsetEndpoint(it))
+        }
+        val rows = (listOf(phone, usb, wired) + external).map { MicrophoneChoice(it, "Microphone") }
+        fun menuForRows() = AudioDeviceMenu(rows.map { it.selection }, MicrophoneSelection::lostPort)
+        val menu = menuForRows()
+        menu.devicesRemoved(listOf(RemovedAudioPort(usb.deviceId, usb.deviceType, true, false),
+            RemovedAudioPort(sco.id, sco.type, false, true), RemovedAudioPort(known.id, known.type, false, true)))
+        assertSame(phone, menu.selection(0))
+        assertNull(menu.selection(1))
+        assertSame(wired, menu.selection(2))
+        assertNull(menu.selection(3))
+        assertSame(external[1], menu.selection(4))
+        assertSame(external[2], menu.selection(5))
+        menu.devicesRemoved(listOf(RemovedAudioPort(wired.deviceId, wired.deviceType, true, false),
+            RemovedAudioPort(le.id, le.type, false, true)))
+        for (index in 1..4) assertNull(menu.selection(index))
+        val reopened = menuForRows()
+        rows.forEachIndexed { index, row -> assertSame(row.selection, reopened.selection(index)) }
+        assertFalse(external[2].copy(deviceId = -1).requiresReselection)
+    }
+
     @Test fun staleBluetoothRowCannotSelectOrNameAReplacementOnTheSamePort() {
         for ((kind, profile) in listOf(MicrophoneKind.SCO to AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
                 MicrophoneKind.LE to AudioDeviceInfo.TYPE_BLE_HEADSET)) {
