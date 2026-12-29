@@ -7,7 +7,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/maskarauder/MicDrop/internal/session"
 	qrcode "github.com/skip2/go-qrcode"
 )
 
@@ -32,6 +34,50 @@ func TestStoreStepFollowsCurrentPairing(t *testing.T) {
 			t.Errorf("store step %q for %q, want %q", step, tc.state.Phase, tc.want)
 		}
 	}
+}
+
+func TestStoreStepDistinguishesSavedPhonesFromActiveStreams(t *testing.T) {
+	c, emit, _ := testController(t, nil)
+	phones := fullPhoneList()
+	check := func(want string) {
+		t.Helper()
+		step := c.Snapshot().storeStep()
+		if !strings.Contains(step, want) || strings.Contains(step, "private-fixture") {
+			t.Errorf("Get phone app shows %q, want %q without private details", step, want)
+		}
+	}
+	emit(Event{Kind: "phones", Phones: phones})
+	check("16 saved")
+	emit(Event{Kind: "invitation", Link: "private-fixture", Expires: time.Now().Add(time.Minute)})
+	check("16 saved")
+	emit(Event{Kind: "pending", Pending: Pending{ID: "private-fixture-new", Key: "new"}})
+	check("list full")
+	emit(Event{Kind: "pairing_closed"})
+	emit(Event{Kind: "invitation", Link: "private-fixture", Expires: time.Now().Add(time.Minute)})
+	emit(Event{Kind: "pending", Pending: Pending{ID: "private-fixture-known", Key: phones[0].Key}})
+	check("request IDs")
+	emit(Event{Kind: "pairing_closed"})
+	emit(Event{Kind: "phones", Phones: phones[:session.MaxConcurrentSessions+1]})
+	for i, phone := range phones[:session.MaxConcurrentSessions] {
+		id := uint64(i + 1)
+		emit(Event{Kind: "session_begin", Session: id, PhoneKey: phone.Key})
+		if i == session.MaxConcurrentSessions-1 {
+			check("4 streams")
+		} else {
+			check("For a new phone")
+		}
+		emit(Event{Kind: "session_status", Session: id, State: "connected"})
+	}
+	check("4 streams")
+	emit(Event{Kind: "session_status", Session: 1, State: "disconnected"})
+	check("4 streams")
+	emit(Event{Kind: "invitation", Link: "private-fixture", Expires: time.Now().Add(time.Minute)})
+	check("4 streams")
+	emit(Event{Kind: "pending", Pending: Pending{ID: "private-fixture-next", Key: "new"}})
+	check("request IDs")
+	emit(Event{Kind: "pairing_closed"})
+	emit(Event{Kind: "session_end", Session: 1, Message: "receiver_pause"})
+	check("For a new phone")
 }
 
 func TestPhoneStoreCodes(t *testing.T) {

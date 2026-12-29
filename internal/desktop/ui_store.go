@@ -3,7 +3,13 @@
 
 package desktop
 
-import qrcode "github.com/skip2/go-qrcode"
+import (
+	"fmt"
+
+	"github.com/maskarauder/MicDrop/internal/pairing"
+	"github.com/maskarauder/MicDrop/internal/session"
+	qrcode "github.com/skip2/go-qrcode"
+)
 
 // The device settings editor uses page 4 and has no tab.
 const storePage = 5
@@ -84,9 +90,23 @@ func (s Snapshot) storeStep() string {
 	case "stopping":
 		return "Wait for the host to stop before starting it again."
 	case "ready":
+		// A connecting or recovering phone still uses a stream. Paused and
+		// offline phones only count against the separate saved-phone limit.
+		streams := 0
+		for _, row := range s.Connections {
+			if row.Session != 0 {
+				streams++
+			}
+		}
 		switch {
+		case s.needsPairingSlot():
+			return "Phone list full. In Phones, review the request and the saved phones."
 		case s.Pending.ID != "":
 			return "Return to Phones to check the request IDs and pairing status."
+		case streams >= session.MaxConcurrentSessions:
+			return fmt.Sprintf("%d streams in use. Tap Stop on one phone to make room for another.", session.MaxConcurrentSessions)
+		case len(s.Phones) >= pairing.MaxDevices:
+			return fmt.Sprintf("%d saved phones. Only a new phone needs a free slot. Review the list in Phones.", pairing.MaxDevices)
 		case s.Link != "":
 			return "In MicDrop, scan the private code on the Phones tab, then tap Connect."
 		case len(s.Phones) > 0 && !s.HasActiveSession():

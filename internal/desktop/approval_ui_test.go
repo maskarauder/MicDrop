@@ -38,7 +38,7 @@ func checkFirstPhoneHints(t *testing.T, emit func(Event), wait func(func() bool)
 		t.Helper()
 		step := read(idStoreNext)
 		if !strings.Contains(step, want) || strings.Contains(step, "Pair a phone") {
-			t.Errorf("Get phone app suggests replacing an active invitation: %q, want %q", step, want)
+			t.Errorf("Get phone app shows %q during an invitation, want %q without a replacement prompt", step, want)
 		}
 	}
 	checkStoreStep("private code")
@@ -55,6 +55,29 @@ func checkFirstPhoneHints(t *testing.T, emit func(Event), wait func(func() bool)
 	wait(func() bool { return read(idPending) == "No pending approval." })
 	check("Scan", "Phones", "Connect")
 	checkStoreStep("private code")
+	// The public codes stay available while the next step follows capacity.
+	// Keep the first phone selected for the next part of the native fixture.
+	phones := fullPhoneList()
+	phones[0] = Phone{Name: "A phone", Key: strings.Repeat("1", 64)}
+	emit(Event{Kind: "phones", Phones: phones})
+	wait(func() bool { return strings.Contains(read(idStoreNext), "16 saved") })
+	checkStoreStep("16 saved")
+	for i, p := range phones[:4] {
+		id := uint64(i + 40)
+		emit(Event{Kind: "session_begin", Session: id, PhoneKey: p.Key})
+		emit(Event{Kind: "session_status", Session: id, State: "connected"})
+	}
+	wait(func() bool { return strings.Contains(read(idStoreNext), "4 streams") })
+	checkStoreStep("4 streams")
+	for i := range phones[:4] {
+		emit(Event{Kind: "session_end", Session: uint64(i + 40), Message: "receiver_stop"})
+	}
+	wait(func() bool { return strings.Contains(read(idStoreNext), "16 saved") })
+	checkStoreStep("16 saved")
+	// Start the approval checks below with a fresh scan prompt. The last
+	// session's Stop message otherwise takes precedence in the footer.
+	emit(Event{Kind: "invitation", Link: "micdrop://pair/v1/test-next-request", Expires: time.Now().Add(time.Minute)})
+	wait(func() bool { return read(idMessage) == invitationPrompt })
 	click(idPhones)
 }
 

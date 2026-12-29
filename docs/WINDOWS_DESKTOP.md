@@ -11,6 +11,11 @@ Open **Get phone app** before starting the host. Scan the Android or iPhone
 code with your phone camera, or open the matching store with the button.
 The Windows app is free. Each store app is a one-time purchase.
 
+Check the line under the store buttons before adding a phone. If all four
+streams are in use, tap **Stop** on one phone. **Stop host** would disconnect
+everyone. If the 16 saved slots are full, only a new phone needs a free slot.
+You can still reconnect or renew an existing pairing.
+
 These public codes only open the stores. To connect, start the host and open
 **Phones**. If a private code is already showing, scan it inside MicDrop.
 Choose **Pair a phone** only if you need a new code. It replaces the old one.
