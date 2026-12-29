@@ -30,6 +30,43 @@ class PairingStatusTest {
         assertTrue(shouldEmphasizeScanAction(failed.available, ""))
     }
 
+    @Test fun changedDestinationRetiresOnlyEndedFailuresFromBeforeTheSave() {
+        val playback = SessionView(SessionPhase.ENDED, "A failed", diagnostics = "Report", failureId = "listen")
+        val mic = playback.copy(failureId = "talk")
+        val previous = SavedDestinationStatus(playback, mic)
+        assertTrue(previous.retired(playback))
+        assertTrue(previous.retired(mic.copy(diagnostics = "Later report")))
+        assertFalse(previous.retired(playback.copy(failureId = "new")))
+        assertFalse(previous.retired(playback.copy(failureId = null)))
+        assertFalse(previous.retired(mic.copy(phase = SessionPhase.PAUSED)))
+        assertFalse(SavedDestinationStatus(SessionView(), SessionView()).retired(playback))
+    }
+
+    @Test fun rotationKeepsOnlyTheDisplayedMicFailureUntilEitherSessionChanges() {
+        val playback = SessionView(SessionPhase.ENDED, "A failed", failureId = "listen")
+        val previous = SavedDestinationStatus(playback, SessionView())
+        val mic = SessionView(SessionPhase.ENDED, "B failed", failureId = "talk")
+        val shown = MicrophoneEndCard(mic, playback)
+        assertTrue(previous.retired(playback))
+        assertFalse(previous.retired(mic))
+        assertTrue(shown.matches(mic.copy(diagnostics = "Later report"), playback.copy()))
+        assertFalse(shown.matches(mic.copy(failureId = "other"), playback))
+        assertFalse(shown.matches(mic.copy(failureId = null), playback))
+        assertFalse(shown.matches(mic, playback.copy(failureId = "new")))
+        assertFalse(shown.matches(mic, playback.copy(failureId = null)))
+        for (phase in listOf(SessionPhase.CONNECTING, SessionPhase.PLAYING, SessionPhase.PAUSED)) {
+            assertFalse(shown.matches(mic, playback.copy(phase = phase)))
+            assertFalse(shown.matches(mic.copy(phase = phase), playback))
+        }
+        val idle = SessionView()
+        val stopped = SessionView(SessionPhase.ENDED, "Stopped.")
+        assertTrue(MicrophoneEndCard(mic, idle).matches(mic, idle))
+        assertFalse(MicrophoneEndCard(mic, idle).matches(mic, stopped))
+        assertTrue(MicrophoneEndCard(stopped, playback).matches(stopped, playback))
+        assertFalse(MicrophoneEndCard(stopped, playback).matches(mic, playback))
+        assertFalse(MicrophoneEndCard(stopped, playback).matches(stopped, stopped))
+    }
+
     @Test fun failedReplacementIdentifiesWhatReconnectWillUseWithoutStartingIt() {
         val saved = SavedConnectionView("Paired computer: 192.0.2.10:8443", true, true, false, paired = true,
             pairingSuccessId = 3)
@@ -53,5 +90,27 @@ class PairingStatusTest {
         assertEquals("Newer", failed.idleMessageAfter(failed, "Newer"))
         assertEquals("Newer", empty.idleMessageAfter(failed, "Newer"))
         assertEquals(reason, empty.failedPairing(8, reason).idleMessageAfter(failed, "Newer"))
+    }
+
+    @Test fun cancellingReplacementKeepsReconnectTargetWithoutStartingAudio() {
+        val target = "Paired computer: 192.0.2.10:8443"
+        val notice = "Pairing cancelled."
+        val saved = SavedConnectionView("$target\nSaved for this phone.", available = true, present = true,
+            working = false, paired = true, pairingSuccessId = 3)
+        val restored = saved.cancelledPairing(notice)
+        assertEquals(target, restored.message.lineSequence().first())
+        assertTrue(restored.message.endsWith(notice))
+        assertTrue(restored.available && restored.paired && !restored.working)
+        assertEquals(0L, restored.pairingSuccessId)
+        assertNull(restored.pairingFailure)
+        val intent = PairingConnectIntent().apply { begin(7) }
+        assertFalse(intent.take(restored.pairingSuccessId, restored.working, restored.available, true))
+        assertFalse(intent.pending)
+        val first = empty.cancelledPairing(notice)
+        assertEquals(notice, first.message)
+        assertFalse(first.available)
+
+        val legacy = saved.copy(message = "Saved computer: 192.0.2.10:8443\nLink expires later.", paired = false)
+        assertEquals(legacy.message + "\n" + notice, legacy.cancelledPairing(notice).message)
     }
 }

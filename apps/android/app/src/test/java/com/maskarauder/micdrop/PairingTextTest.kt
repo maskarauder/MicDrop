@@ -27,7 +27,7 @@ class PairingTextTest {
             strings["pairing_window_ended"])
         assertEquals("Pairing was not saved. Your computer may already have approved this phone; retry the same invitation while it is valid, or select Pair a phone in the desktop app for a new one.",
             strings["pairing_not_saved"])
-        assertEquals("Pairing cancelled. If your computer already approved this phone, remove it in the desktop app under Phones → Remove phone.",
+        assertEquals("Pairing cancelled. To undo an approval, open Phones → Remove phone on the computer that showed the pairing request.",
             strings["pairing_cancelled"])
         assertEquals("Saved connection and phone identity forgotten. Your computer may still list this phone; remove it in the desktop app under Phones → Remove phone.",
             strings["connection_forgotten"])
@@ -37,6 +37,13 @@ class PairingTextTest {
             strings["connection_help"])
         assertEquals("Need the free desktop app? maskarauder.com/micdrop", strings["desktop_app_link"])
         assertEquals("Scan a pairing QR code or paste a link first.", strings["invitation_required"])
+    }
+
+    @Test fun findingAnUnknownComputerStillRequiresApprovalWithMatchingIds() {
+        val message = resources().getValue("discovery_pair_first")
+        assertTrue(message.contains("does not pair it automatically"))
+        assertTrue(message.contains("Phones → Pair a phone"))
+        assertTrue(message.contains("Approve only if the request IDs match"))
     }
 
     @Test fun noShippedPairingTextSendsUsersToTheConsole() {

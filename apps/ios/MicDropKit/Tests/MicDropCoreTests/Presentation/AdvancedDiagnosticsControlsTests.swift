@@ -51,7 +51,7 @@ final class AdvancedDiagnosticsControlsTests: XCTestCase {
                 + "In the desktop app, open Phones, check that this request ID matches, then select Approve.")
         XCTAssertEqual(
             PairingFailureText.cancelled,
-            "Pairing cancelled. If your computer already approved this phone, remove it in the desktop app under Phones \u{2192} Remove phone."
+            "Pairing cancelled. To undo an approval, open Phones \u{2192} Remove phone on the computer that showed the pairing request."
         )
         XCTAssertEqual(
             PairingFailureText.windowEnded,

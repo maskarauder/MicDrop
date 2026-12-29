@@ -41,6 +41,29 @@ internal data class SavedConnectionView(val message: String = "Loading saved con
         current == previous.pairingFailure?.detail -> null
         else -> current
     }
+
+    // This write may come from listening, microphone capture, or just editing the address.
+    fun saveFailed(): SavedConnectionView {
+        val next = if (available) "Reconnect still uses the previous entry in this app session."
+            else "Connect again to retry."
+        return copy(message = "Could not confirm saving the connection. $next", working = false)
+    }
+
+    // The first line identifies the computer Reconnect will use. Only decorate
+    // a restored, usable connection, never the pending approval or its request ID.
+    fun cancelledPairing(notice: String): SavedConnectionView = copy(
+        message = if (available) "$message\n$notice" else notice,
+        pairingFailure = null, pairingSuccessId = 0,
+    )
+}
+
+// A save started at Playing can finish after a new failure. Snapshot both
+// services before the write, because either cached view can return on rotation.
+internal class SavedDestinationStatus(playback: SessionView, microphone: SessionView) {
+    private val failures = setOfNotNull(playback.failureId, microphone.failureId)
+
+    fun retired(current: SessionView): Boolean =
+        current.phase == SessionPhase.ENDED && current.failureId in failures
 }
 
 // One process-wide queue serializes Keystore and AtomicFile operations. UI state
@@ -55,6 +78,10 @@ internal class SavedConnections private constructor(context: Context) {
     private var revision = 0L
     private var view = SavedConnectionView()
     private var pairingAttempt: PairingAttempt? = null
+    private var previousDestination: SavedDestinationStatus? = null
+
+    private fun beforeWrite() = SavedDestinationStatus(PlaybackService.lastView, MicrophoneService.lastView.session)
+    fun retired(current: SessionView) = previousDestination?.retired(current) == true
 
     private val initialReadRevision = load()
 
@@ -81,7 +108,8 @@ internal class SavedConnections private constructor(context: Context) {
         return saved
     }
 
-    private fun publish(next: SavedConnectionView) {
+    private fun publish(next: SavedConnectionView, replaced: SavedDestinationStatus? = null) {
+        if (replaced != null) previousDestination = replaced
         view = next
         observers.toList().forEach { it(next) }
     }
@@ -155,8 +183,8 @@ internal class SavedConnections private constructor(context: Context) {
         if (view.pairingFailure != null) publish(view.copy(pairingFailure = null))
     }
 
-    // Called only after the stream first reaches Playing. A rejected link never
-    // replaces the last successful one. Legacy v1 links are intentionally unsaved.
+    // Save a stream only after it first reaches Playing, or a validated address edit.
+    // Legacy v1 links are intentionally unsaved.
     fun remember(text: String) {
         if (LanInvitation.parse(text).version < 2 || pairingAttempt != null) return
         val normalized = text.trim()
@@ -165,6 +193,7 @@ internal class SavedConnections private constructor(context: Context) {
             return
         }
         val operation = ++revision
+        val previous = beforeWrite()
         publish(view.copy(working = true, pairingFailure = null))
         worker.execute {
             val saved = try {
@@ -173,8 +202,8 @@ internal class SavedConnections private constructor(context: Context) {
             } catch (_: Exception) { false }
             main.post {
                 if (operation != revision) return@post
-                if (saved) { link = normalized; publish(savedView(normalized)) }
-                else publish(view.copy(message = "Playback connected, but saving could not be confirmed. Reconnect still uses the previous entry in this app session.", working = false))
+                if (saved) { link = normalized; publish(savedView(normalized), previous) }
+                else publish(view.saveFailed())
             }
         }
     }
@@ -182,6 +211,7 @@ internal class SavedConnections private constructor(context: Context) {
     fun forget() {
         pairingAttempt?.cancel(); pairingAttempt = null
         val operation = ++revision
+        val previous = beforeWrite()
         link = null
         publish(SavedConnectionView("Forgetting saved connection…"))
         worker.execute {
@@ -196,7 +226,8 @@ internal class SavedConnections private constructor(context: Context) {
             main.post {
                 if (operation != revision) return@post
                 publish(SavedConnectionView(if (removed) applicationContext.getString(R.string.connection_forgotten)
-                    else "Could not confirm removal. Tap Forget again.", present = !removed, working = false))
+                    else "Could not confirm removal. Tap Forget again.", present = !removed, working = false),
+                    previous.takeIf { removed })
             }
         }
     }
@@ -227,6 +258,7 @@ internal class SavedConnections private constructor(context: Context) {
         val invitation = PairingInvitation.parse(text)
         require(!invitation.expired())
         val previous = link
+        val previousStatus = beforeWrite()
         val operation = ++revision
         val attempt = PairingAttempt(); pairingAttempt = attempt
         publish(view.copy(message = "Connecting securely to your computer for pairing…", working = true, pairing = true,
@@ -264,11 +296,12 @@ internal class SavedConnections private constructor(context: Context) {
                 pairingAttempt = null
                 if (completed != null) {
                     link = completed
-                    publish(savedView(completed).copy(pairingSuccessId = if (!attempt.cancelled.get()) operation else 0))
+                    publish(savedView(completed).copy(pairingSuccessId = if (!attempt.cancelled.get()) operation else 0),
+                        previousStatus)
                 } else {
                     val restored = previous?.let { savedView(it) } ?: SavedConnectionView.unpaired(present = true)
                     if (failed && !attempt.cancelled.get()) publish(restored.failedPairing(operation, message))
-                    else publish(restored.copy(message = applicationContext.getString(R.string.pairing_cancelled)))
+                    else publish(restored.cancelledPairing(applicationContext.getString(R.string.pairing_cancelled)))
                 }
             }
         }

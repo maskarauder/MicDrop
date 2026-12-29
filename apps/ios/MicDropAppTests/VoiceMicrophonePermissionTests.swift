@@ -105,6 +105,52 @@
         }
 
         @MainActor
+        func testDiscoveredConnectRequiresTheAudioChoicesFromTheAlert() throws {
+            let listening = AudioPreferences()
+            let silent = AudioPreferences(outputEnabled: false)
+            let duplex = AudioPreferences(microphoneEnabled: true)
+            let speaking = AudioPreferences(outputEnabled: false, microphoneEnabled: true)
+            for (shown, changed) in [
+                (listening, duplex), (duplex, listening), (silent, listening), (listening, silent),
+                (speaking, duplex), (duplex, speaking),
+            ] {
+                let f = Fixture()
+                f.permissions.recordPermission = .granted
+                let saved = try ConnectionLink.parse(XCTUnwrap(f.saved.record))
+                let host = DiscoveredHost(host: "192.168.1.3", port: 9844, keyHint: saved.pinHex)
+                f.settings.update { _ in shown }
+                f.model.derive()
+                f.model.renderDiscovery(DiscoveryView(hosts: [host]))
+                f.model.discoveredHostTapped(host)
+                let alert = try XCTUnwrap(f.model.discoveryAlert)
+                // SwiftUI may clear the binding before the Connect button action. A shortcut can
+                // meanwhile change what the next connection sends or plays.
+                f.settings.update { _ in changed }
+                f.model.derive()
+                f.model.hideDiscoveryAlert(alert)
+                f.model.confirmDiscoveredConnect(alert)
+                XCTAssertTrue(f.microphone.starts.isEmpty)
+                XCTAssertFalse(f.model.isConnectPending)
+                XCTAssertEqual(f.model.render.statusText, "Audio settings changed. Check them and try again.")
+                XCTAssertEqual(f.saved.record, try saved.pairedRecord())
+
+                // Restoring the old settings cannot make its consumed action valid again.
+                f.settings.update { _ in shown }
+                f.model.derive()
+                f.model.confirmDiscoveredConnect(alert)
+                XCTAssertTrue(f.microphone.starts.isEmpty)
+                XCTAssertFalse(f.model.isConnectPending)
+                f.settings.update { _ in changed }
+                f.model.derive()
+                f.model.discoveredHostTapped(host)
+                let retry = try XCTUnwrap(f.model.discoveryAlert)
+                f.model.confirmDiscoveredConnect(retry)
+                XCTAssertEqual(f.microphone.starts, changed.microphoneEnabled ? [changed.connectionMode] : [])
+                XCTAssertEqual(f.model.isConnectPending, !changed.microphoneEnabled)
+            }
+        }
+
+        @MainActor
         func testVoiceGrantDoesNotSurviveRelockAtAnswerOrActivation() {
             for lockedAtAnswer in [true, false] {
                 let f = Fixture()

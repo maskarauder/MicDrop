@@ -32,8 +32,11 @@ final class MainViewModel {
     /// Microphone input list dialog (non-nil = presented).
     var inputChoicesDialog: [MicrophoneChoice]? = nil
     /// "Connect to saved Windows?" / "Pair with Windows first".
-    var discoveryAlert: DiscoveryAlert? = nil
-    /// Change Windows address alert fields (non-nil = presented).
+    private var discoveryPrompt: DiscoveryAlert?
+    // SwiftUI may hide the prompt before dispatching its button action.
+    private var discoveryHidden = false
+    var discoveryAlert: DiscoveryAlert? { discoveryHidden ? nil : discoveryPrompt }
+    /// Change computer address sheet (non-nil = presented).
     var addressForm: AddressForm? = nil
     var scannerPresented = false
     var noticesPresented = false
@@ -48,42 +51,57 @@ final class MainViewModel {
     let phoneControlOptIn: PhoneControlOptIn
 
     /// Discovered-host dialog state; the tapped host is re-validated on confirmation.
-    enum DiscoveryAlert: Identifiable, Equatable {
-        case savedHost(DiscoveredHost)
-        case unknownHost(DiscoveredHost)
-
-        var id: String {
-            switch self {
-            case .savedHost(let host): return "saved/" + host.id
-            case .unknownHost(let host): return "unknown/" + host.id
-            }
+    struct DiscoveryAlert: Identifiable, Equatable {
+        struct SavedChoice: Equatable {
+            let replacesRemote: Bool
+            let outputEnabled: Bool
+            let microphoneEnabled: Bool
         }
 
-        var host: DiscoveredHost {
-            switch self {
-            case .savedHost(let host), .unknownHost(let host): return host
+        let id = UUID()
+        let host: DiscoveredHost
+        let choice: SavedChoice?
+
+        init(host: DiscoveredHost, saved: ConnectionLink?, preferences: AudioPreferences) {
+            // Keep the consent decision with the presented alert, never the remote credentials.
+            self.host = host
+            guard host.matches(saved) else {
+                choice = nil
+                return
             }
+            choice = SavedChoice(
+                replacesRemote: saved?.remote != nil, outputEnabled: preferences.outputEnabled,
+                microphoneEnabled: preferences.microphoneEnabled)
         }
 
-        var title: String {
-            switch self {
-            case .savedHost: return Strings.discoveredConnectTitle
-            case .unknownHost: return Strings.discoveryPairTitle
-            }
-        }
+        var title: String { choice == nil ? Strings.discoveryPairTitle : Strings.discoveredConnectTitle }
 
         var message: String {
-            switch self {
-            case .savedHost(let host): return Strings.discoveredConnectMessage(host: host.host, port: host.port)
-            case .unknownHost: return Strings.discoveryPairFirst
-            }
+            guard let choice else { return Strings.discoveryPairFirst }
+            return Strings.discoveredConnectMessage(
+                host: host.host, port: host.port, replacesRemote: choice.replacesRemote)
         }
     }
 
-    /// Change-address fields, prefilled from the saved v3 record (`MainActivity.kt:1058-1066`).
+    /// Keep the original endpoint and public computer hint, never the full saved link.
     struct AddressForm: Equatable {
-        var host: String
-        var port: String
+        let original: LANEndpoint
+        let computer: String
+        var host: String { didSet { saveFailure = nil } }
+        var port: String { didSet { saveFailure = nil } }
+        // Distinguish a second failed attempt with identical text from a redraw of the first.
+        var saveFailure: UUID?
+        var saving = false
+
+        mutating func failed() {
+            saving = false
+            saveFailure = UUID()
+        }
+
+        var endpoint: LANEndpoint? {
+            guard let number = Int(ConnectionLink.trimmed(port)) else { return nil }
+            return try? ConnectionLink.validateEndpoint(host: ConnectionLink.trimmed(host), port: number)
+        }
     }
 
     /// `ConnectionFailure.describe` code of the iOS Local Network row.
@@ -119,6 +137,10 @@ final class MainViewModel {
     @ObservationIgnored private var sessionView = SessionView()
     @ObservationIgnored private var micView = MicrophoneView()
     @ObservationIgnored private var savedView = SavedConnectionView()
+    /// A save started by a playing session can finish after that session fails. Retire only an
+    /// already-ended failure from before the write, never a failure that arrived during it.
+    @ObservationIgnored private var failureBeforeSave: String?
+    @ObservationIgnored private var retiredFailure: String?
     @ObservationIgnored private var discoveryView = DiscoveryView()
     /// Saved connection parsed when the discovery view was last rendered (row labels).
     @ObservationIgnored private var savedLink: ConnectionLink?
@@ -190,10 +212,6 @@ final class MainViewModel {
     private struct PendingInputChoice {
         let token: String
         let selection: MicrophoneSelection
-    }
-
-    private enum AddressError: Error {
-        case invalidPort
     }
 
     // MARK: Init (`onCreate`, `MainActivity.kt:250-284`)
@@ -506,15 +524,30 @@ final class MainViewModel {
 
     /// `selectDiscoveredHost` (`MainActivity.kt:1026-1056`).
     func discoveredHostTapped(_ host: DiscoveredHost) {
-        guard !discoveryActionBlocked, discoveryView.hosts.contains(host) else { return }
+        guard screenResumed, render.discoveryEnabled, discoveryView.hosts.contains(host) else { return }
         let current = saved.connection().flatMap { try? ConnectionLink.parse($0) }
-        discoveryAlert = host.matches(current) ? .savedHost(host) : .unknownHost(host)
+        discoveryPrompt = DiscoveryAlert(host: host, saved: current, preferences: prefs)
+        discoveryHidden = false
     }
 
-    /// "Connect" in "Connect to saved Windows?": re-checks the guard and the saved pairing.
-    func confirmDiscoveredConnect(_ host: DiscoveredHost) {
-        discoveryAlert = nil
-        guard !discoveryActionBlocked else { return }
+    func hideDiscoveryAlert(_ alert: DiscoveryAlert) {
+        if discoveryPrompt == alert { discoveryHidden = true }
+    }
+
+    func cancelDiscoveryAlert(_ alert: DiscoveryAlert) {
+        if discoveryPrompt == alert { discoveryPrompt = nil }
+    }
+
+    private func takeDiscoveryAlert(_ alert: DiscoveryAlert) -> Bool {
+        guard discoveryPrompt == alert else { return false }
+        discoveryPrompt = nil
+        return screenResumed && render.discoveryEnabled && discoveryView.hosts.contains(alert.host)
+    }
+
+    /// SwiftUI can dismiss the alert before this action runs. Check the choice the user actually saw.
+    func confirmDiscoveredConnect(_ alert: DiscoveryAlert) {
+        guard takeDiscoveryAlert(alert), let choice = alert.choice else { return }
+        let host = alert.host
         guard let current = saved.connection().flatMap({ try? ConnectionLink.parse($0) }),
             host.matches(current),
             let record = try? host.connection(for: current).pairedRecord()
@@ -522,19 +555,30 @@ final class MainViewModel {
             showConnectionFailure(Strings.discoveryPairFirst)
             return
         }
+        guard choice.replacesRemote == (current.remote != nil) else {
+            showConnectionFailure(Strings.discoveredRouteChanged)
+            return
+        }
+        // A shortcut can change the next connection while the alert is open. Silent and
+        // audible playback share the same StreamMode, so check both switches.
+        let latest = settings.load()
+        guard choice.outputEnabled == latest.outputEnabled, choice.microphoneEnabled == latest.microphoneEnabled else {
+            showConnectionFailure(Strings.audioSettingsChanged)
+            return
+        }
         connect(record, reconnect: true)
     }
 
     /// "Paste invitation" in "Pair with Windows first".
-    func pasteFromDiscoveryDialog() {
-        discoveryAlert = nil
+    func pasteFromDiscoveryDialog(_ alert: DiscoveryAlert) {
+        guard takeDiscoveryAlert(alert), alert.choice == nil else { return }
         clearDiscovery()
         focusInvitation()
     }
 
     /// "Scan pairing QR" in "Pair with Windows first".
-    func scanFromDiscoveryDialog() {
-        discoveryAlert = nil
+    func scanFromDiscoveryDialog(_ alert: DiscoveryAlert) {
+        guard takeDiscoveryAlert(alert), alert.choice == nil else { return }
         scanTapped()
     }
 
@@ -552,24 +596,46 @@ final class MainViewModel {
             let link = try? ConnectionLink.parse(text),
             link.version == .paired
         else { return }
-        addressForm = AddressForm(host: link.endpoint.host.description, port: String(link.endpoint.port))
+        addressForm = AddressForm(
+            original: link.endpoint, computer: link.pinHex,
+            host: link.endpoint.host.description, port: String(link.endpoint.port))
     }
 
-    /// `Save address` (`MainActivity.kt:1067-1082`). `pendingConnect` is not checked (parity).
-    func saveAddress(host: String, port: String) {
-        addressForm = nil
-        guard !sessionView.busy, !micView.ownsSession, pendingMicrophone == nil, !savedView.working else { return }
-        do {
-            let trimmedHost = ConnectionLink.trimmed(host)
-            guard let portNumber = Int(port) else { throw AddressError.invalidPort }
-            _ = try ConnectionLink.validateEndpoint(host: trimmedHost, port: portNumber)
-            if sessionView.phase == .paused { playback.stop() }
-            clearPausedPlayback()
-            try saved.updateAddress(host: trimmedHost, port: portNumber)
-            derive()
-        } catch {
-            showConnectionFailure(Strings.addressInvalid)
+    private func stillEditing(_ form: AddressForm) -> Bool {
+        guard let text = saved.connection(), let current = try? ConnectionLink.parse(text) else { return false }
+        return current.version == .paired && current.pinHex == form.computer && current.endpoint == form.original
+    }
+
+    /// A cancelled, invalid or stale edit must leave paused playback and its ticket alone.
+    func saveAddress() {
+        guard let form = addressForm, !form.saving, screenResumed, render.addressEnabled, let endpoint = form.endpoint
+        else { return }
+        guard stillEditing(form) else {
+            addressForm = nil
+            showConnectionNotice("The saved computer changed. Check the address and try again.")
+            return
         }
+        guard endpoint != form.original else {
+            addressForm = nil
+            return
+        }
+        addressForm?.saveFailure = nil
+        addressForm?.saving = true
+        do {
+            try saved.updateAddress(host: endpoint.host.description, port: Int(endpoint.port))
+        } catch {
+            addressForm?.failed()
+            return
+        }
+        // A real submission publishes working synchronously. Cancel the old ticket now,
+        // never in a later observer that could belong to another session.
+        guard savedView.working, addressForm?.saving == true else {
+            addressForm?.failed()
+            return
+        }
+        if sessionView.phase == .paused { playback.stop() }
+        clearPausedPlayback()
+        derive()
     }
 
     /// `Forget saved connection` (`MainActivity.kt:385-390`).
@@ -579,6 +645,7 @@ final class MainViewModel {
         if sessionView.phase == .paused { playback.stop() }
         clearPausedPlayback()
         resetScan()
+        clearDiscovery()
         saved.forget()
         derive()
     }
@@ -810,7 +877,20 @@ final class MainViewModel {
 
     /// Saved store observer (`MainActivity.kt:95-103`).
     private func savedChanged(_ view: SavedConnectionView) {
+        // A second operation can replace the edit, even at the same computer and address.
+        if view.destinationCommitted || (view.working && (savedView.working || addressForm?.saving != true)) {
+            addressForm = nil
+        }
         let newFailure = view.pairingFailure != nil && view.pairingFailure?.id != savedView.pairingFailure?.id
+        if view.working && !savedView.working {
+            let current = (micView.ownsSession || showingMicrophone) ? micView.session : sessionView
+            failureBeforeSave = current.phase == .ended ? current.failureId : nil
+        } else if savedView.working && !view.working {
+            if view.destinationCommitted, let failureBeforeSave {
+                retiredFailure = failureBeforeSave
+            }
+            failureBeforeSave = nil
+        }
         idleMessage = view.idleMessage(after: savedView, current: idleMessage)
         if newFailure {
             failureNeedsSettings = false
@@ -819,6 +899,13 @@ final class MainViewModel {
         savedView = view
         if view.available && !invitationPrompt.isEmpty { invitationPrompt = "" }
         derive()
+        if let form = addressForm, form.saving, !view.working {
+            if render.addressEnabled && stillEditing(form) {
+                addressForm?.failed()
+            } else {
+                addressForm = nil
+            }
+        }
         consumeApprovedPairing()
         if newFailure { showConnectionNotice() }
     }
@@ -982,7 +1069,23 @@ final class MainViewModel {
             settingsLinkSuggested: (idleMessage != nil && failureNeedsSettings) || localNetworkBlocked,
             crashReportBuilding: crashReportBuilding)
         var next = ControlsDeriver.derive(input)
+        // The full failure and report still belong in Diagnostics. The idle card and its Settings
+        // shortcut now describe the new destination, even if the old worker publishes again.
+        if let retiredFailure, current.phase == .ended, current.failureId == retiredFailure, idleMessage == nil {
+            next.openSettingsVisible = false
+            if input.idle, !sessionView.retained, scanPreview == nil {
+                next.statusTitle = Strings.statusReady
+                next.statusTone = .ready
+                next.statusText =
+                    savedView.available ? ControlsDeriver.firstLine(savedView.message) : Strings.statusNotPaired
+            }
+        }
         next.copyEnabled = reportCopy.text != nil
+        // A withdrawn result cannot be confirmed if it later reappears. Stop and
+        // timeout keep the current rows, so their prompts remain valid.
+        if let discoveryPrompt, !next.discoveryEnabled || !discoveryView.hosts.contains(discoveryPrompt.host) {
+            self.discoveryPrompt = nil
+        }
         if next != render { render = next }
     }
 
@@ -1074,11 +1177,6 @@ final class MainViewModel {
 
     /// `connect` step 2 guard (`MainActivity.kt:694-697`).
     private var connectBlocked: Bool {
-        sessionView.busy || micView.ownsSession || pendingMicrophone != nil || pendingConnect || savedView.working
-    }
-
-    /// `selectDiscoveredHost` guard (`MainActivity.kt:1027-1029`).
-    private var discoveryActionBlocked: Bool {
         sessionView.busy || micView.ownsSession || pendingMicrophone != nil || pendingConnect || savedView.working
     }
 
@@ -1219,7 +1317,7 @@ final class MainViewModel {
         let latest = settings.load()
         if request.forVoice && latest.connectionMode != request.mode {
             pendingMicrophone = nil
-            showConnectionFailure("Audio settings changed. Check them and try again.")
+            showConnectionFailure(Strings.audioSettingsChanged)
             return
         }
         guard active else { return }
@@ -1437,9 +1535,9 @@ final class MainViewModel {
     }
 
     /// `renderDiscovery` (`MainActivity.kt:1005-1019`).
-    private func renderDiscovery(_ view: DiscoveryView) {
+    func renderDiscovery(_ view: DiscoveryView) {
         discoveryView = view
-        savedLink = saved.connection().flatMap { try? ConnectionLink.parse($0) }
+        savedLink = view.hosts.isEmpty ? nil : saved.connection().flatMap { try? ConnectionLink.parse($0) }
         derive()
     }
 

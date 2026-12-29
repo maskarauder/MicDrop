@@ -113,6 +113,7 @@ open class MainActivity : ComponentActivity() {
     private lateinit var discoveryList: LinearLayout
     private lateinit var lanDiscovery: LanDiscovery
     private var discoveryView = DiscoveryView()
+    private val discoveryPrompt = DiscoveryPrompt<AlertDialog>()
     private var pendingScan: ScanIntentResult? = null
     private var screenResumed = false
     private var pendingVoiceCommand: VoiceCommandHandoff.Command? = null
@@ -263,7 +264,7 @@ open class MainActivity : ComponentActivity() {
     private var bound = false
     private var pendingConnect = false
     private var sessionView = PlaybackService.lastView
-    private var showingMicrophone = microphoneView.ownsSession
+    private var showingMicrophone = microphoneView.ownsSession || rememberedCard?.matches(microphoneView.session, sessionView) == true
     private var receivedSessionView = false
     private var screenVisible = false
     private var connectionToast: Toast? = null
@@ -276,7 +277,10 @@ open class MainActivity : ComponentActivity() {
         if (view.retained && !microphoneView.ownsSession) {
             selectedOutput = view.outputSelection; rememberedOutput = selectedOutput
         }
-        if (view.busy && !microphoneView.ownsSession) showingMicrophone = false
+        if (view.retained || newFailure || rememberedCard?.matches(microphoneView.session, view) == false) {
+            rememberedCard = null
+            if (!microphoneView.ownsSession) showingMicrophone = false
+        }
         if (localProbe == null && !microphoneView.ownsSession && !showingMicrophone) {
             latestDiagnostics = view.diagnostics ?: latestDiagnostics
         }
@@ -292,9 +296,14 @@ open class MainActivity : ComponentActivity() {
             selectedMicrophone = view.input; rememberedInput = view.input
             selectedOutput = view.session.outputSelection; rememberedOutput = selectedOutput
         }
-        if ((view.ownsSession || wasBusy || failure) && !sessionView.busy) {
+        val restoring = rememberedCard?.matches(view.session, sessionView) == true
+        if ((view.ownsSession || wasBusy || failure || restoring) && !sessionView.retained) {
             showingMicrophone = true
+            rememberedCard = if (view.session.phase == SessionPhase.ENDED) MicrophoneEndCard(view.session, sessionView) else null
             latestDiagnostics = view.session.diagnostics ?: latestDiagnostics
+        } else if (sessionView.retained || rememberedCard != null) {
+            rememberedCard = null
+            showingMicrophone = false
         }
         updateControls()
         consumeOutputPermission()
@@ -596,6 +605,7 @@ open class MainActivity : ComponentActivity() {
             if (sessionView.phase == SessionPhase.PAUSED) playback?.stopFromActivity()
             PausedPlayback.clear(this@MainActivity)
             clearScan()
+            clearDiscovery()
             savedConnections.forget()
         }.also { styleDestructiveButton(it) }
         val guides = SetupGuideSelection(this)
@@ -1747,6 +1757,7 @@ open class MainActivity : ComponentActivity() {
         }
         idleMessage = null
         showingMicrophone = false
+        rememberedCard = null
         pendingConnect = true
         updateControls()
         try {
@@ -2165,14 +2176,17 @@ open class MainActivity : ComponentActivity() {
 
     private fun renderDiscovery(view: DiscoveryView) {
         discoveryView = view
+        discoveryPrompt.withdrawn(view.hosts)?.dismiss()
         setStatusNote(discoveryStatusView, view.message)
         discoveryButton.setText(if (view.searching) R.string.stop_discovery else R.string.find_windows)
         discoveryList.removeAllViews()
-        val saved = savedConnections.connection()?.let { LanInvitation.parse(it) }
+        val saved = if (view.hosts.isEmpty()) null else savedConnections.connection()?.let { LanInvitation.parse(it) }
         for (host in view.hosts) {
             discoveryList.addView(Button(this).apply {
-                text = if (host.matches(saved)) getString(R.string.discovered_saved, host.host, host.port)
-                    else getString(R.string.discovered_host, host.keyHint.take(12), host.host, host.port)
+                // Keep endpoint digits identical to the saved address and the desktop host.
+                val port = host.port.toString()
+                text = if (host.matches(saved)) getString(R.string.discovered_saved, host.host, port)
+                    else getString(R.string.discovered_host, host.keyHint.take(12), host.host, port)
                 isAllCaps = false; minHeight = dp(48); minWidth = 0; maxLines = 2
                 styleTonalButton(this)
                 setOnClickListener { selectDiscoveredHost(host) }
@@ -2186,7 +2200,16 @@ open class MainActivity : ComponentActivity() {
         renderDiscovery(DiscoveryView())
     }
 
+    private fun canSelectDiscoveredHost() = screenResumed && screenVisible && !isFinishing && !isDestroyed &&
+        discoveryButton.isEnabled
+
+    private fun acceptDiscoveryAction(clicked: android.content.DialogInterface): Boolean {
+        val dialog = activeDialog ?: return false
+        return dialog === clicked && discoveryPrompt.consume(dialog) && dialog.isShowing && canSelectDiscoveredHost()
+    }
+
     private fun selectDiscoveredHost(host: DiscoveredHost) {
+        if (!canSelectDiscoveredHost()) return
         if (sessionView.busy || microphoneView.ownsSession || pendingMicrophoneText != null ||
             pendingOutputPermission != null || pendingConnect || savedState.working || playback == null) return
         if (host !in discoveryView.hosts) return
@@ -2194,9 +2217,10 @@ open class MainActivity : ComponentActivity() {
         if (host.matches(saved)) {
             val consent = ConnectionConsent(savedConnections.revisionForVoice(), preferences)
             showDialog(AlertDialog.Builder(this).setTitle(R.string.discovered_connect_title)
-                .setMessage(getString(R.string.discovered_connect_message, host.host, host.port))
+                .setMessage(getString(R.string.discovered_connect_message, host.host, host.port.toString()))
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.connect) { _, _ ->
+                .setPositiveButton(R.string.connect) { clicked, _ ->
+                    if (!acceptDiscoveryAction(clicked)) return@setPositiveButton
                     if (sessionView.busy || microphoneView.ownsSession || pendingMicrophoneText != null ||
                         pendingOutputPermission != null || pendingConnect || savedState.working || playback == null) return@setPositiveButton
                     // Re-read the saved pairing after the dialog. An advertisement
@@ -2212,10 +2236,19 @@ open class MainActivity : ComponentActivity() {
             showDialog(AlertDialog.Builder(this).setTitle(R.string.discovery_pair_title)
                 .setMessage(R.string.discovery_pair_first)
                 .setNegativeButton(android.R.string.cancel, null)
-                .setNeutralButton(R.string.discovery_paste) { _, _ ->
+                .setNeutralButton(R.string.discovery_paste) { clicked, _ ->
+                    if (!acceptDiscoveryAction(clicked)) return@setNeutralButton
                     clearDiscovery(); invitationInput.requestFocus()
                 }
-                .setPositiveButton(R.string.scan_pairing) { _, _ -> scanPairing() }.create())
+                .setPositiveButton(R.string.scan_pairing) { clicked, _ ->
+                    if (acceptDiscoveryAction(clicked)) scanPairing()
+                }.create())
+        }
+        val dialog = activeDialog ?: return
+        discoveryPrompt.open(host, dialog)
+        dialog.setOnDismissListener {
+            discoveryPrompt.consume(dialog)
+            if (activeDialog === dialog) activeDialog = null
         }
     }
 
@@ -2223,26 +2256,65 @@ open class MainActivity : ComponentActivity() {
         val text = savedConnections.connection() ?: return
         val connection = LanInvitation.parse(text)
         if (connection.version != 3) return
-        val fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val host = EditText(this).apply { setText(connection.host); hint = "Computer private IPv4 address"; isSingleLine = true }
-        val port = EditText(this).apply {
-            setText(connection.port.toString()); hint = "Port"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+            addView(help(R.string.address_explanation))
         }
-        fields.addView(host); fields.addView(port)
-        showDialog(AlertDialog.Builder(this).setTitle(R.string.change_address)
-            .setMessage("Use the same paired computer. Its identity will still be checked when connecting.")
-            .setView(fields).setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton("Save address") { _, _ ->
-                if (sessionView.busy || microphoneView.ownsSession || pendingMicrophoneText != null ||
-                    pendingOutputPermission != null || savedState.working) return@setPositiveButton
-                try {
-                    LanInvitation.validateEndpoint(host.text.toString().trim(), port.text.toString().toInt())
-                    if (sessionView.phase == SessionPhase.PAUSED) playback?.stopFromActivity()
-                    PausedPlayback.clear(this)
-                    savedConnections.updateAddress(host.text.toString().trim(), port.text.toString().toInt())
-                } catch (_: Exception) { showConnectionFailure("Use a private IPv4 address and a port from 1 to 65535.") }
-            }.create())
+        // Both values are prefilled, so hints alone never identify the fields.
+        fun field(label: Int, value: String, type: Int): EditText {
+            val input = EditText(this).apply {
+                id = View.generateViewId()
+                inputType = type
+                setSingleLine()
+                setText(value)
+                textDirection = View.TEXT_DIRECTION_LTR
+            }
+            fields.addView(help(label).apply { labelFor = input.id })
+            fields.addView(input)
+            return input
+        }
+        val host = field(R.string.address_host, connection.host,
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        val port = field(R.string.address_port, connection.port.toString(), android.text.InputType.TYPE_CLASS_NUMBER)
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.change_address)
+            .setView(ScrollView(this).apply { addView(fields) })
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.address_save, null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                // Discard an editor opened for a different PC or before another setup took over.
+                if (dialog !== activeDialog || !screenResumed || !addressButton.isEnabled ||
+                    savedConnections.connection() != text) {
+                    dialog.dismiss()
+                    return@setOnClickListener
+                }
+                host.error = null
+                port.error = null
+                when (val edit = AddressEdit.check(connection.host, connection.port, host.text.toString(), port.text.toString())) {
+                    AddressEdit.InvalidPort -> {
+                        port.error = getString(R.string.address_invalid_port)
+                        port.requestFocus()
+                    }
+                    AddressEdit.InvalidHost -> {
+                        host.error = getString(R.string.address_invalid_host)
+                        host.requestFocus()
+                    }
+                    AddressEdit.Unchanged -> dialog.dismiss()
+                    is AddressEdit.Change -> {
+                        dialog.dismiss()
+                        try {
+                            if (sessionView.phase == SessionPhase.PAUSED) playback?.stopFromActivity()
+                            PausedPlayback.clear(this)
+                            savedConnections.updateAddress(edit.host, edit.port)
+                        } catch (_: Exception) {
+                            showConnectionFailure("Could not change the computer address. Check the saved computer and try again.")
+                        }
+                    }
+                }
+            }
+        }
+        showDialog(dialog)
     }
 
     private fun startLocalOutput() {
@@ -2699,8 +2771,8 @@ open class MainActivity : ComponentActivity() {
             mode != null && idleMessage != null -> "Device selection needs attention"
             mode != null && current.phase == SessionPhase.PLAYING -> "Connected"
             mode != null -> current.phase.label
-            idleMessage != null || current.failureId != null -> "Connection needs attention"
-            current.phase == SessionPhase.ENDED -> current.phase.label
+            idleMessage != null || current.failureId != null && !savedConnections.retired(current) -> "Connection needs attention"
+            current.phase == SessionPhase.ENDED && !savedConnections.retired(current) -> current.phase.label
             else -> "Ready"
         }
         applyStatusTone(statusTone(
@@ -2711,7 +2783,7 @@ open class MainActivity : ComponentActivity() {
             hasSession = mode != null,
             phase = current.phase,
             idleMessage = idleMessage,
-            failed = current.failureId != null,
+            failed = current.failureId != null && !savedConnections.retired(current),
         ))
         val message = current.message.takeUnless { it.contains(" snapshot:") }
         val idleNotice = idleMessage?.let { idleStatus(it, reconnectOffered) }
@@ -2737,7 +2809,7 @@ open class MainActivity : ComponentActivity() {
                 idleNotice ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let { pausedStatus(it, reconnectOffered) })
                 .filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
             idleNotice != null -> idleNotice
-            current.phase == SessionPhase.ENDED -> endedStatus(current, reconnectOffered)
+            current.phase == SessionPhase.ENDED && !savedConnections.retired(current) -> endedStatus(current, reconnectOffered)
             savedState.available -> savedState.message.lineSequence().firstOrNull().orEmpty()
             else -> getString(R.string.status_not_paired)
         }
@@ -2755,5 +2827,8 @@ open class MainActivity : ComponentActivity() {
         // only an input kind cannot authorize a different physical headset.
         var rememberedInput: MicrophoneSelection? = null
         var rememberedOutput: OutputSelection? = null
+
+        // Phase and IDs only, never saved to a Bundle or storage.
+        var rememberedCard: MicrophoneEndCard? = null
     }
 }

@@ -8,6 +8,7 @@
 
 import MicDropCore
 import SwiftUI
+import UIKit
 
 private enum MainViewAnchor: Hashable {
     case top
@@ -51,6 +52,7 @@ struct MainView: View {
     #endif
 
     var body: some View {
+        let discoveryAlert = model.discoveryAlert
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -223,44 +225,29 @@ struct MainView: View {
         }
         // Discovered host: saved candidate or pair first.
         .alert(
-            model.discoveryAlert?.title ?? "",
+            discoveryAlert?.title ?? "",
             isPresented: Binding(
-                get: { model.discoveryAlert != nil },
-                set: { if !$0 { model.discoveryAlert = nil } }),
-            presenting: model.discoveryAlert
+                get: { discoveryAlert != nil && model.discoveryAlert == discoveryAlert },
+                set: { if !$0, let discoveryAlert { model.hideDiscoveryAlert(discoveryAlert) } }),
+            presenting: discoveryAlert
         ) { alert in
-            switch alert {
-            case .savedHost(let host):
-                Button(Strings.cancel, role: .cancel) {}
-                Button(Strings.connect) { model.confirmDiscoveredConnect(host) }
-            case .unknownHost:
-                Button(Strings.cancel, role: .cancel) {}
-                Button(Strings.discoveryPaste) { model.pasteFromDiscoveryDialog() }
-                Button(Strings.scanPairing) { model.scanFromDiscoveryDialog() }
+            Button(Strings.cancel, role: .cancel) { model.cancelDiscoveryAlert(alert) }
+            if alert.choice != nil {
+                Button(Strings.connect) { model.confirmDiscoveredConnect(alert) }
+            } else {
+                Button(Strings.discoveryPaste) { model.pasteFromDiscoveryDialog(alert) }
+                Button(Strings.scanPairing) { model.scanFromDiscoveryDialog(alert) }
             }
         } message: { alert in
             Text(alert.message)
         }
-        // Change Windows address.
-        .alert(
-            Strings.changeAddress,
+        // Keep corrections in place. An alert action dismisses its fields even on invalid input.
+        .sheet(
             isPresented: Binding(
                 get: { model.addressForm != nil },
                 set: { if !$0 { model.addressForm = nil } })
         ) {
-            TextField(Strings.addressHostHint, text: addressHostBinding)
-                .keyboardType(.numbersAndPunctuation)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            TextField(Strings.addressPortHint, text: addressPortBinding)
-                .keyboardType(.numberPad)
-            Button(Strings.cancel, role: .cancel) {}
-            Button(Strings.saveAddress) {
-                let form = model.addressForm
-                model.saveAddress(host: form?.host ?? "", port: form?.port ?? "")
-            }
-        } message: {
-            Text(Strings.changeAddressMessage)
+            AddressEditor(model: model)
         }
         .fullScreenCover(isPresented: $model.scannerPresented, onDismiss: { model.scannerDismissed() }) {
             QRScannerScreen { result in model.scannerFinished(result) }
@@ -270,18 +257,6 @@ struct MainView: View {
         }
     }
 
-    private var addressHostBinding: Binding<String> {
-        Binding(
-            get: { model.addressForm?.host ?? "" },
-            set: { model.addressForm?.host = $0 })
-    }
-
-    private var addressPortBinding: Binding<String> {
-        Binding(
-            get: { model.addressForm?.port ?? "" },
-            set: { model.addressForm?.port = $0 })
-    }
-
     private func setExpanded(_ section: SettingsSectionID) {
         switch section {
         case .connection: connectionExpanded = true
@@ -289,6 +264,73 @@ struct MainView: View {
         case .microphone: microphoneExpanded = true
         case .advanced: advancedExpanded = true
         case .diagnostics: diagnosticsExpanded = true
+        }
+    }
+}
+
+private struct AddressEditor: View {
+    @Bindable var model: MainViewModel
+    private static let saveError = "Could not confirm the address change. Check the saved computer and try again."
+
+    private func field(_ key: WritableKeyPath<MainViewModel.AddressForm, String>) -> Binding<String> {
+        Binding(
+            get: { model.addressForm?[keyPath: key] ?? "" },
+            set: { if model.addressForm?.saving == false { model.addressForm?[keyPath: key] = $0 } })
+    }
+
+    var body: some View {
+        let saving = model.addressForm?.saving == true
+        NavigationStack {
+            Form {
+                Section {
+                    // Both fields start filled. Keep their labels visible and let
+                    // VoiceOver read each label once, with the editable value.
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(Strings.addressHostHint).font(.subheadline).accessibilityHidden(true)
+                        TextField(Strings.addressHostHint, text: field(\.host))
+                            .keyboardType(.numbersAndPunctuation)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .accessibilityLabel(Text(Strings.addressHostHint))
+                            .accessibilityHint("Enter a private IPv4 address, for example 192.168.1.2.")
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(Strings.addressPortHint).font(.subheadline).accessibilityHidden(true)
+                        TextField(Strings.addressPortHint, text: field(\.port))
+                            .keyboardType(.asciiCapableNumberPad)
+                            .accessibilityLabel(Text(Strings.addressPortHint))
+                            .accessibilityHint("Enter a port from 1 to 65535.")
+                    }
+                } footer: {
+                    if let form = model.addressForm {
+                        if saving {
+                            ProgressView("Saving address…")
+                        } else if form.endpoint == nil {
+                            Text(Strings.addressInvalid).foregroundStyle(.red)
+                        } else if form.saveFailure != nil {
+                            Text(Self.saveError).foregroundStyle(.red)
+                        }
+                        Text(Strings.changeAddressMessage)
+                    }
+                }
+            }
+            .disabled(saving)
+            .onChange(of: model.addressForm?.saveFailure) { _, failure in
+                if failure != nil && model.isScreenResumed {
+                    UIAccessibility.post(notification: .announcement, argument: Self.saveError)
+                }
+            }
+            .navigationTitle(Strings.changeAddress)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(saving ? "Close" : Strings.cancel) { model.addressForm = nil }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(Strings.saveAddress) { model.saveAddress() }
+                        .disabled(saving || !model.render.addressEnabled || model.addressForm?.endpoint == nil)
+                }
+            }
         }
     }
 }

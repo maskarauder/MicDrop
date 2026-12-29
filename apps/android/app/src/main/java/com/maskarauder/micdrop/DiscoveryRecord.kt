@@ -34,6 +34,27 @@ internal object DiscoveryRecord {
     }
 }
 
+// A result can disappear while its dialog is open. The same address may
+// reappear before a queued tap runs. Only a new dialog can select it again.
+internal class DiscoveryPrompt<T : Any> {
+    private var selection: Pair<DiscoveredHost, T>? = null
+
+    fun open(host: DiscoveredHost, dialog: T) { selection = host to dialog }
+
+    fun withdrawn(hosts: List<DiscoveredHost>): T? {
+        val (host, dialog) = selection ?: return null
+        if (host in hosts) return null
+        selection = null
+        return dialog
+    }
+
+    fun consume(dialog: T): Boolean {
+        if (selection?.second !== dialog) return false
+        selection = null
+        return true
+    }
+}
+
 // Tokens distinguish a removed/reappearing service from its late NSD callbacks.
 // This bounded index is independent of Android so lifecycle races can be tested.
 internal class DiscoveryIndex {
