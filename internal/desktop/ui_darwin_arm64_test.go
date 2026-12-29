@@ -99,6 +99,8 @@ func TestDarwinDesktopControls(t *testing.T) {
 			return []AudioDevice{
 				{ID: "speaker", Name: "MacBook Pro Speakers (test fixture)", Default: true},
 				{ID: "cable", Name: "BlackHole 2ch (test fixture)"},
+				{ID: "usb-b", Name: "USB Audio"},
+				{ID: "usb-a", Name: "USB Audio"},
 			}, nil
 		},
 		RemoteStatus: func() (string, error) { return "No remote configuration imported", nil },
@@ -192,14 +194,20 @@ func TestDarwinDesktopControls(t *testing.T) {
 		return count > 0
 	})
 
-	var capSel, micSel, cableIdx int
+	var capSel, micSel, cableIdx, defaultIdx int
 	uiDo(func() {
 		capSel = uiComboSelected(idCapture)
 		micSel = uiComboSelected(idMicrophone)
+		defaultIdx = popupFindExactForTest(idCapture, "Default macOS output — MacBook Pro Speakers (t… at last refresh")
 		cableIdx = popupFindExactForTest(idCapture, "BlackHole 2ch (test fixture)")
+		for _, id := range []int{idCapture, idMicrophone} {
+			if popupFindExactForTest(id, "Device 2 — USB Audio") != 3 || popupFindExactForTest(id, "Device 1 — USB Audio") != 4 {
+				t.Errorf("same-name devices missing or reordered in audio control %d", id)
+			}
+		}
 	})
-	if capSel != 0 || micSel != 0 {
-		t.Fatalf("initial audio selections wrong: cap=%d mic=%d", capSel, micSel)
+	if capSel != 0 || micSel != 0 || defaultIdx != 0 {
+		t.Fatalf("initial audio selections wrong: cap=%d mic=%d defaultIdx=%d", capSel, micSel, defaultIdx)
 	}
 	if cableIdx != 2 {
 		t.Fatalf("expected virtual cable at index 2, got %d", cableIdx)

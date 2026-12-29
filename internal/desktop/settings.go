@@ -297,9 +297,12 @@ func Networks() ([]Network, error) {
 // ResolveNetwork follows DHCP changes on the explicitly selected adapter only.
 // A missing adapter or ambiguous replacement never selects a VPN/VM interface.
 func ResolveNetwork(s Settings, networks []Network) (Network, error) {
+	if s.Interface == "" {
+		return Network{}, errors.New("No network adapter selected. In Connection, click Refresh network and choose your LAN adapter.")
+	}
 	var matches []Network
 	for _, n := range networks {
-		if n.Interface != s.Interface || n.Interface == "" {
+		if n.Interface != s.Interface {
 			continue
 		}
 		if n.Address == s.AddressHint {
@@ -311,9 +314,9 @@ func ResolveNetwork(s Settings, networks []Network) (Network, error) {
 		return matches[0], nil
 	}
 	if len(matches) > 1 {
-		return Network{}, errors.New("the selected adapter has several addresses; refresh and choose its LAN address")
+		return Network{}, errors.New("The adapter has several addresses. In Connection, click Refresh network and choose its LAN address.")
 	}
-	return Network{}, errors.New("the selected network adapter is unavailable; refresh and choose your LAN adapter")
+	return Network{}, errors.New("The network adapter is unavailable. Reconnect it, then click Refresh network in Connection.")
 }
 
 type AudioDevice struct {

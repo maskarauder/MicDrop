@@ -734,55 +734,8 @@ func (u *desktopWindow) refresh() {
 }
 
 func (u *desktopWindow) inventory(r uiResult) {
-	u.devices = r.devices
-	for _, input := range []struct {
-		id           int
-		saved, first string
-	}{
-		{idCapture, r.shown.CaptureDevice, "Default macOS output"},
-		{idMicrophone, r.shown.MicrophoneDevice, "Disabled — desktop playback only"},
-	} {
-		ids := []string{""}
-		labels := []string{input.first}
-		selection := 0
-		found := input.saved == ""
-		for _, device := range r.devices {
-			ids = append(ids, device.ID)
-			labels = append(labels, device.Name)
-			if device.ID == input.saved {
-				selection = len(ids) - 1
-				found = true
-			}
-		}
-		if !found {
-			ids = append(ids, input.saved)
-			labels = append(labels, "Saved device unavailable — select a replacement")
-			selection = len(ids) - 1
-		}
-		uiComboItems(input.id, labels, selection)
-		if input.id == idCapture {
-			u.captureIDs = ids
-		} else {
-			u.microphoneIDs = ids
-		}
-	}
-	u.networks = append([]Network{{}}, r.networks...)
-	labels := []string{"Choose your home LAN adapter"}
-	selection := 0
-	found := r.shown.Interface == ""
-	resolved, resolveErr := ResolveNetwork(r.shown, r.networks)
-	for i, n := range r.networks {
-		labels = append(labels, n.Label())
-		if resolveErr == nil && n == resolved {
-			selection = i + 1
-			found = true
-		}
-	}
-	if !found {
-		u.networks = append(u.networks, Network{r.shown.Interface, r.shown.AddressHint})
-		labels = append(labels, "Saved adapter unavailable — "+r.shown.Interface)
-		selection = len(labels) - 1
-	}
+	u.audioInventory(r, "Default macOS output", uiComboItems)
+	labels, selection := u.networkChoices(r.shown, r.networks)
 	uiComboItems(idNetwork, labels, selection)
 }
 
@@ -1212,8 +1165,9 @@ func (u *desktopWindow) action(id int) {
 					"Allow MicDrop under System Settings > Privacy & Security > Screen & System Audio Recording when prompted on first connection.\n\n" +
 					"Phone microphone (optional):\n" +
 					"1. Install a virtual audio cable separately (e.g. BlackHole 2ch).\n" +
-					"2. Select it here as Phone microphone destination.\n" +
-					"3. Select the same virtual cable as microphone input in Discord, Zoom, or your voice app.\n\n" +
+					"2. " + refreshCable + "\n" +
+					"3. Choose your speakers or headphones for Desktop audio source and the cable for Phone microphone destination. Click Start host.\n" +
+					"4. Select the same virtual cable as microphone input in Discord, Zoom, or your voice app.\n\n" +
 					"MicDrop does not bundle an audio driver.")
 			C.md_ui_show_info(cTitle, cMsg)
 			C.free(unsafe.Pointer(cTitle))

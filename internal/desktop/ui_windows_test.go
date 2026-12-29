@@ -95,7 +95,12 @@ func TestWindowsDesktopControls(t *testing.T) {
 			}
 		},
 		Devices: func() ([]AudioDevice, error) {
-			return []AudioDevice{{ID: "speaker", Name: "Speakers (test fixture)", Default: true}, {ID: "cable", Name: "CABLE Input (test fixture)"}}, nil
+			return []AudioDevice{
+				{ID: "speaker", Name: "Speakers (test fixture)", Default: true},
+				{ID: "cable", Name: "CABLE Input (test fixture)"},
+				{ID: "usb-b", Name: "USB Audio"},
+				{ID: "usb-a", Name: "USB Audio"},
+			}, nil
 		},
 		RemoteStatus: func() (string, error) { return "No remote configuration imported", nil },
 	}
@@ -173,6 +178,9 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if int32(send(child(idCapture), 0x147, 0, 0)) != 0 || int32(send(child(idMicrophone), 0x147, 0, 0)) != 0 {
 		t.Fatal("initial audio selections are missing")
 	}
+	if found := int32(sendText(child(idCapture), 0x158, ^uintptr(0), "Default Windows output — Speakers (test fixture) at last refresh")); found != 0 {
+		t.Error("default output does not identify the device seen at refresh")
+	}
 	if enabled, _, _ := user32.NewProc("IsWindowEnabled").Call(child(idCapture)); enabled != 0 {
 		t.Fatal("capture selection editable while running")
 	}
@@ -182,6 +190,12 @@ func TestWindowsDesktopControls(t *testing.T) {
 	}
 	if found := int32(sendText(child(idCapture), 0x158, ^uintptr(0), "CABLE Input (test fixture)")); found != 2 {
 		t.Fatal("owner drawing lost native combo strings/type-ahead", found)
+	}
+	for _, id := range []int{idCapture, idMicrophone} {
+		if int32(sendText(child(id), 0x158, ^uintptr(0), "Device 2 — USB Audio")) != 3 ||
+			int32(sendText(child(id), 0x158, ^uintptr(0), "Device 1 — USB Audio")) != 4 {
+			t.Errorf("same-name devices missing or reordered in audio control %d", id)
+		}
 	}
 	checkFirstPhoneHints(t, emit, wait, func(id int) string { return textAt(child(id)) },
 		func(id int) { send(hwnd, 0x111, uintptr(id), 0) })

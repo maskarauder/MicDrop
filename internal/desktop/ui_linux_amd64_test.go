@@ -201,6 +201,8 @@ func TestLinuxDesktopControls(t *testing.T) {
 			return []AudioDevice{
 				{ID: "speaker", Name: "PipeWire Built-in Audio Analog Stereo (test fixture)", Default: true},
 				{ID: "cable", Name: "MicDropCable Virtual Sink (test fixture)"},
+				{ID: "usb-b", Name: "USB Audio"},
+				{ID: "usb-a", Name: "USB Audio"},
 			}, nil
 		},
 		RemoteStatus: func() (string, error) { return "No remote configuration imported", errors.New("private fixture") },
@@ -311,8 +313,13 @@ func TestLinuxDesktopControls(t *testing.T) {
 	uiDo(func() {
 		capSel = uiComboSelected(idCapture)
 		micSel = uiComboSelected(idMicrophone)
-		defaultIdx = popupFindExactForTest(idCapture, "Default Linux output")
+		defaultIdx = popupFindExactForTest(idCapture, "Default Linux output — PipeWire Built-in Audio… at last refresh")
 		cableIdx = popupFindExactForTest(idCapture, "MicDropCable Virtual Sink (test fixture)")
+		for _, id := range []int{idCapture, idMicrophone} {
+			if popupFindExactForTest(id, "Device 2 — USB Audio") != 3 || popupFindExactForTest(id, "Device 1 — USB Audio") != 4 {
+				t.Errorf("same-name devices missing or reordered in audio control %d", id)
+			}
+		}
 	})
 	if capSel != 0 || micSel != 0 || defaultIdx != 0 {
 		t.Fatalf("initial audio selections wrong: cap=%d mic=%d defaultIdx=%d", capSel, micSel, defaultIdx)

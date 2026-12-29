@@ -97,6 +97,23 @@ func TestSettingsFileSizeBoundary(t *testing.T) {
 	}
 }
 
+func TestNetworkResolutionExplainsHowToRecover(t *testing.T) {
+	s := Defaults()
+	network := Network{"Wi-Fi", "192.168.0.2"}
+	check := func(want string, networks ...Network) {
+		t.Helper()
+		n, err := ResolveNetwork(s, networks)
+		if err == nil || n != (Network{}) || !strings.Contains(err.Error(), want) ||
+			!strings.Contains(err.Error(), "Connection") || !strings.Contains(err.Error(), "Refresh network") {
+			t.Errorf("expected help for %q, got %+v, %v", want, n, err)
+		}
+	}
+	check("choose your LAN adapter", network)
+	s.Interface, s.AddressHint = "Wi-Fi", "192.168.0.1"
+	check("unavailable", Network{"Ethernet", s.AddressHint})
+	check("several addresses", network, Network{"Wi-Fi", "192.168.0.3"})
+}
+
 func TestNetworkResolutionFollowsOnlyChosenAdapter(t *testing.T) {
 	s := Defaults()
 	s.Interface = "Ethernet"

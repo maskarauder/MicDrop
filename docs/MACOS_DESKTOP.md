@@ -58,6 +58,12 @@ the lock file or your saved pairing as part of a passing test.
   - Bundles `AppIcon.icns` (`apps/windows-host/resources/AppIcon.icns`, verified by `tools/generate_apple_icons.py check`) as `Contents/Resources/AppIcon.icns` for Finder and Dock, while the menu bar `NSStatusItem` uses standard macOS SF Symbols (`mic`, `mic.fill`, `waveform`) in template mode with `Open MicDrop`, `Start host` / `Stop host`, and `Quit MicDrop`.
   - Closing the window hides it to the menu bar while `NSStatusItem` is active; clicking `MicDrop` in Finder/Dock or launching a second instance brings the existing window forward (`desktop.lock` + `SIGUSR1` / `applicationShouldHandleReopen:`). Quitting via **Quit MicDrop**, `Cmd+Q`, Dock Quit, system logout/restart (`applicationShouldTerminate:`), or `SIGINT`/`SIGTERM`/`SIGHUP` dismisses any open modal dialog cleanly (`stopModalWithCode:`), stops the host gracefully, and releases `desktop.lock` before exiting.
 
+If two outputs would look the same in the default preview, **Audio** adds
+numbers such as **Device 1 — USB Audio**.
+The same numbers appear in both lists and in the default output preview.
+Numbers can change when devices are added or removed. **Refresh devices**
+keeps your selection by device ID. Check both lists before starting the host.
+
 ## Files and State Locations
 
 - **Desktop preferences, lock, update cache & logs:** `~/Library/Application Support/MicDrop/desktop-v1.json`, `desktop.lock`, `update-check.json`, and `~/Library/Application Support/MicDrop/logs/`.

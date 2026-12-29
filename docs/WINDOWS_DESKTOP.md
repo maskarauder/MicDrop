@@ -34,10 +34,16 @@ If a request is waiting, compare the request IDs on both screens before approvin
    host. Only one paired listener may own the existing identity store.
 2. Double-click **MicDrop.exe**. Under **Audio**, choose the Windows output to
    capture. The default option resolves the default output at each session start.
+   If it says **unavailable at last refresh**, connect your speakers or
+   headphones, set them as the default in Windows and click **Refresh devices**
+   before starting. If the host is already running with **Default Windows output**,
+   reconnect from the phone after setting the default.
    Leave microphone return disabled for playback only, or explicitly select the
    virtual cable's playback endpoint (usually **CABLE Input**) for microphone/
    duplex. The receiving Windows app uses **CABLE Output**. MicDrop neither
-   installs nor bundles a virtual audio driver.
+   installs nor bundles a virtual audio driver. Before a call, you can
+   [check your phone mic in Audacity without recording](VIRTUAL_AUDIO_CABLE.md#check-your-phone-mic-in-audacity-without-recording)
+   or [try the Google Meet preview](VIRTUAL_AUDIO_CABLE.md#use-a-phone-mic-in-google-meet-on-windows).
 3. Under **Connection**, select the physical home-LAN adapter and its private
    IPv4 address. Adapter names and current addresses are shown, including virtual
    adapters; MicDrop does not guess which one is your home network. Save and
@@ -87,6 +93,13 @@ IDs before approving. **Alt+U** checks for updates only on Options.
 
 **Start host** opens the paired listener. It does not itself start desktop or
 microphone capture. The phone still authorizes a session and chooses its modes.
+
+If two outputs would look the same in the default preview, **Audio** adds
+numbers such as **Device 1 — USB Audio**.
+The same numbers appear in both lists and in the default output preview.
+Numbers can change when devices are added or removed. **Refresh devices**
+keeps your selection by device ID. Check both lists before starting the host.
+
 **Stop host** stops media and closes listeners; Start stays disabled until cleanup
 releases ownership. Changes to audio/network/remote choices require stopping the
 host. **Exit** waits for that same cleanup. Closing the window keeps the tray app
