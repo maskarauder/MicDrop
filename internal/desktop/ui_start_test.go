@@ -4,9 +4,64 @@
 package desktop
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
+
+func testLAN() ([]Network, error) {
+	return []Network{{Interface: "Test LAN", Address: "192.168.1.3"}}, nil
+}
+
+func TestManualStartChecksFreshInventory(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		available          []AudioDevice
+		capture, mic, want string
+	}{
+		{"missing output", nil, "speaker", "", "Refresh devices"},
+		{"missing cable", []AudioDevice{{ID: "speaker"}}, "", "cable", "Refresh devices"},
+		{"no default for mic only", []AudioDevice{{ID: "cable"}}, "", "cable", ""},
+		{"changed default", []AudioDevice{{ID: "cable", Default: true}}, "", "cable", "default output"},
+		{"new default", []AudioDevice{{ID: "cable"}, {ID: "speaker", Default: true}}, "", "cable", ""},
+		{"explicit source", []AudioDevice{{ID: "cable", Default: true}, {ID: "speaker"}}, "speaker", "cable", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := Defaults()
+			s.Interface, s.AddressHint = "Test LAN", "192.168.1.2"
+			s.CaptureDevice, s.MicrophoneDevice = tc.capture, tc.mic
+			b := Backend{Networks: testLAN, Devices: func() ([]AudioDevice, error) { return tc.available, nil }}
+			err := b.checkRoutes(s)
+			if (tc.want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestManualStartCannotResolveAdapter(t *testing.T) {
+	s := Defaults()
+	s.Interface, s.AddressHint = "Test LAN", "192.168.1.2"
+	devices := func() ([]AudioDevice, error) { return nil, errors.New("raw error") }
+	for _, nets := range [][]Network{
+		nil,
+		{{Interface: "different", Address: s.AddressHint}},
+		{{Interface: s.Interface, Address: "192.168.1.3"}, {Interface: s.Interface, Address: "192.168.1.4"}},
+	} {
+		b := Backend{Networks: func() ([]Network, error) { return nets, nil }, Devices: devices}
+		if err := b.checkRoutes(s); err == nil || !strings.Contains(err.Error(), "adapter") {
+			t.Fatalf("missing or ambiguous route: %v", err)
+		}
+	}
+	b := Backend{Networks: testLAN, Devices: devices}
+	if err := b.checkRoutes(s); err == nil || !strings.Contains(err.Error(), "Refresh devices") || strings.Contains(err.Error(), "raw error") {
+		t.Fatalf("device enumeration failure: %v", err)
+	}
+	b.Networks = func() ([]Network, error) { return nil, errors.New("raw error") }
+	if err := b.checkRoutes(s); err == nil || !strings.Contains(err.Error(), "Refresh network") || strings.Contains(err.Error(), "raw error") {
+		t.Fatalf("adapter enumeration failure: %v", err)
+	}
+}
 
 func TestManualStartChecksExplicitChoices(t *testing.T) {
 	s := Defaults()

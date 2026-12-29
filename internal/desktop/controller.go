@@ -53,6 +53,7 @@ type Event struct {
 }
 type Backend struct {
 	Run           func(context.Context, Settings, <-chan Command, func(Event)) error
+	Networks      func() ([]Network, error)
 	Devices       func() ([]AudioDevice, error)
 	RemoteStatus  func() (string, error)
 	ImportRemote  func(string) error

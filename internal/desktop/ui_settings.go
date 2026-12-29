@@ -14,10 +14,10 @@ type uiResult struct {
 	remote       string
 	err          error
 	refresh      bool
+	start        bool
 	forgotRemote bool
 	message      string
-	// shown holds the choices on screen when a refresh began, saved or not,
-	// for the refreshed lists to select again.
+	// Keep the draft the user saw when Refresh or Start began.
 	shown Settings
 }
 
@@ -69,7 +69,7 @@ func (u *desktopWindow) saveForStartup() error {
 	if err != nil {
 		return err
 	}
-	networks, err := Networks()
+	networks, err := u.backend.networks()
 	if err != nil {
 		return err
 	}

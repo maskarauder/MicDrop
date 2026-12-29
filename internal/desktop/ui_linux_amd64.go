@@ -107,6 +107,7 @@ type desktopWindow struct {
 	trayRunning, trayConnected bool
 	trayStatus                 string
 	busy, closing, destroyed   bool
+	checkingStart              bool
 	modal                      bool
 	allowTestModals            bool
 	modalRunner                func(kind, title, message string) (bool, string)
@@ -709,7 +710,7 @@ func (u *desktopWindow) refresh() {
 	shown := u.inventorySettings()
 	u.work(func() uiResult {
 		devices, err := u.backend.Devices()
-		networks, netErr := Networks()
+		networks, netErr := u.backend.networks()
 		if err == nil {
 			err = netErr
 		}
@@ -919,7 +920,9 @@ func (u *desktopWindow) tick() {
 			uiCheck(idRemote, false)
 			r.err = u.disableRemote()
 		}
-		if r.refresh {
+		if r.start {
+			r.err = u.finishStart(r)
+		} else if r.refresh {
 			u.inventory(r)
 		} else {
 			remote, _ := u.backend.RemoteStatus()
@@ -939,6 +942,9 @@ func (u *desktopWindow) tick() {
 
 	state := u.controller.Snapshot()
 	u.renderConnections(state)
+	if u.checkingStart {
+		state.Phase, state.Status = "starting", "Checking devices…"
+	}
 	stopped, ready := state.Phase == "stopped", state.Phase == "ready"
 	if u.closing && stopped && !u.busy && !u.modal {
 		u.destroyed = true
@@ -1115,6 +1121,7 @@ func (u *desktopWindow) action(id int) {
 		}
 		u.showErr(u.startHost())
 	case idStop:
+		u.checkingStart = false
 		u.controller.Stop()
 	case idSave:
 		if !u.busy && state.Phase == "stopped" {

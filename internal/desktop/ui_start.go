@@ -3,7 +3,10 @@
 
 package desktop
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Start saves the draft. Catch choices that cannot work before replacing
 // the saved profile. The host still resolves addresses, devices and the
@@ -29,6 +32,57 @@ func (u *desktopWindow) startHost() error {
 	if err := u.validateRemote(s); err != nil {
 		return err
 	}
+	// The user may have plugged in a cable, changed the system default
+	// or lost the adapter since Refresh. Keep enumeration off the UI thread.
+	u.checkingStart = true
+	u.work(func() uiResult {
+		return uiResult{start: true, shown: s, err: u.backend.checkRoutes(s)}
+	})
+	return nil
+}
+
+func (b Backend) networks() ([]Network, error) {
+	if b.Networks != nil {
+		return b.Networks()
+	}
+	return Networks()
+}
+
+func (b Backend) checkRoutes(s Settings) error {
+	networks, err := b.networks()
+	if err != nil {
+		return errors.New("Could not check network adapters. In Connection, click Refresh network and try again.")
+	}
+	if _, err := ResolveNetwork(s, networks); err != nil {
+		return err
+	}
+	devices, err := b.Devices()
+	if err != nil {
+		return errors.New("Could not check audio devices. In Audio, click Refresh devices and try again.")
+	}
+	for _, device := range devices {
+		if s.CaptureDevice == "" && device.Default && s.feedbackLoop(device.ID) {
+			return errors.New("The default output is also the phone microphone destination. In Audio, choose separate devices to avoid a feedback loop. For listening only, set the destination to Disabled.")
+		}
+	}
+	if err := ValidateDevices(s, devices); err != nil {
+		return fmt.Errorf("In Audio, click Refresh devices and check your choices. %w", err)
+	}
+	return nil
+}
+
+func (u *desktopWindow) finishStart(r uiResult) error {
+	wanted := u.checkingStart
+	u.checkingStart = false
+	if !wanted || u.closing || u.destroyed || u.controller.Snapshot().Phase != "stopped" {
+		return nil
+	}
+	if r.err != nil {
+		return r.err
+	}
+	// Offline Mute and Deafen can still change while the check runs.
+	s := r.shown
+	s.DeviceAudio = u.settings.Clone().DeviceAudio
 	if err := u.commitPreferences(s); err != nil {
 		return err
 	}

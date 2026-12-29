@@ -211,6 +211,7 @@ type desktopWindow struct {
 	tray                                bool
 	trayStatus                          string
 	busy, closing, destroyed, modal     bool
+	checkingStart                       bool
 	resumeHost                          atomic.Pointer[stoppedHost] // The running host that an install stopped.
 	updateErr                           error                       // That install's failure, until failedUpdate lets it be shown.
 	jobs                                chan uiResult
@@ -953,7 +954,7 @@ func (u *desktopWindow) refresh() {
 	shown := u.inventorySettings()
 	u.work(func() uiResult {
 		devices, err := u.backend.Devices()
-		networks, netErr := Networks()
+		networks, netErr := u.backend.networks()
 		if err == nil {
 			err = netErr
 		}
@@ -1055,7 +1056,9 @@ func (u *desktopWindow) tick() {
 			check(u.controls[idRemote].handle, false)
 			r.err = u.disableRemote()
 		}
-		if r.refresh {
+		if r.start {
+			r.err = u.finishStart(r)
+		} else if r.refresh {
 			u.inventory(r)
 		} else {
 			remote, _ := u.backend.RemoteStatus()
@@ -1074,6 +1077,9 @@ func (u *desktopWindow) tick() {
 	}
 	state := u.controller.Snapshot()
 	u.renderConnections(state)
+	if u.checkingStart {
+		state.Phase, state.Status = "starting", "Checking devices…"
+	}
 	stopped, ready := state.Phase == "stopped", state.Phase == "ready"
 	if u.closing && stopped && !u.busy && !u.modal {
 		destroyWindow.Call(u.hwnd)
@@ -1215,6 +1221,7 @@ type stoppedHost struct {
 // stopForUpdate stops a running host for an install that has just begun. Setup
 // closes MicDrop once it runs; failedUpdate deals with the other outcome.
 func (u *desktopWindow) stopForUpdate(phase string) {
+	u.checkingStart = false
 	u.updateErr = nil // An earlier install's failure is out of date now.
 	if phase == "ready" || phase == "starting" {
 		u.syncConfirmedDeviceAudio(u.controller.Snapshot())
@@ -1310,6 +1317,7 @@ func (u *desktopWindow) action(id int) {
 		}
 		u.showErr(u.startHost())
 	case idStop:
+		u.checkingStart = false
 		u.resumeHost.Store(nil)
 		u.controller.Stop()
 	case idSave:
@@ -1534,7 +1542,7 @@ func (u *desktopWindow) trayMenu() {
 	runtime.KeepAlive(openLabel)
 	action := idStart
 	label := "Start host"
-	if u.controller.Snapshot().Phase != "stopped" {
+	if u.checkingStart || u.controller.Snapshot().Phase != "stopped" {
 		action = idStop
 		label = "Stop host"
 	}
@@ -1767,6 +1775,7 @@ func desktopProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uint
 	case 0x11:
 		// A normal Exit remains asynchronous. Windows logoff gets a bounded cleanup
 		// opportunity; process termination will release any remaining OS resources.
+		u.checkingStart = false
 		u.syncConfirmedDeviceAudio(u.controller.Snapshot())
 		u.resumeHost.Store(nil)
 		select {
