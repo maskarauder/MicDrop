@@ -78,7 +78,7 @@ func renderStoreQR(bitmap [][]bool) ([]byte, int) {
 
 const (
 	storeGuide = "Scan with your phone camera. Pay once for the phone app. The desktop app is free."
-	storeNext  = "Start the host, then open Phones → Pair a phone. Scan the private code in MicDrop."
+	storeNext  = "In Connection, check your LAN adapter. Click Start host to pair or reconnect."
 )
 
 // Pair a phone replaces a live invitation and can cancel a pending request.
@@ -86,10 +86,15 @@ const (
 func (s Snapshot) storeStep(busy bool) string {
 	// Start is disabled during a desktop job. The job can finish without
 	// changing the controller revision, so check on every render.
-	if s.Phase == "stopped" && busy {
-		return "Wait for MicDrop to finish. The next step will appear here."
-	}
 	switch s.Phase {
+	case "stopped":
+		if busy {
+			return "Wait for MicDrop to finish. The next step will appear here."
+		}
+		if s.Failed {
+			return "Check your settings, then retry Start host."
+		}
+		return storeNext
 	case "starting":
 		return "Wait for the host to start, then open Phones."
 	case "stopping":

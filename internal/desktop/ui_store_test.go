@@ -19,7 +19,6 @@ func TestStoreStepFollowsCurrentPairing(t *testing.T) {
 		state Snapshot
 		want  string
 	}{
-		{Snapshot{Phase: "stopped"}, "Start the host"},
 		{Snapshot{Phase: "starting"}, "Wait"},
 		{Snapshot{Phase: "stopping"}, "Wait"},
 		{Snapshot{Phase: "ready"}, "Phones → Pair a phone"},
@@ -80,6 +79,23 @@ func TestStoreStepWhileStartIsUnavailable(t *testing.T) {
 		if got, want := s.storeStep(true), s.storeStep(false); got != want {
 			t.Errorf("busy window hid %s guidance: %q, want %q", phase, got, want)
 		}
+	}
+}
+
+func TestStoreStepBeforeStart(t *testing.T) {
+	for _, phones := range [][]Phone{nil, {{Name: "saved"}}} {
+		step := Snapshot{Phase: "stopped", Phones: phones}.storeStep(false)
+		if !strings.Contains(step, "Connection") || !strings.Contains(step, "LAN adapter") ||
+			!strings.Contains(step, "Start host") || strings.Contains(step, "Pair a phone") {
+			t.Errorf("before Start with %d saved phones, got %q", len(phones), step)
+		}
+	}
+	s := Snapshot{Phase: "stopped", Failed: true}
+	if step := s.storeStep(false); !strings.Contains(step, "retry Start host") {
+		t.Errorf("no recovery step after a failed start: %q", step)
+	}
+	if step := s.storeStep(true); !strings.Contains(step, "Wait") || strings.Contains(step, "Start") {
+		t.Errorf("offered to retry during a refresh: %q", step)
 	}
 }
 
