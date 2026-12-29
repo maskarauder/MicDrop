@@ -28,9 +28,12 @@ internal object MicrophonePermissions {
 
     // Recheck on a settings change or a return from Android Settings. Clearing
     // a resolved notice never changes the saved choices or retries capture.
-    fun idleMessage(message: String?, options: AudioPreferences, granted: (String) -> Boolean): String? = when {
+    fun idleMessage(
+        message: String?, options: AudioPreferences, hasTarget: Boolean = true, granted: (String) -> Boolean,
+    ): String? = when {
         message == INPUT_DENIED -> message.takeUnless { granted(Manifest.permission.RECORD_AUDIO) }
         message != DENIED && message != LISTENING_STEP -> message
+        !hasTarget -> null
         options.microphoneEnabled -> DENIED.takeUnless { granted(Manifest.permission.RECORD_AUDIO) }
         !options.outputEnabled -> LISTENING_STEP
         else -> null

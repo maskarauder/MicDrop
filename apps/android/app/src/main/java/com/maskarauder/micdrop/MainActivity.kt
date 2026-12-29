@@ -2190,7 +2190,6 @@ open class MainActivity : ComponentActivity() {
         renderingControls = true
         try {
             preferences = AppAudioSettings.load(this)
-            idleMessage = MicrophonePermissions.idleMessage(idleMessage, preferences, ::permissionGranted)
             val local = localProbe != null
             val awaitingVoiceStart = pendingVoiceCommand?.action == VoiceCommandAction.CONNECT ||
                 pendingVoiceCommand?.action == VoiceCommandAction.RESUME
@@ -2304,6 +2303,9 @@ open class MainActivity : ComponentActivity() {
             val resume = duplexPaused && microphone != null && !setupPending
             val entered = invitationInput.text.toString().trim()
             val scan = scannedInvitation
+            // A cleared link or expired scan must not leave a retry instruction for an unavailable target.
+            val hasTarget = hasConnectionTarget(entered, savedState.available, scan)
+            idleMessage = MicrophonePermissions.idleMessage(idleMessage, preferences, hasTarget, ::permissionGranted)
             clearScanButton.isGone = scan == null
             clearScanButton.isEnabled = idle
             connectButton.isEnabled = resume || canConnectFromIdle(

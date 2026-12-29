@@ -48,6 +48,23 @@ class MicrophonePermissionsTest {
         assertNull(MicrophonePermissions.idleMessage(null, silent) { false })
     }
 
+    @Test fun clearingTheOnlyInvitationRemovesBothRetryInstructions() {
+        val scan = ScannedInvitation("placeholder", "host", 8443, 5)
+        assertTrue(hasConnectionTarget("", false, scan))
+        scan.refresh(5_000)
+        assertFalse(hasConnectionTarget("", true, scan))
+        assertTrue(hasConnectionTarget("", true, null))
+        assertTrue(hasConnectionTarget("pasted", false, null))
+        val cleared = hasConnectionTarget(" ", false, null)
+        assertFalse(cleared)
+        for (message in listOf(MicrophonePermissions.DENIED, MicrophonePermissions.LISTENING_STEP)) {
+            assertNull(MicrophonePermissions.idleMessage(message, AudioPreferences(microphoneEnabled = true),
+                hasTarget = cleared) { error("No connection to retry") })
+        }
+        assertEquals(PLAYBACK_START_FAILED, MicrophonePermissions.idleMessage(
+            PLAYBACK_START_FAILED, AudioPreferences(), hasTarget = false) { false })
+    }
+
     @Test fun permissionRefreshLeavesUnrelatedFailuresAndInputSwitchInstructionsAlone() {
         for (message in listOf(PLAYBACK_START_FAILED, MicrophoneRouteProblem.BLUETOOTH_PERMISSION.detail,
             "Microphone permission was denied. Try another input.")) {

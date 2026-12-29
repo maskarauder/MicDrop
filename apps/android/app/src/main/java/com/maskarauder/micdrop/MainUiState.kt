@@ -58,6 +58,10 @@ internal fun shouldEmphasizeScanAction(
     entered: String,
 ): Boolean = !savedAvailable && entered.isBlank()
 
+// An expired scan still owns the next tap. Never fall back to a different saved computer.
+internal fun hasConnectionTarget(entered: String, savedAvailable: Boolean, scanned: ScannedInvitation?): Boolean =
+    scanned?.let { !it.expired } ?: (entered.isNotBlank() || savedAvailable)
+
 internal fun canConnectFromIdle(
     idle: Boolean,
     entered: String,
@@ -66,10 +70,8 @@ internal fun canConnectFromIdle(
     microphoneReady: Boolean,
     scanned: ScannedInvitation? = null,
 ): Boolean {
-    if (!idle) return false
-    if (scanned != null) return !scanned.expired
-    return (entered.isNotEmpty() || savedAvailable) &&
-        (!microphoneEnabled || PairingInvitation.isPairingLink(entered) || microphoneReady)
+    if (!idle || !hasConnectionTarget(entered, savedAvailable, scanned)) return false
+    return scanned != null || !microphoneEnabled || PairingInvitation.isPairingLink(entered) || microphoneReady
 }
 
 internal const val RECONNECT_LABEL = "Reconnect"
