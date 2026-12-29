@@ -1087,6 +1087,17 @@ func (u *desktopWindow) tick() {
 		return
 	}
 	editable := stopped && !u.busy && !u.closing
+	stopEnabled := !stopped && state.Phase != "stopping" && !u.closing
+	// Disabling the focused button clears keyboard focus. The device list
+	// stays available even when empty, one Tab before the next host action.
+	// Avoid focusing the opposite action where a repeated Space could undo it.
+	if !u.closing && !u.modal {
+		focus, _, _ := getFocus.Call()
+		id := u.controlByHandle[focus]
+		if (id == idStart && !editable) || (id == idStop && !stopEnabled) {
+			setFocus.Call(u.controls[idDeviceList].handle)
+		}
+	}
 	// A mnemonic on an enabled label skips a disabled combo and focuses
 	// the next available control, e.g. Cable setup instead of Microphone.
 	for _, id := range []int{idCaptureLabel, idMicrophoneLabel, idNetworkLabel} {
@@ -1099,7 +1110,7 @@ func (u *desktopWindow) tick() {
 	// during a session; a disabled native EDIT forces Windows' gray text color.
 	readOnly(u.controls[idPort].handle, !editable)
 	readOnly(u.controls[idLogRetention].handle, !editable || !checked(u.controls[idSaveLogs].handle))
-	enabled(u.controls[idStop].handle, !stopped && state.Phase != "stopping" && !u.closing)
+	enabled(u.controls[idStop].handle, stopEnabled)
 	enabled(u.controls[idStartup].handle, !u.closing)
 	for _, id := range []int{idPair, idRemove, idPhoneList} {
 		enabled(u.controls[id].handle, ready && !u.closing)
