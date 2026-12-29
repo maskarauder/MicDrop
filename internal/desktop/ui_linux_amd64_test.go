@@ -462,6 +462,9 @@ func TestLinuxDesktopControls(t *testing.T) {
 	wait(func() bool {
 		return strings.Contains(uiRead(idPhoneSettingsStatus), "Allow computer") && !uiEnabledAt(idPhoneSettingsApply)
 	})
+	checkReadOnlyPhoneChange(t, emit, phoneState, func() {
+		uiDo(func() { activeWindow.renderConnections(activeWindow.controller.Snapshot()) })
+	}, uiCheckedAt, uiEnabledAt)
 
 	phoneSettings = phonecontrol.CloneSnapshot(phoneSettings)
 	phoneSettings.Enabled = true

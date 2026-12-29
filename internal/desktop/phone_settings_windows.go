@@ -208,6 +208,13 @@ func (u *desktopWindow) showPhoneControl(id int, visible bool) {
 	}
 }
 
+func (u *desktopWindow) showNoPhoneSelected() {
+	setText(u.controls[idPhoneSettingsTitle].handle, "Phone settings")
+	setText(u.controls[idPhoneSettingsStatus].handle, selectPhoneForSettings)
+	enabled(u.controls[idPhoneSettingsApply].handle, false)
+	enabled(u.controls[idPhoneSettingsReload].handle, false)
+}
+
 func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 	e := u.phoneEditor
 	if e == nil {
@@ -225,6 +232,10 @@ func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 		u.loadPhoneSettings(device) // The first snapshot after the waiting message; no fields were shown.
 		return
 	}
+	if available && e.refreshReadOnly(device) {
+		u.phoneSettingsGroupChanged()
+		return
+	}
 	message, stale := e.statusMessage(device, available, unavailable)
 	setText(u.controls[idPhoneSettingsStatus].handle, message)
 	editable := available && device.Settings.Enabled && !stale && !e.awaiting && !device.SettingsPending && !u.closing
@@ -238,7 +249,7 @@ func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 func (u *desktopWindow) applyPhoneSetting() {
 	e := u.phoneEditor
 	field := u.selectedPhoneField()
-	if e == nil || e.snapshot == nil || field == nil || !themeEnabled(u.controls[idPhoneSettingsApply].handle) {
+	if !u.editingSelectedPhone() || e.snapshot == nil || field == nil || !themeEnabled(u.controls[idPhoneSettingsApply].handle) {
 		return
 	}
 	state := u.controller.Snapshot()

@@ -9,13 +9,19 @@ import (
 	"time"
 )
 
-// Change the selected row twice while the first phone's edit is pending.
+// Clear and switch rows while the first phone's edit is pending.
 // Its matching reply should still load without asking for Reload.
 func reselectPendingPhone(t *testing.T, uiDo func(func())) {
 	t.Helper()
 	var waiting bool
 	uiDo(func() {
 		labels := []string{"First phone", "Second phone"}
+		uiListItems(idDeviceList, labels, -1)
+		triggerControlForTest(idDeviceList, 1)
+		if uiIsEnabled(idPhoneSettingsApply) || uiIsEnabled(idPhoneSettingsReload) ||
+			controlVisibleForTest(idPhoneFieldBool) || !strings.Contains(uiTextAt(idPhoneSettingsStatus), "Select a phone") {
+			t.Error("clearing a pending phone left the editor bound to it")
+		}
 		uiListItems(idDeviceList, labels, 1)
 		triggerControlForTest(idDeviceList, 1) // MD_EVENT_CHANGE
 		switched := strings.Contains(uiTextAt(idPhoneSettingsTitle), "Second phone")
@@ -41,6 +47,30 @@ func checkReselectAfterFailedEdits(t *testing.T, uiDo func(func()), emit func(Ev
 			triggerControlForTest(idDeviceList, 1)
 		})
 	}
+	// The user clears the header selection with an unsent edit.
+	uiDo(func() { uiCheck(idPhoneFieldBool, false) })
+	selectPhone(-1)
+	uiDo(func() {
+		u := activeWindow
+		u.renderConnections(u.controller.Snapshot())
+		if u.selectedDeviceKey() != "" || u.page != 4 || uiIsEnabled(idPhoneSettingsApply) ||
+			uiIsEnabled(idPhoneSettingsReload) || controlVisibleForTest(idPhoneFieldBool) ||
+			uiTextAt(idPhoneSettingsTitle) != "Phone settings" || !strings.Contains(uiTextAt(idPhoneSettingsStatus), "Select a phone") {
+			t.Error("clearing the selected phone kept its settings available")
+		}
+	})
+	selectPhone(1)
+	uiDo(func() {
+		if !strings.Contains(uiTextAt(idPhoneSettingsTitle), "Second phone") || uiIsEnabled(idPhoneSettingsApply) {
+			t.Error("selecting the offline phone did not show its own editor")
+		}
+	})
+	selectPhone(0)
+	uiDo(func() {
+		if !uiIsEnabled(idPhoneSettingsApply) || !uiChecked(idPhoneFieldBool) {
+			t.Error("reselecting the first phone retained the abandoned draft")
+		}
+	})
 	selectPhone(1)
 	phone.SettingsCommandID = strings.Repeat("a", 32)
 	phone.SettingsMessage = "The phone did not confirm the update. Reload its settings before trying again."

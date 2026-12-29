@@ -33,7 +33,7 @@ func (s *State) Receive(snapshot *Snapshot, now time.Time) {
 		s.message = s.lastAck.Message
 	} else if s.pending != nil && !snapshot.Enabled {
 		s.pending = nil
-		s.message = "‘Allow computer to change phone settings’ was disabled on the phone."
+		s.message = "‘Allow computer to change phone settings’ was disabled on the phone. Reload before trying again."
 	}
 	// The desktop needs the newest fields and the result of its own last
 	// edit, even if this report omits the reply or repeats an older one.

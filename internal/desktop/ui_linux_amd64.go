@@ -177,10 +177,7 @@ func goMicDropEvent(id C.int, kind C.int) {
 	ctrlID := int(id)
 	evKind := int(kind)
 	if evKind == C.MD_EVENT_CHANGE && ctrlID == idDeviceList {
-		u.renderConnections(u.controller.Snapshot())
-		if u.page == 4 {
-			u.openPhoneSettings()
-		}
+		u.deviceSelectionChanged()
 		return
 	}
 	if evKind == C.MD_EVENT_DBLCLK && ctrlID == idDeviceList {

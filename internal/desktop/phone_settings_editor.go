@@ -48,6 +48,21 @@ func (e *phoneSettingsEditor) canLoadFirstReport(device DeviceConnection) bool {
 		!device.SettingsPending && !device.needsSettingsReload()
 }
 
+// The opt-in hint replaces the stale warning, so read-only controls must
+// show the phone's latest values, even when an unsent draft was on screen.
+// Refreshing the fields keeps pending edits and any required Reload intact.
+func (e *phoneSettingsEditor) refreshReadOnly(device DeviceConnection) bool {
+	if e.snapshot == nil || device.Settings == nil || device.Settings.Enabled ||
+		device.Session == 0 || e.session != device.Session || e.key != device.Key {
+		return false
+	}
+	if !e.snapshot.Enabled && e.snapshot.Revision == device.Settings.Revision {
+		return false
+	}
+	e.snapshot = phonecontrol.CloneSnapshot(device.Settings)
+	return true
+}
+
 // finishEdit returns true when the editor can load the phone's response.
 func (e *phoneSettingsEditor) finishEdit(device DeviceConnection) bool {
 	if !e.awaiting {

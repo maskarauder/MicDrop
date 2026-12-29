@@ -293,6 +293,28 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if status := textAt(child(idPhoneSettingsStatus)); !strings.Contains(status, "phone permissions stay on the phone") || strings.Contains(status, "Android") {
 		t.Fatal("platform-specific editor guidance", status)
 	}
+	// Clear the header selection with an unsent edit, then select another
+	// phone and return. A delayed click must not target the previous row.
+	selectDevice := func(index uintptr) {
+		send(child(idDeviceList), 0x186, index, 0)        // LB_SETCURSEL
+		send(hwnd, 0x111, uintptr(idDeviceList)|1<<16, 0) // LBN_SELCHANGE
+	}
+	check(child(idPhoneFieldBool), false)
+	selectDevice(^uintptr(0))
+	send(hwnd, 0x113, 1, 0)
+	if themeEnabled(child(idPhoneSettingsApply)) || themeEnabled(child(idPhoneSettingsReload)) ||
+		textAt(child(idPhoneSettingsTitle)) != "Phone settings" || !strings.Contains(textAt(child(idPhoneSettingsStatus)), "Select a phone") {
+		t.Fatal("clearing the selected phone kept its settings available")
+	}
+	send(hwnd, 0x111, uintptr(idPhoneSettingsApply), 0)
+	selectDevice(1)
+	if !strings.Contains(textAt(child(idPhoneSettingsTitle)), "Second phone") || themeEnabled(child(idPhoneSettingsApply)) {
+		t.Fatal("selecting the offline phone did not show its own editor")
+	}
+	selectDevice(0)
+	if !themeEnabled(child(idPhoneSettingsApply)) || !checked(child(idPhoneFieldBool)) {
+		t.Fatal("reselecting the first phone retained or sent the abandoned draft")
+	}
 	// Applying an unchanged value or out-of-range integer must keep the validation
 	// message visible after action's synchronous tick and subsequent timer polls,
 	// and switching fields/groups must clear it.
@@ -491,6 +513,8 @@ func TestWindowsDesktopControls(t *testing.T) {
 	wait(func() bool {
 		return strings.Contains(textAt(child(idPhoneSettingsStatus)), "Allow computer") && !themeEnabled(child(idPhoneSettingsApply))
 	})
+	checkReadOnlyPhoneChange(t, emit, phoneState, func() { send(hwnd, 0x113, 1, 0) },
+		func(id int) bool { return checked(child(id)) }, func(id int) bool { return themeEnabled(child(id)) })
 	phoneSettings = phonecontrol.CloneSnapshot(phoneSettings)
 	phoneSettings.Enabled = true
 	phoneSettings.Revision = strings.Repeat("f", 64)

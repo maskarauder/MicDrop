@@ -1646,10 +1646,7 @@ func desktopProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uint
 		id := int(wparam & 0xffff)
 		notification := uint32(wparam >> 16)
 		if notification == 1 && id == idDeviceList {
-			u.renderConnections(u.controller.Snapshot())
-			if u.page == 4 {
-				u.openPhoneSettings()
-			}
+			u.deviceSelectionChanged()
 		} else if notification == 2 && id == idDeviceList {
 			u.openPhoneSettings()
 		} else if notification == 1 && id == idPhoneSettingsGroup {

@@ -3,7 +3,27 @@
 
 package desktop
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The phone changes its live output while desktop editing stays disabled.
+// Refresh the native controls immediately so the old value can't pass.
+func checkReadOnlyPhoneChange(t *testing.T, emit func(Event), phone DeviceConnection, render func(), checked, enabled func(int) bool) {
+	t.Helper()
+	phone = copyConnection(phone)
+	phone.Settings.Revision = strings.Repeat("5", 64)
+	phone.Settings.Fields[0].Value = json.RawMessage("false")
+	phone.UpdatedAt = time.Now()
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &phone})
+	render()
+	if checked(idPhoneFieldBool) || enabled(idPhoneFieldBool) || enabled(idPhoneSettingsApply) || !enabled(idPhoneSettingsReload) {
+		t.Fatal("read-only editor did not follow the phone's output change with editing locked")
+	}
+}
 
 func TestDeviceSelectionSurvivesReorderAndStartup(t *testing.T) {
 	var u desktopWindow

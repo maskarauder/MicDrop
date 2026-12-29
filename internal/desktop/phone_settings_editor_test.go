@@ -11,6 +11,60 @@ import (
 	"github.com/maskarauder/MicDrop/internal/phonecontrol"
 )
 
+func TestReadOnlyPhoneSettingsFollowReportsWithoutResettingAnEdit(t *testing.T) {
+	row := DeviceConnection{Key: "one", Session: 1, Settings: controlSnapshot()}
+	editor := phoneSettingsEditor{key: row.Key, group: "Audio", field: row.Settings.Fields[0].Key}
+	editor.load(row)
+	row.Settings.Revision = strings.Repeat("b", 64)
+	if editor.refreshReadOnly(row) {
+		t.Fatal("a concurrent change overwrote an editable draft")
+	}
+	row.Settings.Enabled = false
+	if !editor.refreshReadOnly(row) || editor.snapshot.Enabled {
+		t.Fatal("opt-out kept the editable snapshot")
+	}
+	if editor.refreshReadOnly(row) {
+		t.Fatal("an unchanged read-only report rebuilt the controls")
+	}
+	row.Settings.Fields[0].Value = json.RawMessage("false")
+	row.Settings.Revision = strings.Repeat("c", 64)
+	if !editor.refreshReadOnly(row) || string(editor.snapshot.Fields[0].Value) != "false" ||
+		editor.group != "Audio" || editor.field != row.Settings.Fields[0].Key {
+		t.Fatal("read-only report lost its new value or the selected field")
+	}
+	row.Settings.Fields[0].Value = json.RawMessage("true")
+	row.Settings.Enabled = true
+	row.Settings.Revision = strings.Repeat("d", 64)
+	if editor.refreshReadOnly(row) || string(editor.snapshot.Fields[0].Value) != "false" {
+		t.Fatal("opt-in replaced the snapshot without Reload")
+	}
+	if msg, stale := editor.statusMessage(row, true, ""); !stale || !strings.Contains(msg, "Reload") {
+		t.Fatalf("opt-in unlocked the editor without Reload: %q", msg)
+	}
+}
+
+func TestReadOnlyPhoneSettingsKeepPendingAndUnconfirmedChanges(t *testing.T) {
+	row := DeviceConnection{Key: "one", Session: 1, Settings: controlSnapshot(), SettingsPending: true, SettingsCommandID: strings.Repeat("a", 32)}
+	editor := phoneSettingsEditor{key: row.Key}
+	editor.load(row)
+	row.Settings.Enabled = false
+	row.Settings.Revision = strings.Repeat("b", 64)
+	if editor.finishEdit(row) || !editor.refreshReadOnly(row) || !editor.awaiting {
+		t.Fatal("read-only values settled a pending edit")
+	}
+	row.SettingsPending = false
+	row.SettingsMessage = "The phone did not confirm the update. Reload its settings before trying again."
+	row.Settings.Revision = strings.Repeat("c", 64)
+	if editor.finishEdit(row) || !editor.refreshReadOnly(row) || !editor.stale || editor.errorMessage != row.SettingsMessage {
+		t.Fatal("displaying the opt-out report cleared an unconfirmed change")
+	}
+	row.Settings.Revision = strings.Repeat("d", 64)
+	row.Session++
+	if editor.refreshReadOnly(row) {
+		t.Fatal("a new session refreshed the old editor")
+	}
+}
+
 func TestExpiredAcknowledgedSettingsDoNotLockPhoneSettingsEditor(t *testing.T) {
 	c, emit, input := testController(t, nil)
 	emit(Event{Kind: "phones", Phones: []Phone{{Key: "one", Name: "Phone 1"}}})

@@ -202,12 +202,14 @@ saved preferences and available controls. To permit changes, enable
 This is off by default and remains a phone-local choice; while it is off, the
 editor's status line reads "Enable ‘Allow computer to change phone settings’ on
 the phone to edit here.", its value controls and **Apply setting** stay
-disabled, and **Reload** stays available. The message names the option directly
-so it stays concise across mobile platforms. While changes are allowed, the
-status line reads "Only this setting is sent; mic consent and phone permissions
-stay on the phone." Select a setting, edit its value, and
-choose **Apply setting**; wait for the phone's confirmation. An edit that
-reaches the host just after the phone turned the option off is refused with
+disabled, and **Reload** stays available. This read-only view updates when
+the phone reports a change. Turning the option off replaces any unsent draft
+with the phone's values. After turning it back on, choose **Reload** to edit.
+
+While changes are allowed, the status line reads "Only this setting is sent;
+mic consent and phone permissions stay on the phone." Select a setting, edit
+its value and choose **Apply setting**. Wait for the phone's confirmation.
+If you turn the option off just before the host receives an edit, it replies
 "enable ‘Allow computer to change phone settings’ on the phone first".
 
 The **Device settings…** button is enabled only while the connected phone has a

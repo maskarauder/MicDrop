@@ -144,6 +144,11 @@ stand in for the unsent change.
 
 ## Availability and status display
 
+While computer changes are off, the desktop editor follows the phone's
+reported values. Turning off the option replaces any unsent draft with the
+phone's values. When you turn it back on, choose **Reload** before editing
+again. Refreshing the read-only view never confirms a pending change.
+
 Pausing closes the media/control session. Desktop apps keep a last-known Paused
 row, disable remote settings and mark old statistics stale. New edits require
 connected media, even if the phone keeps sending settings while its audio route
