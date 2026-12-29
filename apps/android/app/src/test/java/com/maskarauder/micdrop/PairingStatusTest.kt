@@ -20,6 +20,18 @@ class PairingStatusTest {
         assertTrue(shouldEmphasizeScanAction(failed.available, ""))
     }
 
+    @Test fun changedDestinationRetiresOnlyEndedFailuresFromBeforeTheSave() {
+        val playback = SessionView(SessionPhase.ENDED, "A failed", diagnostics = "Report", failureId = "listen")
+        val mic = playback.copy(failureId = "talk")
+        val previous = SavedDestinationStatus(playback, mic)
+        assertTrue(previous.retired(playback))
+        assertTrue(previous.retired(mic.copy(diagnostics = "Later report")))
+        assertFalse(previous.retired(playback.copy(failureId = "new")))
+        assertFalse(previous.retired(playback.copy(failureId = null)))
+        assertFalse(previous.retired(mic.copy(phase = SessionPhase.PAUSED)))
+        assertFalse(SavedDestinationStatus(SessionView(), SessionView()).retired(playback))
+    }
+
     @Test fun failedReplacementIdentifiesWhatReconnectWillUseWithoutStartingIt() {
         val saved = SavedConnectionView("Paired computer: 192.0.2.10:8443", true, true, false, paired = true,
             pairingSuccessId = 3)

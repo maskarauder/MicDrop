@@ -2505,8 +2505,8 @@ open class MainActivity : ComponentActivity() {
             mode != null && idleMessage != null -> "Device selection needs attention"
             mode != null && current.phase == SessionPhase.PLAYING -> "Connected"
             mode != null -> current.phase.label
-            idleMessage != null || current.failureId != null -> "Connection needs attention"
-            current.phase == SessionPhase.ENDED -> current.phase.label
+            idleMessage != null || current.failureId != null && !savedConnections.retired(current) -> "Connection needs attention"
+            current.phase == SessionPhase.ENDED && !savedConnections.retired(current) -> current.phase.label
             else -> "Ready"
         }
         applyStatusTone(statusTone(
@@ -2517,7 +2517,7 @@ open class MainActivity : ComponentActivity() {
             hasSession = mode != null,
             phase = current.phase,
             idleMessage = idleMessage,
-            failed = current.failureId != null,
+            failed = current.failureId != null && !savedConnections.retired(current),
         ))
         val message = current.message.takeUnless { it.contains(" snapshot:") }
         val idleNotice = idleMessage?.let { idleStatus(it, reconnectOffered) }
@@ -2543,7 +2543,7 @@ open class MainActivity : ComponentActivity() {
                 idleNotice ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let { pausedStatus(it, reconnectOffered) })
                 .filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
             idleNotice != null -> idleNotice
-            current.phase == SessionPhase.ENDED -> endedStatus(current, reconnectOffered)
+            current.phase == SessionPhase.ENDED && !savedConnections.retired(current) -> endedStatus(current, reconnectOffered)
             savedState.available -> savedState.message.lineSequence().firstOrNull().orEmpty()
             else -> getString(R.string.status_not_paired)
         }
