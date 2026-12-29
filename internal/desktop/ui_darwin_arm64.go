@@ -727,23 +727,7 @@ func (u *desktopWindow) refresh() {
 
 func (u *desktopWindow) inventory(r uiResult) {
 	u.audioInventory(r, "Default macOS output", uiComboItems)
-	u.networks = append([]Network{{}}, r.networks...)
-	labels := []string{"Choose your home LAN adapter"}
-	selection := 0
-	found := r.shown.Interface == ""
-	resolved, resolveErr := ResolveNetwork(r.shown, r.networks)
-	for i, n := range r.networks {
-		labels = append(labels, n.Label())
-		if resolveErr == nil && n == resolved {
-			selection = i + 1
-			found = true
-		}
-	}
-	if !found {
-		u.networks = append(u.networks, Network{r.shown.Interface, r.shown.AddressHint})
-		labels = append(labels, "Saved adapter unavailable — "+r.shown.Interface)
-		selection = len(labels) - 1
-	}
+	labels, selection := u.networkChoices(r.shown, r.networks)
 	uiComboItems(idNetwork, labels, selection)
 	uiSetText(idRemoteStatus, r.remote)
 }
