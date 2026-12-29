@@ -127,10 +127,16 @@ func TestLinuxDesktopControls(t *testing.T) {
 	hostDone := make(chan struct{})
 	finished := make(chan error, 1)
 
-	var cableMissing atomic.Bool
+	var cableMissing, moved atomic.Bool
+	currentLAN := Network{Interface: "Test LAN", Address: "192.168.1.4"}
 	holdDevices := make(chan (<-chan struct{}), 1)
 	backend := Backend{
-		Networks: testLAN,
+		Networks: func() ([]Network, error) {
+			if moved.Load() {
+				return []Network{currentLAN}, nil
+			}
+			return testLAN()
+		},
 		Run: func(ctx context.Context, _ Settings, commands <-chan Command, emit func(Event)) error {
 			emit(Event{Kind: "ready", Message: "LAN control ready (test host)"})
 			started <- emit
@@ -688,7 +694,29 @@ func TestLinuxDesktopControls(t *testing.T) {
 	// The virtual cable was present at Refresh, but has since disappeared.
 	cableMissing.Store(true)
 	rejectStartup("Refresh devices")
+	uiClick(idRefreshAudio)
+	wait(func() bool { return uiEnabledAt(idSave) })
+	// The adapter gets a new address and the selected cable returns
+	// between Refresh and the next sign-in check.
 	cableMissing.Store(false)
+	moved.Store(true)
+	checkInventory := func(fresh bool) {
+		t.Helper()
+		uiDo(func() {
+			selected := func(id int, label string) bool {
+				row := popupFindExactForTest(id, label)
+				return row >= 0 && uiComboSelected(id) == row
+			}
+			if selected(idMicrophone, "MicDropCable Virtual Sink (test fixture)") != fresh ||
+				selected(idNetwork, currentLAN.Label()) != fresh {
+				t.Errorf("returned cable and new address should be selected only after save (saved=%v)", fresh)
+			}
+			if uiTextAt(idRemoteStatus) != "No remote configuration imported" {
+				t.Error("device check lost remote status")
+			}
+		})
+	}
+	checkInventory(false)
 
 	// Stop or clearing the checkbox must cancel a pending sign-in change
 	// even if the check later succeeds.
@@ -706,6 +734,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 		release()
 		wait(func() bool { return uiEnabledAt(idSave) })
 		checkUnchanged()
+		checkInventory(false)
 	}
 
 	// Retry with the cable attached. This must not launch the host now.
@@ -717,6 +746,10 @@ func TestLinuxDesktopControls(t *testing.T) {
 	wait(func() bool { return uiEnabledAt(idSave) })
 	if msg := uiRead(idMessage); uiCheckedAt(idStartup) || !strings.Contains(msg, "Settings saved, but") {
 		t.Fatalf("registration failure after saving should be clear: %q", msg)
+	}
+	checkInventory(true)
+	if got, err := LoadSettings(directory); err != nil || got.AddressHint != currentLAN.Address {
+		t.Fatalf("sign-in check saved address %q, want %q (%v)", got.AddressHint, currentLAN.Address, err)
 	}
 	if err := os.Remove(autostartFile); err != nil {
 		t.Fatal(err)

@@ -1023,7 +1023,6 @@ func (u *desktopWindow) inventory(r uiResult) {
 		selection = len(labels) - 1
 	}
 	comboItems(u.controls[idNetwork].handle, labels, selection)
-	setText(u.controls[idRemoteStatus].handle, r.remote)
 }
 func (u *desktopWindow) showErr(err error) {
 	if err == nil || u.closing || u.destroyed || u.modal {
@@ -1064,6 +1063,7 @@ func (u *desktopWindow) tick() {
 			r.err = u.finishStart(r)
 		} else if r.refresh {
 			u.inventory(r)
+			setText(u.controls[idRemoteStatus].handle, r.remote)
 		} else {
 			remote, _ := u.backend.RemoteStatus()
 			setText(u.controls[idRemoteStatus].handle, remote)

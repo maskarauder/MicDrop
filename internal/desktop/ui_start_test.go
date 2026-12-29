@@ -31,11 +31,36 @@ func TestManualStartChecksFreshInventory(t *testing.T) {
 			s.Interface, s.AddressHint = "Test LAN", "192.168.1.2"
 			s.CaptureDevice, s.MicrophoneDevice = tc.capture, tc.mic
 			b := Backend{Networks: testLAN, Devices: func() ([]AudioDevice, error) { return tc.available, nil }}
-			err := b.checkRoutes(s)
+			result := b.checkRoutes(s)
+			err := result.err
 			if (tc.want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want %q, got %v", tc.want, err)
 			}
+			if err == nil {
+				s.AddressHint = "192.168.1.3"
+				if !result.shown.Equal(s) {
+					t.Fatalf("validated routes changed the draft beyond its address: %+v", result.shown)
+				}
+			}
 		})
+	}
+}
+
+func TestManualStartKeepsLastResolvedAddress(t *testing.T) {
+	s := Defaults()
+	s.Interface, s.AddressHint = "Test LAN", "192.168.1.2"
+	b := Backend{Networks: testLAN, Devices: func() ([]AudioDevice, error) { return nil, nil }}
+	first := b.checkRoutes(s)
+	if first.err != nil {
+		t.Fatal(first.err)
+	}
+	// Both the original address and the one just used are available now.
+	b.Networks = func() ([]Network, error) {
+		return []Network{{"Test LAN", "192.168.1.2"}, {"Test LAN", "192.168.1.3"}}, nil
+	}
+	next := b.checkRoutes(first.shown)
+	if next.err != nil || next.shown.AddressHint != "192.168.1.3" {
+		t.Fatalf("restart returned to the old address: %q (%v)", next.shown.AddressHint, next.err)
 	}
 }
 
@@ -49,16 +74,16 @@ func TestManualStartCannotResolveAdapter(t *testing.T) {
 		{{Interface: s.Interface, Address: "192.168.1.3"}, {Interface: s.Interface, Address: "192.168.1.4"}},
 	} {
 		b := Backend{Networks: func() ([]Network, error) { return nets, nil }, Devices: devices}
-		if err := b.checkRoutes(s); err == nil || !strings.Contains(err.Error(), "adapter") {
+		if err := b.checkRoutes(s).err; err == nil || !strings.Contains(err.Error(), "adapter") {
 			t.Fatalf("missing or ambiguous route: %v", err)
 		}
 	}
 	b := Backend{Networks: testLAN, Devices: devices}
-	if err := b.checkRoutes(s); err == nil || !strings.Contains(err.Error(), "Refresh devices") || strings.Contains(err.Error(), "raw error") {
+	if err := b.checkRoutes(s).err; err == nil || !strings.Contains(err.Error(), "Refresh devices") || strings.Contains(err.Error(), "raw error") {
 		t.Fatalf("device enumeration failure: %v", err)
 	}
 	b.Networks = func() ([]Network, error) { return nil, errors.New("raw error") }
-	if err := b.checkRoutes(s); err == nil || !strings.Contains(err.Error(), "Refresh network") || strings.Contains(err.Error(), "raw error") {
+	if err := b.checkRoutes(s).err; err == nil || !strings.Contains(err.Error(), "Refresh network") || strings.Contains(err.Error(), "raw error") {
 		t.Fatalf("adapter enumeration failure: %v", err)
 	}
 }

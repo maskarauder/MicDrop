@@ -774,7 +774,6 @@ func (u *desktopWindow) inventory(r uiResult) {
 		selection = len(labels) - 1
 	}
 	uiComboItems(idNetwork, labels, selection)
-	uiSetText(idRemoteStatus, r.remote)
 }
 
 func (u *desktopWindow) dismissModal() {
@@ -928,6 +927,7 @@ func (u *desktopWindow) tick() {
 			r.err = u.finishStart(r)
 		} else if r.refresh {
 			u.inventory(r)
+			uiSetText(idRemoteStatus, r.remote)
 		} else {
 			remote, _ := u.backend.RemoteStatus()
 			uiSetText(idRemoteStatus, remote)

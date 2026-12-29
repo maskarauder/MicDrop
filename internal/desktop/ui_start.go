@@ -91,7 +91,7 @@ func (u *desktopWindow) checkStart(action startAction) error {
 	// or lost the adapter since Refresh. Keep enumeration off the UI thread.
 	u.pendingStart = action
 	u.work(func() uiResult {
-		return uiResult{start: true, shown: s, err: u.backend.checkRoutes(s)}
+		return u.backend.checkRoutes(s)
 	})
 	return nil
 }
@@ -103,27 +103,38 @@ func (b Backend) networks() ([]Network, error) {
 	return Networks()
 }
 
-func (b Backend) checkRoutes(s Settings) error {
+func (b Backend) checkRoutes(s Settings) uiResult {
+	r := uiResult{start: true, shown: s}
 	networks, err := b.networks()
 	if err != nil {
-		return errors.New("Could not check network adapters. In Connection, click Refresh network and try again.")
+		r.err = errors.New("Could not check network adapters. In Connection, click Refresh network and try again.")
+		return r
 	}
-	if _, err := ResolveNetwork(s, networks); err != nil {
-		return err
+	network, err := ResolveNetwork(s, networks)
+	if err != nil {
+		r.err = err
+		return r
 	}
 	devices, err := b.Devices()
 	if err != nil {
-		return errors.New("Could not check audio devices. In Audio, click Refresh devices and try again.")
+		r.err = errors.New("Could not check audio devices. In Audio, click Refresh devices and try again.")
+		return r
 	}
 	for _, device := range devices {
 		if s.CaptureDevice == "" && device.Default && s.feedbackLoop(device.ID) {
-			return errors.New("The default output is also the phone microphone destination. In Audio, click Refresh devices and choose separate devices to avoid a feedback loop. For listening only, set the destination to Disabled.")
+			r.err = errors.New("The default output is also the phone microphone destination. In Audio, click Refresh devices and choose separate devices to avoid a feedback loop. For listening only, set the destination to Disabled.")
+			return r
 		}
 	}
 	if err := ValidateDevices(s, devices); err != nil {
-		return fmt.Errorf("In Audio, click Refresh devices and check your choices. %w", err)
+		r.err = fmt.Errorf("In Audio, click Refresh devices and check your choices. %w", err)
+		return r
 	}
-	return nil
+	// A DHCP change can leave the old address ambiguous at the next
+	// start. Keep the resolved address on the selected adapter only.
+	r.shown.AddressHint = network.Address
+	r.networks, r.devices = networks, devices
+	return r
 }
 
 func (u *desktopWindow) finishStart(r uiResult) error {
@@ -143,6 +154,9 @@ func (u *desktopWindow) finishStart(r uiResult) error {
 		u.cancelStart()
 		return err
 	}
+	// A returned device may still be labelled unavailable. Show the
+	// inventory we checked, keeping the selected IDs and system default.
+	u.inventory(r)
 	u.pendingStart = noStart
 	if action == startAtSignIn {
 		if err := u.applyStartup(true); err != nil {
