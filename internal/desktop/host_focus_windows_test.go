@@ -44,6 +44,26 @@ func TestWindowsHostButtonFocus(t *testing.T) {
 	setFocus.Call(child(idStart))
 	u.tick()
 	want("editable", idStart)
+	// A rejected Start opens a modal error on the UI thread. Dismiss
+	// only a dialog owned by this fixture, without sending keyboard input.
+	window := &installWindow{hwnd: u.hwnd}
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-time.After(10 * time.Millisecond):
+				if box, message := window.dialog(); box != 0 && message != "" {
+					postMessage.Call(box, 0x111, boxDismiss, 0)
+				}
+			}
+		}
+	}()
+	u.showErr(errors.New("Start rejected in fixture"))
+	want("after error", idDeviceList)
+	tab(idStart)
 	if err := u.controller.Start(Defaults()); err != nil {
 		t.Fatal(err)
 	}

@@ -1062,11 +1062,12 @@ func (u *desktopWindow) showErr(err error) {
 	showError(u.hwnd, err)
 	// A failed check can finish while Stop has focus. Windows may return
 	// focus to the frame after the prompt, even when the button is gone.
-	if !u.closing && !u.destroyed {
-		if focus, _, _ := getFocus.Call(); focus == u.hwnd {
-			if target := u.hostFocusTarget(id); target != 0 {
-				setFocus.Call(target)
-			}
+	if u.closing || u.destroyed {
+		return
+	}
+	if focus, _, _ := getFocus.Call(); focus == u.hwnd {
+		if target := u.hostFocusTarget(id); target != 0 {
+			setFocus.Call(target)
 		}
 	}
 }
@@ -1123,7 +1124,8 @@ func (u *desktopWindow) tick() {
 	if !u.closing && !u.modal {
 		focus, _, _ := getFocus.Call()
 		id := u.controlByHandle[focus]
-		if (!editable && (id == idStart || id == idRefreshAudio || id == idRefreshNetwork)) || (!stopEnabled && id == idStop) {
+		startOrRefresh := id == idStart || id == idRefreshAudio || id == idRefreshNetwork
+		if (!editable && startOrRefresh) || (!stopEnabled && id == idStop) {
 			if target := u.hostFocusTarget(id); target != 0 {
 				setFocus.Call(target)
 			}
