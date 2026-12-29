@@ -17,14 +17,26 @@ internal class ScannedInvitation private constructor(private var code: Code?) {
     val port get() = code?.port
     // The Connect gate treats either reason for a missing link as spent.
     val expired: Boolean get() = code == null
+    private var expiryNotice = false
 
     // Wall-clock Unix seconds on the wire. Recheck after early wakes and clock changes.
     // Even the largest validated expiry (year 9999) fits in milliseconds.
     fun refresh(nowMillis: Long): Long {
         val current = code ?: return 0
         val remaining = current.expiresAt * 1000 - nowMillis
-        if (remaining <= 0) code = null
+        if (remaining <= 0) {
+            code = null
+            expiryNotice = true
+        }
         return remaining.coerceIn(0, 60_000)
+    }
+
+    // A dialog can cover the activity when the timer fires. Keep only the
+    // notice with this scan so clearing or replacing it also drops the notice.
+    fun takeExpiryNotice(foreground: Boolean, otherNotice: Boolean): Boolean {
+        if (!expiryNotice || !foreground) return false
+        expiryNotice = false
+        return !otherNotice
     }
 
     fun forConnect(nowMillis: Long): String? {

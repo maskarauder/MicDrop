@@ -139,7 +139,16 @@ class PlayStoreScreenshotsTest {
         assertTrue(!isProtected() && !button(R.string.connect).isEnabled)
         assertTrue(button(R.string.scan_pairing).isEnabled)
         assertTrue(views.any { it.isShown && it.text.toString() == activity.getString(R.string.scan_expired_title) })
-        assertTrue(views.none { it.isShown && it.text.toString().contains("192.168.1.50") })
+        fun checkExpiry(expectedCopies: Int) {
+            val step = activity.getString(R.string.scan_expired)
+            assertEquals(expectedCopies, views.count { it.isShown && it.text.toString() == step })
+            for (view in views.filter { it.isShown }) {
+                for (text in listOf(view.text, view.contentDescription)) {
+                    assertTrue(text == null || (!text.contains("192.168.1.50") && !text.contains("micdrop://")))
+                }
+            }
+        }
+        checkExpiry(2) // The status card and expanded Connection section.
         activity.refreshScannedCode(1L)
         assertTrue(!button(R.string.connect).isEnabled)
 
@@ -160,6 +169,7 @@ class PlayStoreScreenshotsTest {
             activity.acceptScannedCode(rejected)
             assertTrue(!isProtected() && !button(R.string.connect).isEnabled)
         }
+        checkExpiry(2)
 
         // The collapsed Connection section now has a different, saved computer.
         activity.applyDebugScreenshotScene("microphone")
@@ -169,7 +179,7 @@ class PlayStoreScreenshotsTest {
         assertTrue(button(R.string.connect).isEnabled)
         activity.refreshScannedCode(4_102_444_800_000L)
         assertTrue(!button(R.string.connect).isEnabled)
-        assertTrue(views.none { it.isShown && it.text.toString().contains("192.168.1.50") })
+        checkExpiry(1) // The status card still explains what to do with Connection collapsed.
         (button(R.string.connection_setup).parent as View).performClick()
         button(R.string.scan_clear).performClick()
         assertTrue(reconnect().isEnabled)

@@ -115,6 +115,7 @@
   <string name="scan_invalid">Open Phones → Pair a phone in the desktop app and scan that code. Tap Clear scanned code to go back.</string>
   <string name="scan_expired_title">Pairing code expired</string>
   <string name="scan_expired">That pairing QR expired. Open Phones → Pair a phone in the desktop app for a new code.</string>
+  <string name="scan_expired_notice">QR expired. On your computer, open Phones → Pair a phone.</string>
   <string name="scan_complete">Pairing invitation scanned. Tap Connect.</string>
   <string name="scan_ready">Scanned computer at %1$s:%2$d. Tap Connect. Approve on the computer only if both request IDs match.</string>
   <string name="scan_clear">Clear scanned code</string>

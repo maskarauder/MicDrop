@@ -879,18 +879,33 @@ open class MainActivity : ComponentActivity() {
 
     private fun showExpiredScan() {
         handler.removeCallbacks(scanExpiry)
-        scanResultToast?.cancel()
-        scanResultToast = null
+        cancelScanNotice()
         setStatusNote(scanStatusView, getString(R.string.scan_expired))
         updateWindowSecurity()
         updateControls()
+        announceScanExpiry()
+    }
+
+    private fun announceScanExpiry() {
+        val scan = scannedInvitation ?: return
+        val foreground = screenVisible && screenResumed && !isFinishing && !isDestroyed
+        if (!scan.takeExpiryNotice(foreground, otherNotice = connectionToast != null)) return
+        // The preview can be collapsed and the previous toast said to tap Connect.
+        // Announce only the next step, never the scan, address or saved device.
+        showConnectionNotice(R.string.scan_expired_notice)
+        scanResultToast = connectionToast
+    }
+
+    private fun cancelScanNotice() {
+        if (connectionToast === scanResultToast) connectionToast = null
+        scanResultToast?.cancel()
+        scanResultToast = null
     }
 
     private fun clearScan() {
         val hadScan = scannedInvitation != null
         handler.removeCallbacks(scanExpiry)
-        scanResultToast?.cancel()
-        scanResultToast = null
+        cancelScanNotice()
         scannedInvitation = null
         setStatusNote(scanStatusView, "")
         updateWindowSecurity()
@@ -1056,6 +1071,7 @@ open class MainActivity : ComponentActivity() {
         consumeScanResult()
         consumeMicrophonePermission()
         consumeApprovedPairing()
+        announceScanExpiry()
         // A system dialog may have covered the first poll. onStop clears
         // the intent, so returning from the background cannot move focus.
         if (pairingConnect.pending && savedState.pairing && statusView.text.toString() == savedState.message) {
@@ -1308,8 +1324,7 @@ open class MainActivity : ComponentActivity() {
 
     private fun showVoiceFeedback(message: String) {
         if (!screenVisible || message.isBlank()) return
-        connectionToast?.cancel()
-        connectionToast = Toast.makeText(this, message, Toast.LENGTH_SHORT).also { it.show() }
+        showConnectionToast(Toast.makeText(this, message, Toast.LENGTH_SHORT))
     }
 
     private fun setStatusNote(view: TextView, text: CharSequence) {
@@ -1376,11 +1391,7 @@ open class MainActivity : ComponentActivity() {
         val scan = ScannedInvitation(text, invitation.host, invitation.port, invitation.expiresAt)
         scannedInvitation = scan
         refreshScannedCode()
-        if (scan.expired) {
-            showConnectionNotice(R.string.connection_link_expired)
-            scanResultToast = connectionToast
-            return
-        }
+        if (scan.expired) return
         updateWindowSecurity()
         setStatusNote(scanStatusView, getString(R.string.scan_ready, invitation.host, invitation.port))
         updateControls()
@@ -2030,8 +2041,19 @@ open class MainActivity : ComponentActivity() {
 
     private fun showConnectionNotice(message: Int = R.string.connection_failed) {
         if (!screenVisible) return
+        showConnectionToast(Toast.makeText(this, message, Toast.LENGTH_SHORT))
+    }
+
+    private fun showConnectionToast(toast: Toast) {
         connectionToast?.cancel()
-        connectionToast = Toast.makeText(this, message, Toast.LENGTH_SHORT).also { it.show() }
+        connectionToast = toast
+        toast.addCallback(object : Toast.Callback() {
+            override fun onToastHidden() {
+                if (connectionToast === toast) connectionToast = null
+                if (scanResultToast === toast) scanResultToast = null
+            }
+        })
+        toast.show()
     }
 
     private fun renderDiscovery(view: DiscoveryView) {
