@@ -8,10 +8,18 @@ import (
 	"fmt"
 )
 
-// Start saves the draft. Catch choices that cannot work before replacing
+type startAction uint8
+
+const (
+	noStart startAction = iota
+	startNow
+	startAtSignIn
+)
+
+// Both actions save the draft. Catch invalid choices before replacing
 // the saved profile. The host still resolves addresses, devices and the
 // default output from a fresh inventory, which can change after Refresh.
-func (s Settings) validateManualStart() error {
+func (s Settings) validateStart() error {
 	if s.Interface == "" {
 		return errors.New("In Connection, choose your LAN adapter. If none is listed, connect to Wi-Fi or Ethernet and click Refresh network.")
 	}
@@ -21,12 +29,35 @@ func (s Settings) validateManualStart() error {
 	return nil
 }
 
-func (u *desktopWindow) startHost() error {
+func (u *desktopWindow) changeStartup(enable bool) error {
+	if !enable {
+		// Disabling must work even if the saved profile is unusable.
+		return u.applyStartup(false)
+	}
+	// Keep the box off until both validation and registration succeed.
+	u.setStartupChecked(false)
+	if u.busy || u.controller.Snapshot().Phase != "stopped" {
+		return errors.New("stop the host and save its settings before enabling startup")
+	}
+	return u.checkStart(startAtSignIn)
+}
+
+func (u *desktopWindow) applyStartup(enable bool) error {
+	if err := setStartup(enable); err != nil {
+		actual, _ := startupEnabled()
+		u.setStartupChecked(actual)
+		return err
+	}
+	u.setStartupChecked(enable)
+	return nil
+}
+
+func (u *desktopWindow) checkStart(action startAction) error {
 	s, err := u.preferences()
 	if err != nil {
 		return err
 	}
-	if err := s.validateManualStart(); err != nil {
+	if err := s.validateStart(); err != nil {
 		return err
 	}
 	if err := u.validateRemote(s); err != nil {
@@ -36,7 +67,7 @@ func (u *desktopWindow) startHost() error {
 	// or lost the adapter since Refresh. Keep enumeration off the UI thread.
 	u.checkingStart = true
 	u.work(func() uiResult {
-		return uiResult{start: true, shown: s, err: u.backend.checkRoutes(s)}
+		return uiResult{start: action, shown: s, err: u.backend.checkRoutes(s)}
 	})
 	return nil
 }
@@ -62,7 +93,7 @@ func (b Backend) checkRoutes(s Settings) error {
 	}
 	for _, device := range devices {
 		if s.CaptureDevice == "" && device.Default && s.feedbackLoop(device.ID) {
-			return errors.New("The default output is also the phone microphone destination. In Audio, choose separate devices to avoid a feedback loop. For listening only, set the destination to Disabled.")
+			return errors.New("The default output is also the phone microphone destination. In Audio, click Refresh devices and choose separate devices to avoid a feedback loop. For listening only, set the destination to Disabled.")
 		}
 	}
 	if err := ValidateDevices(s, devices); err != nil {
@@ -85,6 +116,12 @@ func (u *desktopWindow) finishStart(r uiResult) error {
 	s.DeviceAudio = u.settings.Clone().DeviceAudio
 	if err := u.commitPreferences(s); err != nil {
 		return err
+	}
+	if r.start == startAtSignIn {
+		if err := u.applyStartup(true); err != nil {
+			return fmt.Errorf("Settings saved, but MicDrop could not update the sign-in preference. %w", err)
+		}
+		return nil
 	}
 	return u.controller.Start(u.settings)
 }

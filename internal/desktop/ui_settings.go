@@ -3,10 +3,7 @@
 
 package desktop
 
-import (
-	"errors"
-	"fmt"
-)
+import "errors"
 
 type uiResult struct {
 	devices      []AudioDevice
@@ -14,7 +11,7 @@ type uiResult struct {
 	remote       string
 	err          error
 	refresh      bool
-	start        bool
+	start        startAction
 	forgotRemote bool
 	message      string
 	// Keep the draft the user saw when Refresh or Start began.
@@ -60,35 +57,6 @@ func (s Settings) savedMessage() string {
 		return "Settings saved. Choose different devices in Audio before starting the host."
 	}
 	return "Settings saved."
-}
-
-// Enabling startup saves the entire draft. Check it before replacing the
-// previous profile or changing the user's automatic update preference.
-func (u *desktopWindow) saveForStartup() error {
-	s, err := u.preferences()
-	if err != nil {
-		return err
-	}
-	networks, err := u.backend.networks()
-	if err != nil {
-		return err
-	}
-	if err := u.validateStartup(s, networks); err != nil {
-		return err
-	}
-	return u.commitPreferences(s)
-}
-
-func (u *desktopWindow) validateStartup(s Settings, networks []Network) error {
-	if _, err := ResolveNetwork(s, networks); err != nil {
-		return err
-	}
-	// Use the inventory displayed by Refresh devices. Native enumeration
-	// stays off the UI thread and the host checks again at actual startup.
-	if err := ValidateDevices(s, u.devices); err != nil {
-		return fmt.Errorf("cannot enable startup because %w. Check Audio → Refresh devices", err)
-	}
-	return u.validateRemote(s)
 }
 
 // Both Start and enabling startup save the draft. Check the local import

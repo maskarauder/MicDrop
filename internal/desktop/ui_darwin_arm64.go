@@ -609,9 +609,13 @@ func (u *desktopWindow) build() error {
 	if err != nil {
 		uiSetText(idMessage, "macOS login startup preference could not be read.")
 	}
-	uiCheck(idStartup, startup)
+	u.setStartupChecked(startup)
 	u.tick()
 	return nil
+}
+
+func (u *desktopWindow) setStartupChecked(yes bool) {
+	uiCheck(idStartup, yes)
 }
 
 func (u *desktopWindow) selectPage(page int) {
@@ -876,7 +880,7 @@ func (u *desktopWindow) tick() {
 			uiCheck(idRemote, false)
 			r.err = u.disableRemote()
 		}
-		if r.start {
+		if r.start != noStart {
 			r.err = u.finishStart(r)
 		} else if r.refresh {
 			u.inventory(r)
@@ -926,7 +930,7 @@ func (u *desktopWindow) tick() {
 	uiReadOnly(idPort, !editable)
 	uiReadOnly(idLogRetention, !editable || !uiChecked(idSaveLogs))
 	uiEnabled(idStop, !stopped && state.Phase != "stopping" && !u.closing)
-	uiEnabled(idStartup, !u.closing)
+	uiEnabled(idStartup, !u.closing && (!u.busy || uiChecked(idStartup)))
 	for _, id := range []int{idPair, idRemove, idPhoneList} {
 		uiEnabled(id, ready && !u.closing)
 	}
@@ -1078,7 +1082,7 @@ func (u *desktopWindow) action(id int) {
 		if u.busy || state.Phase != "stopped" {
 			return
 		}
-		u.showErr(u.startHost())
+		u.showErr(u.checkStart(startNow))
 	case idStop:
 		u.checkingStart = false
 		u.controller.Stop()
@@ -1123,24 +1127,7 @@ func (u *desktopWindow) action(id int) {
 			}
 		}
 	case idStartup:
-		yes := uiChecked(idStartup)
-		if yes {
-			if state.Phase != "stopped" || u.busy {
-				u.showErr(errors.New("stop the host and save its settings before enabling startup"))
-				uiCheck(idStartup, false)
-				return
-			}
-			if err := u.saveForStartup(); err != nil {
-				u.showErr(err)
-				uiCheck(idStartup, false)
-				return
-			}
-		}
-		if err := setStartup(yes); err != nil {
-			u.showErr(err)
-			actual, _ := startupEnabled()
-			uiCheck(idStartup, actual)
-		}
+		u.showErr(u.changeStartup(uiChecked(idStartup)))
 	case idPair:
 		u.showErr(u.controller.Command(Command{Action: "pair"}))
 	case idApprove, idReject:

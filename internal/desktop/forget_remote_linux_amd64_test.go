@@ -86,7 +86,7 @@ func TestForgetRemotePreservesLANProfile(t *testing.T) {
 					t.Fatalf("unexpected warning after Forget: %q", warning)
 				}
 				s.Remote = false
-				if err := u.validateStartup(u.settings, []Network{{Interface: s.Interface, Address: s.AddressHint}}); err != nil {
+				if err := u.validateRemote(u.settings); err != nil {
 					t.Errorf("Forget left startup dependent on the removed config: %v", err)
 				}
 			}

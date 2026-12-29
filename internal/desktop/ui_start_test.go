@@ -65,19 +65,19 @@ func TestManualStartCannotResolveAdapter(t *testing.T) {
 
 func TestManualStartChecksExplicitChoices(t *testing.T) {
 	s := Defaults()
-	if err := s.validateManualStart(); err == nil || !strings.Contains(err.Error(), "Connection") || !strings.Contains(err.Error(), "Refresh network") {
+	if err := s.validateStart(); err == nil || !strings.Contains(err.Error(), "Connection") || !strings.Contains(err.Error(), "Refresh network") {
 		t.Fatalf("missing adapter needs setup guidance: %v", err)
 	}
 	s.Interface, s.AddressHint = "Wi-Fi", "192.168.1.2"
 	s.CaptureDevice, s.MicrophoneDevice = "cable", "cable"
-	if err := s.validateManualStart(); err == nil || !strings.Contains(err.Error(), "Audio") || !strings.Contains(err.Error(), "Disabled") {
+	if err := s.validateStart(); err == nil || !strings.Contains(err.Error(), "Audio") || !strings.Contains(err.Error(), "Disabled") {
 		t.Fatalf("identical devices need listening-only guidance: %v", err)
 	}
 	for _, route := range []struct{ capture, mic string }{
 		{"", ""}, {"speakers", ""}, {"speakers", "cable"}, {"", "cable"},
 	} {
 		s.CaptureDevice, s.MicrophoneDevice = route.capture, route.mic
-		if err := s.validateManualStart(); err != nil {
+		if err := s.validateStart(); err != nil {
 			t.Errorf("route %+v blocked before refreshing devices: %v", route, err)
 		}
 	}
@@ -86,7 +86,7 @@ func TestManualStartChecksExplicitChoices(t *testing.T) {
 func TestManualStartAllowsDynamicRoutes(t *testing.T) {
 	s := Defaults()
 	s.Interface, s.AddressHint, s.MicrophoneDevice = "Wi-Fi", "192.168.1.2", "cable"
-	if err := s.validateManualStart(); err != nil {
+	if err := s.validateStart(); err != nil {
 		t.Fatal(err)
 	}
 	current := Network{Interface: "Wi-Fi", Address: "192.168.1.3"}

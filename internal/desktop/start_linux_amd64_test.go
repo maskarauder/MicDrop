@@ -23,7 +23,7 @@ func TestManualStartKeepsOfflineAudioChanges(t *testing.T) {
 			t.Cleanup(func() { <-u.controller.Stop() })
 			s := u.settings.Clone()
 			s.Interface, s.Port = "Test LAN", 9876
-			result := uiResult{start: true, shown: s}
+			result := uiResult{start: startNow, shown: s}
 			key := strings.Repeat("a", 64)
 			if err := u.changeDeviceAudio("stopped", DeviceConnection{Key: key}, true, false); err != nil {
 				t.Fatal(err)

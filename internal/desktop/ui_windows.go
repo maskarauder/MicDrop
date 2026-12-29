@@ -667,9 +667,13 @@ func (u *desktopWindow) build() error {
 	if err != nil {
 		setText(u.controls[idMessage].handle, "Windows startup preference could not be read.")
 	}
-	check(u.controls[idStartup].handle, startup)
+	u.setStartupChecked(startup)
 	u.tick()
 	return nil
+}
+
+func (u *desktopWindow) setStartupChecked(yes bool) {
+	check(u.controls[idStartup].handle, yes)
 }
 
 // windowWorkArea returns the work area of the screen the window is on.
@@ -1056,7 +1060,7 @@ func (u *desktopWindow) tick() {
 			check(u.controls[idRemote].handle, false)
 			r.err = u.disableRemote()
 		}
-		if r.start {
+		if r.start != noStart {
 			r.err = u.finishStart(r)
 		} else if r.refresh {
 			u.inventory(r)
@@ -1099,7 +1103,7 @@ func (u *desktopWindow) tick() {
 	readOnly(u.controls[idPort].handle, !editable)
 	readOnly(u.controls[idLogRetention].handle, !editable || !checked(u.controls[idSaveLogs].handle))
 	enabled(u.controls[idStop].handle, !stopped && state.Phase != "stopping" && !u.closing)
-	enabled(u.controls[idStartup].handle, !u.closing)
+	enabled(u.controls[idStartup].handle, !u.closing && (!u.busy || checked(u.controls[idStartup].handle)))
 	for _, id := range []int{idPair, idRemove, idPhoneList} {
 		enabled(u.controls[id].handle, ready && !u.closing)
 	}
@@ -1315,7 +1319,7 @@ func (u *desktopWindow) action(id int) {
 		if u.busy || state.Phase != "stopped" {
 			return
 		}
-		u.showErr(u.startHost())
+		u.showErr(u.checkStart(startNow))
 	case idStop:
 		u.checkingStart = false
 		u.resumeHost.Store(nil)
@@ -1363,24 +1367,7 @@ func (u *desktopWindow) action(id int) {
 			}
 		}
 	case idStartup:
-		yes := checked(u.controls[idStartup].handle)
-		if yes {
-			if state.Phase != "stopped" || u.busy {
-				u.showErr(errors.New("stop the host and save its settings before enabling startup"))
-				check(u.controls[idStartup].handle, false)
-				return
-			}
-			if err := u.saveForStartup(); err != nil {
-				u.showErr(err)
-				check(u.controls[idStartup].handle, false)
-				return
-			}
-		}
-		if err := setStartup(yes); err != nil {
-			u.showErr(err)
-			actual, _ := startupEnabled()
-			check(u.controls[idStartup].handle, actual)
-		}
+		u.showErr(u.changeStartup(checked(u.controls[idStartup].handle)))
 	case idPair:
 		u.showErr(u.controller.Command(Command{Action: "pair"}))
 	case idApprove, idReject:
