@@ -87,7 +87,11 @@ internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
 // Main-thread state shared by the service, activity and notification controls.
 // A per-session nonce rejects delayed callbacks and old notification actions.
 internal class SessionLifecycle(initial: SessionView = SessionView()) {
-    var view = initial
+    // Voice Stop can clear the ticket while PlaybackService is gone. Its cached
+    // view has no control token. Only restorePause can make it resumable again.
+    var view = if (initial.phase == SessionPhase.PAUSED) {
+        initial.copy(phase = SessionPhase.ENDED, message = initial.message.withStopHeadline(StopReason.USER.message))
+    } else initial
         private set
     var token: String? = null
         private set
