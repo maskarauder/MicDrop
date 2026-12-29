@@ -1475,7 +1475,7 @@ func checkWindowsPairingFocus(t *testing.T, u *desktopWindow) {
 		u.tick()
 		u.deviceListSeen, u.restartDeviceKey = seen, restart
 	}()
-	c, emit, _ := testController(t, nil)
+	c, emit, commands := testController(t, nil)
 	u.controller, u.settings.Notifications = c, false
 	u.selectPage(2)
 	child := func(id int) uintptr { return u.controls[id].handle }
@@ -1521,8 +1521,41 @@ func checkWindowsPairingFocus(t *testing.T, u *desktopWindow) {
 		wantFocus("request closed", idPending)
 	}
 
+	// A native confirmation can leave focus on the frame even when the
+	// action stays enabled. Canceling must leave this request available.
+	const no = 7 // IDNO
+	emit(Event{Kind: "invitation", Link: "fixture", Expires: time.Now().Add(time.Minute)})
+	emit(Event{Kind: "pending", Pending: Pending{ID: "request456", Name: "Example", Key: strings.Repeat("b", 64)}})
+	u.tick()
+	for _, id := range []int{idPair, idApprove} {
+		setFocus.Call(child(id))
+		answerWindowsPairingPrompt(t, u, id, "request456", no)
+		wantFocus("canceled prompt", idPending)
+		if len(commands) != 0 || !strings.Contains(textAt(child(idPending)), "request456") {
+			t.Fatal("canceling a prompt changed the pending request")
+		}
+		tab(idPending, idApprove)
+	}
+	answerWindowsPairingPrompt(t, u, idApprove, "request456", boxYes)
+	wantFocus("approved request", idPending)
+	select {
+	case cmd := <-commands:
+		if cmd.Action != "approve" || cmd.Value != "request456" || len(commands) != 0 {
+			t.Fatal("unexpected approval command")
+		}
+	default:
+		t.Fatal("approval missing")
+	}
+	emit(Event{Kind: "pairing_closed"})
 	emit(Event{Kind: "phones", Phones: []Phone{{Key: "saved", Name: "Phone"}}})
 	u.tick()
+	send(child(idPhoneList), 0x186, 0, 0) // LB_SETCURSEL
+	setFocus.Call(child(idRemove))
+	answerWindowsPairingPrompt(t, u, idRemove, "Phone key: saved", no)
+	wantFocus("canceled removal", idPending)
+	if len(commands) != 0 {
+		t.Fatal("canceling issued a removal")
+	}
 	setFocus.Call(child(idRemove))
 	wantFocus("before removal", idRemove)
 	if err := c.Command(Command{Action: "revoke", Value: "saved"}); err != nil {
