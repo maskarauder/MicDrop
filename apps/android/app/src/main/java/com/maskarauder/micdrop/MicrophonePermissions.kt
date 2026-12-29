@@ -4,6 +4,7 @@ import android.Manifest
 
 internal object MicrophonePermissions {
     const val DENIED = "Microphone permission was denied."
+    const val HEADSET_DENIED = "Nearby devices access is needed for the selected headset microphone."
     const val LISTENING_STEP = "Both audio options are off. To listen, turn on Play desktop audio."
     private const val INPUT_DENIED = "$DENIED Allow microphone access for MicDrop in Settings to change input."
 
@@ -12,12 +13,37 @@ internal object MicrophonePermissions {
 
     fun missing(kind: MicrophoneKind, granted: (String) -> Boolean): List<String> = required(kind).filterNot(granted)
 
+    enum class Prompt(val title: String, val body: String) {
+        MICROPHONE("Microphone permission", "Allow microphone access to continue, or Stop to cancel."),
+        HEADSET("Nearby devices permission", "Allow Nearby devices access for the selected headset, or Stop to cancel."),
+        BOTH("Microphone and Nearby devices", "Allow microphone and Nearby devices access, or Stop to cancel."),
+        READY("Connecting", "Preparing the microphone. Tap Stop to cancel.")
+    }
+
+    fun prompt(kind: MicrophoneKind, granted: (String) -> Boolean): Prompt {
+        val needed = missing(kind, granted)
+        return when {
+            needed.isEmpty() -> Prompt.READY
+            needed.size == 2 -> Prompt.BOTH
+            Manifest.permission.BLUETOOTH_CONNECT in needed -> Prompt.HEADSET
+            else -> Prompt.MICROPHONE
+        }
+    }
+
     fun denial(kind: MicrophoneKind, granted: (String) -> Boolean): String? = when {
         !granted(Manifest.permission.RECORD_AUDIO) -> DENIED
         kind.bluetooth && !granted(Manifest.permission.BLUETOOTH_CONNECT) ->
             MicrophoneRouteProblem.BLUETOOTH_PERMISSION.detail
         else -> null // Notification permission is optional and does not authorize capture.
     }
+
+    // Only a failed start can offer Connect again. Live input changes and
+    // route failures use the generic headset notice without a retry action.
+    fun startDenial(kind: MicrophoneKind, granted: (String) -> Boolean): String? =
+        when (val reason = denial(kind, granted)) {
+            MicrophoneRouteProblem.BLUETOOTH_PERMISSION.detail -> HEADSET_DENIED
+            else -> reason
+        }
 
     // Switching inputs on a live session is not a new connection.
     fun inputDenial(kind: MicrophoneKind, granted: (String) -> Boolean): String? =
@@ -32,9 +58,9 @@ internal object MicrophonePermissions {
         message: String?, options: AudioPreferences, hasTarget: Boolean = true, granted: (String) -> Boolean,
     ): String? = when {
         message == INPUT_DENIED -> message.takeUnless { granted(Manifest.permission.RECORD_AUDIO) }
-        message != DENIED && message != LISTENING_STEP -> message
+        message != DENIED && message != HEADSET_DENIED && message != LISTENING_STEP -> message
         !hasTarget -> null
-        options.microphoneEnabled -> DENIED.takeUnless { granted(Manifest.permission.RECORD_AUDIO) }
+        options.microphoneEnabled -> startDenial(options.preferredInputKind ?: MicrophoneKind.BUILT_IN, granted)
         !options.outputEnabled -> LISTENING_STEP
         else -> null
     }

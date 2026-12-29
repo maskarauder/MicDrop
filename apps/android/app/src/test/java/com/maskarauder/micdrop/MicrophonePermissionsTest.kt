@@ -48,6 +48,48 @@ class MicrophonePermissionsTest {
         assertNull(MicrophonePermissions.idleMessage(null, silent) { false })
     }
 
+    @Test fun grantingOnlyMicrophoneInSettingsLeavesTheHeadsetStepUntilNearbyAccessOrListenOnly() {
+        for (kind in listOf(MicrophoneKind.SCO, MicrophoneKind.LE)) {
+            val options = AudioPreferences(microphoneEnabled = true, preferredInputKind = kind)
+            val denied = checkNotNull(MicrophonePermissions.denial(kind) { false })
+            val headset = checkNotNull(MicrophonePermissions.idleMessage(denied, options) { it == microphone })
+            assertEquals(headset, MicrophonePermissions.startDenial(kind) { it == microphone })
+            assertEquals(headset, MicrophonePermissions.idleMessage(headset, options) { it == microphone })
+            for (reconnect in listOf(false, true)) {
+                val message = idleStatus(headset, reconnect)
+                assertTrue(message, message.contains("Nearby devices"))
+                assertTrue(message, message.contains("Settings"))
+                assertFalse(message, message.contains("Microphone permission was denied"))
+                assertTrue(message, message.endsWith(if (reconnect) "tap Reconnect." else "tap Connect."))
+            }
+            assertNull(MicrophonePermissions.idleMessage(headset, options) { true })
+            assertNull(MicrophonePermissions.idleMessage(headset,
+                options.copy(preferredInputKind = MicrophoneKind.BUILT_IN)) { it == microphone })
+            assertEquals(denied, MicrophonePermissions.idleMessage(headset, options) { it == nearby })
+            val listen = options.copy(microphoneEnabled = false)
+            assertNull(MicrophonePermissions.idleMessage(headset, listen) { error("Mic is off") })
+            assertEquals(MicrophonePermissions.LISTENING_STEP,
+                MicrophonePermissions.idleMessage(headset, listen.copy(outputEnabled = false)) { false })
+            assertNull(MicrophonePermissions.idleMessage(headset, options, hasTarget = false) { false })
+        }
+    }
+
+    @Test fun headsetPromptOnlyNamesOutstandingCapturePermissions() {
+        for (kind in listOf(MicrophoneKind.SCO, MicrophoneKind.LE)) {
+            val headset = MicrophonePermissions.prompt(kind) { it == microphone }
+            assertTrue(headset.title.contains("Nearby devices"))
+            assertTrue(headset.body.contains("Nearby devices"))
+            assertFalse(headset.body.contains("Allow microphone"))
+            val mic = MicrophonePermissions.prompt(kind) { it == nearby }
+            assertTrue(mic.body.contains("Allow microphone"))
+            assertFalse(mic.body.contains("Nearby devices"))
+            val both = MicrophonePermissions.prompt(kind) { false }
+            assertTrue(both.body.contains("microphone") && both.body.contains("Nearby devices"))
+            val ready = MicrophonePermissions.prompt(kind) { it == microphone || it == nearby }
+            assertFalse(ready.body.contains("Allow"))
+        }
+    }
+
     @Test fun clearingTheOnlyInvitationRemovesBothRetryInstructions() {
         val scan = ScannedInvitation("placeholder", "host", 8443, 5)
         assertTrue(hasConnectionTarget("", false, scan))

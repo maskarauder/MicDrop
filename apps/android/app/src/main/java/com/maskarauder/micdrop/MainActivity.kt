@@ -231,7 +231,7 @@ open class MainActivity : ComponentActivity() {
         // A headset may need only Nearby Devices after microphone consent was
         // granted earlier. The result map contains only permissions requested
         // this time; check the complete current requirements instead.
-        val denial = MicrophonePermissions.denial(selectedMicrophone.kind, ::permissionGranted)
+        val denial = MicrophonePermissions.startDenial(selectedMicrophone.kind, ::permissionGranted)
         if (denial != null) {
             clearPendingMicrophone()
             showConnectionFailure(denial)
@@ -1944,7 +1944,7 @@ open class MainActivity : ComponentActivity() {
             !preferences.microphoneEnabled) {
             updateControls(); return
         }
-        MicrophonePermissions.denial(selectedMicrophone.kind, ::permissionGranted)?.let {
+        MicrophonePermissions.startDenial(selectedMicrophone.kind, ::permissionGranted)?.let {
             showConnectionFailure(it); updateControls(); return
         }
         if (mode.playback && !selectedMicrophone.kind.bluetooth && !checkOutputChoice()) { updateControls(); return }
@@ -2508,11 +2508,12 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun renderStatus(local: Boolean, current: SessionView, mode: StreamMode?, reconnectOffered: Boolean) {
-        val pendingPermission = pendingMicrophoneText != null || pendingInputChoice != null || pendingOutputPermission != null
+        val prompt = pendingMicrophoneText?.let { MicrophonePermissions.prompt(selectedMicrophone.kind, ::permissionGranted) }
+        val pendingPermission = prompt != null || pendingInputChoice != null || pendingOutputPermission != null
         statusTitle.text = when {
             local -> "Local audio test"
             pendingConnect -> "Connecting"
-            pendingMicrophoneText != null -> "Microphone permission"
+            prompt != null -> prompt.title
             pendingInputChoice != null -> "Input permission"
             pendingOutputPermission != null -> "Bluetooth output permission"
             savedState.pairing -> "Pairing with computer"
@@ -2537,7 +2538,7 @@ open class MainActivity : ComponentActivity() {
         val idleNotice = idleMessage?.let { idleStatus(it, reconnectOffered) }
         statusView.text = when {
             local -> getString(R.string.local_output_status)
-            pendingMicrophoneText != null -> "Allow microphone access to continue, or Stop to cancel."
+            prompt != null -> prompt.body
             pendingInputChoice != null -> "Allow the requested permissions to change input, or Stop to cancel."
             pendingOutputPermission != null -> "Allow Nearby devices access for the selected output, or Stop to cancel."
             savedState.pairing -> savedState.message
