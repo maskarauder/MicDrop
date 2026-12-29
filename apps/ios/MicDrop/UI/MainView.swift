@@ -31,6 +31,7 @@ struct MainView: View {
     @State private var userToggledConnection = false
     @State private var autoCollapsedConnection = false
     @FocusState private var invitationFocused: Bool
+    @AccessibilityFocusState(for: .voiceOver) private var approvalFocused: Bool
 
     private var isScreenshotMode: Bool {
         #if DEBUG
@@ -58,7 +59,7 @@ struct MainView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HeaderView()
                         .id(MainViewAnchor.top)
-                    StatusCardView(model: model)
+                    StatusCardView(model: model, approvalFocused: $approvalFocused)
                         .padding(.bottom, 8)
                         .id(MainViewAnchor.status)
                     VStack(spacing: 12) {
@@ -149,6 +150,15 @@ struct MainView: View {
                 }
             #endif
             .scrollDismissesKeyboard(.interactively)
+            .onChange(of: model.approvalFocusRequest) { _, request in
+                guard scenePhase == .active, let request, request == model.approvalFocusRequest else {
+                    approvalFocused = false
+                    return
+                }
+                invitationFocused = false
+                proxy.scrollTo(MainViewAnchor.status, anchor: .top)
+                approvalFocused = true
+            }
             .onChange(of: model.sectionRequest) { _, request in
                 guard let request else { return }
                 setExpanded(request.section)

@@ -11,6 +11,23 @@ class ScannedInvitationTest {
     private fun staged(expiry: Long = 2_000_000_000L) =
         ScannedInvitation(link, "192.168.1.50", 9844, expiry)
 
+    @Test fun rejectedScanBlocksSavedComputerUntilClearedOrReplaced() {
+        val rejected = ScannedInvitation.Rejected
+        assertNull(rejected.host)
+        assertNull(rejected.port)
+        assertNull(rejected.forConnect(0L))
+        assertEquals(0L, rejected.refresh(Long.MAX_VALUE))
+        assertNull(rejected.forConnect(0L))
+        for (saved in listOf(true, false)) for (microphone in listOf(true, false)) {
+            assertFalse(canConnectFromIdle(true, "", saved, microphone, true, scanned = rejected))
+            assertTrue(canConnectFromIdle(true, "", saved, microphone, true, scanned = staged()))
+            assertEquals(saved, canConnectFromIdle(true, "", saved, microphone, true))
+        }
+        val expired = staged(1)
+        expired.refresh(1000L)
+        assertNotSame(rejected, expired)
+    }
+
     @Test fun validatedScanDoesNotNeedTheEditableFieldOrAnExistingPairing() {
         val scan = staged()
         for (saved in listOf(false, true)) {
@@ -45,5 +62,31 @@ class ScannedInvitationTest {
         assertEquals(0L, scan.refresh(11_000))
         assertEquals(60_000L, replacement.refresh(11_000))
         assertTrue(replacement.forConnect(11_000) == link)
+    }
+
+    @Test fun expiryCanCorrectTheConnectPromptOnlyOncePerScan() {
+        for (tap in listOf(false, true)) {
+            val scan = staged(expiry = 10)
+            assertFalse(scan.takeExpiryNotice(foreground = true, otherNotice = false))
+            if (tap) assertNull(scan.forConnect(10_000)) else assertEquals(0L, scan.refresh(10_000))
+            assertNull(scan.host)
+            assertNull(scan.port)
+            assertFalse(scan.takeExpiryNotice(foreground = false, otherNotice = false))
+            assertTrue(scan.takeExpiryNotice(foreground = true, otherNotice = false))
+            assertEquals(0L, scan.refresh(1))
+            assertNull(scan.forConnect(11_000))
+            assertFalse(scan.takeExpiryNotice(foreground = true, otherNotice = false))
+        }
+    }
+
+    @Test fun rejectedOrReplacementCodesAndNewerNoticesDoNotReplayAnExpiry() {
+        val expired = staged(expiry = 1)
+        assertEquals(0L, expired.refresh(2_000))
+        assertFalse(expired.takeExpiryNotice(foreground = true, otherNotice = true))
+        assertFalse(expired.takeExpiryNotice(foreground = true, otherNotice = false))
+        assertFalse(ScannedInvitation.Rejected.takeExpiryNotice(foreground = true, otherNotice = false))
+        val fresh = staged()
+        assertFalse(fresh.takeExpiryNotice(foreground = true, otherNotice = false))
+        assertEquals(link, fresh.forConnect(2_000))
     }
 }

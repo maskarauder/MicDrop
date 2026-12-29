@@ -38,7 +38,8 @@ final class AdvancedDiagnosticsControlsTests: XCTestCase {
                 + "Pair a phone. Scan its QR code or paste the link, then tap Connect. "
                 + "Approve only if the request IDs match.")
         XCTAssertEqual(
-            Strings.scanPrompt, "Scan the pairing QR code in the MicDrop desktop app. Cancel returns to manual entry.")
+            Strings.scanPrompt, "Scan the code from Phones → Pair a phone on your computer. Tap Cancel to paste a link."
+        )
         XCTAssertEqual(
             Strings.scanExpired,
             "That pairing QR expired. Open Phones \u{2192} Pair a phone in the desktop app for a new code.")

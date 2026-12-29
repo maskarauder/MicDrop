@@ -31,11 +31,12 @@ public struct ControlsInput: Equatable {
         }
     }
 
-    /// Only the preview reaches the controls. Expiry removes the target but keeps the saved
-    /// computer out of the Connect action until the user clears or replaces the scan.
+    /// Expired and rejected scans retain no payload. Both keep the saved computer out of
+    /// the Connect action until the user clears or replaces the scan.
     public enum ScanPreview: Equatable, Sendable {
         case ready(LANEndpoint, expiresAt: Int64)
         case expired
+        case rejected
 
         public var endpoint: LANEndpoint? {
             guard case .ready(let endpoint, _) = self else { return nil }

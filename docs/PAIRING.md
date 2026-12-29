@@ -115,19 +115,22 @@ no usable camera, paste the invitation and tap **Connect**. On iPhone, tap
 
 Only `micdrop://pair/v1/` invitations (and `micdrop://remote/v1/` invitations
 wrapping a `micdrop://pair/v1/` payload) are accepted by the scanner; it never
-opens web links, imports saved pairing records or starts audio. Malformed/unrelated
-codes and expired invitations show a brief notice plus inline recovery text.
+opens web links, imports saved pairing records or starts audio.
+
+If you scan a store link or another unrelated QR, the phone shows **Not a pairing
+code**. It discards the text and keeps **Connect** disabled, even if you already
+paired another computer. On the computer you want to connect to, open
+**Phones → Pair a phone**, then scan that code in MicDrop.
+
 A successful scan shows **Ready to pair** and the computer address. The
 private invitation stays out of the editable text field. Tap **Connect**
 and approve only if both request IDs match. If the code expires before you
 tap, the phone discards the invitation and disables **Connect**. Open
 **Phones → Pair a phone** on your computer to get a fresh code and scan it.
-An expired code never switches the button to a different computer.
 
-**Clear scanned code** discards that scan without forgetting an existing
-pairing. Starting another scan, editing the manual field or leaving the app
-also clears it. If a computer was already saved, **Reconnect** still points
-to that computer. Scan the new code again to pair with a different one.
+To return to a saved computer, tap **Clear scanned code** and then
+**Reconnect**. Clearing a scan leaves the saved pairing intact. Starting
+another scan, editing the manual field or leaving the app also clears the scan.
 
 Camera preview stops when scanning ends or the scanner goes into the background.
 Scanned frames are not saved. The QR and its text are private enrollment material:

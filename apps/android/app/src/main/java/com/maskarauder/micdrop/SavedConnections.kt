@@ -272,7 +272,9 @@ internal class SavedConnections private constructor(context: Context) {
                 previous?.let { validateSaved(it) } // Missing paired keys require explicit Forget, never silent replacement.
                 val identity = AndroidIdentity.ensure()
                 val connection = PairingClient.enroll(applicationContext, invitation, identity, label, attempt) { progress -> main.post {
-                    if (operation == revision && pairingAttempt === attempt && !attempt.cancelled.get())
+                    // Identical polls must not rebind the text a screen reader is reading.
+                    if (operation == revision && pairingAttempt === attempt && !attempt.cancelled.get() &&
+                        view.message != progress)
                         publish(view.copy(message = progress))
                 } }
                 attempt.check()

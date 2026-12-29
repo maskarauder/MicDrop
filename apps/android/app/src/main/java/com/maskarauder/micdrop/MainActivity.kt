@@ -41,6 +41,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.isGone
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
@@ -107,7 +108,7 @@ open class MainActivity : ComponentActivity() {
     private lateinit var clearScanButton: TextView
     private var scannedInvitation: ScannedInvitation? = null
     private val scanExpiry = Runnable { refreshScannedCode() }
-    private var scanCompleteToast: Toast? = null
+    private var scanResultToast: Toast? = null
     private lateinit var discoveryButton: Button
     private lateinit var discoveryStatusView: TextView
     private lateinit var discoveryList: LinearLayout
@@ -582,6 +583,9 @@ open class MainActivity : ComponentActivity() {
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    if (before != 0 || count != 0) {
+                        idleMessage = idleMessageAfterInvitationEdit(idleMessage, ::getString)
+                    }
                     // Manual edits supersede a scan, even if the user then deletes the edit.
                     if (before != 0 || count != 0) {
                         // onStop also clears this field. Keep a discovery reminder through
@@ -942,18 +946,33 @@ open class MainActivity : ComponentActivity() {
 
     private fun showExpiredScan() {
         handler.removeCallbacks(scanExpiry)
-        scanCompleteToast?.cancel()
-        scanCompleteToast = null
+        cancelScanNotice()
         setStatusNote(scanStatusView, getString(R.string.scan_expired))
         updateWindowSecurity()
         updateControls()
+        announceScanExpiry()
+    }
+
+    private fun announceScanExpiry() {
+        val scan = scannedInvitation ?: return
+        val foreground = screenVisible && screenResumed && !isFinishing && !isDestroyed
+        if (!scan.takeExpiryNotice(foreground, otherNotice = connectionToast != null)) return
+        // The preview can be collapsed and the previous toast said to tap Connect.
+        // Announce only the next step, never the scan, address or saved device.
+        showConnectionNotice(R.string.scan_expired_notice)
+        scanResultToast = connectionToast
+    }
+
+    private fun cancelScanNotice() {
+        if (connectionToast === scanResultToast) connectionToast = null
+        scanResultToast?.cancel()
+        scanResultToast = null
     }
 
     private fun clearScan() {
         val hadScan = scannedInvitation != null
         handler.removeCallbacks(scanExpiry)
-        scanCompleteToast?.cancel()
-        scanCompleteToast = null
+        cancelScanNotice()
         scannedInvitation = null
         setStatusNote(scanStatusView, "")
         updateWindowSecurity()
@@ -1106,6 +1125,12 @@ open class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         screenResumed = false
+        pairingConnect.approval(null, foreground = false)
+        statusView.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
+        // A pending pre-draw may never run. Keep manual readback available.
+        if (savedState.pairing && statusView.text.toString() == savedState.message) {
+            statusView.contentDescription = savedView.contentDescription
+        }
         playbackVolume.interruptTouch()
         handler.removeCallbacks(voiceCommandRunner)
         pendingVoiceCommand = null
@@ -1128,6 +1153,12 @@ open class MainActivity : ComponentActivity() {
         consumeScanResult()
         consumeMicrophonePermission()
         consumeApprovedPairing()
+        announceScanExpiry()
+        // A system dialog may have covered the first poll. onStop clears
+        // the intent, so returning from the background cannot move focus.
+        if (pairingConnect.pending && savedState.pairing && statusView.text.toString() == savedState.message) {
+            showPendingApproval(savedState.message)
+        }
         if (pendingVoiceCommand != null) {
             handler.removeCallbacks(voiceCommandRunner)
             handler.post(voiceCommandRunner)
@@ -1379,8 +1410,7 @@ open class MainActivity : ComponentActivity() {
 
     private fun showVoiceFeedback(message: String) {
         if (!screenVisible || message.isBlank()) return
-        connectionToast?.cancel()
-        connectionToast = Toast.makeText(this, message, Toast.LENGTH_SHORT).also { it.show() }
+        showConnectionToast(Toast.makeText(this, message, Toast.LENGTH_SHORT))
     }
 
     private fun setStatusNote(view: TextView, text: CharSequence) {
@@ -1388,13 +1418,17 @@ open class MainActivity : ComponentActivity() {
         view.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
     }
 
+    private fun showCameraFallback(reason: Int) {
+        setStatusNote(scanStatusView, cameraFallback(reason))
+        if (reason == R.string.scan_camera_unavailable) showConnectionNotice(reason)
+    }
+
     private fun scanPairing() {
         if (!scanButton.isEnabled) return
         clearDiscovery()
         clearScan()
         if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)) {
-            setStatusNote(scanStatusView, getString(R.string.scan_camera_unavailable))
-            showConnectionNotice(R.string.scan_camera_unavailable)
+            showCameraFallback(R.string.scan_camera_unavailable)
             return
         }
         // QrCaptureActivity requests CAMERA only when opened, pauses its camera
@@ -1407,8 +1441,7 @@ open class MainActivity : ComponentActivity() {
             .addExtra(Intents.Scan.SHOW_MISSING_CAMERA_PERMISSION_DIALOG, false)
         try { scanLauncher.launch(options) }
         catch (_: RuntimeException) {
-            setStatusNote(scanStatusView, getString(R.string.scan_camera_unavailable))
-            showConnectionNotice(R.string.scan_camera_unavailable)
+            showCameraFallback(R.string.scan_camera_unavailable)
         }
     }
 
@@ -1416,7 +1449,7 @@ open class MainActivity : ComponentActivity() {
         val result = pendingScan ?: return
         pendingScan = null
         if (result.originalIntent?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true) {
-            setStatusNote(scanStatusView, getString(R.string.scan_camera_denied))
+            showCameraFallback(R.string.scan_camera_denied)
             return
         }
         val contents = result.contents ?: return // Back/cancel is not a connection failure.
@@ -1427,29 +1460,29 @@ open class MainActivity : ComponentActivity() {
     internal fun acceptScannedCode(contents: String) {
         clearScan()
         invitationInput.text.clear() // A rejected scan must not leave an older link ready to connect.
+        invitationInput.error = null
+        idleMessage = null
         val text = contents.trim()
-        try {
-            val invitation = PairingInvitation.parse(text)
-            // Only enrollment QR codes are accepted. Never open arbitrary URLs,
-            // import saved credentials, start audio, or replace a pairing here.
-            invitationInput.error = null
-            val scan = ScannedInvitation(text, invitation.host, invitation.port, invitation.expiresAt)
-            scannedInvitation = scan
-            idleMessage = null
-            refreshScannedCode()
-            if (scan.expired) {
-                showConnectionNotice(R.string.connection_link_expired)
-                return
-            }
-            updateWindowSecurity()
-            setStatusNote(scanStatusView, getString(R.string.scan_ready, invitation.host, invitation.port))
-            updateControls()
-            showConnectionNotice(R.string.scan_complete)
-            scanCompleteToast = connectionToast
-        } catch (_: Exception) {
+        // Only enrollment QR codes are accepted. Never open arbitrary URLs,
+        // import saved credentials, start audio, or replace a pairing here.
+        val invitation = try { PairingInvitation.parse(text) } catch (_: Exception) {
+            scannedInvitation = ScannedInvitation.Rejected
             setStatusNote(scanStatusView, getString(R.string.scan_invalid))
-            showConnectionNotice(R.string.scan_invalid)
+            updateWindowSecurity()
+            updateControls()
+            showConnectionNotice(R.string.scan_invalid_title)
+            scanResultToast = connectionToast
+            return
         }
+        val scan = ScannedInvitation(text, invitation.host, invitation.port, invitation.expiresAt)
+        scannedInvitation = scan
+        refreshScannedCode()
+        if (scan.expired) return
+        updateWindowSecurity()
+        setStatusNote(scanStatusView, getString(R.string.scan_ready, invitation.host, invitation.port))
+        updateControls()
+        showConnectionNotice(R.string.scan_complete)
+        scanResultToast = connectionToast
     }
 
     // Only the debug source-set's permission-protected activity calls this.
@@ -1641,7 +1674,7 @@ open class MainActivity : ComponentActivity() {
                 copyButton.isEnabled = true
                 statusTitle.text = "Local audio test"
                 applyStatusTone(StatusTone.READY)
-                statusView.text = getString(R.string.local_output_status)
+                setStatusBody(getString(R.string.local_output_status))
                 diagnosticsView.text = report
             }
             else -> error("Unknown screenshot scene: $scene")
@@ -1700,6 +1733,7 @@ open class MainActivity : ComponentActivity() {
             microphone?.resumeFromActivity(); return
         }
         scannedInvitation?.let { scan ->
+            if (scan === ScannedInvitation.Rejected) return
             val code = scan.forConnect(System.currentTimeMillis())
             if (code == null) {
                 // A delayed callback must not leave an expired preview or fall through to saved.
@@ -1741,7 +1775,7 @@ open class MainActivity : ComponentActivity() {
         if (PairingInvitation.isPairingLink(text)) { pairWithWindows(text); return }
         try {
             if (LanInvitation.parse(text).expired()) {
-                showConnectionFailure("That connection link expired. Reopen the desktop app and paste a new link.", R.string.connection_link_expired)
+                showConnectionFailure(EXPIRED_CONNECTION_LINK, R.string.connection_link_expired)
                 return
             }
         }
@@ -2139,7 +2173,7 @@ open class MainActivity : ComponentActivity() {
             invitationInput.text.clear()
             updateControls()
         } catch (_: Exception) {
-            showConnectionFailure("Paste the pairing invitation from the MicDrop desktop app.")
+            showConnectionFailure(INVALID_PAIRING_LINK)
         }
     }
 
@@ -2162,7 +2196,7 @@ open class MainActivity : ComponentActivity() {
     private fun showConnectionFailure(detail: String, notice: Int = R.string.connection_failed, routeBlocked: Boolean = false) {
         routeBlockedConnect = routeBlocked
         idleMessage = detail
-        statusView.text = detail
+        setStatusBody(detail)
         statusTitle.text = "Connection needs attention"
         applyStatusTone(StatusTone.ATTENTION)
         showConnectionNotice(notice)
@@ -2170,8 +2204,19 @@ open class MainActivity : ComponentActivity() {
 
     private fun showConnectionNotice(message: Int = R.string.connection_failed) {
         if (!screenVisible) return
+        showConnectionToast(Toast.makeText(this, message, Toast.LENGTH_SHORT))
+    }
+
+    private fun showConnectionToast(toast: Toast) {
         connectionToast?.cancel()
-        connectionToast = Toast.makeText(this, message, Toast.LENGTH_SHORT).also { it.show() }
+        connectionToast = toast
+        toast.addCallback(object : Toast.Callback() {
+            override fun onToastHidden() {
+                if (connectionToast === toast) connectionToast = null
+                if (scanResultToast === toast) scanResultToast = null
+            }
+        })
+        toast.show()
     }
 
     private fun renderDiscovery(view: DiscoveryView) {
@@ -2643,7 +2688,8 @@ open class MainActivity : ComponentActivity() {
             )
 
             val scanSummary = scan?.let {
-                if (it.expired) getString(R.string.scan_expired_title)
+                if (it === ScannedInvitation.Rejected) getString(R.string.scan_invalid_title)
+                else if (it.expired) getString(R.string.scan_expired_title)
                 else getString(R.string.scan_target, it.host, it.port)
             }
             connectionSection.summarize(scanSummary ?: savedState.message.lineSequence().firstOrNull().orEmpty()
@@ -2658,8 +2704,12 @@ open class MainActivity : ComponentActivity() {
             diagnosticsSection.summarize(getString(R.string.version_label, BuildConfig.VERSION_NAME))
             renderStatus(local, current, mode, reconnectOffered)
             if (scan != null && idle && idleMessage == null) {
-                statusTitle.setText(if (scan.expired) R.string.scan_expired_title else R.string.scan_ready_title)
-                statusView.text = if (scan.expired) getString(R.string.scan_expired) else scanSummary
+                statusTitle.text = if (scan.expired) scanSummary else getString(R.string.scan_ready_title)
+                setStatusBody(when {
+                    scan === ScannedInvitation.Rejected -> getString(R.string.scan_invalid)
+                    scan.expired -> getString(R.string.scan_expired)
+                    else -> scanSummary.orEmpty()
+                })
                 applyStatusTone(if (scan.expired) StatusTone.ATTENTION else StatusTone.READY)
             }
         } finally { renderingControls = false }
@@ -2758,6 +2808,42 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun setStatusBody(text: String) {
+        // Rebinding identical text can make TalkBack repeat a live region.
+        if (statusView.text.toString() == text) return
+        statusView.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
+        statusView.contentDescription = null
+        statusView.text = text
+        showPendingApproval(text)
+    }
+
+    private fun showPendingApproval(text: String) {
+        val id = if (savedState.pairing && savedState.working && savedState.message == text) approvalId(text) else null
+        val spoken = id?.let(::spokenApproval)
+        savedView.contentDescription = spoken
+        val action = pairingConnect.approval(id, screenVisible && screenResumed)
+        if (action == null) {
+            statusView.contentDescription = spoken
+            return
+        }
+        statusView.contentDescription = null
+        invitationInput.clearFocus()
+        window.insetsController?.hide(WindowInsets.Type.ime())
+        scrollView.doOnPreDraw {
+            if (!pairingConnect.takeApproval(action) || !screenVisible || !screenResumed ||
+                isFinishing || isDestroyed || !savedState.pairing || savedState.message != text ||
+                statusView.text.toString() != text) return@doOnPreDraw
+            // With large text or a short viewport, put the ID itself first.
+            val layout = statusView.layout
+            val top = if (layout != null && statusView.bottom > scrollView.height) {
+                statusView.top + statusView.totalPaddingTop + layout.getLineTop(layout.getLineForOffset(text.indexOf(action.id)))
+            } else 0
+            scrollView.scrollTo(0, statusCard.top + top)
+            statusView.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            statusView.contentDescription = spoken
+        }
+    }
+
     private fun renderStatus(local: Boolean, current: SessionView, mode: StreamMode?, reconnectOffered: Boolean) {
         val prompt = pendingMicrophoneText?.let { MicrophonePermissions.prompt(selectedMicrophone.kind, ::permissionGranted) }
         val pendingPermission = prompt != null || pendingInputChoice != null || pendingOutputPermission != null
@@ -2787,7 +2873,7 @@ open class MainActivity : ComponentActivity() {
         ))
         val message = current.message.takeUnless { it.contains(" snapshot:") }
         val idleNotice = idleMessage?.let { idleStatus(it, reconnectOffered) }
-        statusView.text = when {
+        val body = when {
             local -> getString(R.string.local_output_status)
             prompt != null -> prompt.body
             pendingInputChoice != null -> "Allow the requested permissions to change input, or Stop to cancel."
@@ -2813,6 +2899,7 @@ open class MainActivity : ComponentActivity() {
             savedState.available -> savedState.message.lineSequence().firstOrNull().orEmpty()
             else -> getString(R.string.status_not_paired)
         }
+        setStatusBody(body)
         val details = listOfNotNull(idleMessage, message.takeIf { current.phase == SessionPhase.ENDED }, latestDiagnostics)
             .distinct().joinToString("\n\n")
         diagnosticsView.text = details.ifBlank { getString(R.string.no_report) }

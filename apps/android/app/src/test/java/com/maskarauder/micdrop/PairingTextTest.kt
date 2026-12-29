@@ -19,8 +19,17 @@ class PairingTextTest {
     private val consoleWording = listOf("console", "Enter pair", "enter: approve", "use devices")
         .map { Regex("\\b$it\\b", RegexOption.IGNORE_CASE) }
 
+    @Test fun cameraFallbackGivesAPrivatePathToConnectWithoutScanningAgain() {
+        val instructions = resources().getValue("scan_paste_steps")
+        for (step in listOf("Copy pairing link", "privately", "paste", "tap Connect", "request IDs match")) {
+            assertTrue(instructions, instructions.contains(step))
+        }
+    }
+
     @Test fun pairingInstructionsUseTheDesktopAppsPhonesPage() {
         val strings = resources()
+        assertEquals("Scan the code from Phones → Pair a phone on your computer. Use Back to paste a link.",
+            strings["scan_prompt"])
         assertEquals("That pairing invitation expired. In the desktop app, open Phones → Pair a phone for a new one.",
             strings["pairing_invitation_expired"])
         assertEquals("Pairing ended, was rejected, or another phone is pending. In the desktop app, open Phones → Pair a phone for a new invitation.",

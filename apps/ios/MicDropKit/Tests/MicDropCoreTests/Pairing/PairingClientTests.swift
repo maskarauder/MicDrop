@@ -91,6 +91,20 @@ final class PairingClientTests: XCTestCase {
             })
     }
 
+    func testOnlyCanonicalPendingProgressExposesAnApprovalID() {
+        let id = "012345abcdef"
+        let valid = PairingClient.pendingText(id)
+        XCTAssertEqual(PairingClient.pendingRequestID(in: valid), id)
+        for invalid in [
+            "Request ID: " + id, valid + "\n", "prefix" + valid, valid + " extra", PairingClient.retryText,
+            PairingClient.pendingText(id.uppercased()), PairingClient.pendingText("g12345abcdef"),
+            PairingClient.pendingText(id + "0"), PairingClient.pendingText(String(id.dropLast())),
+            PairingClient.pendingText("０12345abcdef"),
+        ] {
+            XCTAssertNil(PairingClient.pendingRequestID(in: invalid))
+        }
+    }
+
     func testRemoteLinkPollsVerifiedLANHostWithoutRendezvous() async throws {
         let clock = Clock()
         let events = Locked<[String]>([])

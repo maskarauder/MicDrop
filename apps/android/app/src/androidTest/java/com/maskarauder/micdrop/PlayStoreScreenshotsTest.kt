@@ -166,7 +166,16 @@ class PlayStoreScreenshotsTest {
         assertTrue(!isProtected() && !button(R.string.connect).isEnabled)
         assertTrue(button(R.string.scan_pairing).isEnabled)
         assertTrue(views.any { it.isShown && it.text.toString() == activity.getString(R.string.scan_expired_title) })
-        assertTrue(views.none { it.isShown && it.text.toString().contains("192.168.1.50") })
+        fun checkExpiry(expectedCopies: Int) {
+            val step = activity.getString(R.string.scan_expired)
+            assertEquals(expectedCopies, views.count { it.isShown && it.text.toString() == step })
+            for (view in views.filter { it.isShown }) {
+                for (text in listOf(view.text, view.contentDescription)) {
+                    assertTrue(text == null || (!text.contains("192.168.1.50") && !text.contains("micdrop://")))
+                }
+            }
+        }
+        checkExpiry(2) // The status card and expanded Connection section.
         activity.refreshScannedCode(1L)
         assertTrue(!button(R.string.connect).isEnabled)
 
@@ -189,6 +198,7 @@ class PlayStoreScreenshotsTest {
             activity.acceptScannedCode(rejected)
             assertTrue(!isProtected() && !button(R.string.connect).isEnabled)
         }
+        checkExpiry(2)
 
         // The collapsed Connection section now has a different, saved computer.
         activity.applyDebugScreenshotScene("microphone")
@@ -201,8 +211,36 @@ class PlayStoreScreenshotsTest {
         assertTrue(button(R.string.connect).isEnabled)
         activity.refreshScannedCode(4_102_444_800_000L)
         assertTrue(!button(R.string.connect).isEnabled)
-        assertTrue(views.none { it.isShown && it.text.toString().contains("192.168.1.50") })
+        checkExpiry(1) // The status card still explains what to do with Connection collapsed.
         (button(R.string.connection_setup).parent as View).performClick()
+        button(R.string.scan_clear).performClick()
+        assertTrue(reconnect().isEnabled)
+
+        // A saved computer with Send microphone on must not inherit a tap
+        // meant for the newly scanned computer after an unrelated QR.
+        val unrelated = "https://example.invalid/store"
+        activity.acceptScannedCode(code)
+        activity.acceptScannedCode(unrelated)
+        activity.refreshScannedCode(4_102_444_800_000L)
+        assertTrue(field.text.isEmpty() && !isProtected())
+        assertTrue(!button(R.string.connect).isEnabled)
+        assertTrue(button(R.string.scan_pairing).isEnabled)
+        assertTrue(views.none { it.isShown && it.text.toString() == RECONNECT_LABEL })
+        assertTrue(views.none { it.text.toString().contains(unrelated) || it.text.toString().contains("192.168.1.50") })
+        assertTrue(views.any { it.isShown && it.isAccessibilityHeading &&
+            it.text.toString() == activity.getString(R.string.scan_invalid_title) })
+        // Both the status card and the expanded Connection section explain how to recover.
+        assertEquals(2, views.count { it.isShown && it.text.toString() == activity.getString(R.string.scan_invalid) })
+        button(R.string.scan_clear).performClick()
+        assertTrue(reconnect().isEnabled)
+        activity.acceptScannedCode(unrelated)
+        field.setText("new link")
+        assertTrue(isProtected() && button(R.string.connect).isEnabled)
+        field.text.clear()
+        assertTrue(reconnect().isEnabled)
+        activity.acceptScannedCode(unrelated)
+        activity.acceptScannedCode(code)
+        assertTrue(isProtected() && button(R.string.connect).isEnabled)
         button(R.string.scan_clear).performClick()
         assertTrue(reconnect().isEnabled)
     }

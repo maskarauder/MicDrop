@@ -192,11 +192,13 @@ public enum Strings {
     public static let scanPairing = "Scan pairing QR"  // (66)
     /// `scan_prompt` (67; `strings.xml:83`), ADAPTED (Cancel instead of Back).
     public static let scanPrompt =
-        "Scan the pairing QR code in the MicDrop desktop app. Cancel returns to manual entry."
+        "Scan the code from Phones → Pair a phone on your computer. Tap Cancel to paste a link."
     public static let scanCameraDenied =
         "Camera access is only needed to scan QR codes. You can paste a pairing link instead."  // (68)
     public static let scanCameraUnavailable = "Camera unavailable. Paste a pairing link instead."  // (69)
-    public static let scanInvalid = "That QR code is not a valid MicDrop pairing invitation."  // (70)
+    public static let scanInvalidTitle = "Not a pairing code"
+    public static let scanInvalid =
+        "Open Phones → Pair a phone in the desktop app and scan that code. Tap Clear scanned code to go back."
     // (71) scan_expired, strings.xml:87
     public static let scanExpired =
         "That pairing QR expired. Open Phones → Pair a phone in the desktop app for a new code."

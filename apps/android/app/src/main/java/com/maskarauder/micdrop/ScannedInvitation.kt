@@ -2,29 +2,46 @@
 package com.maskarauder.micdrop
 
 // Activity-only. Keep the private payload out of the editable field and its undo history.
-// Keep the expired state until the user clears, edits or rescans. A timeout must never
-// turn a pending Connect tap into Reconnect to a different, previously saved computer.
-internal class ScannedInvitation(
-    link: String,
-    val host: String,
-    val port: Int,
-    private val expiresAt: Long,
-) {
-    private var link: String? = link
-    val expired: Boolean get() = link == null
+// A timeout or rejected QR must not turn Connect into Reconnect to a saved computer.
+internal class ScannedInvitation private constructor(private var code: Code?) {
+    private class Code(val link: String, val host: String, val port: Int, val expiresAt: Long)
+
+    constructor(link: String, host: String, port: Int, expiresAt: Long) : this(Code(link, host, port, expiresAt))
+
+    companion object {
+        // Only the marker survives a rejected scan. It never receives the scanned contents.
+        val Rejected = ScannedInvitation(null)
+    }
+
+    val host get() = code?.host
+    val port get() = code?.port
+    // The Connect gate treats either reason for a missing link as spent.
+    val expired: Boolean get() = code == null
+    private var expiryNotice = false
 
     // Wall-clock Unix seconds on the wire. Recheck after early wakes and clock changes.
     // Even the largest validated expiry (year 9999) fits in milliseconds.
     fun refresh(nowMillis: Long): Long {
-        if (expired) return 0
-        val remaining = expiresAt * 1000 - nowMillis
-        if (remaining <= 0) link = null
+        val current = code ?: return 0
+        val remaining = current.expiresAt * 1000 - nowMillis
+        if (remaining <= 0) {
+            code = null
+            expiryNotice = true
+        }
         return remaining.coerceIn(0, 60_000)
+    }
+
+    // A dialog can cover the activity when the timer fires. Keep only the
+    // notice with this scan so clearing or replacing it also drops the notice.
+    fun takeExpiryNotice(foreground: Boolean, otherNotice: Boolean): Boolean {
+        if (!expiryNotice || !foreground) return false
+        expiryNotice = false
+        return !otherNotice
     }
 
     fun forConnect(nowMillis: Long): String? {
         refresh(nowMillis)
-        return link
+        return code?.link
     }
 
     override fun toString(): String = "Scanned invitation"

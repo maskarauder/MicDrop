@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 package com.maskarauder.micdrop
 
+import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
@@ -12,6 +13,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import com.journeyapps.barcodescanner.CaptureManager
 import com.journeyapps.barcodescanner.DecoratedBarcodeView
+
+internal fun Context.cameraFallback(reason: Int) = getString(reason) + "\n" + getString(R.string.scan_paste_steps)
 
 // Edge-to-edge QR scanner hosting ZXing's CaptureManager on a ComponentActivity
 // so Android 12–16 render the camera preview full-bleed while keeping the scan
@@ -42,7 +45,13 @@ class QrCaptureActivity : ComponentActivity() {
             insets
         }
         barcodeScannerView.requestApplyInsets()
-        capture = CaptureManager(this, barcodeScannerView)
+        capture = object : CaptureManager(this@QrCaptureActivity, barcodeScannerView) {
+            // A camera can fail to open even with permission. Keep ZXing's close,
+            // result and lifecycle checks, but offer the same fallback as setup.
+            override fun displayFrameworkBugMessageAndExit(message: String) {
+                super.displayFrameworkBugMessageAndExit(cameraFallback(R.string.scan_camera_unavailable))
+            }
+        }
         capture.initializeFromIntent(intent, savedInstanceState)
         capture.decode()
     }

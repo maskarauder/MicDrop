@@ -44,6 +44,16 @@ final class MainViewModel {
     private(set) var sectionRequest: SectionRequest? = nil
     /// Incremented to move focus to the invitation field.
     private(set) var invitationFocusRequest: UInt64 = 0
+    /// In-memory only. Keep the spoken label available for manual rereading after the initial focus.
+    private(set) var approvalFocusRequest: String?
+    @ObservationIgnored private var focusedApprovalIDs: Set<String> = []
+
+    var approvalAccessibilityLabel: String? {
+        guard render.cancelPairingVisible, let id = PairingClient.pendingRequestID(in: render.statusText) else {
+            return nil
+        }
+        return PairingClient.pendingText(id.map(String.init).joined(separator: " "))
+    }
 
     let toasts: ToastCenter
     /// **Advanced > Allow computer to change phone settings** (phone settings exchange v1, D046): saved at once and
@@ -159,6 +169,8 @@ final class MainViewModel {
     @ObservationIgnored private var routeBlockedConnect = false
     /// The last failure shown needs the iOS `Open Settings` link (denied permission).
     @ObservationIgnored private var failureNeedsSettings = false
+    /// Keep only the validation message and toast ID, never the submitted link.
+    @ObservationIgnored private var pasteWarning: (message: String, noticeID: UInt64?)?
     @ObservationIgnored private var latestDiagnostics: String?
     /// Latest local output probe snapshot (the "local output baseline" of later reports).
     @ObservationIgnored private var localBaseline: OutputSnapshot?
@@ -415,6 +427,13 @@ final class MainViewModel {
                 clearMicrophoneRetry()
             }
             resetScan()
+            // The status and toast can be replaced separately. A playback failure
+            // can even use exactly the same short notice as a rejected paste.
+            if let warning = pasteWarning {
+                pasteWarning = nil
+                if idleMessage == warning.message { idleMessage = nil }
+                if let id = warning.noticeID, toasts.current?.id == id { toasts.cancel() }
+            }
             invitationText = limited
             if !invitationPrompt.isEmpty, !ConnectionLink.trimmed(limited).isEmpty {
                 invitationPrompt = ""
@@ -434,10 +453,15 @@ final class MainViewModel {
         scanExpiryTask?.cancel()
         guard let delay = scanPreview?.refresh(now: now) else {
             scanExpiryTask = nil
+            // A scan can arrive expired, or expire after VoiceOver has already said
+            // to tap Connect. A delayed wake must not displace a newer notice.
+            let justScanned = scannedLink == nil
             scannedLink = nil
-            if toasts.current?.text == Strings.scanComplete { toasts.cancel() }
             scanStatus = Strings.scanExpired
             derive()
+            if justScanned || toasts.current == nil || toasts.current?.text == Strings.scanComplete {
+                toasts.show(Strings.scanExpired, length: .long)
+            }
             return
         }
         scanExpiryTask = Task { @MainActor [weak self] in
@@ -450,7 +474,11 @@ final class MainViewModel {
     private func resetScan() {
         scanExpiryTask?.cancel()
         scanExpiryTask = nil
-        if scanPreview != nil && toasts.current?.text == Strings.scanComplete { toasts.cancel() }
+        if scanPreview != nil, let text = toasts.current?.text,
+            text == Strings.scanComplete || text == Strings.scanInvalidTitle || text == Strings.scanExpired
+        {
+            toasts.cancel()
+        }
         scannedLink = nil
         scanPreview = nil
         scanStatus = ""
@@ -1087,6 +1115,19 @@ final class MainViewModel {
             self.discoveryPrompt = nil
         }
         if next != render { render = next }
+
+        // Enrollment polls repeat the same ID, sometimes with a retry notice in between.
+        // Only a foreground Connect may move focus. Restored or cancelled attempts never do.
+        if !pairingIntent.pending || !savedView.pairing { focusedApprovalIDs.removeAll() }
+        if screenResumed, pairingIntent.pending, next.cancelPairingVisible,
+            let id = PairingClient.pendingRequestID(in: next.statusText)
+        {
+            if approvalFocusRequest != id {
+                approvalFocusRequest = focusedApprovalIDs.insert(id).inserted ? id : nil
+            }
+        } else if approvalFocusRequest != nil {
+            approvalFocusRequest = nil
+        }
     }
 
     /// Windows saved an input or output for the next connection during a session (phone settings exchange v1):
@@ -1136,11 +1177,11 @@ final class MainViewModel {
         do {
             link = try ConnectionLink.parse(text)
         } catch {
-            showConnectionFailure(Strings.invalidInvitation)
+            showInvitationFailure(Strings.invalidInvitation)
             return
         }
         if link.isExpired() {
-            showConnectionFailure(Strings.connectionLinkExpiredDetail, notice: Strings.connectionLinkExpired)
+            showInvitationFailure(Strings.connectionLinkExpiredDetail, notice: Strings.connectionLinkExpired)
             return
         }
         prefs = settings.load()
@@ -1218,7 +1259,7 @@ final class MainViewModel {
         do {
             let invitation = try PairingInvitation.parse(text)
             if invitation.isExpired() {
-                showConnectionFailure(Strings.pairingInvitationExpired, notice: Strings.connectionLinkExpired)
+                showInvitationFailure(Strings.pairingInvitationExpired, notice: Strings.connectionLinkExpired)
                 return
             }
             if sessionView.phase == .paused { playback.stop() }
@@ -1228,8 +1269,13 @@ final class MainViewModel {
             invitationText = ""
             derive()
         } catch {
-            showConnectionFailure(Strings.pairingInvitationInvalid)
+            showInvitationFailure(Strings.pairingInvitationInvalid)
         }
+    }
+
+    private func showInvitationFailure(_ message: String, notice: String = Strings.defaultFailureNotice) {
+        showConnectionFailure(message, notice: notice)
+        pasteWarning = invitationText.isEmpty ? nil : (message, toasts.current?.id)
     }
 
     /// `consumeApprovedPairing` (`MainActivity.kt:975-990`).
@@ -1568,16 +1614,14 @@ final class MainViewModel {
             // A rejected scan must not leave an older link ready to connect.
             resetScan()
             invitationText = ""
+            invitationPrompt = ""
+            idleMessage = nil
             let text = ConnectionLink.trimmed(payload)
             do {
                 let invitation = try PairingInvitation.parse(text)
-                invitationPrompt = ""
-                idleMessage = nil
                 scanPreview = .ready(invitation.endpoint, expiresAt: invitation.expiresAt)
                 refreshScannedCode()
-                if scanPreview == .expired {
-                    showConnectionNotice(Strings.connectionLinkExpired)
-                } else {
+                if scanPreview != .expired {
                     scannedLink = text
                     scanStatus = Strings.scanReady(
                         host: invitation.endpoint.host.description,
@@ -1585,8 +1629,9 @@ final class MainViewModel {
                     showConnectionNotice(Strings.scanComplete)
                 }
             } catch {
+                scanPreview = .rejected
                 scanStatus = Strings.scanInvalid
-                showConnectionNotice(Strings.scanInvalid)
+                showConnectionNotice(Strings.scanInvalidTitle)
             }
         }
         derive()
