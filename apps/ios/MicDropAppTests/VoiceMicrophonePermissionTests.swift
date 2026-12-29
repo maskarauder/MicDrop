@@ -217,6 +217,106 @@
         }
 
         @MainActor
+        func testDenialOnANewlyFoundAddressDoesNotOfferTheOldAddressOrAPastedLink() throws {
+            for pasted in [true, false] {
+                for grantedInSettings in [true, false] {
+                    let f = Fixture()
+                    let saved = try ConnectionLink.parse(XCTUnwrap(f.saved.record))
+                    let host = DiscoveredHost(host: "192.168.1.3", port: 9844, keyHint: saved.pinHex)
+                    let found = try host.connection(for: saved)
+                    XCTAssertNotEqual(found.endpoint, saved.endpoint)
+                    if pasted { f.model.invitationChanged(try saved.pairedRecord()) }
+                    // The LAN row was confirmed. A failed start clears discovery without saving its address.
+                    f.model.connect(try found.pairedRecord(), reconnect: true)
+                    f.model.scenePhaseChanged(.inactive)
+                    f.permissions.answer(false)
+                    f.model.scenePhaseChanged(.active)
+                    XCTAssertTrue(f.model.render.openSettingsVisible)
+                    XCTAssertTrue(f.model.render.statusText.contains(Strings.findWindows))
+                    XCTAssertFalse(f.model.render.statusText.contains("tap \(f.model.render.connectLabel)"))
+                    XCTAssertFalse(f.model.render.statusText.contains("192.168."))
+                    if grantedInSettings {
+                        f.model.scenePhaseChanged(.background)
+                        f.permissions.recordPermission = .granted
+                        f.model.scenePhaseChanged(.active)
+                    } else {
+                        f.model.changeOutput(false)
+                        f.model.changeMicrophone(false)
+                        XCTAssertTrue(f.model.render.statusText.contains(Strings.enableAudio))
+                        XCTAssertTrue(f.model.render.statusText.contains(Strings.findWindows))
+                        f.model.changeOutput(true)
+                    }
+                    XCTAssertTrue(f.model.render.statusText.contains(Strings.findWindows))
+                    XCTAssertTrue(f.model.render.discoveryEnabled)
+                    XCTAssertFalse(f.model.render.openSettingsVisible)
+                    XCTAssertFalse(f.model.isConnectPending)
+                    XCTAssertTrue(f.microphone.starts.isEmpty)
+                    XCTAssertEqual(f.saved.record, try saved.pairedRecord())
+                    f.model.invitationChanged(pasted ? "" : try saved.pairedRecord())
+                    XCTAssertFalse(f.model.render.statusText.contains(Strings.findWindows))
+                }
+            }
+        }
+
+        @MainActor
+        func testNewPermissionOrLinkFailureReplacesDiscoveryAdvice() throws {
+            let f = Fixture()
+            let saved = try ConnectionLink.parse(XCTUnwrap(f.saved.record))
+            let host = DiscoveredHost(host: "192.168.1.3", port: 9844, keyHint: saved.pinHex)
+            let found = try host.connection(for: saved).pairedRecord()
+            f.model.connect(found, reconnect: true)
+            f.model.scenePhaseChanged(.inactive)
+            f.permissions.answer(true)
+            f.permissions.recordPermission = .denied
+            f.model.scenePhaseChanged(.active)
+            XCTAssertTrue(f.model.render.statusText.contains(Strings.findWindows))
+            f.model.connectTapped()
+            XCTAssertTrue(f.model.render.statusText.hasSuffix("Then tap \(Strings.reconnect)."))
+            XCTAssertTrue(f.model.render.openSettingsVisible)
+            f.model.connect(found, reconnect: true)
+            XCTAssertTrue(f.model.render.statusText.contains(Strings.findWindows))
+            f.model.invitationChanged("unfinished")
+            f.model.connectTapped()
+            XCTAssertEqual(f.model.render.statusText, Strings.invalidInvitation)
+            XCTAssertFalse(f.model.render.openSettingsVisible)
+            XCTAssertFalse(f.model.isConnectPending)
+            XCTAssertTrue(f.microphone.starts.isEmpty)
+        }
+
+        @MainActor
+        func testVoiceDenialWithADifferentPastedLinkExplainsHowToRetryTheSavedComputer() throws {
+            let f = Fixture()
+            let saved = try ConnectionLink.parse(XCTUnwrap(f.saved.record))
+            let other = saved.withEndpoint(try LANEndpoint(host: "10.0.0.7", port: 7777))
+            let pasted = try other.pairedRecord()
+            f.model.invitationChanged(pasted)
+            f.permissions.recordPermission = .denied
+            let reply = try XCTUnwrap(f.model.connectSavedForVoice())
+            XCTAssertEqual(reply, f.model.render.statusText)
+            XCTAssertTrue(reply.contains("clear the pasted link"))
+            XCTAssertTrue(reply.contains(Strings.reconnect))
+            XCTAssertFalse(reply.contains("tap \(Strings.connect)"))
+            XCTAssertFalse(reply.contains("10.0.0.7"))
+            XCTAssertEqual(f.model.invitationText, pasted)
+            XCTAssertTrue(f.model.render.openSettingsVisible)
+            f.model.changeMicrophone(false)
+            XCTAssertTrue(f.model.render.statusText.contains("clear the pasted link"))
+            XCTAssertFalse(f.model.render.openSettingsVisible)
+            XCTAssertFalse(f.model.isConnectPending)
+            XCTAssertTrue(f.microphone.starts.isEmpty)
+            f.model.invitationChanged("")
+            XCTAssertFalse(f.model.render.statusText.contains("clear the pasted link"))
+            XCTAssertEqual(f.model.render.connectLabel, Strings.reconnect)
+            XCTAssertTrue(f.model.render.connectEnabled)
+            f.model.changeMicrophone(true)
+            f.model.invitationChanged(pasted)
+            XCTAssertNotNil(f.model.connectSavedForVoice())
+            f.model.invitationChanged("")
+            XCTAssertTrue(f.model.render.statusText.hasSuffix("Then tap \(Strings.reconnect)."))
+            XCTAssertTrue(f.model.render.openSettingsVisible)
+        }
+
+        @MainActor
         func testDecliningMicrophoneStillOffersListeningWithoutOpeningSettings() {
             for voice in [true, false] {
                 let f = Fixture()

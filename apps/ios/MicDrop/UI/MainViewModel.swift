@@ -131,6 +131,8 @@ final class MainViewModel {
     /// `settings.selectionGeneration` whose saved selections the idle rows already show (Windows edits, D046).
     @ObservationIgnored private var adoptedSelectionGeneration: UInt64 = 0
     @ObservationIgnored private var idleMessage: String?
+    /// When the main button would try a different destination, retain only the next UI step.
+    @ObservationIgnored private var microphoneRetry: MicrophoneRetry?
     /// A failed pick or a live switch can show the same text as a failed Connect check.
     @ObservationIgnored private var routeBlockedConnect = false
     /// The last failure shown needs the iOS `Open Settings` link (denied permission).
@@ -166,6 +168,19 @@ final class MainViewModel {
         let mode: StreamMode
         let forVoice: Bool
         var ready = false
+    }
+
+    private enum MicrophoneRetry {
+        case rediscover, clearPasted
+
+        var instruction: String {
+            switch self {
+            case .rediscover:
+                return "In \(Strings.connectionSetup), tap \(Strings.findWindows) and select your computer again."
+            case .clearPasted:
+                return "To use your saved computer, clear the pasted link, then tap \(Strings.reconnect)."
+            }
+        }
     }
 
     private struct PendingInputChoice {
@@ -367,6 +382,14 @@ final class MainViewModel {
         let limited =
             text.count > ConnectionLink.maxLinkLength ? String(text.prefix(ConnectionLink.maxLinkLength)) : text
         if limited != invitationText {
+            if microphoneRetry == .clearPasted && ConnectionLink.trimmed(limited).isEmpty {
+                // Once cleared, the ordinary Reconnect advice applies again.
+                microphoneRetry = nil
+                idleMessage = MicrophonePermissions.deniedText
+                failureNeedsSettings = true
+            } else {
+                clearMicrophoneRetry()
+            }
             resetScan()
             invitationText = limited
             if !invitationPrompt.isEmpty, !ConnectionLink.trimmed(limited).isEmpty {
@@ -458,6 +481,7 @@ final class MainViewModel {
         if discoveryView.searching {
             discovery.stop()
         } else {
+            clearMicrophoneRetry()
             discovery.start { [weak self] view in self?.renderDiscovery(view) }
         }
     }
@@ -770,7 +794,10 @@ final class MainViewModel {
     private func savedChanged(_ view: SavedConnectionView) {
         let newFailure = view.pairingFailure != nil && view.pairingFailure?.id != savedView.pairingFailure?.id
         idleMessage = view.idleMessage(after: savedView, current: idleMessage)
-        if newFailure { failureNeedsSettings = false }
+        if newFailure {
+            failureNeedsSettings = false
+            microphoneRetry = nil
+        }
         savedView = view
         if view.available && !invitationPrompt.isEmpty { invitationPrompt = "" }
         derive()
@@ -835,7 +862,23 @@ final class MainViewModel {
         prefs = settings.load()
         // Only guide a switch to listening after a denial. Both switches off is otherwise
         // a valid silent choice. Neither step should start a connection.
-        if (failureNeedsSettings && idleMessage == MicrophonePermissions.deniedText)
+        if idleMessage == nil { microphoneRetry = nil }
+        if let retry = microphoneRetry {
+            if savedView.working || !savedView.available || micView.ownsSession || sessionView.busy {
+                clearMicrophoneRetry()
+            } else {
+                let denied = prefs.microphoneEnabled && permissions.recordPermission != .granted
+                let silent = !prefs.microphoneEnabled && !prefs.outputEnabled
+                if denied {
+                    idleMessage = MicrophonePermissions.deniedGuidance + " " + retry.instruction
+                } else if silent {
+                    idleMessage = MicrophonePermissions.listeningGuidance + ". " + retry.instruction
+                } else {
+                    idleMessage = retry.instruction
+                }
+                failureNeedsSettings = denied
+            }
+        } else if (failureNeedsSettings && idleMessage == MicrophonePermissions.deniedText)
             || idleMessage == MicrophonePermissions.listeningStep
         {
             let hasTarget = savedView.available || !ConnectionLink.trimmed(invitationText).isEmpty
@@ -954,7 +997,7 @@ final class MainViewModel {
     // MARK: Connect flows
 
     /// `connect(text, reconnect)` (`MainActivity.kt:692-727`).
-    private func connect(_ text: String, reconnect: Bool, forVoice: Bool = false) {
+    func connect(_ text: String, reconnect: Bool, forVoice: Bool = false) {
         pairingIntent.cancel()
         guard !connectBlocked else {
             derive()
@@ -1128,10 +1171,10 @@ final class MainViewModel {
 
     private func microphonePermissionAnswered(_ granted: Bool, id: UUID) {
         // A stopped request can finish while a new connection is waiting for its own answer.
-        guard pendingMicrophone?.id == id else { return }
+        guard let request = pendingMicrophone, request.id == id else { return }
         guard granted else {
             pendingMicrophone = nil
-            showMicrophonePermissionDenied()
+            showMicrophonePermissionDenied(request)
             return
         }
         pendingMicrophone?.ready = true
@@ -1171,7 +1214,7 @@ final class MainViewModel {
             return
         }
         guard permissions.recordPermission == .granted else {
-            showMicrophonePermissionDenied()
+            showMicrophonePermissionDenied(request)
             return
         }
         if mode.hasPlayback && !selectedMicrophone.kind.isBluetooth && !checkOutputChoice() { return }
@@ -1203,11 +1246,29 @@ final class MainViewModel {
         derive()
     }
 
-    private func showMicrophonePermissionDenied() {
+    private func clearMicrophoneRetry() {
+        guard microphoneRetry != nil else { return }
+        microphoneRetry = nil
+        idleMessage = nil
+        failureNeedsSettings = false
+    }
+
+    private func showMicrophonePermissionDenied(_ request: PendingMicrophone? = nil) {
+        var retry: MicrophoneRetry?
+        let entered = ConnectionLink.trimmed(invitationText)
+        if let request, request.text != entered {
+            // A discovered address is only saved after a successful start. Siri always
+            // targets the saved computer, even when the user has pasted a different link.
+            if request.text != saved.connection() {
+                retry = .rediscover
+            } else if !entered.isEmpty {
+                retry = .clearPasted
+            }
+        }
         let text =
             MicrophonePermissions.denial(kind: selectedMicrophone.kind, status: .denied)
             ?? MicrophonePermissions.deniedText
-        showConnectionFailure(text, settingsLink: true)
+        showConnectionFailure(text, settingsLink: true, retry: retry)
     }
 
     // MARK: Output / input selection helpers
@@ -1335,9 +1396,10 @@ final class MainViewModel {
     /// `showConnectionFailure` (`MainActivity.kt:992-997`).
     private func showConnectionFailure(
         _ detail: String, notice: String = Strings.defaultFailureNotice,
-        settingsLink: Bool = false
+        settingsLink: Bool = false, retry: MicrophoneRetry? = nil
     ) {
         idleMessage = detail
+        microphoneRetry = retry
         failureNeedsSettings = settingsLink
         routeBlockedConnect = false
         derive()
@@ -1386,6 +1448,7 @@ final class MainViewModel {
             scanStatus = Strings.scanCameraUnavailable
             showConnectionNotice(Strings.scanCameraUnavailable)
         case .decoded(let payload):
+            clearMicrophoneRetry()
             // A rejected scan must not leave an older link ready to connect.
             resetScan()
             invitationText = ""
