@@ -5,10 +5,34 @@ package desktop
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	qrcode "github.com/skip2/go-qrcode"
 )
+
+func TestStoreStepFollowsCurrentPairing(t *testing.T) {
+	const secret = "private-test-value"
+	for _, tc := range []struct {
+		state Snapshot
+		want  string
+	}{
+		{Snapshot{Phase: "stopped"}, "Start the host"},
+		{Snapshot{Phase: "starting"}, "Wait"},
+		{Snapshot{Phase: "stopping"}, "Wait"},
+		{Snapshot{Phase: "ready"}, "Phones → Pair a phone"},
+		{Snapshot{Phase: "ready", Phones: []Phone{{Name: secret}}}, "Reconnect"},
+		{Snapshot{Phase: "ready", Phones: []Phone{{Name: secret}}, Session: 1}, "For a new phone"},
+		{Snapshot{Phase: "ready", Link: secret, Phones: []Phone{{Name: secret}}}, "private code"},
+		{Snapshot{Phase: "ready", Link: secret, Pending: Pending{ID: secret}}, "request IDs"},
+	} {
+		step := tc.state.storeStep()
+		if !strings.Contains(step, tc.want) || strings.Contains(step, secret) ||
+			(tc.state.Link != "" && strings.Contains(step, "Pair a phone")) {
+			t.Errorf("store step %q for %q, want %q", step, tc.state.Phase, tc.want)
+		}
+	}
+}
 
 func TestPhoneStoreCodes(t *testing.T) {
 	expected := map[int]struct {

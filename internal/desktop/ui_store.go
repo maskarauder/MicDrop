@@ -72,5 +72,29 @@ func renderStoreQR(bitmap [][]bool) ([]byte, int) {
 
 const (
 	storeGuide = "Scan with your phone camera. Pay once for the phone app. The desktop app is free."
-	storeNext  = "Start the host if needed. In Phones, use Pair a phone for a new code. Scan it in MicDrop."
+	storeNext  = "Start the host, then open Phones → Pair a phone. Scan the private code in MicDrop."
 )
+
+// Pair a phone replaces a live invitation and can cancel a pending request.
+// Follow the same snapshot as the Phones tab without copying any private data.
+func (s Snapshot) storeStep() string {
+	switch s.Phase {
+	case "starting":
+		return "Wait for the host to start, then open Phones."
+	case "stopping":
+		return "Wait for the host to stop before starting it again."
+	case "ready":
+		switch {
+		case s.Pending.ID != "":
+			return "Return to Phones to check the request IDs and pairing status."
+		case s.Link != "":
+			return "In MicDrop, scan the private code on the Phones tab, then tap Connect."
+		case len(s.Phones) > 0 && !s.HasActiveSession():
+			return "Paired phone? Tap Reconnect in MicDrop. New phone? Choose Phones → Pair a phone."
+		default:
+			return "For a new phone, open Phones → Pair a phone. Scan the private code in MicDrop."
+		}
+	default:
+		return storeNext
+	}
+}

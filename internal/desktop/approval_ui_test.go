@@ -34,6 +34,14 @@ func checkFirstPhoneHints(t *testing.T, emit func(Event), wait func(func() bool)
 	// Neither should send a user to scan those codes inside MicDrop.
 	click(idGetApp)
 	check("Scan", "Phones", "paste", "Connect")
+	checkStoreStep := func(want string) {
+		t.Helper()
+		step := read(idStoreNext)
+		if !strings.Contains(step, want) || strings.Contains(step, "Pair a phone") {
+			t.Errorf("Get phone app suggests replacing an active invitation: %q, want %q", step, want)
+		}
+	}
+	checkStoreStep("private code")
 	if prompt := read(idMessage); !strings.Contains(prompt, "Phones") || !strings.Contains(prompt, "MicDrop") {
 		t.Errorf("pairing prompt on Get phone app does not identify the private QR: %q", prompt)
 	}
@@ -41,9 +49,13 @@ func checkFirstPhoneHints(t *testing.T, emit func(Event), wait func(func() bool)
 	emit(Event{Kind: "pending", Pending: Pending{ID: "first-request", Name: "Test phone", Key: strings.Repeat("3", 64)}})
 	wait(func() bool { return strings.Contains(read(idPending), "first-request") })
 	check("request IDs", "Approve only", "Reject")
+	click(idGetApp)
+	checkStoreStep("request IDs")
 	emit(Event{Kind: "invitation", Link: "micdrop://pair/v1/test-fixture-known", Expires: time.Now().Add(time.Minute)})
 	wait(func() bool { return read(idPending) == "No pending approval." })
 	check("Scan", "Phones", "Connect")
+	checkStoreStep("private code")
+	click(idPhones)
 }
 
 func checkFullPhoneListControls(emit func(Event), wait func(func() bool), read func(int) string, enabled func(int) bool, firstKey string) {

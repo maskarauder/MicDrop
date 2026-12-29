@@ -65,6 +65,9 @@ func (u *desktopWindow) renderConnections(state Snapshot) {
 	if textAt(u.controls[idDeviceMetrics].handle) != metrics {
 		setText(u.controls[idDeviceMetrics].handle, metrics)
 	}
+	if step := state.storeStep(); textAt(u.controls[idStoreNext].handle) != step {
+		setText(u.controls[idStoreNext].handle, step)
+	}
 	enabled(u.controls[idDeviceSettings].handle, found && phoneSettingsAvailable(device, time.Now()) && !u.closing)
 	canToggleAudio := found && !u.closing && (state.Phase == "ready" || state.Phase == "stopped")
 	muteLabel, muteActive := deviceMuteButton(device, found)

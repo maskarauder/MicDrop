@@ -11,9 +11,10 @@ Open **Get phone app** before starting the host. Scan the Android or iPhone
 code with your phone camera, or open the matching store with the button.
 The Windows app is free. Each store app is a one-time purchase.
 
-These public codes only open the stores. To connect, use **Phones → Pair a phone**
-after starting the host. Scan that private code inside MicDrop and compare the
-request IDs on both screens before approving.
+These public codes only open the stores. To connect, start the host and open
+**Phones**. If a private code is already showing, scan it inside MicDrop.
+Choose **Pair a phone** only if you need a new code. It replaces the old one.
+If a request is waiting, compare the request IDs on both screens before approving.
 
 ## Start without a console
 
