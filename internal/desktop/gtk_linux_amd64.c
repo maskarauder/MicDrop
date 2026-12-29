@@ -76,6 +76,7 @@ typedef struct _GtkTextIter {
 } GtkTextIter;
 
 enum {
+  MD_PHONE_EDITOR_PAGE = 4,
   MD_GTK_WINDOW_TOPLEVEL = 0,
   MD_GTK_WIN_POS_CENTER = 1,
   MD_GTK_POLICY_AUTOMATIC = 1,
@@ -259,6 +260,9 @@ typedef struct {
 
   void (*gtk_container_add)(void* container, void* widget);
   void (*gtk_container_check_resize)(void* container);
+  GList* (*gtk_container_get_children)(void* container);
+  void* (*gtk_container_get_focus_child)(void* container);
+  void (*gtk_container_set_focus_chain)(void* container, GList* widgets);
   void* (*gtk_fixed_new)(void);
   void (*gtk_fixed_put)(void* fixed, void* widget, gint x, gint y);
   void (*gtk_fixed_move)(void* fixed, void* widget, gint x, gint y);
@@ -550,6 +554,9 @@ static int mdLoadGtkSymbols(char* err_buf, size_t err_cap) {
   LOAD_SYM(gtk, gtk_widget_destroy);
   LOAD_SYM(gtk, gtk_container_add);
   LOAD_SYM(gtk, gtk_container_check_resize);
+  LOAD_SYM(gtk, gtk_container_get_children);
+  LOAD_SYM(gtk, gtk_container_get_focus_child);
+  LOAD_SYM(gtk, gtk_container_set_focus_chain);
   LOAD_SYM(gtk, gtk_fixed_new);
   LOAD_SYM(gtk, gtk_fixed_put);
   LOAD_SYM(gtk, gtk_fixed_move);
@@ -717,6 +724,9 @@ typedef struct {
   void* window;
   void* root_scroll;
   void* fixed;
+  void* editor;
+  int editor_list_id;
+  int editor_back_id;
   void* indicator;
   int indicator_is_real;
   int test_indicator_present;
@@ -1533,6 +1543,9 @@ int md_app_init(const char* window_title, int headless_test, int start_id, int s
   gApp.window = window;
   gApp.root_scroll = root_scroll;
   gApp.fixed = fixed;
+  gApp.editor = gGtk.gtk_fixed_new();
+  gGtk.gtk_fixed_put(fixed, gApp.editor, 0, 0);
+  gGtk.gtk_widget_show(gApp.editor);
   __atomic_store_n(&gApp.initialized, 1, __ATOMIC_RELEASE);
 
   mdSetupTray();
@@ -1722,6 +1735,7 @@ void md_app_cleanup(void) {
     gApp.window = NULL;
     gApp.root_scroll = NULL;
     gApp.fixed = NULL;
+    gApp.editor = NULL;
   }
 
   while (controls != NULL) {
@@ -1747,8 +1761,17 @@ void md_app_wake_test(void) {
   }
 }
 
+// Keep a layout slot in the Tab order only when there's content to scroll.
+// Its interactive child keeps its own focus behavior.
+static void mdOnSlotAllocated(void* slot, GtkAllocation* area, gpointer child) {
+  GtkAllocation content;
+  gGtk.gtk_widget_get_allocation(child, &content);
+  gGtk.g_object_set(slot, "can-focus", content.width > area->width || content.height > area->height, NULL);
+}
+
 static void* mdWrapSlot(void* child, int w, int h) {
   void* sw = gGtk.gtk_scrolled_window_new(NULL, NULL);
+  gGtk.g_signal_connect_data(sw, "size-allocate", (GCallback)mdOnSlotAllocated, child, NULL, 1);
   gGtk.gtk_scrolled_window_set_policy(sw, MD_GTK_POLICY_EXTERNAL, MD_GTK_POLICY_EXTERNAL);
   gGtk.gtk_widget_set_size_request(sw, w > 0 ? w : 100, h > 0 ? h : 28);
   mdAddClass(sw, "micdrop-slot");
@@ -1931,10 +1954,27 @@ int md_ui_add_control(int id, int kind, const char* title, int page, int x, int 
       return 0;
   }
 
-  gGtk.gtk_fixed_put(gApp.fixed, entry->outer, 0, 0);
+  if ((kind == MD_KIND_LIST || kind == MD_KIND_POPUP) && *text) {
+    // Preserve the combo's native name, which follows the selected value.
+    void* accessible = gGtk.gtk_widget_get_accessible(entry->widget);
+    if (accessible != NULL) {
+      gGtk.g_object_set(accessible, kind == MD_KIND_LIST ? "accessible-name" : "accessible-description", text, NULL);
+    }
+  }
+  gGtk.gtk_fixed_put(page == MD_PHONE_EDITOR_PAGE ? gApp.editor : gApp.fixed, entry->outer, 0, 0);
   entry->next = gApp.controls;
   gApp.controls = entry;
   return 1;
+}
+
+void md_ui_finish_phone_editor(int list_id, int back_id) {
+  // GtkFixed sorts by vertical centres, placing the tall list after Apply.
+  // Use creation order just inside the editor. GTK still skips hidden fields.
+  GList* chain = gGtk.gtk_container_get_children(gApp.editor);
+  gGtk.gtk_container_set_focus_chain(gApp.editor, chain);
+  gGtk.g_list_free(chain);
+  gApp.editor_list_id = list_id;
+  gApp.editor_back_id = back_id;
 }
 
 void md_ui_layout(void) {
@@ -1970,7 +2010,7 @@ void md_ui_layout(void) {
       h = 1;
     }
     gGtk.gtk_widget_set_size_request(e->outer, w, h);
-    gGtk.gtk_fixed_move(gApp.fixed, e->outer, x, y);
+    gGtk.gtk_fixed_move(e->page == MD_PHONE_EDITOR_PAGE ? gApp.editor : gApp.fixed, e->outer, x, y);
   }
   gGtk.gtk_widget_queue_draw(gApp.fixed);
 }
@@ -2006,9 +2046,36 @@ void md_ui_set_banner_offset(int offset) {
   md_ui_layout();
 }
 
+// Losing focus as Apply disables would restart Tab at Stop host. Keep it
+// on this setting, or on Back if the phone no longer reports settings.
+static void mdMoveEditorFocus(MdControlEntry* e) {
+  if (e->page != MD_PHONE_EDITOR_PAGE || gGtk.gtk_container_get_focus_child(gApp.editor) != e->outer) {
+    return;
+  }
+  MdControlEntry* target = mdFindEntry(gApp.editor_list_id);
+  if (!target || e == target || !gGtk.gtk_widget_get_visible(target->outer)) {
+    target = mdFindEntry(gApp.editor_back_id);
+  }
+  if (target && target != e && gGtk.gtk_widget_get_visible(target->outer)) {
+    gGtk.g_object_set(target->widget, "is-focus", 1, NULL);
+  }
+}
+
+int md_ui_is_focus_for_test(int id) {
+  MdControlEntry* e = mdFindEntry(id);
+  gboolean focused = 0;
+  if (e && gApp.headless_test) {
+    gGtk.g_object_get(e->widget, "is-focus", &focused, NULL);
+  }
+  return focused;
+}
+
 void md_ui_set_visible(int id, int visible) {
   MdControlEntry* e = mdFindEntry(id);
   if (e != NULL) {
+    if (!visible) {
+      mdMoveEditorFocus(e);
+    }
     gGtk.gtk_widget_set_visible(e->outer, visible != 0 ? 1 : 0);
   }
 }
@@ -2203,6 +2270,9 @@ void md_ui_set_enabled(int id, int enabled) {
     return;
   }
   int flag = enabled != 0 ? 1 : 0;
+  if (!flag) {
+    mdMoveEditorFocus(e);
+  }
   gGtk.gtk_widget_set_sensitive(e->widget, flag);
   if (e->kind == MD_KIND_LIST) {
     gGtk.gtk_widget_set_sensitive(e->outer, flag);
@@ -2760,6 +2830,37 @@ int md_ui_check_bounds(int id, int* out_x, int* out_y, int* out_w, int* out_h, i
   if (win_w != NULL) *win_w = root_alloc.width;
   if (win_h != NULL) *win_h = root_alloc.height;
   return 1;
+}
+
+int md_ui_tab_from_for_test(int id) {
+  MdControlEntry* start = mdFindEntry(id);
+  if (start == NULL || !gApp.headless_test) {
+    return 0;
+  }
+  gboolean (*child_focus)(void*, int);
+  void* (*get_focus)(void*);
+  gboolean (*is_ancestor)(void*, void*);
+  *(void**)(&child_focus) = dlsym(gGtk.gtk, "gtk_widget_child_focus");
+  *(void**)(&get_focus) = dlsym(gGtk.gtk, "gtk_window_get_focus");
+  *(void**)(&is_ancestor) = dlsym(gGtk.gtk, "gtk_widget_is_ancestor");
+  if (child_focus == NULL || get_focus == NULL || is_ancestor == NULL) {
+    return 0;
+  }
+  mdSyncLayout();
+  gGtk.g_object_set(start->widget, "is-focus", 1, NULL);
+  if (get_focus(gApp.window) != start->widget || !child_focus(gApp.window, 0 /* GTK_DIR_TAB_FORWARD */)) {
+    return 0;
+  }
+  void* focus = get_focus(gApp.window);
+  for (MdControlEntry* e = gApp.controls; focus != NULL && e != NULL; e = e->next) {
+    if (focus == e->widget || is_ancestor(focus, e->widget)) {
+      return e->id; // Includes the button inside a picker.
+    }
+    if (focus == e->outer) {
+      return -e->id; // The scroll pane itself.
+    }
+  }
+  return 0;
 }
 
 int md_ui_capture_png(const char* out_path) {

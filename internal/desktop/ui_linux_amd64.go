@@ -371,6 +371,10 @@ func accessibleTextForTest(id int) (name, description string) {
 	return C.GoString(n), C.GoString(d)
 }
 
+func focusedForTest(id int) bool {
+	return C.md_ui_is_focus_for_test(C.int(id)) != 0
+}
+
 func uiEnabled(id int, yes bool) {
 	v := C.int(0)
 	if yes {
@@ -612,8 +616,8 @@ func (u *desktopWindow) build() error {
 	// Page 4: Phone settings editor.
 	add(idPhoneSettingsTitle, C.MD_KIND_SECTION, "Phone settings", 4, 34, 208, -162, 26)
 	button(idPhoneSettingsBack, "Back", C.MD_STYLE_DEFAULT, 4, -146, 206, 112)
-	combo(idPhoneSettingsGroup, 4, 34, 246, 332)
-	add(idPhoneSettingsList, C.MD_KIND_LIST, "", 4, 34, 284, 332, 266)
+	add(idPhoneSettingsGroup, C.MD_KIND_POPUP, "Settings group", 4, 34, 246, 332, 28)
+	add(idPhoneSettingsList, C.MD_KIND_LIST, "Phone settings", 4, 34, 284, 332, 266)
 	add(idPhoneFieldLabel, C.MD_KIND_SECTION, "Select a setting.", 4, 388, 246, -34, 44)
 	add(idPhoneFieldBool, C.MD_KIND_CHECKBOX, "Enabled", 4, 388, 298, -34, 28)
 	add(idPhoneFieldInt, C.MD_KIND_EDIT, "", 4, 388, 298, 140, 26)
@@ -626,6 +630,7 @@ func (u *desktopWindow) build() error {
 	if first != nil {
 		return first
 	}
+	C.md_ui_finish_phone_editor(idPhoneSettingsList, idPhoneSettingsBack)
 
 	uiCheck(idRemote, u.settings.Remote)
 	uiCheck(idNotifications, u.settings.Notifications)
@@ -1338,6 +1343,10 @@ func controlBoundsForTest(id int) (bool, int, int, int, int, int, int) {
 	var x, y, w, h, winW, winH C.int
 	ok := C.md_ui_check_bounds(C.int(id), &x, &y, &w, &h, &winW, &winH)
 	return ok != 0, int(x), int(y), int(w), int(h), int(winW), int(winH)
+}
+
+func tabFromForTest(id int) int {
+	return int(C.md_ui_tab_from_for_test(C.int(id)))
 }
 
 func capturePNGForTest(path string) bool {

@@ -420,7 +420,15 @@ func TestLinuxDesktopControls(t *testing.T) {
 	checkReselectAfterFailedEdits(t, uiDo, emit, &phoneState, phoneEdits)
 	uiClick(idPhoneFieldBool)
 	checkPhoneDraftDuringReportGap(t, uiDo, wait, emit, phoneState)
-	uiClick(idPhoneSettingsApply)
+	uiDo(func() {
+		if next := tabFromForTest(idPhoneFieldBool); next != idPhoneSettingsApply {
+			t.Errorf("Tab from the active setting reached %d, want Apply", next)
+		}
+		triggerControlForTest(idPhoneSettingsApply, 0)
+		if !focusedForTest(idPhoneSettingsList) {
+			t.Error("disabling Apply lost keyboard focus on the setting")
+		}
+	})
 	select {
 	case command := <-phoneEdits:
 		emit(Event{Kind: "phone_settings_queued", PhoneKey: command.Value, Session: command.Session, SettingsCommandID: strings.Repeat("c", 32)})
@@ -454,6 +462,11 @@ func TestLinuxDesktopControls(t *testing.T) {
 	if !uiCheckedAt(idPhoneFieldBool) || !uiEnabledAt(idPhoneSettingsApply) {
 		t.Fatal("Reload did not recover from a concurrent phone edit")
 	}
+	uiDo(func() {
+		if next := tabFromForTest(idPhoneSettingsReload); next != idLogs {
+			t.Errorf("Tab out of the editor reached %d, want Open logs", next)
+		}
+	})
 
 	phoneSettings = phonecontrol.CloneSnapshot(phoneSettings)
 	phoneSettings.Enabled = false
@@ -462,6 +475,11 @@ func TestLinuxDesktopControls(t *testing.T) {
 	emit(Event{Kind: "phone_state", Session: 1, Connection: &phoneState})
 	wait(func() bool {
 		return strings.Contains(uiRead(idPhoneSettingsStatus), "Allow computer") && !uiEnabledAt(idPhoneSettingsApply)
+	})
+	uiDo(func() {
+		if !focusedForTest(idLogs) {
+			t.Error("read-only update took focus from Open logs")
+		}
 	})
 	checkReadOnlyPhoneChange(t, emit, phoneState, func() {
 		uiDo(func() { activeWindow.renderConnections(activeWindow.controller.Snapshot()) })
@@ -474,6 +492,11 @@ func TestLinuxDesktopControls(t *testing.T) {
 	emit(Event{Kind: "phone_state", Session: 1, Connection: &phoneState})
 	wait(func() bool { return strings.Contains(uiRead(idPhoneSettingsStatus), "Reload") })
 	uiClick(idPhoneSettingsReload)
+	uiDo(func() {
+		if next := tabFromForTest(idPhoneSettingsList); next != idPhoneFieldBool {
+			t.Errorf("Tab after reloading reached %d, want the live switch", next)
+		}
+	})
 
 	emit(Event{Kind: "session_end", Session: 1, Message: "receiver_pause"})
 	wait(func() bool {
@@ -484,6 +507,11 @@ func TestLinuxDesktopControls(t *testing.T) {
 	if uiEnabledAt(idDeviceSettings) || uiEnabledAt(idPhoneSettingsApply) {
 		t.Fatal("paused phone controls remained available")
 	}
+	uiDo(func() {
+		if !focusedForTest(idPhoneSettingsBack) {
+			t.Error("hiding the phone settings left focus off Back")
+		}
+	})
 
 	emit(Event{Kind: "session_begin", Session: 2, PhoneKey: phoneKey, Resuming: true})
 	emit(Event{Kind: "session_status", Session: 2, State: "connected"})
@@ -745,6 +773,9 @@ func TestLinuxDesktopControls(t *testing.T) {
 // moves through settings, even between fields of the same kind.
 func checkPhoneFieldAccessibility(t *testing.T, emit func(Event), phone DeviceConnection) {
 	t.Helper()
+	if name, _ := accessibleTextForTest(idPhoneSettingsList); name != "Phone settings" {
+		t.Errorf("settings list accessible name = %q", name)
+	}
 	minimum, maximum := 0, 15
 	row := copyConnection(phone)
 	row.Settings.Fields = append(row.Settings.Fields,
@@ -765,9 +796,15 @@ func checkPhoneFieldAccessibility(t *testing.T, emit func(Event), phone DeviceCo
 		e := activeWindow.phoneEditor
 		e.group, e.field = group, field
 		triggerControlForTest(idPhoneSettingsReload, 0)
+		if name, detail := accessibleTextForTest(idPhoneSettingsGroup); name != group || detail != "Settings group" {
+			t.Errorf("group %s accessible name = %q, description = %q", group, name, detail)
+		}
 		name, detail := accessibleTextForTest(id)
 		if !controlVisibleForTest(id) || name != wantName || !strings.Contains(detail, wantDetail) {
 			t.Errorf("%s accessible name = %q, description = %q", field, name, detail)
+		}
+		if next := tabFromForTest(idPhoneSettingsList); next != id {
+			t.Errorf("Tab from settings list reached %d, want %s editor (%d)", next, field, id)
 		}
 	}
 	check("Live", "live.microphone_muted", idPhoneFieldBool, "Microphone muted", "current connection")
@@ -782,6 +819,16 @@ func checkPhoneFieldAccessibility(t *testing.T, emit func(Event), phone DeviceCo
 	}
 	emit(Event{Kind: "phone_state", Session: 1, Connection: &phone})
 	check("Live", "live.audio_enabled", idPhoneFieldBool, "Play desktop audio", "current connection")
+	// Overflowing instructions keep their own scroll stop. A short hint does not.
+	effect := uiTextAt(idPhoneFieldEffect)
+	uiSetText(idPhoneFieldEffect, strings.Repeat("Long setting explanation. ", 32))
+	if next := tabFromForTest(idPhoneFieldBool); next != -idPhoneFieldEffect {
+		t.Errorf("Tab skipped the scrollable explanation, reached %d", next)
+	}
+	uiSetText(idPhoneFieldEffect, effect)
+	if next := tabFromForTest(idPhoneFieldBool); next != idPhoneSettingsApply {
+		t.Errorf("Tab after shortening the explanation reached %d, want Apply", next)
+	}
 }
 
 func TestLinuxUpdateBannerAndCheck(t *testing.T) {
