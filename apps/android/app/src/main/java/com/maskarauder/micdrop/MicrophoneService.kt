@@ -499,8 +499,12 @@ class MicrophoneService : Service() {
         if (expirePauseIfNeeded()) return
         if (state.view.phase !in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED)) return
         val text = retainedLink ?: return
-        try { beginConnection(text, mode, input, muted, !userRequested, resume = SessionResume.resumed(userRequested)) }
-        catch (_: Exception) {
+        try {
+            val held = focus?.audioAttributes
+            val needed = MicrophoneRouting.attributes(input)
+            val keepFocus = keepDuplexFocus(userRequested, held?.usage, held?.contentType, needed.usage, needed.contentType)
+            beginConnection(text, mode, input, muted, keepFocus, resume = SessionResume.resumed(userRequested))
+        } catch (_: Exception) {
             stop(StopReason.FAILURE, "Listen & talk could not resume. Check microphone permission and the selected input, then tap Connect again.")
         }
     }
