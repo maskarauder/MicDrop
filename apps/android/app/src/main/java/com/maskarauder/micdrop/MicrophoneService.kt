@@ -29,12 +29,27 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
     val ownsSession: Boolean get() = session.retained
     val canChooseInput: Boolean get() = mode.microphone && session.phase in listOf(SessionPhase.PLAYING,
         SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.PAUSED, SessionPhase.INTERRUPTED)
-    val canResume: Boolean get() = mode == StreamMode.DUPLEX &&
+    val duplexPaused: Boolean get() = mode == StreamMode.DUPLEX &&
         session.phase in listOf(SessionPhase.PAUSING, SessionPhase.PAUSED, SessionPhase.INTERRUPTED)
+    // An input switch also verifies its media route. If a USB headset
+    // supplied both devices, make that output available first.
+    val needsResumeOutput: Boolean get() = duplexPaused && mode.usesMediaOutput(input.kind) &&
+        session.outputSelection.requiresReselection
+    val resumeIssue: String? get() = when {
+        !duplexPaused -> null
+        needsResumeOutput -> "Listen & talk paused. Choose an audio output in MicDrop before resuming."
+        input.requiresReselection -> "Listen & talk paused. Choose a microphone input in MicDrop before resuming."
+        else -> null
+    }
+    val canResume: Boolean get() = duplexPaused && resumeIssue == null
+    fun withResumeNotice(): MicrophoneView {
+        val issue = resumeIssue ?: return this
+        return copy(session = session.copy(message = session.message.withStopHeadline(issue)))
+    }
     // A local Mute can cancel Unmute even while a network hold or host reply
     // delays capture. Unmute must still wait for a pending Mute to finish.
     fun canSetMuted(value: Boolean): Boolean = mode.microphone && value != muted && (!changing || value) &&
-        (canResume || session.phase in listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING) ||
+        (duplexPaused || session.phase in listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING) ||
             (value && session.phase in listOf(SessionPhase.CONNECTING, SessionPhase.SWITCHING)))
     // Windows may unmute only capture this phone enabled in the session, while
     // permission is granted. It never grants permission or starts first capture.
@@ -42,9 +57,10 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
         !changing && canSetMuted(!muted) && (!muted || (permissionGranted && phoneEnabledCapture))
 
     // A temporary hold changes the readout, never the mute preference or Resume action.
-    val microphonePaused: Boolean get() = mode.microphone && !muted && (canResume || session.microphoneHeld)
+    val microphonePaused: Boolean get() = mode.microphone && !muted && (duplexPaused || session.microphoneHeld)
 
     fun notificationText(): String {
+        resumeIssue?.let { return it }
         val listening = mode.playback && session.outputEnabled
         return when {
             session.phase == SessionPhase.STOPPING -> if (mode.playback) "Stopping playback and microphone" else "Stopping microphone return"
@@ -68,6 +84,12 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
             else -> if (listening) "Listening · sending ${input.kind.label}" else "Sending ${input.kind.label} to computer"
         }
     }
+}
+
+internal fun SessionLifecycle.cancelInvalidResume(current: MicrophoneView): Boolean {
+    val id = token ?: return false
+    if (current.resumeIssue == null || current.session.phase != view.phase) return false
+    return pause(id, automatic = false, duplex = true)
 }
 
 // A separate, nonexported microphone foreground service. Media resumption never
@@ -150,7 +172,12 @@ class MicrophoneService : Service() {
         // finish. A Bluetooth microphone owns both directions, so losing an
         // unused media pin must only invalidate a future switch to that pin.
         when {
-            !state.view.runningWithDevices -> publish()
+            !state.view.runningWithDevices -> {
+                // A direct port cannot return by ID alone. Drop any queued
+                // Play or focus return but retain the original pause deadline.
+                if (state.cancelInvalidResume(currentView())) releasePlaybackFocus()
+                publish()
+            }
             lostInput -> {
                 // An active worker supplies its own failure headline. The
                 // service also cancels any replacement already in teardown.
@@ -494,13 +521,14 @@ class MicrophoneService : Service() {
     internal fun resumeFromActivity() {
         if (expirePauseIfNeeded()) return
         val id = state.token ?: return
-        if (!MicrophoneView(state.view, muted, changing, mode).canResume) return
+        if (!currentView().canResume) return
         if (state.queuePlay(id)) { publish(); return }
         resumeConnection(true)
     }
     private fun resumeConnection(userRequested: Boolean) {
         if (expirePauseIfNeeded()) return
         if (state.view.phase !in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED)) return
+        if (!currentView().canResume) return
         val text = retainedLink ?: return
         try {
             val held = focus?.audioAttributes
@@ -610,7 +638,7 @@ class MicrophoneService : Service() {
             SessionPhase.SWITCHING -> if (supersededReceiver == null) receiver?.audioHolds() else null
             else -> null
         }),
-        muted, changing, mode, input)
+        muted, changing, mode, input).withResumeNotice()
     private fun publish() {
         lastView = currentView()
         observers.toList().forEach { it(lastView) }

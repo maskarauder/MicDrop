@@ -1,5 +1,6 @@
 package com.maskarauder.micdrop
 
+import android.media.AudioDeviceInfo
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -107,6 +108,73 @@ class MicrophoneViewTest {
                 assertFalse(resumed.session.outputPaused)
                 assertEquals(!muted, resumed.notificationText().contains("sending"))
             }
+        }
+    }
+
+    @Test fun unpluggingARequiredPortWhilePausedRequiresAChoiceBeforeResume() {
+        val type = AudioDeviceInfo.TYPE_USB_HEADSET
+        val removed = listOf(RemovedAudioPort(31, type, true, true))
+        val input = MicrophoneSelection(MicrophoneKind.USB, 31, type).afterRemoval(removed)
+        val output = OutputSelection(OutputKind.USB, 31, type).afterRemoval(removed)
+        for (phase in listOf(SessionPhase.PAUSING, SessionPhase.PAUSED, SessionPhase.INTERRUPTED)) {
+            val ready = MicrophoneView(SessionView(phase), muted = false, mode = StreamMode.DUPLEX)
+            val lostInput = ready.copy(input = input)
+            val lostOutput = ready.copy(session = ready.session.copy(outputSelection = output))
+            for ((view, device) in listOf(lostInput to "input", lostOutput to "output")) {
+                assertFalse(view.canResume)
+                assertTrue(view.notificationText().contains(device))
+                assertTrue(view.ownsSession)
+                assertTrue(view.microphonePaused)
+                assertTrue(view.canSetMuted(true))
+                assertEquals(phase != SessionPhase.PAUSING, view.canChooseInput)
+            }
+            // A headset microphone supplies its own communication output.
+            assertTrue(lostOutput.copy(input = MicrophoneSelection(MicrophoneKind.SCO, 9,
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO)).canResume)
+            // Choosing a direct microphone also validates the output.
+            val lostBoth = lostOutput.copy(input = input)
+            assertTrue(lostBoth.needsResumeOutput)
+            assertTrue(lostBoth.notificationText().contains("output"))
+            assertFalse(lostInput.needsResumeOutput)
+            assertTrue(lostInput.copy(input = MicrophoneSelection()).canResume)
+        }
+    }
+
+    @Test fun voiceConnectDoesNotPromiseToResumeAnInvalidatedDuplexInput() {
+        val view = MicrophoneView(SessionView(SessionPhase.PAUSED), mode = StreamMode.DUPLEX,
+            input = MicrophoneSelection(MicrophoneKind.WIRED, -1, 0))
+        for (action in listOf(VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME)) {
+            val plan = VoiceCommandPlanner.plan(action, VoiceCommandState(microphone = view, hasSavedConnection = true))
+            assertNull(plan.effect)
+            assertFalse(plan.outcome.performed)
+            assertTrue(plan.outcome.message.contains("input"))
+        }
+    }
+
+    @Test fun removalCancelsQueuedPlayAndFocusReturnWithoutDiscardingThePauseOrWindowsReceipt() {
+        for (event in listOf("queued", "focus", "interrupted", "manual")) {
+            val state = SessionLifecycle()
+            val window = PauseWindow()
+            assertTrue(state.begin("session", "host"))
+            assertTrue(state.pause("session", automatic = event != "manual", duplex = true))
+            window.retain(10)
+            val receipt = "\nWindows acknowledged Stop."
+            if (event == "queued") assertTrue(state.queuePlay("session"))
+            if (event == "focus") assertFalse(state.focusGained())
+            if (event == "interrupted" || event == "manual") assertTrue(state.finish("session", "Stopped." + receipt))
+            val lost = MicrophoneView(state.view, mode = StreamMode.DUPLEX,
+                input = MicrophoneSelection(MicrophoneKind.USB, -1, 0))
+            assertFalse(state.cancelInvalidResume(lost.copy(input = MicrophoneSelection())))
+            assertEquals(event != "manual", state.cancelInvalidResume(lost))
+            if (state.view.phase == SessionPhase.PAUSING) assertTrue(state.finish("session", "Stopped." + receipt))
+            assertFalse(state.playAfterPause || state.resumeOnFocus || state.focusReturned || state.focusGained())
+            assertEquals(SessionPhase.PAUSED, state.view.phase)
+            val blocked = lost.copy(session = state.view).withResumeNotice()
+            assertEquals(blocked.resumeIssue + receipt, blocked.session.message)
+            assertTrue(MicrophoneView(state.view, mode = StreamMode.DUPLEX).canResume)
+            assertEquals(duplexPausedMessage(false) + receipt, state.view.message)
+            assertFalse(window.beginDuplexResume(state, "late", "host", 10 + window.limitMs))
+            assertEquals("session", state.token)
         }
     }
 

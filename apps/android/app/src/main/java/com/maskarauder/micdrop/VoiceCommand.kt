@@ -152,6 +152,7 @@ internal object VoiceCommandPlanner {
                 VoiceCommandOutcome(false, "MicDrop setup is in progress. Try again in a moment.")
             )
         }
+        state.microphone.resumeIssue?.let { return VoiceCommandPlan(null, VoiceCommandOutcome(false, it)) }
         if (state.microphone.canResume) {
             return VoiceCommandPlan(
                 VoiceCommandEffect.ResumeDuplex,

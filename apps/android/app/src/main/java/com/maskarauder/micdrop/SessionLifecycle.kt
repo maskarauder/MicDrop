@@ -31,7 +31,7 @@ internal enum class StopReason(val wire: String, val message: String) {
 }
 
 // StreamReceiver appends any Windows confirmation after the first line.
-private fun String.withStopHeadline(headline: String): String {
+internal fun String.withStopHeadline(headline: String): String {
     val feedback = substringAfter('\n', "")
     return if (feedback.isEmpty()) headline else "$headline\n$feedback"
 }

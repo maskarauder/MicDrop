@@ -1288,6 +1288,10 @@ open class MainActivity : ComponentActivity() {
                             showVoiceFeedback("The MicDrop session or saved computer changed. Try again.")
                             return@setPositiveButton
                         }
+                        microphoneView.resumeIssue?.let {
+                            showVoiceFeedback(it)
+                            return@setPositiveButton
+                        }
                         if (microphoneView.mode.playback && !microphoneView.input.kind.bluetooth &&
                             requestOutputConsent(PendingOutputPermission(selectedOutput, outputPermissionScope(),
                                 OutputPermissionAction.RESUME_DUPLEX, voiceResume = true))) {
@@ -1629,6 +1633,10 @@ open class MainActivity : ComponentActivity() {
 
     private fun connectSelected() {
         if (!screenResumed || !connectButton.isEnabled) return
+        if (microphoneView.resumeIssue != null) {
+            if (microphoneView.needsResumeOutput) selectOutput() else selectMicrophone()
+            return
+        }
         if (microphoneView.canResume) {
             if (microphoneView.mode.playback && !microphoneView.input.kind.bluetooth &&
                 requestOutputConsent(PendingOutputPermission(selectedOutput, outputPermissionScope(), OutputPermissionAction.RESUME_DUPLEX))) return
@@ -2280,7 +2288,8 @@ open class MainActivity : ComponentActivity() {
                 selectedMicrophone = it; rememberedInput = it
             }
             val selection = if (microphoneView.ownsSession) microphoneView.input else selectedMicrophone
-            val inputNeedsSelection = !microphoneView.ownsSession && preferences.needsInputSelection(selection)
+            val inputNeedsSelection = if (microphoneView.ownsSession) selection.requiresReselection
+                else preferences.needsInputSelection(selection)
             val current = if (microphoneView.ownsSession || showingMicrophone) microphoneView.session else sessionView
             val mode = when {
                 microphoneView.ownsSession -> microphoneView.mode
@@ -2311,7 +2320,7 @@ open class MainActivity : ComponentActivity() {
             outputActionButton.setText(if (canUsePhoneSpeaker()) R.string.use_phone_speaker else R.string.follow_android_output)
             outputActionButton.visibility = if (outputActionAvailable) android.view.View.VISIBLE else android.view.View.GONE
             outputActionButton.isEnabled = outputDeviceButton.isEnabled && outputActionAvailable
-            val outputNeedsSelection = preferences.needsOutputSelection(selectedOutput)
+            val outputNeedsSelection = selectedOutput.requiresReselection || preferences.needsOutputSelection(selectedOutput)
             val outputReady = !outputNeedsSelection && OutputDevices.available(this, selectedOutput)
             val reconnectedOutput = loadingChoices && outputWarningResolved(routeBlockedConnect,
                 preferences.connectionMode, selection.kind, outputReady) && idleMessage == getString(R.string.output_reselect)
@@ -2330,7 +2339,7 @@ open class MainActivity : ComponentActivity() {
             updateVolume((mode?.playback ?: true) && current.phase != SessionPhase.STOPPING)
 
             // Only retained duplex pauses offer Resume. Recovery resumes on its own.
-            val duplexPaused = microphoneView.canResume
+            val duplexPaused = microphoneView.duplexPaused
             microphoneEnabled.setText(if (duplexPaused) R.string.enable_microphone_on_resume else R.string.enable_microphone)
             microphoneEnabled.isChecked = when {
                 mode?.microphone == true -> !microphoneView.muted
@@ -2388,7 +2397,8 @@ open class MainActivity : ComponentActivity() {
             adaptiveJitterHold.isChecked = preferences.adaptiveJitterHold
             keepMicrophoneActive.isChecked = preferences.keepMicrophoneActive
 
-            val resume = duplexPaused && microphone != null && !setupPending
+            val resume = duplexPaused && microphone != null && !setupPending &&
+                (microphoneView.canResume || microphoneView.canChooseInput)
             val entered = invitationInput.text.toString().trim()
             val scan = scannedInvitation
             clearScanButton.isGone = scan == null
@@ -2402,6 +2412,8 @@ open class MainActivity : ComponentActivity() {
                 scanned = scan,
             )
             connectButton.text = when {
+                microphoneView.resumeIssue != null -> getString(if (microphoneView.needsResumeOutput)
+                    R.string.choose_output else R.string.microphone_input)
                 resume -> getString(R.string.resume_listen_and_talk)
                 awaitingVoiceStart || pendingConnect || pairingConnect.pending ||
                     pendingMicrophoneText != null || pendingOutputPermission != null -> "Connecting…"
