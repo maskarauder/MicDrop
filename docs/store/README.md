@@ -195,6 +195,27 @@ the language named in the copy and confirm that the microphone guide changes
 too. If a store is still distributing the earlier version, keep its current
 description until the guide is available there.
 
+When you have the candidate package, add `--package` to the export for
+that store. Replace the example path with your local IPA for Apple or AAB
+or APK for Play. The check runs offline before creating any output.
+
+```sh
+python tools/store_listings.py build/play-ko ko-KR --store play --package build/app-release.aab --descriptions-only
+python tools/store_listings.py build/apple-ko ko-KR --store apple --package build/MicDrop.ipa --descriptions-only
+```
+
+The exporter checks that the package includes both help sections and the
+expected language names for the selected descriptions. For example, the
+seven-guide build cannot pass the Korean check. The Latin American Spanish
+description also mentions the Argentina option, so it needs both.
+
+Both apps need the English guide to show the language picker when none
+of the phone's preferred languages match. If one guide has a label for
+sharing the Windows app link, every guide needs one. The check accepts
+older packages with no such labels. Verify the sharing action on the
+phone, the translation and the version the store is serving separately.
+Without `--package`, you can still prepare drafts ahead of a release.
+
 For example, to prepare only the German and Japanese long descriptions for
 Google Play, run this from the repository root with a new output path.
 
