@@ -64,7 +64,8 @@ public struct SavedConnectionView: Equatable, Sendable {
     /// Verbatim store messages (`SavedConnections.kt`).
     public enum Messages {
         public static let loading = "Loading saved connection…"
-        public static let noSavedConnection = "No saved connection. Scan a QR code or paste a pairing link."
+        // The status card already explains how to pair. Reserve the detail line for saved data and notices.
+        public static let noSavedConnection = ""
         public static let savedUnreadable = "Saved connection could not be read. Tap Forget and connect again."
         public static let savedOrIdentityUnreadable =
             "Saved connection or phone identity could not be read. Tap Forget before pairing again."

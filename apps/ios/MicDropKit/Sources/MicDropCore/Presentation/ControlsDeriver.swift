@@ -293,8 +293,8 @@ public enum ControlsDeriver {
             r.microphoneStateText = Strings.microphoneOn
             r.quickMicActive = true
         }
-        r.connectionSummary =
-            expired ? Strings.scanExpiredTitle : scan.map(Strings.scanTarget) ?? firstLine(input.saved.message)
+        let savedSummary = input.saved.message.isEmpty ? Strings.statusNotPaired : firstLine(input.saved.message)
+        r.connectionSummary = expired ? Strings.scanExpiredTitle : scan.map(Strings.scanTarget) ?? savedSummary
         r.outputSummary =
             r.outputStateText + " · "
             + ((modeMicrophone && selection.kind.isBluetooth)

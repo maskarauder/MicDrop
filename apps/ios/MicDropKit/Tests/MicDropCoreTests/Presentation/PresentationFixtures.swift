@@ -10,7 +10,6 @@ enum PresentationFixtures {
     static let client = String(repeating: "cd", count: 32)
     static let otherPin = String(repeating: "f", count: 64)
 
-    static let noSavedConnection = "No saved connection. Scan a QR code or paste a pairing link."
     static let pairedMessage =
         "Paired computer: 192.168.1.20:9844\nSaved for this phone. Ready to connect."
     static let waitingMessage =
@@ -19,7 +18,7 @@ enum PresentationFixtures {
     static let destination = "Computer: 192.168.1.20:9844"
 
     /// The saved store finished loading and holds nothing (`working == false`).
-    static let emptySaved = ControlsInput.SavedState(message: noSavedConnection, working: false)
+    static let emptySaved = ControlsInput.SavedState(message: "", working: false)
     /// A loaded v3 pairing.
     static let pairedSaved = ControlsInput.SavedState(
         message: pairedMessage, available: true, present: true, working: false, pairing: false, paired: true)

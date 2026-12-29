@@ -28,15 +28,15 @@ final class AdvancedDiagnosticsControlsTests: XCTestCase {
     func testThePairingGuidanceNamesTheDesktopApp() {
         XCTAssertEqual(
             Strings.connectionHelp,
-            "In the MicDrop desktop app, open Phones \u{2192} Pair a phone. Scan the QR code or paste the link, "
-                + "tap Connect, then approve on your computer.")
+            "On your computer, open Phones \u{2192} Pair a phone. Scan here and tap Connect. "
+                + "Approve only if the request IDs match.")
         XCTAssertEqual(Strings.desktopAppLink, "Need the free desktop app? maskarauder.com/micdrop")
         XCTAssertEqual(Strings.invitationRequired, "Scan a pairing QR code or paste a link first.")
         XCTAssertEqual(
             Strings.discoveryPairFirst,
-            "In the MicDrop desktop app, open Phones \u{2192} Pair a phone. Scan its QR code or paste the link, then "
-                + "tap Connect and approve the request on your computer. Finding a computer on Wi-Fi does not pair "
-                + "it automatically.")
+            "Finding a computer on Wi-Fi does not pair it automatically. In the desktop app, open Phones \u{2192} "
+                + "Pair a phone. Scan its QR code or paste the link, then tap Connect. "
+                + "Approve only if the request IDs match.")
         XCTAssertEqual(
             Strings.scanPrompt, "Scan the pairing QR code in the MicDrop desktop app. Cancel returns to manual entry.")
         XCTAssertEqual(
@@ -165,6 +165,30 @@ final class AdvancedDiagnosticsControlsTests: XCTestCase {
             XCTAssertFalse(render.clickEnabled, name)
             XCTAssertNotEqual(render.statusText, Strings.statusProbeRunning, name)
         }
+    }
+
+    func testFirstPairingDoesNotRepeatTheStatusCardOrHideOtherNotices() {
+        let first = PresentationFixtures.derive()
+        XCTAssertEqual(first.statusText, Strings.statusNotPaired)
+        XCTAssertTrue(first.savedMessage.isEmpty)
+        XCTAssertEqual(first.connectionSummary, Strings.statusNotPaired)
+
+        let withIdentity = PresentationFixtures.derive {
+            $0.saved = ControlsInput.SavedState(message: "", present: true, working: false)
+        }
+        XCTAssertTrue(withIdentity.forgetEnabled)
+        XCTAssertEqual(withIdentity.connectionSummary, Strings.statusNotPaired)
+
+        let pending = PresentationFixtures.derive { $0.saved = PresentationFixtures.pairingSaved }
+        XCTAssertEqual(pending.savedMessage, PresentationFixtures.waitingMessage)
+        XCTAssertEqual(pending.connectionSummary, "Waiting for approval on your computer.")
+
+        let unreadable = PresentationFixtures.derive {
+            $0.saved = ControlsInput.SavedState(
+                message: "Could not read the saved connection.", present: true, working: false)
+        }
+        XCTAssertEqual(unreadable.savedMessage, "Could not read the saved connection.")
+        XCTAssertEqual(unreadable.connectionSummary, unreadable.savedMessage)
     }
 
     func testConnectRequiresInvitationOrSavedConnectionWhenIdle() {
