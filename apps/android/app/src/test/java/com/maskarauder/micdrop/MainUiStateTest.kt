@@ -196,12 +196,26 @@ class MainUiStateTest {
         for (pause in OutputPause.entries) {
             assertEquals(pause.detail, playbackArtist(live.copy(outputPause = pause)))
         }
-        assertEquals("Windows audio", playbackArtist(live.copy(outputEnabled = false)))
+        assertEquals("Play desktop audio is off", playbackArtist(live.copy(outputEnabled = false)))
         assertEquals("Windows audio", playbackArtist(live.copy(audioHolds = AudioHolds(false, true))))
         for (phase in SessionPhase.entries.filter { it != SessionPhase.PLAYING }) {
             assertEquals(phase.name, "Windows audio", playbackArtist(live.copy(phase = phase)))
         }
         assertEquals("Windows audio", playbackArtist(null)) // Metadata-only restoration.
+    }
+
+    @Test fun listeningCardDistinguishesThePlaybackSwitchFromPCDeafenAndPause() {
+        val off = SessionView(SessionPhase.PLAYING, outputEnabled = false)
+        assertEquals("Play desktop audio is off", playbackArtist(off))
+        for (pause in OutputPause.entries) {
+            val held = off.copy(outputPause = pause, hostDeafened = true)
+            assertEquals("Play desktop audio is off", playbackArtist(held))
+            assertEquals(pause.detail, playbackArtist(held.copy(outputEnabled = true)))
+        }
+        for (phase in SessionPhase.entries.filter { it != SessionPhase.PLAYING }) {
+            assertEquals(phase.name, "Windows audio", playbackArtist(off.copy(phase = phase)))
+        }
+        assertEquals("Windows audio", playbackArtist(off.copy(outputEnabled = true)))
     }
 
     @Test fun statusToneDifferentiatesReadyConnectedAndAttention() {

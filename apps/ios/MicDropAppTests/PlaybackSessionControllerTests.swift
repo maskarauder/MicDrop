@@ -747,7 +747,15 @@ final class PlaybackSessionControllerTests: XCTestCase {
 
         worker.callbacks.onHostAudioState(false, true)
         controller.setOutputEnabled(false)
-        XCTAssertEqual(try card(), live, "Local silence keeps its existing presentation")
+        var off = live
+        off.artist = "Play desktop audio is off"
+        off.album = "Audio silenced"
+        XCTAssertEqual(try card(), off)
+        worker.callbacks.onHostAudioState(false, false)
+        XCTAssertEqual(try card(), off, "Undeafen cannot turn on the phone's playback switch")
+        worker.callbacks.onHostAudioState(false, true)
+        worker.callbacks.onOutputState(.bluetooth, false)
+        XCTAssertEqual(try card(), off)
         controller.setOutputEnabled(true)
         worker.callbacks.onOutputState(.bluetooth, false)
         XCTAssertEqual(try card().artist, controller.view.outputPauseDetail)
@@ -783,6 +791,10 @@ final class PlaybackSessionControllerTests: XCTestCase {
 
         try binding.apply(PhoneLiveSettings(outputEnabled: false))
         XCTAssertFalse(controller.view.outputEnabled)
+        let off = try XCTUnwrap(NowPlayingPublisher.playbackCard(controller.nowPlayingState))
+        XCTAssertEqual(off.artist, "Play desktop audio is off")
+        XCTAssertEqual(off.album, "Audio silenced")
+        XCTAssertEqual(off.rate, 1)
         XCTAssertTrue(store.load().outputEnabled, "a Windows edit is not saved for the next Connect")
         XCTAssertEqual(receiver.outputEnabled, [false])
         XCTAssertEqual(binding.current(), Self.live(false))
@@ -798,6 +810,9 @@ final class PlaybackSessionControllerTests: XCTestCase {
         XCTAssertThrowsError(try binding.apply(PhoneLiveSettings(outputEnabled: true)))
         receiver.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
         XCTAssertNil(binding.current(), "paused: Windows changes nothing until Play")
+        let paused = try XCTUnwrap(NowPlayingPublisher.playbackCard(controller.nowPlayingState))
+        XCTAssertEqual(paused.album, "Paused")
+        XCTAssertEqual(paused.rate, 0)
         XCTAssertTrue(store.load().outputEnabled)
 
         controller.playFromMediaControls()
@@ -806,6 +821,10 @@ final class PlaybackSessionControllerTests: XCTestCase {
         XCTAssertEqual(resumed.current(), Self.live(false))
         XCTAssertNil(binding.current(), "the earlier session's binding stays empty")
         let resumedReceiver = try playing(made)
+        let playingAgain = try XCTUnwrap(NowPlayingPublisher.playbackCard(controller.nowPlayingState))
+        XCTAssertEqual(playingAgain.artist, "Play desktop audio is off")
+        XCTAssertEqual(playingAgain.album, "Audio silenced")
+        XCTAssertEqual(playingAgain.rate, 1)
         controller.setOutputEnabled(false)
         XCTAssertFalse(store.load().outputEnabled, "the phone's own toggle still saves")
         XCTAssertEqual(resumedReceiver.outputEnabled, [false])

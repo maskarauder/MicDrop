@@ -102,9 +102,8 @@ final class NowPlayingPublisher {
     // MARK: - Pure card construction (testable)
 
     /// `nowPlaying(view, token, automatic, queued)`: `MediaPresentation.of(view:…)` (includes the output-hold buffering
-    /// rule, `LiveMediaPlayer.kt:25-26`); nil unless visible and a token exists. While Windows sends silence,
-    /// show the in-app Deafen notice in place of the normal live detail. Local holds and recovery take
-    /// priority. Keep the playback rate so the headset button still pauses the stream.
+    /// rule, `LiveMediaPlayer.kt:25-26`); nil unless visible and a token exists. Explain a disabled playback
+    /// switch before a route hold or PC Deafen. Keep the playback rate so the headset button still pauses.
     static func playbackCard(_ state: PlaybackState) -> Card? {
         let presentation = MediaPresentation.of(view: state.view, automatic: state.automatic, queued: state.queued)
         guard presentation.visible, let token = state.token else { return nil }
@@ -113,12 +112,12 @@ final class NowPlayingPublisher {
             hostMuted: view.hostMuted, hostDeafened: view.hostDeafened,
             playbackActive: view.phase == .playing && view.outputEnabled && !presentation.buffering,
             microphoneActive: false)
+        let off = view.phase == .playing && !view.outputEnabled
+        let status = MediaPresentation.nowPlayingStatus(view, automatic: state.automatic, queued: state.queued)
         return Card(
             title: playbackTitle,
-            artist: view.outputPauseDetail ?? notice ?? defaultArtist,
-            album: notice == nil
-                ? MediaPresentation.nowPlayingStatus(view, automatic: state.automatic, queued: state.queued)
-                : Strings.audioPaused,
+            artist: off ? "Play desktop audio is off" : view.outputPauseDetail ?? notice ?? defaultArtist,
+            album: off ? Strings.audioSilenced : (notice == nil ? status : Strings.audioPaused),
             rate: presentation.playWhenReady ? 1 : 0,
             contentIdentifier: "live/\(token)")
     }
