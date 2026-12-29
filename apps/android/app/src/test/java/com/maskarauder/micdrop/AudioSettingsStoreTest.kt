@@ -465,6 +465,29 @@ class AudioSettingsStoreTest {
         assertTrue(stable.copy(address = "").afterRemoval(removed).requiresReselection)
     }
 
+    @Test fun aRestoredPlaybackCardCannotRebindAForgottenOrSupersededPort() {
+        val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
+        for (device in listOf(usb, wired, hdmi, masked, masked.copy(type = AudioDeviceInfo.TYPE_BLE_HEADSET))) {
+            val prefs = Preferences()
+            val prior = chosen(device)
+            val devices = listOf(device, speaker)
+            prefs.store.selectOutput(prior)
+            assertSame(prior, prior.afterServiceRestart(prefs.output(devices)))
+            prefs.store.devicesRemoved(listOf(RemovedAudioPort(device.id, device.type, false, true)))
+            // The stale process snapshot still names the ID now used by a replacement.
+            val restored = prior.afterServiceRestart(prefs.output(devices))
+            assertEquals(OutputSelection(prior.kind, -1), restored)
+            assertNull(restored.refresh(devices, revealAddress = true))
+            assertEquals(restored, prior.afterServiceRestart(prior.copy(deviceId = 74)))
+            assertEquals(restored, prior.afterServiceRestart(OutputSelection()))
+            assertEquals(restored, restored.afterServiceRestart(prior))
+        }
+        for (prior in listOf(chosen(headset), chosen(speaker), OutputSelection.fallbackSpeaker())) {
+            assertSame(prior, prior.afterServiceRestart(chosen(wired)))
+        }
+        assertEquals(chosen(usb), OutputSelection().afterServiceRestart(chosen(usb)))
+    }
+
     @Test fun aKindChangeThroughUpdateClearsTheHeldPort() {
         val prefs = Preferences()
         prefs.store.selectOutput(chosen(wired))

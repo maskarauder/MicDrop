@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionLifecycleTest {
+    @Test fun removingTheSelectedPortMustStopPendingSetupAndSwitchesButKeepAGatedPauseEditable() {
+        val running = setOf(SessionPhase.CONNECTING, SessionPhase.PLAYING, SessionPhase.RECOVERING,
+            SessionPhase.ROUTE_RECOVERING, SessionPhase.SWITCHING)
+        for (phase in SessionPhase.entries) {
+            assertEquals(phase.name, phase in running, SessionView(phase).runningWithDevices)
+        }
+        val state = SessionLifecycle()
+        assertTrue(state.begin("a", "host"))
+        assertTrue(state.update("a", SessionPhase.PLAYING))
+        assertTrue(state.switchRoute("a"))
+        assertTrue(state.view.runningWithDevices)
+        assertTrue(state.stopping("a"))
+        assertFalse(state.view.runningWithDevices)
+        assertFalse(state.queuePlay("a"))
+        assertFalse(state.focusGained())
+    }
+
     @Test fun pausedOutputKeepsTheUsersEnableChoiceAndDoesNotRequireARouteHold() {
         for (phase in SessionPhase.entries) {
             val view = SessionView(phase)

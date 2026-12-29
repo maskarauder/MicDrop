@@ -1545,7 +1545,7 @@ internal class StreamReceiver(
         synchronized(controlSignal) { controlSignal.notifyAll() }
     }
 
-    private fun stopForInputRouteChange(detail: String) {
+    internal fun stopForInputRouteChange(detail: String) {
         fail("$detail ${if (mode.playback) "Playback and microphone return stopped." else "Microphone return stopped."} " +
             "Choose an available input and tap ${mode.reconnectAction} again.", SessionFailure.INPUT_ROUTE_CHANGED)
     }

@@ -114,13 +114,23 @@ internal fun MicrophoneSelection.lostPort(removed: List<RemovedAudioPort>): Bool
 internal fun MicrophoneSelection.afterRemoval(removed: List<RemovedAudioPort>): MicrophoneSelection =
     if (lostPort(removed)) MicrophoneSelection(kind, -1, 0, leStereo) else this
 
-internal fun OutputSelection.lostPort(removed: List<RemovedAudioPort>): Boolean =
+private val OutputSelection.transientPort: Boolean get() =
     explicit && deviceId > 0 && kind != OutputKind.PHONE &&
-        (!kind.bluetooth || BluetoothAudioIdentity.stableAddress(address) == null) &&
-        removed.any { it.id == deviceId && it.type == deviceType && it.sink }
+        (!kind.bluetooth || BluetoothAudioIdentity.stableAddress(address) == null)
+
+internal fun OutputSelection.lostPort(removed: List<RemovedAudioPort>): Boolean =
+    transientPort && removed.any { it.id == deviceId && it.type == deviceType && it.sink }
 
 internal fun OutputSelection.afterRemoval(removed: List<RemovedAudioPort>): OutputSelection =
     if (lostPort(removed)) OutputSelection(kind, -1) else this
+
+// An old service snapshot must not revive a port the process store forgot
+// or adopt a newer pin selected for a different connection.
+internal fun OutputSelection.afterServiceRestart(saved: OutputSelection): OutputSelection = when {
+    !explicit -> saved
+    transientPort && !sameEndpoint(saved) -> OutputSelection(kind, -1)
+    else -> this
+}
 
 // Keep the displayed indices fixed until the picker is dismissed. Never let
 // a replacement at the same port revive a row from an earlier inventory.

@@ -117,12 +117,21 @@ class PlaybackService : MediaLibraryService() {
         return true
     }
 
+    private val audioDevices: (List<RemovedAudioPort>) -> Unit = ::devicesRemoved
+    private fun devicesRemoved(removed: List<RemovedAudioPort>) {
+        val id = sessionState.token ?: return
+        if (destroyed || !sessionState.view.canSetOutput || !outputSelection.lostPort(removed)) return
+        outputSelection = outputSelection.afterRemoval(removed)
+        if (sessionState.view.runningWithDevices) stopSession(id, StopReason.OUTPUT) else publish()
+    }
+
     override fun onCreate() {
         super.onCreate()
         VoiceSessionBridge.registerPlayback(this)
         audio = getSystemService(AudioManager::class.java)
+        AudioPortWatch.observe(this, audioDevices)
         outputEnabled = AppAudioSettings.load(this).outputEnabled
-        if (!outputSelection.explicit) outputSelection = AppAudioSettings.output(this)
+        outputSelection = outputSelection.afterServiceRestart(AppAudioSettings.output(this))
         // Allow cleanup a short foreground grace period after local mute. The
         // paused MediaSession/card survives this; no idle wake lock is retained.
         setForegroundServiceTimeoutMs(5000)
@@ -587,6 +596,7 @@ class PlaybackService : MediaLibraryService() {
         if (!sessionState.view.busy) super.onTaskRemoved(rootIntent)
     }
     override fun onDestroy() {
+        AudioPortWatch.remove(audioDevices)
         VoiceSessionBridge.unregisterPlayback(this)
         destroyed = true
         localBinder.service = null

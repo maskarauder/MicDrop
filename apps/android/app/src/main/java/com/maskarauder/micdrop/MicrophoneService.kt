@@ -132,9 +132,34 @@ class MicrophoneService : Service() {
             internal set
     }
     private val localBinder = LocalBinder(this)
+    private val audioDevices: (List<RemovedAudioPort>) -> Unit = ::devicesRemoved
     override fun onCreate() {
         super.onCreate()
         VoiceSessionBridge.registerMicrophone(this)
+        AudioPortWatch.observe(this, audioDevices)
+    }
+
+    private fun devicesRemoved(removed: List<RemovedAudioPort>) {
+        if (destroyed || !state.view.retained || state.view.phase == SessionPhase.STOPPING) return
+        val lostInput = input.lostPort(removed)
+        val lostOutput = mode.playback && outputSelection.lostPort(removed)
+        if (!lostInput && !lostOutput) return
+        if (lostInput) input = input.afterRemoval(removed)
+        if (lostOutput) outputSelection = outputSelection.afterRemoval(removed)
+        // Stop also cancels an input switch waiting for the old worker to
+        // finish. A Bluetooth microphone owns both directions, so losing an
+        // unused media pin must only invalidate a future switch to that pin.
+        when {
+            !state.view.runningWithDevices -> publish()
+            lostInput -> {
+                // An active worker supplies its own failure headline. The
+                // service also cancels any replacement already in teardown.
+                receiver?.stopForInputRouteChange("The selected microphone was disconnected.")
+                stop(StopReason.FAILURE, MicrophoneRouteProblem.UNAVAILABLE.detail)
+            }
+            usesMediaOutput -> stop(StopReason.OUTPUT)
+            else -> publish()
+        }
     }
     override fun onBind(intent: Intent?): IBinder = localBinder
     internal fun currentViewForVoice(): MicrophoneView {
@@ -302,7 +327,8 @@ class MicrophoneService : Service() {
                 microphoneProcessing = AppAudioSettings.load(this).let { MicrophoneProcessing(it.echoCancellation, it.noiseReduction) },
                 keepMicrophoneActive = sessionOptions.keepMicrophoneActive,
                 onMicrophoneSelection = { selected -> handler.post {
-                    if (acceptReceiverUpdate(id) && state.token == id && state.view.retained && state.view.phase != SessionPhase.STOPPING) {
+                    if (acceptReceiverUpdate(id) && state.token == id && state.view.active &&
+                        state.view.phase != SessionPhase.STOPPING && !input.requiresReselection) {
                         // Keep a verified replacement port for this service's
                         // retained duplex consent, including a queued focus pause.
                         val savedInput = AppAudioSettings.input(this)
@@ -622,6 +648,7 @@ class MicrophoneService : Service() {
         noisyRegistered = false
     }
     override fun onDestroy() {
+        AudioPortWatch.remove(audioDevices)
         VoiceSessionBridge.unregisterMicrophone(this)
         destroyed = true; localBinder.service = null; foregroundActive = false; receiver?.close(StopReason.SERVICE); receiver = null
         retainedLink = null; resumable = false

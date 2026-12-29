@@ -15,8 +15,6 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
-import android.media.AudioDeviceCallback
-import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
@@ -180,16 +178,11 @@ open class MainActivity : ComponentActivity() {
     private var microphoneBound = false
     private var microphoneView = MicrophoneService.lastView
     private var selectedMicrophone = rememberedInput ?: microphoneView.input
-    private var inputDeviceCallbackRegistered = false
-    private val inputDevices = object : AudioDeviceCallback() {
-        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) { refreshInputControls() }
-        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
-            if (!screenVisible) return
+    private val inputDevices: (List<RemovedAudioPort>) -> Unit = { removed ->
+        if (screenVisible && removed.isNotEmpty()) {
             // While permission or pairing is pending, redraw skips the idle
             // settings reload. Invalidate the pending choice as well as the
             // next connection. The service manages its own live route.
-            val removed = removedDevices.map { RemovedAudioPort(it.id, it.type, it.isSource, it.isSink) }
-            AppAudioSettings.devicesRemoved(this@MainActivity, removed)
             audioMenu?.devicesRemoved(removed)
             rememberedInput = rememberedInput?.afterRemoval(removed)
             rememberedOutput = rememberedOutput?.afterRemoval(removed)
@@ -204,12 +197,9 @@ open class MainActivity : ComponentActivity() {
                     outputRemoved = it.outputRemoved || selectedOutput.lostPort(removed))
             }
             pendingOutputPermission = pendingOutputPermission?.let { it.copy(selection = it.selection.afterRemoval(removed)) }
-            refreshInputControls()
         }
-        private fun refreshInputControls() {
-            playbackVolume.interruptTouch()
-            if (screenVisible) updateControls()
-        }
+        playbackVolume.interruptTouch()
+        if (screenVisible) updateControls()
     }
     private var receivedMicrophoneView = false
     private var pendingMicrophoneText: String? = null
@@ -990,9 +980,7 @@ open class MainActivity : ComponentActivity() {
         savedConnections.observe(savedObserver)
         bound = bindService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.ACTION_LOCAL_BIND), serviceConnection, BIND_AUTO_CREATE)
         microphoneBound = bindService(Intent(this, MicrophoneService::class.java), microphoneConnection, BIND_AUTO_CREATE)
-        inputDeviceCallbackRegistered = runCatching {
-            audioManager.registerAudioDeviceCallback(inputDevices, handler); true
-        }.getOrDefault(false)
+        AudioPortWatch.observe(this, inputDevices, screen = true)
     }
 
     override fun onStop() {
@@ -1000,8 +988,7 @@ open class MainActivity : ComponentActivity() {
         // Approval can still finish saving in the background. Starting a new
         // capture/service must come from a fresh visible action after returning.
         pairingConnect.cancel()
-        if (inputDeviceCallbackRegistered) runCatching { audioManager.unregisterAudioDeviceCallback(inputDevices) }
-        inputDeviceCallbackRegistered = false
+        AudioPortWatch.remove(inputDevices)
         // A picker cannot verify continuity while device callbacks are detached.
         if (audioMenu != null) {
             audioMenu = null
