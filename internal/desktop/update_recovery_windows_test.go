@@ -12,12 +12,14 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
 
 	"github.com/maskarauder/MicDrop/internal/updater"
+	"golang.org/x/sys/windows"
 )
 
 // failedInstall is a window without native controls whose host is running and
@@ -649,8 +651,13 @@ func newInstallWindow(t *testing.T) *installWindow {
 	w := &installWindow{t: t, runs: make(chan Settings, 8), outcomes: make(chan error), finished: make(chan error, 1),
 		done: make(chan struct{}), failure: errors.New("installer signature did not match (test fixture)")}
 	t.Cleanup(func() { close(w.done) })
+	// runWindow builds every child before starting the backend. Publish
+	// its own HWND through the first w.runs send, without a desktop-wide
+	// FindWindow search or another write when the host restarts.
+	publishWindow := sync.OnceFunc(func() { w.hwnd = activeWindow.hwnd })
 	backend := Backend{
 		Run: func(ctx context.Context, s Settings, _ <-chan Command, emit func(Event)) error {
+			publishWindow()
 			emit(Event{Kind: "ready", Message: "LAN control ready (test host)"})
 			w.runs <- s
 			<-ctx.Done()
@@ -693,15 +700,10 @@ func newInstallWindow(t *testing.T) *installWindow {
 	class := fmt.Sprintf("MicDrop.Desktop.InstallTest.%d.%d", os.Getpid(), time.Now().UnixNano())
 	go func() { w.finished <- runWindow(backend, directory, true, class) }()
 	w.first = w.nextRun()
-	classPtr := wide(class)
-	w.hwnd, _, _ = findWindow.Call(uintptr(unsafe.Pointer(classPtr)), 0)
-	runtime.KeepAlive(classPtr)
-	if w.hwnd == 0 {
-		t.Fatal("owned install test window missing")
-	}
-	send(w.hwnd, wmShow, 0, 0)
 	t.Cleanup(func() {
-		for range 20 {
+		// The exit test has already destroyed the window. Avoid sending
+		// cleanup messages to a different owner of the recycled handle.
+		for i := 0; i < 20 && w.windowClass() == class; i++ {
 			d, _ := w.dialog()
 			if d == 0 {
 				break
@@ -711,7 +713,9 @@ func newInstallWindow(t *testing.T) *installWindow {
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
-		postMessage.Call(w.hwnd, 0x111, uintptr(idExit), 0)
+		if w.windowClass() == class {
+			postMessage.Call(w.hwnd, 0x111, uintptr(idExit), 0)
+		}
 		select {
 		case err := <-w.finished:
 			if err != nil {
@@ -721,6 +725,10 @@ func newInstallWindow(t *testing.T) *installWindow {
 			t.Error("install test desktop Exit did not finish cleanup")
 		}
 	})
+	if got := w.windowClass(); got != class {
+		t.Fatalf("install test window %#x has class %q, want %q", w.hwnd, got, class)
+	}
+	send(w.hwnd, wmShow, 0, 0)
 	w.status("Ready for a paired phone")
 	return w
 }
@@ -773,10 +781,17 @@ func (w *installWindow) dialog() (uintptr, string) {
 	}
 }
 
+func (w *installWindow) windowClass() string {
+	var name [256]uint16
+	user32.NewProc("GetClassNameW").Call(w.hwnd, uintptr(unsafe.Pointer(&name[0])), uintptr(len(name)))
+	return windows.UTF16ToString(name[:])
+}
+
 func (w *installWindow) child(id int) uintptr {
-	h, _, _ := user32.NewProc("GetDlgItem").Call(w.hwnd, uintptr(id))
+	w.t.Helper()
+	h, _, err := user32.NewProc("GetDlgItem").Call(w.hwnd, uintptr(id))
 	if h == 0 {
-		w.t.Fatalf("missing native control %d", id)
+		w.t.Fatalf("missing native control %d in window %#x (class %q): GetDlgItem: %v", id, w.hwnd, w.windowClass(), err)
 	}
 	return h
 }
