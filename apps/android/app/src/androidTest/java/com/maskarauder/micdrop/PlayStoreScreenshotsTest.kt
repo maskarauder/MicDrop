@@ -127,8 +127,17 @@ class PlayStoreScreenshotsTest {
             return "micdrop://pair/v1/$encoded"
         }
         val code = invitation(4102444800L)
+        val desktop = button(R.string.desktop_app_link)
+        val shareLabel = checkNotNull(SetupGuideSelection(activity).current()).shareDesktopApp
+        val share = views.single { it.text.toString() == shareLabel }
+        // The guide stays collapsed. Inspect the button's own visibility within it.
+        assertEquals(View.VISIBLE, share.visibility)
+        assertTrue(desktop.isEnabled)
         field.setText("older link")
+        assertEquals(View.GONE, share.visibility)
+        assertTrue(!desktop.isEnabled)
         activity.acceptScannedCode(code)
+        assertTrue(!desktop.isEnabled)
         assertTrue(field.text.isEmpty() && isProtected())
         assertTrue(views.none { it.text.toString().contains("micdrop://") })
         assertTrue(button(R.string.scan_ready_title).isShown)
@@ -136,6 +145,7 @@ class PlayStoreScreenshotsTest {
         activity.refreshScannedCode(4_102_444_799_999L)
         assertTrue(button(R.string.connect).isEnabled)
         activity.refreshScannedCode(4_102_444_800_000L)
+        assertTrue(!desktop.isEnabled)
         assertTrue(!isProtected() && !button(R.string.connect).isEnabled)
         assertTrue(button(R.string.scan_pairing).isEnabled)
         assertTrue(views.any { it.isShown && it.text.toString() == activity.getString(R.string.scan_expired_title) })
@@ -147,6 +157,8 @@ class PlayStoreScreenshotsTest {
         activity.refreshScannedCode(4_102_444_800_000L)
         assertTrue(isProtected() && button(R.string.connect).isEnabled)
         button(R.string.scan_clear).performClick()
+        assertEquals(View.VISIBLE, share.visibility)
+        assertTrue(desktop.isEnabled)
         activity.refreshScannedCode(4_102_444_801_000L)
         assertTrue(!isProtected() && !button(R.string.connect).isEnabled)
 
@@ -165,7 +177,10 @@ class PlayStoreScreenshotsTest {
         activity.applyDebugScreenshotScene("microphone")
         fun reconnect() = views.single { it.isShown && it.text.toString() == RECONNECT_LABEL }
         assertTrue(reconnect().isEnabled)
+        assertEquals(View.GONE, share.visibility)
+        assertTrue(desktop.isEnabled)
         activity.acceptScannedCode(code)
+        assertTrue(!desktop.isEnabled)
         assertTrue(button(R.string.connect).isEnabled)
         activity.refreshScannedCode(4_102_444_800_000L)
         assertTrue(!button(R.string.connect).isEnabled)

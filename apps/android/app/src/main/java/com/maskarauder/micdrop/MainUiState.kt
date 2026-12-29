@@ -53,14 +53,13 @@ internal fun shouldAutoCollapseConnection(
     hasRestoredState: Boolean,
 ): Boolean = savedPaired && !userToggledConnection && !hasRestoredState
 
-// Switching apps can clear a scan, manual entry or discovery results.
-internal fun showDesktopAppShare(
+// Opening a browser or sharing may clear a scan, a manual entry or discovery results.
+internal fun canOpenDesktopPage(
     idle: Boolean,
-    savedAvailable: Boolean,
     entered: String,
     scan: ScannedInvitation?,
     discovery: DiscoveryView,
-): Boolean = idle && !savedAvailable && scan == null && entered.isEmpty() &&
+): Boolean = idle && scan == null && entered.isEmpty() &&
     !discovery.searching && discovery.hosts.isEmpty()
 
 internal fun shouldEmphasizeScanAction(

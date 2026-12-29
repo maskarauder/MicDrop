@@ -8,6 +8,10 @@ final class ScannedInvitationTests: XCTestCase {
         let endpoint = try LANEndpoint(host: "192.168.1.50", port: 9844)
         XCTAssertEqual(Strings.desktopAppURLString, "https://maskarauder.com/micdrop/")
         XCTAssertTrue(PresentationFixtures.derive().showDesktopAppShare)
+        XCTAssertTrue(PresentationFixtures.derive().desktopAppLinkEnabled)
+        let paired = PresentationFixtures.derive { $0.saved = PresentationFixtures.pairedSaved }
+        XCTAssertTrue(paired.desktopAppLinkEnabled)
+        XCTAssertFalse(paired.showDesktopAppShare)
         // A failed first pairing can leave the phone identity but no usable connection.
         XCTAssertTrue(PresentationFixtures.derive { $0.saved.present = true }.showDesktopAppShare)
         let busy: [(inout ControlsInput) -> Void] = [
@@ -15,7 +19,6 @@ final class ScannedInvitationTests: XCTestCase {
             { $0.scanPreview = .ready(endpoint, expiresAt: 2_000_000_000) },
             { $0.scanPreview = .expired },
             { $0.saved = PresentationFixtures.pairingSaved },
-            { $0.saved = PresentationFixtures.pairedSaved },
             { $0.pendingConnect = true },
             { $0.pendingMicrophone = true },
             { $0.localProbeRunning = true },
@@ -27,7 +30,14 @@ final class ScannedInvitationTests: XCTestCase {
             },
         ]
         for (index, configure) in busy.enumerated() {
-            XCTAssertFalse(PresentationFixtures.derive(configure).showDesktopAppShare, "case \(index)")
+            let render = PresentationFixtures.derive(configure)
+            XCTAssertFalse(render.showDesktopAppShare, "case \(index)")
+            XCTAssertFalse(render.desktopAppLinkEnabled, "case \(index)")
+            let replacing = PresentationFixtures.derive {
+                $0.saved = PresentationFixtures.pairedSaved
+                configure(&$0)
+            }
+            XCTAssertFalse(replacing.desktopAppLinkEnabled, "paired case \(index)")
         }
     }
 

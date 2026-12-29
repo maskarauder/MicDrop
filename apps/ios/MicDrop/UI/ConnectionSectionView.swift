@@ -27,17 +27,18 @@ struct ConnectionSectionView: View {
             // 2. Concise setup instructions + tappable link to the free desktop companion app.
             HelpText(Strings.connectionHelp, padded: false)
             Button {
-                if let url = URL(string: Strings.desktopAppURLString) {
+                if model.render.desktopAppLinkEnabled, let url = URL(string: Strings.desktopAppURLString) {
                     openURL(url)
                 }
             } label: {
                 Text(Strings.desktopAppLink)
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(render.desktopAppLinkEnabled ? Theme.accent : Theme.textSecondary)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
+            .disabled(!render.desktopAppLinkEnabled)
             .frame(minHeight: Theme.minimumTouchTarget, alignment: .leading)
             // 3. Scan pairing QR: primary gold CTA when unpaired, tonal once paired or a link is entered.
             if render.emphasizeScanAction {

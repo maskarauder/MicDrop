@@ -95,6 +95,7 @@ open class MainActivity : ComponentActivity() {
     private lateinit var connectButton: Button
     private lateinit var scanButton: Button
     private var shareDesktopButton: Button? = null
+    private lateinit var desktopAppLink: TextView
     private var scanButtonEmphasized: Boolean? = null
     private lateinit var scanStatusView: TextView
     private lateinit var clearScanButton: TextView
@@ -514,7 +515,12 @@ open class MainActivity : ComponentActivity() {
         for (section in listOf(connectionSection, outputSection, microphoneSection, advancedSection, diagnosticsSection)) sections.addView(section)
 
         savedView = help().apply { visibility = View.GONE }
-        val desktopAppLink = linkButton(R.string.desktop_app_link) { openDesktopAppPage() }
+        desktopAppLink = linkButton(R.string.desktop_app_link) { if (it.isEnabled) openDesktopAppPage() }.apply {
+            minHeight = dp(48)
+            setTextColor(ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_enabled), intArrayOf()),
+                intArrayOf(getColor(R.color.accent), getColor(R.color.text_secondary))))
+        }
         scanButton = button(R.string.scan_pairing) { scanPairing() }
         scanStatusView = help().apply { visibility = View.GONE }
         clearScanButton = linkButton(R.string.scan_clear) { clearScan() }
@@ -2316,7 +2322,8 @@ open class MainActivity : ComponentActivity() {
             val scan = scannedInvitation
             clearScanButton.isGone = scan == null
             clearScanButton.isEnabled = idle
-            shareDesktopButton?.isGone = !showDesktopAppShare(idle, savedState.available, entered, scan, discoveryView)
+            desktopAppLink.isEnabled = canOpenDesktopPage(idle, entered, scan, discoveryView)
+            shareDesktopButton?.isGone = savedState.available || !desktopAppLink.isEnabled
             connectButton.isEnabled = resume || canConnectFromIdle(
                 idle = idle,
                 entered = entered,
