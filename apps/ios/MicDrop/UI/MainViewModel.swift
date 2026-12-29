@@ -142,8 +142,7 @@ final class MainViewModel {
     @ObservationIgnored private var pendingInputChoice: PendingInputChoice?
     @ObservationIgnored private var inputChoiceReady = false
     @ObservationIgnored private var pendingScan: QRScanResult?
-    /// Camera access was granted while the scene was not yet `.active` again.
-    @ObservationIgnored private var pendingScannerPresentation = false
+    @ObservationIgnored private var pendingCamera: CameraRequest?
     private let pairingIntent = PairingConnectIntent()
     /// `scenePhase != .background`.
     @ObservationIgnored private var screenVisible = false
@@ -157,6 +156,11 @@ final class MainViewModel {
     /// Controller/store observation handles (`ObservationHandle` of each protocol) and the audio-event
     /// subscription; kept for the model's lifetime.
     @ObservationIgnored private var observationTokens: [AnyObject] = []
+
+    private struct CameraRequest {
+        let id = UUID()
+        var answer: Bool?
+    }
 
     private struct PendingMicrophone {
         let id = UUID()
@@ -254,19 +258,21 @@ final class MainViewModel {
             pendingMicrophone = nil
             pendingInputChoice = nil
             inputChoiceReady = false
-            pendingScannerPresentation = false
+            pendingCamera = nil
             pendingScan = nil
             if scanPreview != nil { resetScan() }
             derive()
         }
         if resumed && !screenResumed {
             screenResumed = true
+            // Returning from Settings never starts a scan. Retire only the old denial.
+            if scanSettingsVisible, permissions.cameraAuthorization == .authorized {
+                scanSettingsVisible = false
+                if scanStatus == Strings.scanCameraDenied { scanStatus = "" }
+            }
             refreshScannedCode()
             derive()
-            if pendingScannerPresentation {
-                pendingScannerPresentation = false
-                if render.scanEnabled { presentScanner() }
-            }
+            consumeCameraPermission()
             consumeInputChoice()
             consumeScanResult()
             consumeMicrophonePermission()
@@ -402,11 +408,12 @@ final class MainViewModel {
         scanPreview = nil
         scanStatus = ""
         scanSettingsVisible = false
+        pendingCamera = nil
     }
 
     /// `scanPairing` (`MainActivity.kt:607-628`).
     func scanTapped() {
-        guard render.scanEnabled else { return }
+        guard screenResumed, render.scanEnabled, !scannerPresented, pendingCamera == nil else { return }
         resetScan()
         clearDiscovery()
         guard permissions.cameraAvailable else {
@@ -419,20 +426,31 @@ final class MainViewModel {
         case .authorized:
             presentScanner()
         case .notDetermined:
-            permissions.requestCameraAccess { [weak self] granted in
-                guard let self else { return }
-                if !granted {
-                    self.cameraDenied()
-                } else if self.screenResumed {
-                    if self.render.scanEnabled { self.presentScanner() }
-                } else {
-                    self.pendingScannerPresentation = true
-                }
+            let request = CameraRequest()
+            pendingCamera = request
+            permissions.requestCameraAccess { [weak self, id = request.id] granted in
+                // A cancelled request can finish after a new scan has already started.
+                guard let self, self.pendingCamera?.id == id, self.pendingCamera?.answer == nil else { return }
+                self.pendingCamera?.answer = granted
+                self.consumeCameraPermission()
             }
         case .denied:
             cameraDenied()
         }
         derive()
+    }
+
+    /// A permission prompt can make the scene inactive. Wait for its return before
+    /// showing either the scanner or the Settings hint. Backgrounding cancels both.
+    private func consumeCameraPermission() {
+        guard screenResumed, let granted = pendingCamera?.answer else { return }
+        pendingCamera = nil
+        guard render.scanEnabled, !scannerPresented else { return }
+        if granted {
+            presentScanner()
+        } else {
+            cameraDenied()
+        }
     }
 
     /// The scanner screen finished; the result is consumed after the cover is dismissed.
