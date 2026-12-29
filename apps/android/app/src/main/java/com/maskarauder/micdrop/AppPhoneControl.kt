@@ -198,6 +198,7 @@ internal class AppPhoneControl(private val context: Context, private val binding
         // Inputs are saved selections; no choice can start capture or a connection.
         val selectedInput = AppAudioSettings.input(context).copy(leStereo = options.leStereo)
         val inputChoices = runCatching { MicrophoneRouting.choices(context) }.getOrDefault(emptyList())
+            .filter { it.selection.canSaveChoice }
             .map { it.copy(selection = it.selection.copy(leStereo = options.leStereo)) }.take(31).toMutableList()
         if (inputChoices.none { token(it.selection) == token(selectedInput) })
             inputChoices += MicrophoneChoice(selectedInput, "${selectedInput.kind.label} (saved; unavailable)")
@@ -207,7 +208,8 @@ internal class AppPhoneControl(private val context: Context, private val binding
 
         // A running playback or duplex session shows its own output, not the saved one.
         val selectedOutput = PhoneOutputControl.value(live, AppAudioSettings.output(context))
-        val outputChoices = runCatching { OutputDevices.choices(context) }.getOrDefault(emptyList()).take(31).toMutableList()
+        val outputChoices = runCatching { OutputDevices.choices(context) }.getOrDefault(emptyList())
+            .filter { live?.output != null || it.selection.canSaveChoice }.take(31).toMutableList()
         if (outputChoices.none { token(it.selection) == token(selectedOutput) })
             outputChoices += OutputChoice(selectedOutput, PhoneOutputControl.unlisted(live, selectedOutput.kind,
                 runCatching { OutputDevices.available(context, selectedOutput) }.getOrDefault(false)))

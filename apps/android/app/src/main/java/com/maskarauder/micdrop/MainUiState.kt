@@ -35,6 +35,12 @@ internal fun outputWarningResolved(
     outputReady: Boolean,
 ): Boolean = blockedConnect && (outputReady || !mode.usesMediaOutput(input))
 
+internal fun inputWarningResolved(
+    blockedConnect: Boolean,
+    mode: StreamMode,
+    inputReady: Boolean,
+): Boolean = blockedConnect && (inputReady || !mode.microphone)
+
 // Only advise raising the phone's media volume when nothing else is holding playback.
 internal fun mediaVolumeHint(
     current: SessionView,

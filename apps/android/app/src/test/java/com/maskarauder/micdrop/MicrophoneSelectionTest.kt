@@ -8,6 +8,40 @@ class MicrophoneSelectionTest {
     private fun source(id: Int, type: Int, address: String = "") = MicrophoneDevice(id, type, true, address)
     private fun sink(id: Int, type: Int, address: String = "") = MicrophoneDevice(id, type, false, address)
 
+    @Test fun microphonePickerRequiresTheOriginalPortEvenWhenNamesMatch() {
+        val usb = MicrophoneSelection(MicrophoneKind.USB, 23, AudioDeviceInfo.TYPE_USB_HEADSET)
+        val other = MicrophoneChoice(usb.copy(deviceId = 24), "USB mic")
+        val row = MicrophoneChoice(usb, "USB mic")
+        assertSame(row, usb.listedChoice(listOf(other, row)))
+        assertNull(usb.listedChoice(listOf(other)))
+        assertNull(usb.listedChoice(null))
+        assertNull(usb.listedChoice(listOf(row, row)))
+        assertNull(usb.listedChoice(listOf(row.copy(selection = usb.copy(deviceType = AudioDeviceInfo.TYPE_USB_DEVICE)))))
+    }
+
+    @Test fun staleBluetoothRowCannotSelectOrNameAReplacementOnTheSamePort() {
+        for ((kind, profile) in listOf(MicrophoneKind.SCO to AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                MicrophoneKind.LE to AudioDeviceInfo.TYPE_BLE_HEADSET)) {
+            fun mic(port: Int, address: String) = MicrophoneSelection(kind, port, profile,
+                headsetEndpoint = HeadsetEndpoint(sink(port, profile, address)))
+            val address = "AA:BB:CC:DD:EE:10"
+            val chosen = mic(31, address)
+            val row = MicrophoneChoice(mic(31, address.lowercase()).copy(leStereo = false), "Headset")
+            val other = MicrophoneChoice(mic(31, "AA:BB:CC:DD:EE:20"), row.title)
+            assertSame(row, chosen.listedChoice(listOf(row)))
+            assertNull(chosen.listedChoice(listOf(other)))
+            assertNull(chosen.listedChoice(listOf(row, other)))
+            assertNull(chosen.listedChoice(listOf(row.copy(selection = mic(32, address)))))
+            val restored = mic(-1, address).refreshBluetooth(listOf(sink(31, profile, address)))!!
+            assertSame(row, restored.listedChoice(listOf(row)))
+            assertNull(restored.listedChoice(listOf(other)))
+            val masked = mic(31, "XX:XX:XX:XX:EE:10")
+            assertSame(row, masked.listedChoice(listOf(row)))
+            assertNull(masked.listedChoice(listOf(other)))
+            assertNull(masked.headsetEndpoint!!.addressForStorage(profile))
+        }
+    }
+
     @Test fun outputOnlyDevicesCannotBeChosenAsMicrophones() {
         for (type in listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
                 AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_BLE_BROADCAST, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,

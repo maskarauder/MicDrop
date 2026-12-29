@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MainUiStateTest {
+    @Test fun aConnectWarningForTheMicrophoneNeedsItsReturnOrAChangeToListening() {
+        for (mode in StreamMode.entries) {
+            assertFalse(inputWarningResolved(false, mode, inputReady = true))
+            assertFalse(inputWarningResolved(false, mode, inputReady = false))
+            assertTrue(inputWarningResolved(true, mode, inputReady = true))
+            assertEquals(mode == StreamMode.PLAYBACK, inputWarningResolved(true, mode, inputReady = false))
+        }
+    }
+
     @Test fun onlyTheOutputBlockingConnectCanRecoverOnRefresh() {
         val input = MicrophoneKind.BUILT_IN
         val listening = AudioPreferences()

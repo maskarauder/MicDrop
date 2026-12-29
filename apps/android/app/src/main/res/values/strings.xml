@@ -17,6 +17,8 @@
   <string name="output_reselect">The selected audio device is unavailable. Reconnect it or choose another output. Use Device missing? if Android is hiding a connected Bluetooth device.</string>
   <string name="output_change_unavailable">The output could not be changed. Choose a connected audio device after setup finishes.</string>
   <string name="input_change_unavailable">The microphone could not be changed. Check its connection and permissions, and choose an audio output before switching to a phone, wired, or USB microphone.</string>
+  <string name="microphone_choice_gone">Could not verify that microphone. Your previous input is still selected.</string>
+  <string name="bluetooth_choice_unknown">Cannot save this headset. Check Nearby devices access and reselect it.</string>
   <string name="microphone">Microphone</string>
   <string name="advanced">Advanced</string>
   <string name="advanced_help">Connection order and timeouts apply the next time you connect.</string>

@@ -90,7 +90,7 @@ open class MainActivity : ComponentActivity() {
     private var preferences = AudioPreferences()
     private var renderingControls = false
     private var idleMessage: String? = null
-    private var outputBlockedConnect = false
+    private var routeBlockedConnect = false
     private lateinit var stopButton: Button
     private lateinit var pauseButton: Button
     private lateinit var connectButton: Button
@@ -1689,7 +1689,17 @@ open class MainActivity : ComponentActivity() {
             showDialog(AlertDialog.Builder(this).setTitle("Microphone input")
                 .setItems(choices.map { it.title }.toTypedArray()) { _, index ->
                     if (!screenResumed || !microphoneInputButton.isEnabled) return@setItems
-                    chooseMicrophone(choices[index].selection.copy(leStereo = preferences.leStereo))
+                    val choice = choices[index].selection
+                    if (!microphoneView.ownsSession && choice.kind != MicrophoneKind.BUILT_IN) {
+                        val current = runCatching { MicrophoneRouting.choices(this) }.getOrNull()
+                        if (!choice.canSaveChoice || choice.listedChoice(current) == null) {
+                            updateControls()
+                            showConnectionNotice(if (choice.canSaveChoice) R.string.microphone_choice_gone
+                                else R.string.bluetooth_choice_unknown)
+                            return@setItems
+                        }
+                    }
+                    chooseMicrophone(choice.copy(leStereo = preferences.leStereo))
                 }.setNeutralButton(R.string.more_bluetooth_devices) { _, _ -> showBluetoothDeviceHelp() }
                 .setNegativeButton("Cancel", null).create())
         } catch (_: RuntimeException) {
@@ -1740,7 +1750,7 @@ open class MainActivity : ComponentActivity() {
         }
         outputSection.expand(true)
         showConnectionFailure(getString(R.string.output_reselect),
-            outputBlocked = !microphoneView.ownsSession && !sessionView.retained)
+            routeBlocked = !microphoneView.ownsSession && !sessionView.retained)
         return false
     }
 
@@ -1831,7 +1841,7 @@ open class MainActivity : ComponentActivity() {
         val selected = OutputDevices.refresh(this, pending.selection, revealAddress = true)
             ?: run {
                 showConnectionFailure(getString(R.string.output_reselect),
-                    outputBlocked = pending.action == OutputPermissionAction.CONNECT)
+                    routeBlocked = pending.action == OutputPermissionAction.CONNECT)
                 updateControls()
                 return
             }
@@ -1861,6 +1871,11 @@ open class MainActivity : ComponentActivity() {
         val accepted = when {
             microphoneView.ownsSession -> microphone?.setOutputSelection(selected) == true
             sessionView.retained -> playback?.setOutputSelection(selected) == true
+            !selected.canSaveChoice -> {
+                updateControls()
+                showConnectionNotice(R.string.bluetooth_choice_unknown)
+                return
+            }
             else -> { preferences = AppAudioSettings.selectOutput(this, selected); true }
         }
         if (accepted) { selectedOutput = selected; rememberedOutput = selected; idleMessage = null }
@@ -1950,7 +1965,11 @@ open class MainActivity : ComponentActivity() {
         // still foreground. The selected exact port can now reveal its address;
         // a different port cannot initialize an addressless identity.
         val input = MicrophoneRouting.refresh(this, selectedMicrophone, revealAddress = true)
-            ?: run { showConnectionFailure(MicrophoneRouteProblem.UNAVAILABLE.detail); updateControls(); return }
+            ?: run {
+                showConnectionFailure(MicrophoneRouteProblem.UNAVAILABLE.detail, routeBlocked = true)
+                updateControls()
+                return
+            }
         val devices = MicrophoneDevices(input, selectedOutput)
         try {
             clearDiscovery(); stopLocalPlayback()
@@ -2005,8 +2024,8 @@ open class MainActivity : ComponentActivity() {
         connect(text, true)
     }
 
-    private fun showConnectionFailure(detail: String, notice: Int = R.string.connection_failed, outputBlocked: Boolean = false) {
-        outputBlockedConnect = outputBlocked
+    private fun showConnectionFailure(detail: String, notice: Int = R.string.connection_failed, routeBlocked: Boolean = false) {
+        routeBlockedConnect = routeBlocked
         idleMessage = detail
         statusView.text = detail
         statusTitle.text = "Connection needs attention"
@@ -2248,11 +2267,11 @@ open class MainActivity : ComponentActivity() {
             outputActionButton.isEnabled = outputDeviceButton.isEnabled && outputActionAvailable
             val outputNeedsSelection = preferences.needsOutputSelection(selectedOutput)
             val outputReady = !outputNeedsSelection && OutputDevices.available(this, selectedOutput)
-            val reconnectedOutput = loadingChoices && outputWarningResolved(outputBlockedConnect,
+            val reconnectedOutput = loadingChoices && outputWarningResolved(routeBlockedConnect,
                 preferences.connectionMode, selection.kind, outputReady) && idleMessage == getString(R.string.output_reselect)
             if (reconnectedOutput || OutputPermissions.denialResolved(idleMessage, ::permissionGranted)) {
                 idleMessage = null
-                outputBlockedConnect = false
+                routeBlockedConnect = false
             }
             val outputs = runCatching { OutputDevices.choices(this) }.getOrNull()
             val outputTitle = outputs?.firstOrNull { it.selection == selectedOutput }?.title ?: selectedOutput.kind.label
@@ -2286,11 +2305,18 @@ open class MainActivity : ComponentActivity() {
             })
             microphoneInputButton.isEnabled = !setupPending && (idle || (microphone != null && microphoneView.canChooseInput))
             val choices = runCatching { MicrophoneRouting.choices(this) }.getOrNull()
-            val inputTitle = choices?.firstOrNull { it.selection.sameDevice(selection) }?.title ?: selection.kind.label
+            val listed = selection.listedChoice(choices)
+            val inputTitle = listed?.title ?: selection.kind.label
+            val inputReady = !inputNeedsSelection &&
+                (microphoneView.ownsSession || MicrophoneRouting.available(this, selection))
+            if (loadingChoices && idleMessage == MicrophoneRouteProblem.UNAVAILABLE.detail &&
+                inputWarningResolved(routeBlockedConnect, preferences.connectionMode, inputReady && listed != null)) {
+                idleMessage = null
+                routeBlockedConnect = false
+            }
             microphoneInputButton.text = if (inputNeedsSelection) getString(R.string.microphone_input)
                 else getString(R.string.selected_microphone, inputTitle) +
-                    deviceAvailability(loadingChoices && selection.maskedPort,
-                        microphoneView.ownsSession || MicrophoneRouting.available(this, selection)) {
+                    deviceAvailability(loadingChoices && selection.maskedPort, inputReady) {
                         !permissionGranted(Manifest.permission.BLUETOOTH_CONNECT)
                     }
             microphoneInputHelp.text = when {

@@ -50,6 +50,33 @@ class AudioSettingsStoreTest {
         MicrophoneSelection(requireNotNull(MicrophoneKind.forType(device.type)), device.id, device.type, leStereo)
     private fun headsetMic() = MicrophoneSelection(MicrophoneKind.SCO, 30, sco, headsetEndpoint = HeadsetEndpoint(headsetSink))
 
+    @Test fun nextConnectionPickersOfferOnlyRecoverableBluetoothChoices() {
+        for (value in listOf("", "group:1", "02:00:00:00:00:00", "00:00:00:00:00:00",
+                "XX:XX:XX:XX:90:AB", address)) {
+            val canSave = value == address || value == "XX:XX:XX:XX:90:AB"
+            for (type in listOf(sco, AudioDeviceInfo.TYPE_BLE_HEADSET)) {
+                val sink = headsetSink.copy(address = value, type = type)
+                val mic = chosen(sink).copy(headsetEndpoint = HeadsetEndpoint(sink))
+                assertEquals(canSave, mic.canSaveChoice)
+                val prefs = Preferences()
+                prefs.store.selectInput(mic)
+                assertEquals(canSave, prefs.input(listOf(sink)).deviceId == sink.id)
+            }
+            for (type in listOf(a2dp, AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_HEARING_AID)) {
+                val sink = headset.copy(address = value, type = type)
+                val output = chosen(sink)
+                assertEquals(canSave, output.canSaveChoice)
+                val prefs = Preferences()
+                prefs.store.selectOutput(output)
+                assertEquals(canSave, prefs.output(listOf(sink)).deviceId == sink.id)
+            }
+        }
+        assertTrue(MicrophoneSelection().canSaveChoice)
+        assertTrue(chosen(usbMic).canSaveChoice)
+        assertTrue(OutputSelection().canSaveChoice)
+        assertTrue(chosen(wired).canSaveChoice)
+    }
+
     @Test fun aWiredOutputChosenWhileIdleStaysBoundThroughConnect() {
         val prefs = Preferences()
         val selected = chosen(wired)

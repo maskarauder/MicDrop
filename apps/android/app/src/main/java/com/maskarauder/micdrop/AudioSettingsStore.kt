@@ -104,6 +104,14 @@ internal val OutputSelection.maskedPort: Boolean get() =
     kind.bluetooth && deviceId > 0 && OutputKind.forType(deviceType) == kind &&
         BluetoothAudioIdentity.needsPairedLookup(address)
 
+// A live route can verify an opaque port for this session. For the next
+// Connect the store can recover only a stable address or an exact masked port.
+internal val MicrophoneSelection.canSaveChoice: Boolean get() = !kind.bluetooth || maskedPort ||
+    (MicrophoneKind.forType(deviceType) == kind && headsetEndpoint?.addressForStorage(deviceType) != null)
+
+internal val OutputSelection.canSaveChoice: Boolean get() = !kind.bluetooth || maskedPort ||
+    (OutputKind.forType(deviceType) == kind && BluetoothAudioIdentity.stableAddress(address) != null)
+
 // A delayed report may upgrade its own original choice. A later selection
 // can reuse the same port and profile, so a matching ID alone is insufficient.
 internal fun MicrophoneSelection.acceptsInputReport(previous: MicrophoneSelection, verified: MicrophoneSelection): Boolean {

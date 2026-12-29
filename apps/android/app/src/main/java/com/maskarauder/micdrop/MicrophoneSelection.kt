@@ -74,3 +74,12 @@ internal data class MicrophoneSelection(val kind: MicrophoneKind = MicrophoneKin
         actual != null && expected != null && actual.source && MicrophoneKind.forType(actual.type) == kind &&
             (kind == MicrophoneKind.BUILT_IN || (actual.id == expected.id && actual.type == expected.type))
 }
+
+// A menu can outlive an audio port. Names, list position and LE stereo settings
+// do not identify a microphone. Reject a reused Bluetooth port or an ambiguous row.
+internal fun MicrophoneSelection.listedChoice(choices: List<MicrophoneChoice>?): MicrophoneChoice? {
+    val row = choices?.singleOrNull { sameDevice(it.selection) } ?: return null
+    if (!kind.bluetooth) return row
+    val current = row.selection.headsetEndpoint ?: return null
+    return row.takeIf { headsetEndpoint?.matchesPickerPort(current) == true }
+}

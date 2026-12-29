@@ -21,6 +21,12 @@ internal class HeadsetEndpoint private constructor(private val original: Microph
     // A new choice of the same Android port is a separate selection.
     fun continuesChoice(choice: HeadsetEndpoint): Boolean = this === choice || revealedFrom === choice
 
+    // The caller checks the current port ID. A restored pin has no original
+    // port ID, and a verified headset can return on a newly assigned one.
+    fun matchesPickerPort(current: HeadsetEndpoint): Boolean =
+        if (address == null) stillSelected(current.original)
+        else !current.original.source && current.original.type == original.type && sameAddress(current.original)
+
     private val address = BluetoothAudioIdentity.stableAddress(original.address)
     val hasStableAddress get() = address != null
     fun addressForStorage(type: Int): String? = address.takeIf { original.type == type }
