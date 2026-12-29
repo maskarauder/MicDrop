@@ -26,9 +26,10 @@ te manda una notificación cuando termina.
    salida por la que lo escuchás. En **Connection**, elegí el adaptador de tu
    red en **LAN adapter**. Hacé clic en **Save settings** y después en **Start host**.
    Si Windows te pide permiso, consultá la [guía de configuración](../WINDOWS_DESKTOP.md#start-without-a-console).
-3. En el celu, activá **Play desktop audio** y dejá **Send microphone** apagado.
-   En el iPhone, permití el acceso a la red local. En la compu, abrí **Phones → Pair a phone**.
-   En el celu, tocá **Scan pairing QR**, escaneá el código privado y tocá **Connect**.
+3. En el celu, activá **Audio output → Play desktop audio** y dejá desactivada
+   la opción **Microphone → Send microphone**. En el iPhone, permití el acceso
+   a la red local. En la compu, abrí **Phones → Pair a phone**. En el celu,
+   tocá **Connection setup → Scan pairing QR**, escaneá el código privado y tocá **Connect**.
    Hacé clic en **Approve** en la compu solo si los códigos de solicitud coinciden.
    Si se guardó la vinculación pero el celu quedó desconectado, tocá **Reconnect**.
 4. Empezá con el volumen bajo en el celu. Abrí la [prueba de sonido estéreo](https://maskarauder.com/tools/stereo-test/)
@@ -43,6 +44,13 @@ conectados a la compu como salida de la app. Probá con el tutorial o el aviso
 de fin de exportación antes de irte.
 
 ## La prueba se escucha, pero el aviso no
+
+**¿Usás Adobe Media Encoder?** En [Editar → Preferencias → General](https://helpx.adobe.com/ar/media-encoder/desktop/encoding-quick-start-and-basics/preferences.html),
+activá **Reproducir sonido al finalizar la codificación**. Probá con un solo
+video corto en la cola. Escuchá el aviso en la compu y después repetí la
+prueba con el celu bloqueado. Si hay errores, [el aviso suena distinto](https://helpx.adobe.com/ar/media-encoder/desktop/encoding-and-exporting/encode-export-video-audio.html).
+Si te llaman o se corta el wifi, te podés perder el aviso.
+Revisá el estado del trabajo en la compu.
 
 Fijate si el programa tiene activado el aviso sonoro. En el
 [mezclador de volumen de Windows](https://support.microsoft.com/es-es/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows),

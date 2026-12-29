@@ -51,10 +51,11 @@ separately. The free PC app handles up to **four phones at once**.
 2. In **Connection**, choose the adapter and address for your home network.
    Save and select **Start host**. See the [Windows setup guide](WINDOWS_DESKTOP.md)
    for the first-run firewall prompt.
-3. On the phone, leave **Play desktop audio** on and **Send microphone** off.
-   On iPhone, allow local network access.
-4. On the PC, open **Phones → Pair a phone**. Tap **Scan pairing QR** on
-   the phone or paste the private pairing link. Tap **Connect** and keep
+3. On the phone, leave **Audio output → Play desktop audio** on and
+   **Microphone → Send microphone** off. On iPhone, allow local network access.
+4. On the PC, open **Phones → Pair a phone**. On the phone, tap
+   **Connection setup → Scan pairing QR** and scan the private code,
+   or paste the private pairing link. Tap **Connect** and keep
    MicDrop open. Compare the request IDs on both screens and approve on the
    PC only if they match. If **Paired computer** shows this PC but the phone
    stays idle, tap **Reconnect**.

@@ -24,9 +24,10 @@ to stream. MicDrop doesn't monitor jobs or send completion notifications.
    to the output you hear. In **Connection**, choose your home **LAN adapter**,
    click **Save settings**, then **Start host**. For a firewall prompt, see
    [Windows setup](WINDOWS_DESKTOP.md#start-without-a-console).
-3. On the phone, turn on **Play desktop audio** and leave **Send microphone**
-   off. Allow local network access on iPhone. On the PC, choose **Phones → Pair a phone**.
-   On the phone, tap **Scan pairing QR**, scan the private code and tap **Connect**.
+3. On the phone, turn on **Audio output → Play desktop audio** and leave
+   **Microphone → Send microphone** off. Allow local network access on iPhone.
+   On the PC, choose **Phones → Pair a phone**. On the phone, tap
+   **Connection setup → Scan pairing QR**, scan the private code and tap **Connect**.
    Click **Approve** on the PC only if the request IDs match. If the pairing
    is saved and the phone is idle, tap **Reconnect**.
 4. Start with the phone volume low. Play the [stereo test](https://maskarauder.com/tools/stereo-test/)
@@ -40,6 +41,12 @@ try the speakers' own volume knob or route the app to a spare PC headset.
 Test the actual tutorial or export alert before you walk away.
 
 ## I hear the test but miss the alert
+
+**Using Adobe Media Encoder?** In [Edit → Preferences → General](https://helpx.adobe.com/media-encoder/desktop/encoding-quick-start-and-basics/preferences.html),
+enable **Play chime when finished encoding**. Try a queue with one short clip.
+Listen for the chime on the PC first, then repeat with the phone locked.
+Adobe plays [a different alert for errors](https://helpx.adobe.com/media-encoder/desktop/encoding-and-exporting/encode-export-video-audio.html).
+A call or a Wi-Fi drop can hide a brief sound. Check the job status on the PC.
 
 Check that the app plays a sound for this event and isn't muted in the
 [Windows volume mixer](https://support.microsoft.com/en-us/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows).

@@ -53,10 +53,10 @@ por separado. La app gratuita de la compu admite **hasta cuatro celus a la vez**
 2. En **Connection**, elegí el adaptador y la dirección de tu red de casa.
    Guardá los cambios y hacé clic en **Start host**. Cuando Windows te lo pida,
    permití el acceso en tu red privada de confianza.
-3. En el celu, dejá **Play desktop audio** activado y **Send microphone**
-   apagado. En el iPhone, permití el acceso a la red local.
+3. En el celu, activá **Audio output → Play desktop audio** y dejá desactivada
+   la opción **Microphone → Send microphone**. En el iPhone, permití el acceso a la red local.
 4. En la compu, abrí **Phones → Pair a phone**. En el celu, tocá
-   **Scan pairing QR**, escaneá el código y tocá **Connect**. Dejá MicDrop
+   **Connection setup → Scan pairing QR**, escaneá el código privado y tocá **Connect**. Dejá MicDrop
    abierto. Compará los identificadores de la solicitud en las dos pantallas.
    Aprobala en la compu solo si coinciden. Si en **Paired computer** figura
    esta compu, pero el celu sigue sin conectarse, tocá **Reconnect**.
