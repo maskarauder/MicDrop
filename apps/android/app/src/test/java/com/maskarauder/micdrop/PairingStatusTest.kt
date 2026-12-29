@@ -32,6 +32,31 @@ class PairingStatusTest {
         assertFalse(SavedDestinationStatus(SessionView(), SessionView()).retired(playback))
     }
 
+    @Test fun rotationKeepsOnlyTheDisplayedMicFailureUntilEitherSessionChanges() {
+        val playback = SessionView(SessionPhase.ENDED, "A failed", failureId = "listen")
+        val previous = SavedDestinationStatus(playback, SessionView())
+        val mic = SessionView(SessionPhase.ENDED, "B failed", failureId = "talk")
+        val shown = MicrophoneEndCard(mic, playback)
+        assertTrue(previous.retired(playback))
+        assertFalse(previous.retired(mic))
+        assertTrue(shown.matches(mic.copy(diagnostics = "Later report"), playback.copy()))
+        assertFalse(shown.matches(mic.copy(failureId = "other"), playback))
+        assertFalse(shown.matches(mic.copy(failureId = null), playback))
+        assertFalse(shown.matches(mic, playback.copy(failureId = "new")))
+        assertFalse(shown.matches(mic, playback.copy(failureId = null)))
+        for (phase in listOf(SessionPhase.CONNECTING, SessionPhase.PLAYING, SessionPhase.PAUSED)) {
+            assertFalse(shown.matches(mic, playback.copy(phase = phase)))
+            assertFalse(shown.matches(mic.copy(phase = phase), playback))
+        }
+        val idle = SessionView()
+        val stopped = SessionView(SessionPhase.ENDED, "Stopped.")
+        assertTrue(MicrophoneEndCard(mic, idle).matches(mic, idle))
+        assertFalse(MicrophoneEndCard(mic, idle).matches(mic, stopped))
+        assertTrue(MicrophoneEndCard(stopped, playback).matches(stopped, playback))
+        assertFalse(MicrophoneEndCard(stopped, playback).matches(mic, playback))
+        assertFalse(MicrophoneEndCard(stopped, playback).matches(stopped, stopped))
+    }
+
     @Test fun failedReplacementIdentifiesWhatReconnectWillUseWithoutStartingIt() {
         val saved = SavedConnectionView("Paired computer: 192.0.2.10:8443", true, true, false, paired = true,
             pairingSuccessId = 3)

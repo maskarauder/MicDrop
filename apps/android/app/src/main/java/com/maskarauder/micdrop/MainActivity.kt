@@ -240,7 +240,7 @@ open class MainActivity : ComponentActivity() {
     private var bound = false
     private var pendingConnect = false
     private var sessionView = PlaybackService.lastView
-    private var showingMicrophone = microphoneView.ownsSession
+    private var showingMicrophone = microphoneView.ownsSession || rememberedCard?.matches(microphoneView.session, sessionView) == true
     private var receivedSessionView = false
     private var screenVisible = false
     private var connectionToast: Toast? = null
@@ -253,7 +253,10 @@ open class MainActivity : ComponentActivity() {
         if (view.retained && !microphoneView.ownsSession) {
             selectedOutput = view.outputSelection; rememberedOutput = selectedOutput
         }
-        if (view.busy && !microphoneView.ownsSession) showingMicrophone = false
+        if (view.retained || newFailure || rememberedCard?.matches(microphoneView.session, view) == false) {
+            rememberedCard = null
+            if (!microphoneView.ownsSession) showingMicrophone = false
+        }
         if (localProbe == null && !microphoneView.ownsSession && !showingMicrophone) {
             latestDiagnostics = view.diagnostics ?: latestDiagnostics
         }
@@ -269,9 +272,14 @@ open class MainActivity : ComponentActivity() {
             selectedMicrophone = view.input; rememberedInput = view.input
             selectedOutput = view.session.outputSelection; rememberedOutput = selectedOutput
         }
-        if ((view.ownsSession || wasBusy || failure) && !sessionView.busy) {
+        val restoring = rememberedCard?.matches(view.session, sessionView) == true
+        if ((view.ownsSession || wasBusy || failure || restoring) && !sessionView.retained) {
             showingMicrophone = true
+            rememberedCard = if (view.session.phase == SessionPhase.ENDED) MicrophoneEndCard(view.session, sessionView) else null
             latestDiagnostics = view.session.diagnostics ?: latestDiagnostics
+        } else if (sessionView.retained || rememberedCard != null) {
+            rememberedCard = null
+            showingMicrophone = false
         }
         updateControls()
         consumeOutputPermission()
@@ -1668,6 +1676,7 @@ open class MainActivity : ComponentActivity() {
         }
         idleMessage = null
         showingMicrophone = false
+        rememberedCard = null
         pendingConnect = true
         updateControls()
         try {
@@ -2561,5 +2570,8 @@ open class MainActivity : ComponentActivity() {
         // only an input kind cannot authorize a different physical headset.
         var rememberedInput: MicrophoneSelection? = null
         var rememberedOutput: OutputSelection? = null
+
+        // Phase and IDs only, never saved to a Bundle or storage.
+        var rememberedCard: MicrophoneEndCard? = null
     }
 }

@@ -20,6 +20,18 @@ internal fun microphoneIndicator(checked: Boolean, setupPending: Boolean, mic: M
     else -> MicIndicator.ON
 }
 
+// Both services cache a last view. Restore the microphone card only while
+// both still match. A clean Stop also supersedes an older playback failure.
+internal class MicrophoneEndCard(mic: SessionView, playback: SessionView) {
+    private val failure = mic.failureId
+    private val playbackFailure = playback.failureId
+    private val playbackPhase = playback.phase
+
+    fun matches(mic: SessionView, playback: SessionView): Boolean =
+        mic.phase == SessionPhase.ENDED && mic.failureId == failure &&
+            !playback.retained && playback.phase == playbackPhase && playback.failureId == playbackFailure
+}
+
 internal enum class StatusTone {
     READY,
     CONNECTED,
