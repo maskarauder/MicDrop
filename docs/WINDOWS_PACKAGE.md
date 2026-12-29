@@ -8,10 +8,10 @@ no extra driver or microphone access.
 
 The store versions are one-time purchases. Open the link for your phone.
 
-**Android 12+ (arm64) · Google Play**
+**Android 12+ (arm64) · MicDrop: PC Audio & Phone Mic · Google Play**
 <https://play.google.com/store/apps/details?id=com.maskarauder.micdrop>
 
-**iPhone (iOS 17+) · App Store**
+**iPhone (iOS 17+) · MicDrop Audio · App Store**
 <https://apps.apple.com/us/app/micdrop-audio/id6834570593>
 
 See **BETA_TESTING.md** for the free developer builds, pairing, background

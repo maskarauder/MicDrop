@@ -9,9 +9,10 @@ at once, including a mix of Android phones and iPhones.
 · [v0.1.8 release notes](https://github.com/maskarauder/MicDrop/releases/tag/v0.1.8)
 · [Latest release and other downloads](https://github.com/maskarauder/MicDrop/releases/latest)
 
-**Get the phone app** · [Android 12+ arm64 on Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)
-· [iOS 17+ on the App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)
-· [Pair your phone](#setup-in-4-steps)
+**Get the phone app** · [Pair your phone](#setup-in-4-steps)
+
+- Android 12+ arm64 · [MicDrop: PC Audio & Phone Mic on Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)
+- iPhone with iOS 17+ · [MicDrop Audio on the App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)
 
 [windows-setup]: https://github.com/maskarauder/MicDrop/releases/download/v0.1.8/MicDrop-0.1.8-windows-x64-setup.exe
 [windows-zip]: https://github.com/maskarauder/MicDrop/releases/download/v0.1.8/MicDrop-0.1.8-windows-x64-portable.zip
@@ -70,11 +71,11 @@ sound from that output. It doesn't add a playback device to Windows or
 silence PC speakers already in use. Some
 [protected audio](docs/PLATFORM_AUDIO.md#windows-host) may be unavailable.
 
-Install MicDrop on Android from **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)**
-or on iPhone from the **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)**
-(one-time paid convenience builds with signed automatic updates that support
-development), and download the free matching desktop host (or optional
-sideloadable developer mobile builds) from the **[Releases page](https://github.com/maskarauder/MicDrop/releases)**:
+**Which phone download should I choose?** Buy once in your phone's store
+for installation and updates. The Windows app is free. You can also get
+[free developer builds](https://github.com/maskarauder/MicDrop/releases)
+for manual installation. On Android, the APK installs as a separate app.
+On iPhone, the unsigned IPA needs signing and periodic renewal.
 
 | Platform | Download | Notes |
 | --- | --- | --- |

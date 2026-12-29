@@ -74,8 +74,9 @@ developer certificate on the phone.
      [Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop),
      or sideload the separate GitHub Releases development build
      `MicDrop-<version>-android-arm64-dev.apk` (`com.maskarauder.micdrop.dev`,
-     which installs side-by-side with the Play Store release). For an existing
-     development installation, update it in place. If Android reports an
+     which installs beside the Google Play app). Switching from the APK?
+     Open the new app from its Google Play page and pair it with a fresh code.
+     To keep using the APK, update it in place. If Android reports an
      incompatible signature, stop and report it before uninstalling;
      uninstalling removes saved app data and pairing.
    - **iPhone**: Install **MicDrop Audio** (`com.maskarauder.micdrop`) from the
@@ -244,7 +245,9 @@ update from it, and other copies open the download page. Sideloaded mobile
 development builds update manually: download the Android `.dev` APK, or
 re-sideload the matching iPhone IPA with the same Apple ID, from
 [GitHub Releases](https://github.com/maskarauder/MicDrop/releases).
-Keep the desktop host and phone app on matching versions.
+Keep both apps up to date. The iPhone App Store and GitHub can show
+different version numbers. When reporting a problem, include the phone
+app's source and version along with the desktop version.
 
 Windows uninstall retains settings and pairings. Deleting the phone app removes
 its saved app data and pairing; an in-place update through the same store or
