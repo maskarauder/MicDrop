@@ -137,9 +137,13 @@ internal class MicrophoneRouting(private val context: Context, private val selec
             if (headsetEndpoint == null) headsetEndpoint = HeadsetEndpoint(requireNotNull(describe(sink)))
             boundSink = describe(sink)
             if (!communicationMatches()) {
-                ownsCommunication = true // Also release mode if route selection subsequently fails.
-                manager.mode = AudioManager.MODE_IN_COMMUNICATION
-                if (!manager.setCommunicationDevice(sink)) throw MicrophoneRouteException(MicrophoneRouteProblem.UNVERIFIED)
+                activateBluetoothRoute(
+                    ownsCommunication = ownsCommunication,
+                    currentMode = manager.mode,
+                    claimOwnership = { ownsCommunication = true },
+                    setMode = { manager.mode = it },
+                    selectDevice = { manager.setCommunicationDevice(sink) },
+                )
             }
         }
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
@@ -222,6 +226,30 @@ internal class MicrophoneRouting(private val context: Context, private val selec
     }
 
     companion object {
+        internal fun activateBluetoothRoute(
+            ownsCommunication: Boolean,
+            currentMode: Int,
+            claimOwnership: () -> Unit,
+            setMode: (Int) -> Unit,
+            selectDevice: () -> Boolean,
+        ) {
+            val allowed = if (ownsCommunication) {
+                currentMode == AudioManager.MODE_NORMAL || currentMode == AudioManager.MODE_IN_COMMUNICATION
+            } else {
+                currentMode == AudioManager.MODE_NORMAL
+            }
+            if (!allowed) throw MicrophoneRouteException(MicrophoneRouteProblem.IN_USE)
+            claimOwnership() // Also release mode if route selection subsequently fails.
+            if (currentMode != AudioManager.MODE_IN_COMMUNICATION) setMode(AudioManager.MODE_IN_COMMUNICATION)
+            // The public device list can change between query and selection.
+            val accepted = try {
+                selectDevice()
+            } catch (_: IllegalArgumentException) {
+                false
+            }
+            if (!accepted) throw MicrophoneRouteException(MicrophoneRouteProblem.UNVERIFIED)
+        }
+
         private fun pairedAddresses(context: Context, devices: List<AudioDeviceInfo>): Set<String> =
             if (devices.any { MicrophoneKind.forType(it.type)?.bluetooth == true &&
                 BluetoothAudioIdentity.needsPairedLookup(it.address) }) BluetoothAudioIdentity.pairedAddresses(context)
