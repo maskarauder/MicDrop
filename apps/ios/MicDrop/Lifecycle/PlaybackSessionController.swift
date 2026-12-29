@@ -182,8 +182,6 @@ final class PlaybackSessionController {
     /// The effective Bluetooth route recovery window of the latest configured session (pause text).
     @ObservationIgnored private var bluetoothRecoveryMs: Int64?
     @ObservationIgnored private var protectedDefaultSpeaker = false
-    /// Only a transport can act on a disconnected pin. Default speaker protection lasts through Pause.
-    @ObservationIgnored private var noisyArmed = false
     /// The arbiter activation of this controller (`audioActive`).
     @ObservationIgnored private var activation: AudioSessionArbiter.Activation?
     /// Token whose first PLAYING was already handled (Android `remembered`).
@@ -199,6 +197,7 @@ final class PlaybackSessionController {
     @ObservationIgnored private var terminating = false
     @ObservationIgnored private var observers: [(id: UInt64, callback: (SessionView) -> Void)] = []
     @ObservationIgnored private var nextObserverID: UInt64 = 0
+    @ObservationIgnored private var publication: UInt64 = 0
 
     // MARK: - Creation
 
@@ -251,7 +250,7 @@ final class PlaybackSessionController {
     /// already pressed Play. Both a headset toggle and a spoken Pause must cancel that request.
     var commandView: SessionView {
         var mediaView = view
-        if playLookup != nil && mediaView.phase == .paused { mediaView.phase = .connecting }
+        if mediaView.playLookupPending { mediaView.phase = .connecting }
         return mediaView
     }
 
@@ -276,7 +275,7 @@ final class PlaybackSessionController {
         outputEnabled: Bool, outputSelection: OutputSelection
     ) {
         _ = expireInterruptionIfNeeded()
-        guard !terminating, !lifecycle.view.busy else { return }
+        guard !terminating, !view.busy else { return }
         outputPause = nil
         if protectedDefaultSpeaker {
             let ticket = dependencies.pausedPlayback.ticket()
@@ -446,23 +445,23 @@ final class PlaybackSessionController {
 
     /// A live receiver verifies its route. On default output, remember an unplug even between workers
     /// (paused card, saved-link lookup or audio activation) so Play cannot fall through to the speaker.
-    /// Keep disconnection handling for explicit pins scoped to the transport.
+    /// Pause closes the receiver before its final callback. A global route change while it is closing or
+    /// absent cannot identify a lost pin. Resume checks the selected device again before starting playback.
     func outputDeviceUnavailable() {
         _ = expireInterruptionIfNeeded()
-        let followsDefault = !outputSelection.explicit && lifecycle.view.retained
-        guard !terminating, noisyArmed || followsDefault else { return }
-        if receiver?.mediaOutputBecomingNoisy() == true {
+        guard !terminating, lifecycle.view.canSetOutput else { return }
+        let live = lifecycle.view.phase == .pausing ? nil : receiver
+        if live?.mediaOutputBecomingNoisy() == true {
             record(ControlEventLog.Event.mediaOutputChecking)
             return
         }
-        if followsDefault {
+        if !outputSelection.explicit {
             protectedDefaultSpeaker = true
             updateTicketProtection()
             record(ControlEventLog.Event.defaultOutputWaiting)
             return
         }
-        if outputSelection.kind == .phone { return }
-        if receiver?.outputSwitchPending() != true, let id = lifecycle.token {
+        if outputSelection.kind != .phone, let live, !live.outputSwitchPending(), let id = lifecycle.token {
             record(ControlEventLog.Event.outputDisconnected)
             stopSession(id, reason: .output)
         }
@@ -617,7 +616,7 @@ final class PlaybackSessionController {
         }
     }
 
-    /// `startTransport` minus focus request and wake lock: arms noisy handling, builds the `SessionConfiguration` (mode
+    /// `startTransport` minus focus request and wake lock: builds the `SessionConfiguration` (mode
     /// `.playback`, built-in microphone placeholder, input never initialised, the resume hint and this session's phone
     /// settings binding) and the callbacks (main-queue FIFO, token-guarded), starts the worker. Exceptions → "Playback
     /// could not start. Open MicDrop and check the Windows link." (failed).
@@ -628,7 +627,6 @@ final class PlaybackSessionController {
                 finish(connection.id, message: SessionLifecycle.Messages.playbackStartFailed, failed: true)
                 return
             }
-            noisyArmed = true
             rememberedToken = nil
             let configuration = SessionConfiguration(
                 link: parsed,
@@ -903,7 +901,7 @@ final class PlaybackSessionController {
         publish()
     }
 
-    /// `completePause`: INTERRUPTED keeps link, noisy arming and the activation handle and resumes now if focus already
+    /// `completePause`: INTERRUPTED keeps the link and activation handle and resumes now if focus already
     /// returned; PAUSED keeps the ticket, releases the transport and either starts the queued Play (`reconnect: true,
     /// resuming: true`, `PlaybackService.kt:409`) or publishes the retained card.
     private func completePause() {
@@ -926,12 +924,11 @@ final class PlaybackSessionController {
         }
     }
 
-    /// `releaseTransport`: cancel lookups and the deadline, disarm noisy handling and release the arbiter activation
+    /// `releaseTransport`: cancel lookups and the deadline and release the arbiter activation
     /// (after `onEnded`).
     private func releaseTransport() {
         cancelLookups()
         cancelInterruptionDeadline()
-        noisyArmed = false
         if let held = activation {
             dependencies.arbiter.deactivate(held, notifyOthers: true)
             activation = nil
@@ -1098,6 +1095,7 @@ final class PlaybackSessionController {
     /// to the diagnostics.
     private func shownView() -> SessionView {
         var shown = lifecycle.view
+        shown.playLookupPending = playLookup != nil && shown.phase == .paused
         shown.outputEnabled = outputEnabled
         shown.outputSelection = outputSelection
         shown.outputPause = outputPause
@@ -1110,9 +1108,16 @@ final class PlaybackSessionController {
     /// `view = shownView()`; lease policy; observers (synchronously; `SessionCoordinator` refreshes
     /// Now Playing and remote-command enablement from here).
     private func publish() {
+        publication &+= 1
+        let current = publication
         let shown = shownView()
         if shown != view { view = shown }
         updateLease()
-        for observer in observers { observer.callback(shown) }
+        for observer in observers {
+            // Expiry or Pause can synchronously publish a newer view to all observers.
+            // Never overwrite that update with an older pending Play.
+            guard current == publication else { return }
+            observer.callback(shown)
+        }
     }
 }

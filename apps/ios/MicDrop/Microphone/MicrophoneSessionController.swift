@@ -546,6 +546,7 @@ final class MicrophoneSessionController {
         let paused = lifecycle.view.phase == .paused || lifecycle.view.phase == .interrupted
         if !paused && selection.isBluetooth && !input.isBluetooth { return false }
         if input.sameDevice(selection) { return true }
+        let wasHeadset = input.isBluetooth
         if paused {
             input = selection
         } else {
@@ -562,6 +563,9 @@ final class MicrophoneSessionController {
             retainSpeakerProtection()
             scheduleInputChangeTimeout()
         }
+        // A Bluetooth mic owns both directions, so its worker has no default media route to snapshot.
+        // Changing microphones must not release desktop audio to the speaker, even if iOS missed the unplug.
+        if wasHeadset && followsDefaultMedia { protectedDefaultSpeaker = true }
         dependencies.rememberInput(selection)
         publish()
         return true

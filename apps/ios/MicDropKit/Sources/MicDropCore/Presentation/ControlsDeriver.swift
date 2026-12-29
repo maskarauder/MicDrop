@@ -216,7 +216,9 @@ public enum ControlsDeriver {
                     || PairingInvitation.isPairingLink(input.entered) || input.microphoneAvailable))
         if resume {
             r.connectLabel = Strings.resumeDuplex
-        } else if input.pendingConnect || input.pairingIntentPending || input.pendingMicrophone {
+        } else if input.pendingConnect || input.pairingIntentPending || input.pendingMicrophone
+            || session.playLookupPending
+        {
             r.connectLabel = Strings.connecting
         } else if input.scanPreview == nil && input.entered.isEmpty && input.saved.available {
             r.connectLabel = Strings.reconnect
@@ -251,10 +253,10 @@ public enum ControlsDeriver {
         r.copyCrashEnabled = !input.crashReportBuilding
         let canPause =
             !mic.ownsSession && !input.pendingConnect && input.playbackAvailable
-            && offersPause(session.phase)
+            && (session.playLookupPending || offersPause(session.phase))
         r.pauseVisible = canPause
         r.pauseEnabled = canPause
-        r.pauseLabel = session.phase == .interrupted ? Strings.keepPaused : Strings.pause
+        r.pauseLabel = session.phase == .interrupted || session.playLookupPending ? Strings.keepPaused : Strings.pause
         r.stopEnabled =
             input.pairingIntentPending || input.saved.pairing || input.pendingMicrophone
             || input.pendingInputChoice || input.local
@@ -314,6 +316,8 @@ public enum ControlsDeriver {
             r.statusText = Strings.statusInputPermissionText
         } else if input.saved.pairing {
             r.statusText = input.saved.message
+        } else if current.playLookupPending {
+            r.statusText = "Checking the saved computer before resuming playback."
         } else if let mode {
             let shown = message.map { pausedStatus($0, reconnectOffered: reconnectOffered) }
             let hostNotice =
@@ -421,7 +425,7 @@ public enum ControlsDeriver {
     /// `MainActivity.kt:1312-1325`, first match wins.
     static func statusTitle(_ input: ControlsInput, current: SessionView, mode: StreamMode?) -> String {
         if input.local { return Strings.statusLocalTest }
-        if input.pendingConnect { return Strings.statusConnecting }
+        if input.pendingConnect || current.playLookupPending { return Strings.statusConnecting }
         if input.pendingMicrophone { return Strings.statusMicrophonePermission }
         if input.pendingInputChoice { return Strings.statusInputPermission }
         if input.saved.pairing { return Strings.statusPairing }
@@ -437,7 +441,8 @@ public enum ControlsDeriver {
     static func statusTone(
         _ input: ControlsInput, current: SessionView, mode: StreamMode?
     ) -> ControlsRender.StatusTone {
-        if input.local || input.pendingConnect || input.pendingMicrophone || input.pendingInputChoice
+        if input.local || input.pendingConnect || current.playLookupPending || input.pendingMicrophone
+            || input.pendingInputChoice
             || input.saved.pairing
         {
             return .ready

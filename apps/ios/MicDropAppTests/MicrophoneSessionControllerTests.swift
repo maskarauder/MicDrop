@@ -78,6 +78,8 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         var receivers: [Receiver] = []
         /// Every worker configuration, in Connect order.
         var configurations: [SessionConfiguration] = []
+        var tickets: PausedPlaybackStore?
+        var unavailableOutput: OutputSelection?
         /// Deliver a route change while the next audio activation is pending.
         var beforeActivationCompletes: (@MainActor () -> Void)?
         var beforeOutputRefreshReturns: (@MainActor () -> Void)?
@@ -997,6 +999,114 @@ final class MicrophoneSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testLeavingADuplexHeadsetProtectsTheSpeakerAcrossInputChangesAndResumes() throws {
+        enum Loss: CaseIterable { case noNotification, recovering, switching, interrupted, paused, afterPausedSwitch }
+        for loss in Loss.allCases {
+            for enabled in [true, false] {
+                let made = Made()
+                let controller = try makeController(made)
+                defer { controller.stop() }
+                let worker = try connectPlaying(controller, made, mode: .duplex, port: Self.headset)
+                if !enabled { controller.setOutputEnabled(false) }
+                controller.setMuted(true)
+                worker.callbacks.onMicrophoneState(true, false)
+                if loss == .recovering {
+                    worker.headsetRecoveryPending = true
+                    worker.callbacks.onPhase(.routeRecovering)
+                } else if loss == .interrupted || loss == .paused || loss == .afterPausedSwitch {
+                    controller.handleInterruption(began: true, shouldResume: false)
+                    worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                    if loss != .interrupted { controller.handleInterruption(began: false, shouldResume: false) }
+                }
+                if loss == .recovering || loss == .interrupted || loss == .paused {
+                    controller.outputDeviceUnavailable()
+                }
+                let token = try XCTUnwrap(controller.inputActionToken())
+                XCTAssertTrue(controller.switchInput(.builtIn, expectedToken: token))
+                if loss == .switching || loss == .afterPausedSwitch { controller.outputDeviceUnavailable() }
+                // The old headset worker cannot clear protection while the new route is pending.
+                worker.callbacks.onOutputState(nil, false)
+                XCTAssertEqual(made.configurations.count, 1)
+                switch loss {
+                case .interrupted: controller.handleInterruption(began: false, shouldResume: true)
+                case .paused, .afterPausedSwitch: controller.resume()
+                default: worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
+                }
+                XCTAssertEqual(made.configurations.count, 2)
+                let next = try XCTUnwrap(made.configurations.last)
+                XCTAssertEqual(next.microphoneSelection, .builtIn)
+                XCTAssertTrue(next.initiallyMicrophoneMuted)
+                XCTAssertEqual(next.initiallyOutputEnabled, enabled)
+                XCTAssertEqual(next.outputSelection, .default)
+                let policy = DefaultOutputPolicy(next.outputSelection, protectedSpeaker: next.protectedDefaultSpeaker)
+                policy.observe([.phone])
+                XCTAssertTrue(policy.held, "\(loss), audio enabled: \(enabled)")
+                policy.observe([.bluetooth])
+                XCTAssertFalse(policy.held)
+            }
+        }
+    }
+
+    @MainActor
+    func testDuplexHeadsetProtectionRespectsSpeakerChoiceBeforeAndAfterInputSwitch() throws {
+        for speakerFirst in [true, false] {
+            let made = Made()
+            let controller = try makeController(made)
+            let worker = try connectPlaying(controller, made, mode: .duplex, port: Self.headset)
+            let speaker = OutputSelection.restored(.phone)
+            if speakerFirst { XCTAssertTrue(controller.setOutputSelection(speaker)) }
+            let token = try XCTUnwrap(controller.inputActionToken())
+            XCTAssertTrue(controller.switchInput(.builtIn, expectedToken: token))
+            worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
+            let next = try XCTUnwrap(made.receivers.last)
+            next.callbacks.onPhase(.playing)
+            XCTAssertEqual(made.configurations.last?.protectedDefaultSpeaker, !speakerFirst)
+            if !speakerFirst {
+                XCTAssertTrue(controller.setOutputSelection(speaker))
+                XCTAssertEqual(next.selections, [speaker])
+            }
+            controller.handleInterruption(began: true, shouldResume: false)
+            next.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+            controller.handleInterruption(began: false, shouldResume: true)
+            XCTAssertEqual(made.configurations.count, 3)
+            XCTAssertEqual(made.configurations.last?.outputSelection, speaker)
+            XCTAssertEqual(made.configurations.last?.protectedDefaultSpeaker, false)
+            controller.stop()
+        }
+    }
+
+    @MainActor
+    func testHeadsetRouteNoticesLeaveTheSameInputAndUnrelatedSessionsAlone() throws {
+        for mode in [StreamMode.microphone, .duplex] {
+            let made = Made()
+            let controller = try makeController(made)
+            var worker = try connectPlaying(controller, made, mode: mode, port: Self.headset)
+            controller.outputDeviceUnavailable()
+            let same = try XCTUnwrap(MicrophoneSelection(port: Self.headset))
+            XCTAssertTrue(controller.switchInput(same, expectedToken: try XCTUnwrap(controller.inputActionToken())))
+            XCTAssertTrue(worker.closes.isEmpty)
+            if mode == .duplex {
+                controller.handleInterruption(began: true, shouldResume: false)
+                worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                controller.handleInterruption(began: false, shouldResume: true)
+                XCTAssertEqual(made.configurations.last?.microphoneSelection, same)
+                XCTAssertEqual(made.configurations.last?.protectedDefaultSpeaker, false)
+                worker = try XCTUnwrap(made.receivers.last)
+                worker.callbacks.onPhase(.playing)
+            }
+            let token = try XCTUnwrap(controller.inputActionToken())
+            XCTAssertTrue(controller.switchInput(.builtIn, expectedToken: token))
+            worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
+            XCTAssertEqual(made.configurations.last?.protectedDefaultSpeaker, mode == .duplex)
+            controller.stop()
+            made.receivers.last?.callbacks.onEnded(StreamEnd(reason: .user, message: "Stopped."))
+            _ = try connectPlaying(controller, made, mode: .duplex)
+            XCTAssertEqual(made.configurations.last?.protectedDefaultSpeaker, false)
+            controller.stop()
+        }
+    }
+
+    @MainActor
     func testDuplexReplacementUsesTheClosedWorkersHeadphoneRoute() throws {
         enum Next: CaseIterable { case inputSwitch, focusReturn, resume }
         enum Output: CaseIterable { case headphones, unchanged, speaker }
@@ -1397,7 +1507,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
 
     @MainActor
     private func makeCoordinator(
-        microphone: MicrophoneSessionController, clock: Clock, store: AudioPreferencesStore
+        microphone: MicrophoneSessionController, clock: Clock, store: AudioPreferencesStore, listener: Made? = nil
     ) throws -> SessionCoordinator {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
             "MicDropCoordinatorTests-\(UUID().uuidString)", isDirectory: true)
@@ -1405,16 +1515,24 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         let controlLog = ControlEventLog(clock: clock)
         let lease = BackgroundExecutionLease.Backend(begin: { _, _ in 1 }, end: { _ in })
+        let tickets = PausedPlaybackStore(directory: directory)
+        listener?.tickets = tickets
         let playback = PlaybackSessionController(
             dependencies: PlaybackSessionController.Dependencies(
                 arbiter: AudioSessionArbiter(owner: AudioSessionOwner()),
                 preferences: store,
-                pausedPlayback: PausedPlaybackStore(directory: directory),
+                pausedPlayback: tickets,
                 controlLog: controlLog, clock: clock,
-                makeReceiver: { _, _ in fatalError("unexpected playback receiver") },
-                outputAvailable: { _ in true },
+                makeReceiver: { configuration, callbacks in
+                    guard let listener else { fatalError("unexpected playback receiver") }
+                    let receiver = Receiver(callbacks)
+                    listener.receivers.append(receiver)
+                    listener.configurations.append(configuration)
+                    return receiver
+                },
+                outputAvailable: { $0 != listener?.unavailableOutput },
                 outputRefresh: { $0 },
-                loadSavedLink: { nil }, rememberLink: { _ in },
+                loadSavedLink: { listener?.configurations.first?.linkText }, rememberLink: { _ in },
                 makeLease: { name, onExpire in BackgroundExecutionLease(name: name, backend: lease, onExpire: onExpire)
                 },
                 prepareAudio: { plan, completion in
@@ -1426,6 +1544,137 @@ final class MicrophoneSessionControllerTests: XCTestCase {
             monitor: AudioSessionEventMonitor(center: NotificationCenter()),
             nowPlaying: NowPlayingPublisher(), commands: RemoteCommandRouter(),
             controlLog: controlLog)
+    }
+
+    @MainActor
+    func testMediaPlayChecksDuplexResumeAfterPreflightButAcceptsQueuedPlay() throws {
+        enum Scenario: CaseIterable { case revoked, expiredDuringCheck, queued, immediate }
+        for scenario in Scenario.allCases {
+            let made = Made()
+            let clock = Clock()
+            let permission = Permission()
+            let mic = try makeController(made, permission: permission, clock: clock)
+            let coordinator = try makeCoordinator(microphone: mic, clock: clock, store: try XCTUnwrap(made.store))
+            XCTAssertEqual(coordinator.playCommand(), .noActionableNowPlayingItem)
+            let first = try connectPlaying(mic, made, mode: .duplex)
+            XCTAssertEqual(coordinator.playCommand(), .commandFailed)
+            XCTAssertEqual(coordinator.togglePlayPauseCommand(), .commandFailed)
+            mic.handleInterruption(began: true, shouldResume: false)
+            let end = StreamEnd(reason: .focusTransient, message: "Paused.")
+            if scenario != .queued { first.callbacks.onEnded(end) }
+            if scenario == .revoked { permission.status = .denied }
+            if scenario == .expiredDuringCheck {
+                clock.advance(299_999)
+                made.beforeOutputRefreshReturns = { clock.advance(1) }
+            }
+            XCTAssertTrue(mic.view.canResume)
+            let result = coordinator.playCommand()
+            if scenario == .queued {
+                XCTAssertEqual(mic.view.session.phase, .pausing)
+                XCTAssertEqual(made.configurations.count, 1)
+                first.callbacks.onEnded(end)
+            }
+            let accepted = scenario == .queued || scenario == .immediate
+            XCTAssertEqual(mic.view.session.phase, accepted ? .connecting : .ended)
+            XCTAssertEqual(made.configurations.count, accepted ? 2 : 1)
+            XCTAssertEqual(permission.requests, 0)
+            XCTAssertEqual(result, accepted ? .success : .commandFailed)
+            mic.stop()
+        }
+    }
+
+    @MainActor
+    func testMediaPlayAndHeadsetToggleConfirmOnlyAcceptedPlaybackRequests() throws {
+        enum Scenario: CaseIterable { case noTicket, replacedTicket, missingOutput, lookup, queued, starting }
+        for toggle in [false, true] {
+            for scenario in Scenario.allCases {
+                if toggle && scenario == .missingOutput { continue }  // Interrupted playback offers Pause.
+                let made = Made()
+                let clock = Clock()
+                let mic = try makeController(made, clock: clock)
+                let coordinator = try makeCoordinator(
+                    microphone: mic, clock: clock, store: try XCTUnwrap(made.store), listener: made)
+                let playback = coordinator.playback
+                defer { playback.stop() }
+                playback.connect(
+                    text: try Self.pairedLink(), fastRecovery: true, baseline: nil, reconnect: false,
+                    outputEnabled: true, outputSelection: OutputSelection())
+                let first = try XCTUnwrap(made.receivers.first)
+                XCTAssertEqual(coordinator.playCommand(), .success, "Playback is already starting")
+                if scenario == .starting {
+                    XCTAssertEqual(toggle ? coordinator.togglePlayPauseCommand() : coordinator.pauseCommand(), .success)
+                    XCTAssertEqual(playback.view.phase, .stopping)
+                    continue
+                }
+                first.callbacks.onPhase(.playing)
+                if scenario == .missingOutput {
+                    XCTAssertTrue(playback.setOutputSelection(Self.pin))
+                    playback.interruptionBegan()
+                    first.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                    made.unavailableOutput = Self.pin
+                } else {
+                    playback.pause()
+                    if scenario != .queued { first.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused.")) }
+                    if scenario == .noTicket { try XCTUnwrap(made.tickets).clear() }
+                    if scenario == .replacedTicket {
+                        let tickets = try XCTUnwrap(made.tickets)
+                        let original = try XCTUnwrap(tickets.ticket())
+                        tickets.save(ResumeTicket(id: "different", digest: original.digest))
+                    }
+                }
+                let result = toggle ? coordinator.togglePlayPauseCommand() : coordinator.playCommand()
+                let accepted = scenario == .lookup || scenario == .queued
+                XCTAssertEqual(result, accepted ? .success : .commandFailed)
+                XCTAssertEqual(made.configurations.count, 1)
+                XCTAssertEqual(playback.presentation.playWhenReady, accepted)
+                if accepted {
+                    XCTAssertEqual(playback.commandView.phase, scenario == .queued ? .pausing : .connecting)
+                    XCTAssertEqual(coordinator.playCommand(), .success, "Play is already pending")
+                    XCTAssertEqual(coordinator.togglePlayPauseCommand(), .success)
+                    XCTAssertFalse(playback.presentation.playWhenReady)
+                } else {
+                    XCTAssertEqual(playback.view.phase, scenario == .replacedTicket ? .paused : .ended)
+                }
+            }
+        }
+    }
+
+    /// A headset toggle follows the button shown before the command wakes the app. A timeout
+    /// processed by that same command must not turn the request to stay paused into Play.
+    @MainActor
+    func testHeadsetToggleKeepsInterruptedPlaybackPausedAcrossTheDeadline() throws {
+        for delay: Int64 in [-1, 0, 1] {
+            for closing in [false, true] {
+                let made = Made()
+                let clock = Clock()
+                let microphone = try makeController(made, clock: clock)
+                let coordinator = try makeCoordinator(
+                    microphone: microphone, clock: clock, store: try XCTUnwrap(made.store), listener: made)
+                let playback = coordinator.playback
+                playback.connect(
+                    text: try Self.pairedLink(), fastRecovery: true, baseline: nil, reconnect: false,
+                    outputEnabled: true, outputSelection: OutputSelection())
+                let worker = try XCTUnwrap(made.receivers.first)
+                worker.callbacks.onPhase(.playing)
+                playback.interruptionBegan()
+                let end = StreamEnd(reason: .focusTransient, message: "Paused.")
+                if !closing { worker.callbacks.onEnded(end) }
+                XCTAssertTrue(playback.presentation.suppressed)
+                XCTAssertTrue(playback.presentation.playWhenReady)
+
+                clock.advance(PlaybackSessionController.interruptionWindowMs + delay)
+                XCTAssertEqual(coordinator.togglePlayPauseCommand(), .success)
+                XCTAssertFalse(playback.presentation.playWhenReady)
+                if closing { worker.callbacks.onEnded(end) }
+                playback.interruptionEnded(shouldResume: true)
+                XCTAssertEqual(playback.commandView.phase, .paused)
+                XCTAssertEqual(made.configurations.count, 1)
+
+                XCTAssertEqual(coordinator.togglePlayPauseCommand(), .success)
+                XCTAssertEqual(playback.commandView.phase, .connecting)
+                playback.stop()
+            }
+        }
     }
 
     @MainActor

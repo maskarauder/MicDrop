@@ -21,6 +21,9 @@ public struct SessionView: Equatable, Sendable {
     public var outputPause: OutputPause?
     /// Transport audio can remain held through a healthy heartbeat, independently of the route.
     public var networkHeld = false
+    /// Media Play is checking the saved computer. The ticket stays paused and cancellable
+    /// until the check finishes, but a second connection must not start from the app.
+    public var playLookupPending = false
     /// Remote-mode network line (`"Network: Wi-Fi"`, …), else `""`.
     public var networkStatus: String
     /// Independent host-side mute/deafen flags reported on `/status`.
@@ -69,8 +72,8 @@ public struct SessionView: Equatable, Sendable {
         }
     }
 
-    /// `active || phase == .interrupted` (`SessionLifecycle.kt:35`).
-    public var busy: Bool { active || phase == .interrupted }
+    /// Includes the controller's pending Play before a worker can start.
+    public var busy: Bool { active || phase == .interrupted || playLookupPending }
 
     /// `busy || phase == .paused` (`SessionLifecycle.kt:36`). A retained session keeps its token.
     public var retained: Bool { busy || phase == .paused }
@@ -89,6 +92,11 @@ public struct SessionView: Equatable, Sendable {
     /// session's selected-Bluetooth window when known (`detail(bluetoothRecoveryMs:)`, e.g. "(up to 7.5 seconds)").
     public var outputPauseDetail: String? {
         guard let outputPause else { return nil }
+        // A closing worker no longer probes the route or owns a Bluetooth recovery timer.
+        // Keep the underlying hold and speaker protection. A ticket lookup only looks like Connecting.
+        if outputPause == .selectedBluetooth || outputPause == .route {
+            guard active, phase != .pausing, phase != .stopping, !playLookupPending else { return nil }
+        }
         guard let bluetoothRecoveryMs else { return outputPause.detail }
         return outputPause.detail(bluetoothRecoveryMs: bluetoothRecoveryMs)
     }
