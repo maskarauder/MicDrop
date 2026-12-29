@@ -292,6 +292,7 @@
     private final class FakeAudioSettingsStore: AudioSettingsStore {
         private var preferences: AudioPreferences
         let selectionGeneration: UInt64 = 0
+        func windowsSelections(since adopted: UInt64) -> WindowsSelectionAdoption? { nil }
 
         init(preferences: AudioPreferences) {
             self.preferences = preferences

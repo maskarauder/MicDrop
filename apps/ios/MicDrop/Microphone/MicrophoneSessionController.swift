@@ -539,6 +539,8 @@ final class MicrophoneSessionController {
             dependencies.inputAvailable(selection)
         else { return false }
         if mode == .duplex && !selection.isBluetooth {
+            // A temporary fallback from before the headset took over is not a saved speaker choice.
+            if input.isBluetooth && outputSelection.temporarySpeaker { return false }
             guard !dependencies.loadPreferences().needsOutputSelection(outputSelection),
                 dependencies.outputAvailable(outputSelection, selection)
             else { return false }

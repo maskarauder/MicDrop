@@ -34,6 +34,8 @@ final class AudioPreferencesStore: @unchecked Sendable {
     private var cached: AudioPreferences?
     private var cachedDevices: RememberedAudioDevices?
     private var generation: UInt64 = 0
+    private var inputGeneration: UInt64 = 0
+    private var outputGeneration: UInt64 = 0
 
     /// - Parameter directory: test override; nil = `AudioPreferencesStore.storageDirectory()`.
     init(directory: URL? = nil) {
@@ -94,6 +96,7 @@ final class AudioPreferencesStore: @unchecked Sendable {
     func rememberOutput(_ selection: OutputSelection) -> AudioPreferences {
         lock.lock()
         defer { lock.unlock() }
+        outputGeneration = 0
         return rememberOutputLocked(selection)
     }
 
@@ -103,6 +106,7 @@ final class AudioPreferencesStore: @unchecked Sendable {
     func rememberInput(_ selection: MicrophoneSelection) -> AudioPreferences {
         lock.lock()
         defer { lock.unlock() }
+        inputGeneration = 0
         return rememberInputLocked(selection)
     }
 
@@ -114,6 +118,22 @@ final class AudioPreferencesStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return generation
+    }
+
+    /// Read the generation and both choices together. A later local choice supersedes
+    /// only that side of a pending Windows edit, even when it cannot survive a relaunch.
+    func windowsSelections(since adopted: UInt64) -> WindowsSelectionAdoption? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard generation != adopted else { return nil }
+        let preferences = loadLocked()
+        let devices = devicesLocked()
+        return WindowsSelectionAdoption(
+            generation: generation,
+            output: outputGeneration > adopted
+                ? devices.restoredOutput(preferredKind: preferences.preferredOutputKind) : nil,
+            microphone: inputGeneration > adopted
+                ? devices.restoredInput(preferredKind: preferences.preferredInputKind) : nil)
     }
 
     /// Only the fields a desktop command can save here. Live output switches go through the session controller.
@@ -169,8 +189,14 @@ final class AudioPreferencesStore: @unchecked Sendable {
         }
         cachedDevices = devices
         cached = next
-        if edit.input != nil { generation &+= 1 }
-        if edit.output != nil { generation &+= 1 }
+        if edit.input != nil {
+            generation &+= 1
+            inputGeneration = generation
+        }
+        if edit.output != nil {
+            generation &+= 1
+            outputGeneration = generation
+        }
     }
 
     /// Drops the in-memory copies (tests; the next read re-reads the files).

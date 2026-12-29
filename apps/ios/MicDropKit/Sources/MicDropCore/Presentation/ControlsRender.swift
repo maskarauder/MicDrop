@@ -102,6 +102,8 @@ public struct ControlsRender: Equatable, Sendable {
     public var outputDeviceLabel = Strings.chooseOutput
     public var volumeEnabled = false
     public var volumeLabel = Strings.playbackVolume
+    /// Name only. The native volume slider provides its own adjustable value.
+    public var volumeAccessibilityLabel = Strings.playbackVolume
     /// `AVRoutePickerView` row enabled (D042): while following the system route wherever the output menu is, while no
     /// session is retained with a pinned output, and never during a Bluetooth headset microphone session. The picker
     /// never changes the selection or the remembered device.

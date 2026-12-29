@@ -5,8 +5,8 @@ import XCTest
 /// Nearby-devices permission and notifications never authorize capture.
 final class MicrophonePermissionsTests: XCTestCase {
     private let deniedText =
-        "Microphone permission was denied. Desktop playback still works without it. "
-        + "Allow microphone access for MicDrop in Settings, then tap Connect."
+        "Microphone permission was denied. To listen only, turn on Play desktop audio, then turn off Send microphone. "
+        + "To talk, allow microphone access for MicDrop in Settings. Then tap Connect."
 
     func testEveryKindRequiresOnlyTheRecordPermission() {
         for kind in MicrophoneKind.allCases {
@@ -25,12 +25,11 @@ final class MicrophonePermissionsTests: XCTestCase {
         }
     }
 
-    func testDeniedTextKeepsTheAndroidSentencesAndPointsToSettings() {
+    func testDeniedTextOffersListeningWithoutPermissionAndPointsToSettingsForVoice() {
         XCTAssertEqual(MicrophonePermissions.deniedText, deniedText)
-        XCTAssertTrue(
-            MicrophonePermissions.deniedText.hasPrefix(
-                "Microphone permission was denied. Desktop playback still works without it."))
-        XCTAssertTrue(MicrophonePermissions.deniedText.contains("Settings"))
+        XCTAssertTrue(deniedText.contains("turn off \(Strings.enableMicrophone)"))
+        XCTAssertTrue(deniedText.contains("turn on \(Strings.enableAudio)"))
+        XCTAssertTrue(deniedText.contains("Settings"))
     }
 
     func testOnlyAnUndeterminedStatusIsPromptedAndOnlyGrantedCounts() {

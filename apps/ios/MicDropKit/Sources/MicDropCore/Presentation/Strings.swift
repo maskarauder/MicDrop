@@ -35,6 +35,7 @@ public enum Strings {
     // (16)
     public static let inputChangeUnavailable =
         "The microphone could not be changed. Check its connection and permissions, and choose a media output before changing to a phone, wired or USB microphone."
+    public static let inputChoiceUnavailable = "Microphone not changed. Check its connection and choose again."
     public static let microphone = "Microphone"  // (17)
     public static let advanced = "Advanced"  // strings.xml:20
     /// `advanced_help` (`strings.xml:21`).
@@ -89,12 +90,14 @@ public enum Strings {
     public static let routePickerHeadsetCaption =
         "The selected headset microphone owns the audio route, and the system picker would move it. "
         + "Tap Stop to use the picker. Then tap Reconnect for a saved PC or Connect for a new link."
-    /// `playback_volume` (32), ADAPTED: volume label fallback and slider accessibility label.
+    /// `playback_volume` (32), ADAPTED: fallback when the system volume is unavailable.
     public static let playbackVolume = "Playback volume"
+    static let mediaVolumeTitle = "Media volume"
+    static let voiceVolumeTitle = "Headset voice volume"
     /// `media_volume` (33), ADAPTED to a percentage.
-    public static func mediaVolume(percent: Int) -> String { "Media volume · \(percent)%" }
+    public static func mediaVolume(percent: Int) -> String { "\(mediaVolumeTitle) · \(percent)%" }
     /// `voice_volume` (34), ADAPTED to a percentage.
-    public static func voiceVolume(percent: Int) -> String { "Headset voice volume · \(percent)%" }
+    public static func voiceVolume(percent: Int) -> String { "\(voiceVolumeTitle) · \(percent)%" }
     public static let mediaVolumeHint = "Media volume is at zero. Press Volume Up on your phone."
     public static let microphoneInput = "Choose microphone input"  // (35)
     /// `selected_microphone` (36).

@@ -14,9 +14,15 @@ public enum MicrophonePermissions {
         case granted
     }
 
-    /// iOS denial text: Android's text plus the Settings pointer, because iOS cannot re-prompt after a denial.
-    public static let deniedText =
-        "Microphone permission was denied. Desktop playback still works without it. Allow microphone access for MicDrop in Settings, then tap Connect."
+    /// Listening can continue without permission. iOS cannot re-prompt for microphone access after a denial.
+    public static let deniedGuidance =
+        "Microphone permission was denied. To listen only, turn on Play desktop audio, then turn off Send microphone. "
+        + "To talk, allow microphone access for MicDrop in Settings."
+    public static let deniedText = deniedGuidance + " Then tap \(Strings.connect)."
+
+    /// The user turned off the microphone first. A silent connection is still allowed.
+    public static let listeningGuidance = "Both switches are off. To listen, turn on \(Strings.enableAudio)"
+    public static let listeningStep = listeningGuidance + ", then tap \(Strings.connect)."
 
     /// `denial(kind, granted)` (`A/MicrophonePermissions.kt:10-16`): `nil` iff the record permission is granted.
     /// `.undetermined` counts as not granted (Android evaluates `denial` after the request result; the iOS flow

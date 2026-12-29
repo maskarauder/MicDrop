@@ -1414,6 +1414,39 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         controller.stop()
     }
 
+    @MainActor
+    func testTemporarySpeakerCannotCarryAcrossAHeadsetMicSwitchOrResume() throws {
+        for interrupted in [false, true] {
+            let made = Made()
+            let controller = try makeController(made)
+            let headset = try XCTUnwrap(MicrophoneSelection(port: Self.headset))
+            try controller.connect(
+                text: try Self.pairedLink(), mode: .duplex, input: headset, outputEnabled: true,
+                fastRecovery: true, outputSelection: .fallbackSpeaker())
+            let worker = try XCTUnwrap(made.receivers.last)
+            worker.callbacks.onPhase(.playing)
+            if interrupted {
+                controller.handleInterruption(began: true, shouldResume: false)
+                worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+            }
+            let token = try XCTUnwrap(controller.inputActionToken())
+            XCTAssertFalse(controller.switchInput(.builtIn, expectedToken: token))
+            XCTAssertEqual(controller.view.input, headset)
+            XCTAssertEqual(made.configurations.count, 1)
+            XCTAssertTrue(controller.setOutputSelection(.default))
+            XCTAssertTrue(controller.switchInput(.builtIn, expectedToken: token))
+            if interrupted {
+                controller.handleInterruption(began: false, shouldResume: true)
+            } else {
+                worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
+            }
+            XCTAssertEqual(made.configurations.count, 2)
+            XCTAssertEqual(made.configurations.last?.microphoneSelection, .builtIn)
+            XCTAssertEqual(made.configurations.last?.outputSelection, .default)
+            controller.stop()
+        }
+    }
+
     /// Microphone-only has no output: the binding reports none and refuses an output, so the adapter saves a Windows
     /// choice for the next connection instead (`PhoneControlAdapterTests`).
     @MainActor

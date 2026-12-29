@@ -110,12 +110,15 @@ public enum ControlsDeriver {
         }
         r.outputActionEnabled = r.outputDeviceEnabled && (phoneSpeaker || followSystem)
 
-        r.outputNeedsSelection = input.outputNeedsSelection
+        let afterHeadset = mode == .duplex && selection.isBluetooth && current.outputSelection == input.selectedOutput
+        r.outputNeedsSelection = input.outputNeedsSelection || (afterHeadset && input.selectedOutput.temporarySpeaker)
         let outputTitle =
             input.outputChoices?.first(where: { $0.selection == input.selectedOutput })?.title
             ?? input.selectedOutput.kind.label
         if r.outputNeedsSelection {
             r.outputDeviceLabel = Strings.chooseOutput
+        } else if afterHeadset, input.selectedOutput == .restored(.phone), !input.outputAvailable {
+            r.outputDeviceLabel = Strings.nextMediaOutput(OutputKind.phone.label + " (with built-in mic)")
         } else {
             let base =
                 (modeMicrophone && selection.kind.isBluetooth)
@@ -124,11 +127,13 @@ public enum ControlsDeriver {
         }
         r.volumeEnabled = (mode?.hasPlayback ?? true) && current.phase != .stopping && input.volumePercent != nil
         if let percent = input.volumePercent {
-            r.volumeLabel =
-                input.volumeUsesVoiceStream
-                ? Strings.voiceVolume(percent: percent) : Strings.mediaVolume(percent: percent)
-        } else {
-            r.volumeLabel = Strings.playbackVolume
+            if input.volumeUsesVoiceStream {
+                r.volumeAccessibilityLabel = Strings.voiceVolumeTitle
+                r.volumeLabel = Strings.voiceVolume(percent: percent)
+            } else {
+                r.volumeAccessibilityLabel = Strings.mediaVolumeTitle
+                r.volumeLabel = Strings.mediaVolume(percent: percent)
+            }
         }
 
         // MARK: Microphone
@@ -370,9 +375,12 @@ public enum ControlsDeriver {
         return r
     }
 
+    /// Match the status card and spoken retry instruction to the available button.
     /// A new invitation still requires Connect even if another link is saved.
-    private static func idleStatus(_ message: String, reconnectOffered: Bool) -> String {
-        guard reconnectOffered, message == MicrophonePermissions.deniedText || message == Strings.connectStartFailed
+    public static func idleStatus(_ message: String, reconnectOffered: Bool) -> String {
+        guard reconnectOffered,
+            message == MicrophonePermissions.deniedText || message == MicrophonePermissions.listeningStep
+                || message == Strings.connectStartFailed
         else {
             return message
         }

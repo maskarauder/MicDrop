@@ -263,8 +263,7 @@ final class AppEnvironment {
     }
 }
 
-/// Inputs of `OutputChoices.PinContext`: the live session's plan from the arbiter, else the plan the next Connect would
-/// use, plus the microphone input it applies to.
+/// Use the arbiter's active plan first, then the plan for a retained duplex session or the next Connect.
 @MainActor
 private final class OutputPinContextSource {
     weak var microphone: MicrophoneSessionController?
@@ -289,12 +288,7 @@ private final class OutputPinContextSource {
             }
             return OutputChoices.PinContext(plan: live, input: liveInput)
         }
-        let prefs = preferences.load()
-        let kind = input?.kind ?? prefs.preferredInputKind ?? .builtIn
-        let processing = MicrophoneProcessing(
-            echoCancellation: prefs.echoCancellation,
-            noiseReduction: prefs.noiseReduction)
-        let plan = AudioSessionPlan.make(mode: prefs.connectionMode, input: kind, processing: processing)
-        return OutputChoices.PinContext(plan: plan, input: kind)
+        return OutputChoices.inactivePinContext(
+            input: input, microphone: microphone?.view, preferences: preferences.load())
     }
 }
