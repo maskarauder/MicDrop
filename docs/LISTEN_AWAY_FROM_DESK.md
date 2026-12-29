@@ -63,11 +63,25 @@ If Android goes quiet only when locked, check
 
 ## Can I use this with a remote desktop app?
 
-Use your remote desktop app for the screen, keyboard and mouse.
-[Windows Remote Desktop can redirect sound](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientsecuredsettings-autoredirectionmode).
-If it already gives you audio, you may only need that app. To listen through
-MicDrop, keep sound playing on the PC output you selected. Test after opening
-the remote session and again after disconnecting. Audio routing can change.
+Use your remote desktop app to see and control the PC. If you already hear
+the sound you want there, you may only need that app. To keep listening
+through MicDrop after you close the remote view, try this while you're
+still near the PC.
+
+1. Start a video on the PC and check that you hear it in MicDrop.
+2. If you're using Microsoft's **Windows App** on iPhone or Android, press and
+   hold the saved PC. Choose **Edit → Device & audio redirection → Sound →
+   Play on Remote PC** in the
+   [remote PC settings](https://learn.microsoft.com/en-us/windows-app/device-audio-folder-redirection-teams).
+   Sound can still play in the room.
+3. Connect to the remote PC, then disconnect without signing out. Listen
+   during both steps. Windows can [change the audio output for a remote session](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording).
+   If sound drops out, check that the video is playing on the output MicDrop
+   uses. With **Default Windows output**, tap **Stop** and **Reconnect** in
+   MicDrop on the phone to pick up the current default.
+
+To use MicDrop on cellular, follow the separate setup below, even if your
+remote desktop app already works away from home.
 
 ## What if I'm away from home?
 

@@ -68,11 +68,27 @@ Si en Android el audio se corta al bloquear la pantalla, revisá
 
 ## ¿Puedo usarlo con una aplicación de escritorio remoto?
 
-Para ver la pantalla y manejar la compu, usá tu aplicación de escritorio remoto.
-[Escritorio remoto de Windows puede redirigir el audio](https://learn.microsoft.com/es-es/windows/win32/termserv/imsrdpclientsecuredsettings-autoredirectionmode).
-Si ya lo escuchás por ahí, quizás te alcance con esa aplicación. Para usar
-MicDrop, dejá el sonido en la salida de la PC que elegiste. Probalo al abrir y
-al cerrar la sesión remota porque la salida puede cambiar.
+Usá tu app de escritorio remoto para ver la pantalla y manejar la compu.
+Si ya escuchás lo que necesitás, quizás te alcance con esa app. Si querés
+seguir escuchando por MicDrop después de cerrar la vista remota, hacé esta
+prueba mientras estés cerca de la compu.
+
+1. Reproducí un video en la compu y fijate si lo escuchás por MicDrop.
+2. Si usás **Windows App** de Microsoft en el iPhone o en Android, mantené
+   presionada la PC que guardaste. En la
+   [configuración de esa PC](https://learn.microsoft.com/es-es/windows-app/device-audio-folder-redirection-teams),
+   elegí **Editar → Redireccionamiento de dispositivos y audio → Sonido →
+   Reproducir en equipo remoto**. El audio puede seguir saliendo por los
+   parlantes de la compu.
+3. Conectate a la PC y después desconectate sin cerrar la sesión de Windows.
+   Probá el sonido en ambos momentos. Windows puede
+   [cambiar la salida de audio durante la conexión remota](https://learn.microsoft.com/es-es/windows/win32/coreaudio/loopback-recording).
+   Si se corta, fijate si el video usa la salida que elegiste en MicDrop.
+   Si elegiste **Default Windows output**, tocá **Stop** y después
+   **Reconnect** en MicDrop en el celu para usar la salida predeterminada actual.
+
+El escritorio remoto y MicDrop se conectan por separado. Si vas a usar
+MicDrop con datos móviles, seguí los pasos de abajo.
 
 ## ¿Y si estoy fuera de casa?
 
