@@ -4,9 +4,64 @@
 package desktop
 
 import (
+	"errors"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestPairingCopyFeedbackTracksDisplayedLink(t *testing.T) {
+	state := Snapshot{Link: "private-fixture"}
+	u := desktopWindow{pairing: pairingView{link: state.Link}}
+	var written string
+	write := func(link string) error { written = link; return nil }
+	if err := u.copyPairingLink(state, write); err != nil || written != state.Link || u.copiedUntil.IsZero() {
+		t.Fatal("copy did not confirm a successful write")
+	}
+	state.Revision++
+	for _, nl := range []string{"\n", "\r\n"} {
+		got := u.pairingDetails(state, nl, u.copiedUntil.Add(-time.Second))
+		if !strings.Contains(got, "Link copied. Keep it private."+nl+"Paste") ||
+			!strings.Contains(got, "Connect") || strings.Contains(got, state.Link) {
+			t.Fatal("expected private paste guidance for the current link")
+		}
+	}
+	if u.pairingDetails(state, "\n", u.copiedUntil) != state.pendingText("\n") || !u.copiedUntil.IsZero() {
+		t.Error("confirmation survived its deadline")
+	}
+}
+
+func TestPairingCopyNeverHidesNextRequestOrFailure(t *testing.T) {
+	state := Snapshot{Link: "first"}
+	u := desktopWindow{pairing: pairingView{link: state.Link}}
+	write := func(string) error { return nil }
+	for _, next := range []Snapshot{
+		{}, {Link: "replacement"}, {Link: state.Link, Pending: Pending{ID: "compare-me"}}, {removing: "phone"},
+	} {
+		if err := u.copyPairingLink(state, write); err != nil {
+			t.Fatal(err)
+		}
+		if u.pairingDetails(next, "\n", time.Now()) != next.pendingText("\n") || !u.copiedUntil.IsZero() {
+			t.Error("old confirmation obscured a change to pairing")
+		}
+		if err := u.copyPairingLink(next, func(string) error { return errors.New("stale write") }); err != nil || !u.copiedUntil.IsZero() {
+			t.Error("stale click wrote or confirmed a link")
+		}
+	}
+	if err := u.copyPairingLink(state, write); err != nil {
+		t.Fatal(err)
+	}
+	busy := errors.New("clipboard busy")
+	if err := u.copyPairingLink(state, func(string) error { return busy }); err != busy || !u.copiedUntil.IsZero() {
+		t.Error("failed copy lost its error or kept a previous confirmation")
+	}
+	if err := u.copyPairingLink(state, func(string) error {
+		u.pairing = pairingView{link: "new-card"}
+		return nil
+	}); err != nil || !u.copiedUntil.IsZero() {
+		t.Error("copy confirmed a different card displayed during the write")
+	}
+}
 
 func TestPairingViewActionsTrackWhatWasShown(t *testing.T) {
 	first := Pending{ID: "first", Name: "First phone", Key: "key-a"}

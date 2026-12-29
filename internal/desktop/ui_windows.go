@@ -239,6 +239,7 @@ type desktopWindow struct {
 	phoneEditor                         *phoneSettingsEditor
 	phoneFieldsVisible                  bool
 	pairing                             pairingView
+	copiedUntil                         time.Time
 	qr                                  [][]bool
 	qrHint                              string
 	lastRevision                        uint64
@@ -1151,7 +1152,7 @@ func (u *desktopWindow) tick() {
 			}
 		}
 	}
-	pending := state.pendingText("\r\n")
+	pending := u.pairingDetails(state, "\r\n", time.Now())
 	if textAt(u.controls[idPending].handle) != pending {
 		setText(u.controls[idPending].handle, pending)
 	}
@@ -1402,9 +1403,9 @@ func (u *desktopWindow) action(id int) {
 		idx := int(int32(send(u.controls[idPhoneList].handle, 0x188, 0, 0)))
 		u.showErr(u.removePhone(state, idx, "\r\n"))
 	case idCopy:
-		if u.pairing.canCopy(state) {
-			u.showErr(copyText(u.hwnd, state.Link))
-		}
+		u.showErr(u.copyPairingLink(state, func(link string) error {
+			return copyText(u.hwnd, link)
+		}))
 	case idLogs:
 		directory := filepath.Join(u.directory, "logs")
 		if err := os.MkdirAll(directory, 0700); err != nil {

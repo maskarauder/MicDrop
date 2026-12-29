@@ -5,6 +5,7 @@ package desktop
 
 import (
 	"errors"
+	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
 )
@@ -47,6 +48,32 @@ func (v pairingView) offersLink() bool {
 
 func (v pairingView) canCopy(state Snapshot) bool {
 	return v.offersLink() && v.link == state.Link && state.Pending.ID == ""
+}
+
+func (u *desktopWindow) copyPairingLink(state Snapshot, write func(string) error) error {
+	u.copiedUntil = time.Time{}
+	if !u.pairing.canCopy(state) {
+		return nil
+	}
+	if err := write(state.Link); err != nil {
+		return err
+	}
+	if u.pairing.canCopy(state) {
+		u.copiedUntil = time.Now().Add(5 * time.Second)
+	}
+	return nil
+}
+
+// Compare against the last rendered card before replacing it in tick. A new
+// invitation or approval supersedes the confirmation, even within five seconds.
+func (u *desktopWindow) pairingDetails(state Snapshot, newline string, now time.Time) string {
+	if !u.copiedUntil.IsZero() {
+		if now.Before(u.copiedUntil) && u.pairing.canCopy(state) {
+			return "Link copied. Keep it private." + newline + "Paste in MicDrop and tap Connect."
+		}
+		u.copiedUntil = time.Time{}
+	}
+	return state.pendingText(newline)
 }
 
 func (v pairingView) canDecide(state Snapshot) bool {
