@@ -416,6 +416,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 	if !uiCheckedAt(idPhoneFieldBool) || !uiEnabledAt(idPhoneSettingsApply) {
 		t.Fatal("live phone setting did not load")
 	}
+	uiDo(func() { checkPhoneFieldAccessibility(t, emit, phoneState) })
 	checkReselectAfterFailedEdits(t, uiDo, emit, &phoneState, phoneEdits)
 	uiClick(idPhoneFieldBool)
 	checkPhoneDraftDuringReportGap(t, uiDo, wait, emit, phoneState)
@@ -738,6 +739,49 @@ func TestLinuxDesktopControls(t *testing.T) {
 			t.Fatalf("saving with logs off: logs=%t limit=%d error=%v", got.SaveLogs, got.LogRetention, err)
 		}
 	}
+}
+
+// Check the native ATK objects. GTK reuses the same controls as the user
+// moves through settings, even between fields of the same kind.
+func checkPhoneFieldAccessibility(t *testing.T, emit func(Event), phone DeviceConnection) {
+	t.Helper()
+	minimum, maximum := 0, 15
+	row := copyConnection(phone)
+	row.Settings.Fields = append(row.Settings.Fields,
+		phonecontrol.Field{Key: "live.microphone_muted", Label: "Microphone muted", Group: "Live", Kind: "bool",
+			Value: json.RawMessage("false"), Effect: "live"},
+		phonecontrol.Field{Key: "live.volume", Label: "Android media volume", Group: "Live", Kind: "int",
+			Value: json.RawMessage("5"), Minimum: &minimum, Maximum: &maximum, Effect: "live"},
+		phonecontrol.Field{Key: "audio.output", Label: "Media output", Group: "Audio", Kind: "choice",
+			Value: json.RawMessage(`"speaker"`), Choices: []phonecontrol.Choice{
+				{Value: "speaker", Label: "Speaker"}, {Value: "auto", Label: "Automatic"},
+			},
+			Effect: "next_connection"},
+	)
+	row.Settings.Revision = strings.Repeat("b", 64)
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &row})
+	check := func(group, field string, id int, wantName, wantDetail string) {
+		t.Helper()
+		e := activeWindow.phoneEditor
+		e.group, e.field = group, field
+		triggerControlForTest(idPhoneSettingsReload, 0)
+		name, detail := accessibleTextForTest(id)
+		if !controlVisibleForTest(id) || name != wantName || !strings.Contains(detail, wantDetail) {
+			t.Errorf("%s accessible name = %q, description = %q", field, name, detail)
+		}
+	}
+	check("Live", "live.microphone_muted", idPhoneFieldBool, "Microphone muted", "current connection")
+	check("Live", "live.volume", idPhoneFieldInt, "Android media volume", "0–15")
+	if got := uiTextAt(idPhoneFieldInt); got != "5" {
+		t.Errorf("volume value = %q", got)
+	}
+	check("Audio", "audio.output", idPhoneFieldChoice, "Speaker", "Media output")
+	uiComboItems(idPhoneFieldChoice, []string{"Speaker", "Automatic"}, 1)
+	if name, detail := accessibleTextForTest(idPhoneFieldChoice); name != "Automatic" || !strings.Contains(detail, "Media output") {
+		t.Errorf("new choice name = %q, description = %q", name, detail)
+	}
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &phone})
+	check("Live", "live.audio_enabled", idPhoneFieldBool, "Play desktop audio", "current connection")
 }
 
 func TestLinuxUpdateBannerAndCheck(t *testing.T) {

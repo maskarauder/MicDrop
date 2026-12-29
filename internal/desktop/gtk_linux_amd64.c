@@ -246,6 +246,7 @@ typedef struct {
   void (*gtk_widget_hide)(void* widget);
   void (*gtk_widget_set_visible)(void* widget, gboolean visible);
   gboolean (*gtk_widget_get_visible)(void* widget);
+  void* (*gtk_widget_get_accessible)(void* widget);
   void (*gtk_widget_set_no_show_all)(void* widget, gboolean no_show_all);
   void (*gtk_widget_set_size_request)(void* widget, gint width, gint height);
   void (*gtk_widget_set_sensitive)(void* widget, gboolean sensitive);
@@ -537,6 +538,7 @@ static int mdLoadGtkSymbols(char* err_buf, size_t err_cap) {
   LOAD_SYM(gtk, gtk_widget_hide);
   LOAD_SYM(gtk, gtk_widget_set_visible);
   LOAD_SYM(gtk, gtk_widget_get_visible);
+  LOAD_SYM(gtk, gtk_widget_get_accessible);
   LOAD_SYM(gtk, gtk_widget_set_no_show_all);
   LOAD_SYM(gtk, gtk_widget_set_size_request);
   LOAD_SYM(gtk, gtk_widget_set_sensitive);
@@ -2144,6 +2146,55 @@ char* md_ui_copy_text(int id) {
     default:
       return mdDupStr("");
   }
+}
+
+// Avoid announcing the same field again when its editor is refreshed.
+static void mdAccessibleText(void* accessible, const char* property, const char* text) {
+  char* previous = NULL;
+  gGtk.g_object_get(accessible, property, &previous, NULL);
+  if (previous == NULL || strcmp(previous, text) != 0) {
+    gGtk.g_object_set(accessible, property, text, NULL);
+  }
+  gGtk.g_free(previous);
+}
+
+void md_ui_set_field_accessibility(int id, int label_id, int effect_id) {
+  MdControlEntry* e = mdFindEntry(id);
+  MdControlEntry* label = mdFindEntry(label_id);
+  MdControlEntry* effect = mdFindEntry(effect_id);
+  if (e == NULL || label == NULL || effect == NULL) {
+    return;
+  }
+  void* accessible = gGtk.gtk_widget_get_accessible(e->widget);
+  if (accessible == NULL) {
+    return;
+  }
+  const char* name = gGtk.gtk_label_get_text(label->widget);
+  const char* detail = gGtk.gtk_label_get_text(effect->widget);
+  if (e->kind == MD_KIND_POPUP) {
+    // Preserve GTK's native accessible name, which tracks the selected item.
+    char* description = NULL;
+    if (asprintf(&description, "%s. %s", name, detail) >= 0) {
+      mdAccessibleText(accessible, "accessible-description", description);
+      free(description);
+    }
+  } else {
+    mdAccessibleText(accessible, "accessible-name", name);
+    mdAccessibleText(accessible, "accessible-description", detail);
+  }
+}
+
+char* md_ui_copy_accessible_text_for_test(int id, int description) {
+  MdControlEntry* e = mdFindEntry(id);
+  if (e == NULL || !gApp.headless_test) {
+    return NULL;
+  }
+  char* text = NULL;
+  gGtk.g_object_get(gGtk.gtk_widget_get_accessible(e->widget),
+                    description ? "accessible-description" : "accessible-name", &text, NULL);
+  char* copy = mdDupStr(text);
+  gGtk.g_free(text);
+  return copy;
 }
 
 void md_ui_set_enabled(int id, int enabled) {

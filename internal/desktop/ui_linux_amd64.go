@@ -363,6 +363,14 @@ func uiTextAt(id int) string {
 	return C.GoString(ptr)
 }
 
+func accessibleTextForTest(id int) (name, description string) {
+	n := C.md_ui_copy_accessible_text_for_test(C.int(id), 0)
+	d := C.md_ui_copy_accessible_text_for_test(C.int(id), 1)
+	defer C.free(unsafe.Pointer(n))
+	defer C.free(unsafe.Pointer(d))
+	return C.GoString(n), C.GoString(d)
+}
+
 func uiEnabled(id int, yes bool) {
 	v := C.int(0)
 	if yes {
@@ -403,6 +411,11 @@ func uiSetVisible(id int, yes bool) {
 	v := C.int(0)
 	if yes {
 		v = 1
+		if id == idPhoneFieldBool || id == idPhoneFieldInt || id == idPhoneFieldChoice {
+			// The same GTK widget can edit many settings. Refresh its label
+			// even when moving directly between two switches.
+			C.md_ui_set_field_accessibility(C.int(id), C.int(idPhoneFieldLabel), C.int(idPhoneFieldEffect))
+		}
 	}
 	C.md_ui_set_visible(C.int(id), v)
 }

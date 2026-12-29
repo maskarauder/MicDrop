@@ -65,6 +65,8 @@ void md_ui_set_status_tone(int id, int tone);
 
 void md_ui_set_text(int id, const char* text);
 char* md_ui_copy_text(int id);
+void md_ui_set_field_accessibility(int id, int label_id, int effect_id);
+char* md_ui_copy_accessible_text_for_test(int id, int description);
 void md_ui_set_enabled(int id, int enabled);
 int md_ui_is_enabled(int id);
 void md_ui_set_readonly(int id, int readonly_flag);
