@@ -13,6 +13,10 @@ session.
    host. Only one paired listener may own the existing identity store.
 2. Double-click **MicDrop.exe**. Under **Audio**, choose the Windows output to
    capture. The default option resolves the default output at each session start.
+   If it says **unavailable at last refresh**, connect your speakers or
+   headphones, set them as the default in Windows and click **Refresh devices**
+   before starting. If the host is already running with **Default Windows output**,
+   reconnect from the phone after setting the default.
    Leave microphone return disabled for playback only, or explicitly select the
    virtual cable's playback endpoint (usually **CABLE Input**) for microphone/
    duplex. The receiving Windows app uses **CABLE Output**. MicDrop neither

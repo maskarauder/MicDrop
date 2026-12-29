@@ -4,6 +4,7 @@
 package desktop
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -43,7 +44,7 @@ func TestAudioInventoryKeepsRoutesAcrossCableChanges(t *testing.T) {
 	r.shown.CaptureDevice = speakers.ID
 	r.devices = []AudioDevice{{ID: "replacement", Name: cable.Name}}
 	refresh()
-	if labels[idCapture][0] != first || !strings.Contains(labels[idCapture][2], "Refresh devices") ||
+	if labels[idCapture][0] != first+" — unavailable at last refresh" || !strings.Contains(labels[idCapture][2], "Refresh devices") ||
 		!strings.Contains(labels[idMicrophone][2], "Disabled") || labels[idMicrophone][0] != "Disabled — desktop playback only" {
 		t.Fatal("missing devices need explicit recovery without guessing by name", labels)
 	}
@@ -53,6 +54,52 @@ func TestAudioInventoryKeepsRoutesAcrossCableChanges(t *testing.T) {
 		len(labels[idCapture]) != 3 || len(labels[idMicrophone]) != 3 {
 		t.Fatal("stale missing entries after devices returned", labels, selected)
 	}
+}
+
+func TestAudioInventoryShowsMissingDefaultUntilItReturns(t *testing.T) {
+	const first = "Default Windows output"
+	const unavailable = first + " — unavailable at last refresh"
+	r := uiResult{shown: Defaults()}
+	var u desktopWindow
+	refresh := func(want string) {
+		t.Helper()
+		microphone := -1
+		u.audioInventory(r, first, func(id int, labels []string, selected int) {
+			t.Helper()
+			if id == idCapture && (selected != 0 || labels[0] != want) {
+				t.Fatalf("default picker row %q, selected %d, want %q at 0", labels[0], selected, want)
+			}
+			if id == idMicrophone {
+				microphone = selected
+			}
+		})
+		if u.captureIDs[0] != "" || u.microphoneIDs[microphone] != r.shown.MicrophoneDevice || !slices.Equal(u.devices, r.devices) {
+			t.Fatal("preview changed routing")
+		}
+	}
+	r.devices = []AudioDevice{}
+	refresh(unavailable)
+	if err := ValidateDevices(r.shown, u.devices); err != nil {
+		t.Fatal("host should still accept a dynamic default", err)
+	}
+	if _, err := ResolveSessionCapture(r.shown, u.devices, true, false); err == nil {
+		t.Fatal("playback needs an output")
+	}
+	r.devices, r.err = nil, errors.New("audio enumeration failed")
+	refresh(first)
+	r.devices, r.err = []AudioDevice{{ID: "cable", Name: "Cable"}}, errors.New("network enumeration failed")
+	r.shown.MicrophoneDevice = "cable"
+	refresh(unavailable)
+	if _, err := ResolveSessionCapture(r.shown, u.devices, false, true); err != nil {
+		t.Fatal("microphone alone should still work", err)
+	}
+	r.devices, r.err = append(r.devices, AudioDevice{ID: "usb", Name: "USB", Default: true}), nil
+	refresh(first + " — USB at last refresh")
+	if id, err := ResolveSessionCapture(r.shown, u.devices, true, true); err != nil || id != "usb" {
+		t.Fatal("did not follow the restored output", id, err)
+	}
+	r.devices[1].Name = "Unavailable"
+	refresh(first + " — Device 1 — Unavailable at last refresh")
 }
 
 func TestDefaultOutputLabelBoundsOnlyThePreview(t *testing.T) {

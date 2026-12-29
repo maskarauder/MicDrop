@@ -16,6 +16,7 @@ const (
 	disabledReturn = "Disabled — desktop playback only"
 	missingOutput  = "Output unavailable — reconnect it and click Refresh devices or choose another"
 	missingReturn  = "Destination unavailable — Refresh devices or choose Disabled for listening"
+	noDefault      = "unavailable"
 )
 
 // Use exactly the text available in the default preview when checking for
@@ -40,7 +41,7 @@ func audioChoiceLabels(first string, devices []AudioDevice) (string, []AudioDevi
 	// Reserve its beginning regardless of which device is default today.
 	defaultPrefix := key(first + " — ")
 	reserved := map[string]bool{
-		"": true, key(first): true, key(disabledReturn): true,
+		"": true, key(first): true, key(disabledReturn): true, key(noDefault): true,
 		key(missingOutput): true, key(missingReturn): true,
 	}
 	for i, d := range devices {
@@ -80,16 +81,22 @@ func audioChoiceLabels(first string, devices []AudioDevice) (string, []AudioDevi
 // connection. The empty ID still follows the system default. Keep the full
 // names on the individual device rows, including the one that was default.
 func defaultOutputLabel(first string, devices []AudioDevice) string {
+	// desktopAudioDevices returns a non-nil list even for zero outputs.
+	// A nil list means unknown. A separate network error can accompany
+	// a successful audio refresh, so uiResult.err alone cannot tell us.
+	if devices == nil {
+		return first
+	}
 	for _, device := range devices {
 		if device.Default {
 			name := audioPreviewName(device.Name)
 			if name == "" {
-				break
+				return first
 			}
 			return first + " — " + name + " at last refresh"
 		}
 	}
-	return first
+	return first + " — " + noDefault + " at last refresh"
 }
 
 // Refresh keeps each choice by ID, even if it is an unsaved edit or the
