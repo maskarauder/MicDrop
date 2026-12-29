@@ -9,6 +9,7 @@ struct SetupGuide: Decodable, Identifiable {
     let languages: String
     let automatic: String
     let listenTitle: String
+    let shareDesktopApp: String
     let micTitle: String
     let listen: [String]
     let mic: [String]
@@ -51,6 +52,16 @@ struct SetupGuide: Decodable, Identifiable {
             return code
         default: return nil
         }
+    }
+
+    // A removed choice still follows the phone and needs a valid Picker tag.
+    static func pickerChoice(_ choice: String) -> String {
+        guides.contains(where: { $0.id == choice }) ? choice : ""
+    }
+
+    func automaticLabel(preferred: [String]) -> String {
+        guard let phone = Self.selected("", preferred: preferred) else { return automatic }
+        return "\(phone.name) · \(automatic)"
     }
 
     static func selected(_ choice: String, preferred: [String]) -> SetupGuide? {

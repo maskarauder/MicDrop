@@ -32,6 +32,23 @@ class SetupGuideTest {
     }
 
     @Test
+    fun automaticRowNamesThePhoneLanguageEvenWhileReadingAnotherGuide() {
+        fun guide(id: String, name: String, automatic: String) =
+            SetupGuide(id, name, "", automatic, "", "", "", "", "")
+        val english = guide("en", "English", "Use phone language")
+        val argentina = guide("es-AR", "Español (Argentina)", "Usar el idioma del celu")
+        val arabic = guide("ar", "العربية", "استخدام لغة الهاتف")
+        val guides = listOf(english, argentina, arabic).associateBy { it.id }
+        fun label(current: SetupGuide, vararg tags: String) =
+            current.automaticLabel(tags.map { Locale.forLanguageTag(it) }, guides) { phone, action -> "${phone.name}\n$action" }
+
+        assertEquals("Español (Argentina)\nUse phone language", label(english, "fi-FI", "es-AR", "en-US"))
+        assertEquals("العربية\nUsar el idioma del celu", label(argentina, "ar-EG"))
+        assertEquals("English\nاستخدام لغة الهاتف", label(arabic, "en-GB", "es-AR"))
+        assertEquals("English\nUsar el idioma del celu", label(argentina, "fi-FI"))
+    }
+
+    @Test
     fun selectsRegionalVariantsAndLegacyIndonesianOnOlderPhones() {
         val cases = mapOf(
             "fr" to listOf("fr-FR", "fr-CA", "fr-TW", "fr-Latn-CH"),

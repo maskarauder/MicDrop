@@ -75,6 +75,8 @@ public struct ControlsRender: Equatable, Sendable {
     public var savedPaired = false
     public var savedWorking = true
     public var emphasizeScanAction = false
+    public var showDesktopAppShare = false
+    public var desktopAppLinkEnabled = false
     public var invitationEnabled = false
     public var scanEnabled = false
     public var discoveryEnabled = false

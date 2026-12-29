@@ -56,6 +56,21 @@ class MainUiStateTest {
         assertFalse(shouldEmphasizeScanAction(savedAvailable = false, entered = "micdrop://pair/v1/example"))
     }
 
+    @Test fun desktopPageCannotInterruptAConnectionChoice() {
+        val ready = ScannedInvitation("example", "192.168.1.50", 9844, 2_000_000_000L)
+        val empty = DiscoveryView()
+        assertTrue(canOpenDesktopPage(true, "", null, empty))
+        assertFalse(canOpenDesktopPage(false, "", null, empty))
+        assertFalse(canOpenDesktopPage(true, "typed", null, empty))
+        assertFalse(canOpenDesktopPage(true, "", ready, empty))
+        ready.refresh(2_000_000_000_000L)
+        assertTrue(ready.expired)
+        assertFalse(canOpenDesktopPage(true, "", ready, empty))
+        assertFalse(canOpenDesktopPage(true, "", null, DiscoveryView(searching = true)))
+        val host = DiscoveredHost("192.168.1.50", 9844, "ab".repeat(32))
+        assertFalse(canOpenDesktopPage(true, "", null, DiscoveryView(hosts = listOf(host))))
+    }
+
     @Test fun connectRequiresInvitationOrSavedConnectionWhenIdle() {
         assertFalse(canConnectFromIdle(idle = true, entered = "", savedAvailable = false, microphoneEnabled = false, microphoneReady = true))
         assertTrue(canConnectFromIdle(idle = true, entered = "", savedAvailable = true, microphoneEnabled = false, microphoneReady = true))

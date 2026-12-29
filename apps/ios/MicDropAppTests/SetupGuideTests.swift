@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import MicDropCore
 import XCTest
 
 @testable import MicDrop
@@ -121,7 +122,34 @@ final class SetupGuideTests: XCTestCase {
         XCTAssertEqual(SetupGuide.selected("unknown", preferred: ["ja-JP"])?.id, "ja")
     }
 
+    func testPickerUsesAutomaticForAStaleChoiceAndPreservesManualOverrides() {
+        for choice in ["", "removed"] {
+            let tag = SetupGuide.pickerChoice(choice)
+            XCTAssertEqual(tag, "")
+            XCTAssertEqual(SetupGuide.selected(tag, preferred: ["fi-FI", "es-AR"])?.id, "es-AR")
+            XCTAssertEqual(SetupGuide.selected(tag, preferred: ["ar-EG"])?.id, "ar")
+        }
+        for guide in SetupGuide.guides {
+            XCTAssertEqual(SetupGuide.pickerChoice(guide.id), guide.id)
+        }
+    }
+
+    func testAutomaticRowNamesThePhoneLanguageEvenWhileReadingAnotherGuide() throws {
+        let english = try XCTUnwrap(SetupGuide.selected("en", preferred: []))
+        let argentina = try XCTUnwrap(SetupGuide.selected("es-AR", preferred: []))
+        let arabic = try XCTUnwrap(SetupGuide.selected("ar", preferred: []))
+        XCTAssertEqual(
+            english.automaticLabel(preferred: ["fi-FI", "es-AR", "en-US"]),
+            "Español (Argentina) · Use phone language")
+        XCTAssertEqual(argentina.automaticLabel(preferred: ["ar-EG"]), "العربية · \(argentina.automatic)")
+        XCTAssertEqual(arabic.automaticLabel(preferred: ["en-GB", "es-AR"]), "English · \(arabic.automatic)")
+        XCTAssertEqual(argentina.automaticLabel(preferred: ["fi-FI"]), "English · \(argentina.automatic)")
+    }
+
     func testPackagedGuidesKeepButtonNamesAndCableDirections() throws {
+        let audioPath = "\(SettingsSectionID.output.title) → \(Strings.enableAudio)"
+        let micPath = "\(SettingsSectionID.microphone.title) → \(Strings.enableMicrophone)"
+        let scanPath = "\(SettingsSectionID.connection.title) → \(Strings.scanPairing)"
         let ids = [
             "en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja",
             "zh-Hans", "zh-Hant", "zh-Hant-HK", "hi", "bn", "ta", "te", "ko",
@@ -136,23 +164,48 @@ final class SetupGuideTests: XCTestCase {
             let matches = SetupGuide.guides.filter { $0.id == code }
             XCTAssertEqual(matches.count, 1)
             let entry = try XCTUnwrap(matches.first)
+            XCTAssertFalse(entry.shareDesktopApp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, code)
+            XCTAssertTrue(entry.shareDesktopApp.contains("Windows"), code)
             XCTAssertEqual(entry.rightToLeft, code == "ar" || code == "he", code)
             let listen = entry.listen.joined()
             let mic = entry.mic.joined()
             for control in [
-                "Desktop audio source", "LAN adapter", "Save settings", "Scan pairing QR",
-                "Send microphone", "Approve", "Undeafen",
+                "Desktop audio source", "LAN adapter", "Save settings",
+                audioPath, micPath, scanPath, "Approve", Strings.reconnect, "Undeafen",
             ] {
                 XCTAssertTrue(listen.contains(control), "\(code) listening guide omits \(control)")
             }
-            for control in ["Stop host", "Phone microphone destination", "Save settings", "Reconnect", "Unmute"] {
+            for control in [
+                "Stop host", "Audio → Refresh devices", "Phone microphone destination", "Save settings", micPath,
+                Strings.reconnect, "Unmute",
+            ] {
                 XCTAssertTrue(mic.contains(control), "\(code) microphone guide omits \(control)")
             }
             XCTAssertFalse(listen.contains("Unmute"))
             XCTAssertFalse(mic.contains("Undeafen"))
+            let fallback = try XCTUnwrap(entry.listen.first { $0.contains("Copy pairing link") }, code)
+            let paste = try XCTUnwrap(fallback.range(of: Strings.invitationHint), code)
+            XCTAssertTrue(fallback[..<paste.lowerBound].contains("Copy pairing link"), code)
+            XCTAssertTrue(fallback[paste.upperBound...].contains(Strings.connect), code)
+            let start = try XCTUnwrap(listen.range(of: "Start host"))
+            let app = try XCTUnwrap(listen.range(of: "MicDrop.exe"))
+            let firewall = try XCTUnwrap(listen.range(of: "Connection → Windows Firewall…"))
+            let pair = try XCTUnwrap(listen.range(of: "Pair a phone"))
+            XCTAssertLessThan(start.lowerBound, app.lowerBound, code)
+            XCTAssertLessThan(app.lowerBound, firewall.lowerBound, code)
+            XCTAssertLessThan(firewall.lowerBound, pair.lowerBound, code)
+            let refresh = try XCTUnwrap(mic.range(of: "Audio → Refresh devices"))
             let input = try XCTUnwrap(mic.range(of: "CABLE Input"))
             let output = try XCTUnwrap(mic.range(of: "CABLE Output"))
+            XCTAssertLessThan(refresh.lowerBound, input.lowerBound, code)
             XCTAssertLessThan(input.lowerBound, output.lowerBound)
+            // Ending the stream and switching off the saved microphone are separate actions.
+            let reminder = try XCTUnwrap(entry.mic.last)
+            for control in [Strings.reconnect, Strings.stop, Strings.enableMicrophone, Strings.enableAudio] {
+                XCTAssertTrue(reminder.contains(control), "\(code) reminder omits \(control)")
+            }
+            let listenOnly = try XCTUnwrap(reminder.range(of: Strings.enableAudio))
+            XCTAssertTrue(reminder[listenOnly.upperBound...].contains(Strings.reconnect), code)
         }
     }
 }

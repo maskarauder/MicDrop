@@ -5,6 +5,8 @@ import android.Manifest
 import android.content.Intent
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.text.Spanned
+import android.text.style.LocaleSpan
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -19,6 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.Locale
 
 @RunWith(AndroidJUnit4::class)
 class PlayStoreScreenshotsTest {
@@ -141,8 +144,17 @@ class PlayStoreScreenshotsTest {
             return "micdrop://pair/v1/$encoded"
         }
         val code = invitation(4102444800L)
+        val desktop = button(R.string.desktop_app_link)
+        val shareLabel = checkNotNull(SetupGuideSelection(activity).current()).shareDesktopApp
+        val share = views.single { it.text.toString() == shareLabel }
+        // The guide stays collapsed. Inspect the button's own visibility within it.
+        assertEquals(View.VISIBLE, share.visibility)
+        assertTrue(desktop.isEnabled)
         field.setText("older link")
+        assertEquals(View.GONE, share.visibility)
+        assertTrue(!desktop.isEnabled)
         activity.acceptScannedCode(code)
+        assertTrue(!desktop.isEnabled)
         assertTrue(field.text.isEmpty() && isProtected())
         assertTrue(views.none { it.text.toString().contains("micdrop://") })
         assertTrue(button(R.string.scan_ready_title).isShown)
@@ -150,6 +162,7 @@ class PlayStoreScreenshotsTest {
         activity.refreshScannedCode(4_102_444_799_999L)
         assertTrue(button(R.string.connect).isEnabled)
         activity.refreshScannedCode(4_102_444_800_000L)
+        assertTrue(!desktop.isEnabled)
         assertTrue(!isProtected() && !button(R.string.connect).isEnabled)
         assertTrue(button(R.string.scan_pairing).isEnabled)
         assertTrue(views.any { it.isShown && it.text.toString() == activity.getString(R.string.scan_expired_title) })
@@ -161,6 +174,8 @@ class PlayStoreScreenshotsTest {
         activity.refreshScannedCode(4_102_444_800_000L)
         assertTrue(isProtected() && button(R.string.connect).isEnabled)
         button(R.string.scan_clear).performClick()
+        assertEquals(View.VISIBLE, share.visibility)
+        assertTrue(desktop.isEnabled)
         activity.refreshScannedCode(4_102_444_801_000L)
         assertTrue(!isProtected() && !button(R.string.connect).isEnabled)
 
@@ -179,7 +194,10 @@ class PlayStoreScreenshotsTest {
         activity.applyDebugScreenshotScene("microphone")
         fun reconnect() = views.single { it.isShown && it.text.toString() == RECONNECT_LABEL }
         assertTrue(reconnect().isEnabled)
+        assertEquals(View.GONE, share.visibility)
+        assertTrue(desktop.isEnabled)
         activity.acceptScannedCode(code)
+        assertTrue(!desktop.isEnabled)
         assertTrue(button(R.string.connect).isEnabled)
         activity.refreshScannedCode(4_102_444_800_000L)
         assertTrue(!button(R.string.connect).isEnabled)
@@ -200,8 +218,57 @@ class PlayStoreScreenshotsTest {
     }
 
     @Test
+    fun desktopShareOffersOnlyThePublicPage() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val intent = SetupGuide.desktopAppIntent(context)
+        assertEquals(Intent.ACTION_SEND, intent.action)
+        assertEquals("text/plain", intent.type)
+        assertEquals(setOf(Intent.EXTRA_TEXT), intent.extras?.keySet())
+        assertEquals("https://maskarauder.com/micdrop/", intent.getStringExtra(Intent.EXTRA_TEXT))
+        assertTrue(intent.data == null && intent.clipData == null && intent.component == null)
+    }
+
+    @Test
+    fun setupGuidePickerKeepsBothLanguagesOnNarrowRows() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val guides = SetupGuide.load(instrumentation.targetContext.assets)
+        val current = guides.single { it.id == "ar" }
+        val phone = guides.single { it.id == "es-419" }
+        // Measure an unattached row without changing device settings, preferences or screenshots.
+        instrumentation.runOnMainSync {
+            val context = android.app.AlertDialog.Builder(instrumentation.targetContext).context
+            val adapter = current.pickerAdapter(context, listOf(Locale.forLanguageTag("es-MX")), guides)
+            assertEquals(guides.size + 1, adapter.count)
+            val row = adapter.getView(0, null, android.widget.ListView(context)) as android.widget.CheckedTextView
+            assertTrue(row.checkMarkDrawable != null)
+            val text = row.text as Spanned
+            assertEquals(phone.name + "\n" + current.automatic, text.toString())
+            val spans = text.getSpans(0, text.length, LocaleSpan::class.java)
+            assertEquals(setOf(phone.id, current.id), spans.map { it.locales[0]?.toLanguageTag() }.toSet())
+
+            val width = (220 * context.resources.displayMetrics.density).toInt()
+            row.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 32f)
+            row.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            row.layout(0, 0, width, row.measuredHeight)
+            val lines = checkNotNull(row.layout)
+            assertTrue(lines.lineCount >= 3)
+            assertTrue(lines.height <= row.height - row.compoundPaddingTop - row.compoundPaddingBottom)
+            assertEquals(1, lines.getParagraphDirection(0))
+            assertEquals(-1, lines.getParagraphDirection(lines.lineCount - 1))
+            assertEquals(text.length, lines.getLineEnd(lines.lineCount - 1))
+            assertTrue((0 until lines.lineCount).all { lines.getEllipsisCount(it) == 0 })
+        }
+    }
+
+    @Test
     fun setupGuideIsBundledWithBothTopics() {
-        val guides = SetupGuide.load(InstrumentationRegistry.getInstrumentation().targetContext.assets)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val guides = SetupGuide.load(context.assets)
+        fun path(section: Int, control: Int) = "${context.getString(section)} → ${context.getString(control)}"
+        val audioPath = path(R.string.audio_output, R.string.enable_audio)
+        val micPath = path(R.string.microphone, R.string.enable_microphone)
+        val scanPath = path(R.string.connection_setup, R.string.scan_pairing)
         val ids = listOf(
             "en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja",
             "zh-Hans", "zh-Hant", "zh-Hant-HK", "hi", "bn", "ta", "te", "ko",
@@ -212,16 +279,39 @@ class PlayStoreScreenshotsTest {
         assertEquals(ids.sorted(), guides.map { it.id }.sorted())
         for (id in ids) {
             val guide = guides.single { it.id == id }
+            assertTrue("$id needs a Windows sharing label", guide.shareDesktopApp.contains("Windows"))
             assertEquals(id, id == "ar" || id == "he", guide.rightToLeft)
-            for (control in listOf("Desktop audio source", "LAN adapter", "Save settings", "Scan pairing QR",
-                "Send microphone", "Approve", "Undeafen")) {
+            for (control in listOf("Desktop audio source", "LAN adapter", "Save settings",
+                audioPath, micPath, scanPath, "Approve", RECONNECT_LABEL, "Undeafen")) {
                 assertTrue("$id listening guide omits $control", guide.listen.contains(control))
             }
-            for (control in listOf("Stop host", "Phone microphone destination", "Save settings", "Reconnect", "Unmute")) {
+            for (control in listOf("Stop host", "Audio → Refresh devices", "Phone microphone destination",
+                "Save settings", micPath, RECONNECT_LABEL, "Unmute")) {
                 assertTrue("$id microphone guide omits $control", guide.mic.contains(control))
             }
             assertTrue("$id mixes up the two controls", "Unmute" !in guide.listen && "Undeafen" !in guide.mic)
+            val fallback = guide.listen.split("\n\n").single { "Copy pairing link" in it }
+            val paste = context.getString(R.string.invitation_hint)
+            assertTrue("$id needs a manual pairing path", paste in fallback &&
+                "Copy pairing link" in fallback.substringBefore(paste) &&
+                context.getString(R.string.connect) in fallback.substringAfter(paste))
+            val start = guide.listen.indexOf("Start host")
+            val app = guide.listen.indexOf("MicDrop.exe")
+            val firewall = guide.listen.indexOf("Connection → Windows Firewall…")
+            val pair = guide.listen.indexOf("Pair a phone")
+            assertTrue("$id firewall prompt before pairing",
+                start >= 0 && start < app && app < firewall && firewall < pair)
+            assertTrue("$id refresh before choosing the cable",
+                guide.mic.indexOf("Audio → Refresh devices") in 0 until guide.mic.indexOf("CABLE Input"))
             assertTrue(guide.mic.indexOf("CABLE Input") in 0 until guide.mic.indexOf("CABLE Output"))
+            // Ending the stream and switching off the saved microphone are separate actions.
+            val reminder = guide.mic.substringAfterLast("\n\n")
+            for (control in listOf(RECONNECT_LABEL, context.getString(R.string.stop),
+                context.getString(R.string.enable_microphone), context.getString(R.string.enable_audio))) {
+                assertTrue("$id reminder omits $control", control in reminder)
+            }
+            assertTrue("$id reconnect after switching back to listening",
+                RECONNECT_LABEL in reminder.substringAfter(context.getString(R.string.enable_audio)))
         }
         val argentina = guides.single { it.id == "es-AR" }
         assertTrue(argentina.listen.contains("Tocá") && argentina.listen.contains("Revisá"))

@@ -100,6 +100,8 @@ open class MainActivity : ComponentActivity() {
     private lateinit var pauseButton: Button
     private lateinit var connectButton: Button
     private lateinit var scanButton: Button
+    private var shareDesktopButton: Button? = null
+    private lateinit var desktopAppLink: TextView
     private var scanButtonEmphasized: Boolean? = null
     private lateinit var scanStatusView: TextView
     private lateinit var clearScanButton: TextView
@@ -534,7 +536,12 @@ open class MainActivity : ComponentActivity() {
         for (section in listOf(connectionSection, outputSection, microphoneSection, advancedSection, diagnosticsSection)) sections.addView(section)
 
         savedView = help().apply { visibility = View.GONE }
-        val desktopAppLink = linkButton(R.string.desktop_app_link) { openDesktopAppPage() }
+        desktopAppLink = linkButton(R.string.desktop_app_link) { if (it.isEnabled) openDesktopAppPage() }.apply {
+            minHeight = dp(48)
+            setTextColor(ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_enabled), intArrayOf()),
+                intArrayOf(getColor(R.color.accent), getColor(R.color.text_secondary))))
+        }
         scanButton = button(R.string.scan_pairing) { scanPairing() }
         scanStatusView = help().apply { visibility = View.GONE }
         clearScanButton = linkButton(R.string.scan_clear) { clearScan() }
@@ -825,7 +832,7 @@ open class MainActivity : ComponentActivity() {
         view.refreshDrawableState()
         view.jumpDrawablesToCurrentState()
     }
-    private fun applyButtonIcon(view: Button, iconRes: Int, tintColor: Int) {
+    private fun applyButtonIcon(view: TextView, iconRes: Int, tintColor: Int) {
         val icon = getDrawable(iconRes)?.mutate() ?: return
         val size = dp(18)
         icon.setBounds(0, 0, size, size)
@@ -859,11 +866,25 @@ open class MainActivity : ComponentActivity() {
             label.stateDescription = getString(if (open) R.string.section_expanded else R.string.section_collapsed)
         }.apply {
             minHeight = dp(48)
+            applyButtonIcon(this, R.drawable.ic_language, getColor(R.color.accent))
             stateDescription = getString(R.string.section_collapsed)
         }
         val picker = linkButton { showDialog(selection.picker()) }.apply { minHeight = dp(48) }
         val instructions = help()
         body.addView(picker)
+        val share = if (microphone) null else Button(context).apply {
+            isGone = true
+            isAllCaps = false
+            setSingleLine(false)
+            minWidth = 0
+            minHeight = dp(48)
+            styleTonalButton(this)
+            setOnClickListener { if (isShown) shareDesktopApp() }
+        }
+        if (share != null) {
+            shareDesktopButton = share
+            body.addView(share)
+        }
         body.addView(instructions)
         addView(toggle)
         addView(body)
@@ -871,10 +892,11 @@ open class MainActivity : ComponentActivity() {
             val title = if (microphone) guide.micTitle else guide.listenTitle
             toggle.text = getString(R.string.setup_guide_label, title, guide.languages)
             picker.text = getString(R.string.setup_guide_label, guide.languages, guide.name)
+            share?.text = guide.shareDesktopApp
             instructions.text = if (microphone) guide.mic else guide.listen
             val locale = java.util.Locale.forLanguageTag(guide.id)
             // The reader can switch directions without changing the rest of the app.
-            for (view in listOf(toggle, picker, instructions)) {
+            for (view in listOfNotNull(toggle, picker, share, instructions)) {
                 view.textLocale = locale
                 view.textDirection = if (guide.rightToLeft) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
                 view.textAlignment = View.TEXT_ALIGNMENT_TEXT_START
@@ -983,6 +1005,14 @@ open class MainActivity : ComponentActivity() {
         }
     }
     private fun openDesktopAppPage() = openExternalUrl(R.string.connection_setup, R.string.desktop_app_url)
+    private fun shareDesktopApp() {
+        val chooser = Intent.createChooser(SetupGuide.desktopAppIntent(this), null)
+        runCatching { startActivity(chooser) }.onFailure {
+            showDialog(AlertDialog.Builder(this).setTitle(R.string.connection_setup)
+                .setMessage(R.string.desktop_app_url)
+                .setPositiveButton(android.R.string.ok, null).create())
+        }
+    }
     private fun openPrivacyPolicy() = openExternalUrl(R.string.privacy_policy, R.string.privacy_policy_url)
 
     override fun onStart() {
@@ -2452,6 +2482,8 @@ open class MainActivity : ComponentActivity() {
                 ?: MicrophonePermissions.idleMessage(idleMessage, preferences, hasTarget, ::permissionGranted)
             clearScanButton.isGone = scan == null
             clearScanButton.isEnabled = idle
+            desktopAppLink.isEnabled = canOpenDesktopPage(idle, entered, scan, discoveryView)
+            shareDesktopButton?.isGone = savedState.available || !desktopAppLink.isEnabled
             connectButton.isEnabled = resume || canConnectFromIdle(
                 idle = idle,
                 entered = entered,

@@ -244,6 +244,11 @@ public enum ControlsDeriver {
         r.savedPaired = input.saved.paired
         r.savedWorking = input.saved.working
         r.emphasizeScanAction = expired || (scan == nil && !input.saved.available && isBlank(input.entered))
+        // Leaving for another app can clear a scan, manual entry or discovery results.
+        r.desktopAppLinkEnabled =
+            idle && input.scanPreview == nil && input.entered.isEmpty
+            && !input.discovery.searching && input.discovery.hosts.isEmpty
+        r.showDesktopAppShare = r.desktopAppLinkEnabled && !input.saved.available
         r.forgetEnabled = idle && input.saved.present
         r.cancelPairingVisible = input.saved.pairing
         r.cancelPairingEnabled = input.saved.pairing
