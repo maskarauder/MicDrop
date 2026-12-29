@@ -251,6 +251,7 @@ jobs:
           shasum -a 256 build/ios/MicDrop.ipa | tee build/ios/MicDrop.ipa.sha256
           du -sh "$app" "$app/Frameworks" build/ios/MicDrop.ipa
       - name: Verify iPhone bundle contracts
+        id: verify_ipa
         run: >-
           python3 tools/check_ios_bundle.py build/ios/MicDrop.ipa
           --bundle-id "$MICDROP_BUNDLE_ID" --minimum-os 17.0 --revision "$MICDROP_REVISION"
@@ -281,7 +282,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Apple-only unit tests on an iOS simulator
         id: simulator
-        if: github.event_name == 'pull_request' || github.event_name == 'push' || inputs.simulator_tests
+        # A retention or summary failure still fails the job. Collect test
+        # results independently once this run has verified its unsigned IPA.
+        if: ${{ !cancelled() && steps.verify_ipa.outcome == 'success' && (github.event_name == 'pull_request' || github.event_name == 'push' || inputs.simulator_tests) }}
         run: |
           set -euo pipefail
           sim_id="$(xcrun simctl list devices available -j | python3 -c '
@@ -326,10 +329,10 @@ jobs:
           fi
           exit "$status"
       - name: Retain simulator test evidence
-        if: always() && (github.event_name == 'pull_request' || github.event_name == 'push' || inputs.simulator_tests)
+        if: ${{ !cancelled() && (steps.simulator.outcome == 'success' || steps.simulator.outcome == 'failure') }}
         uses: ./.github/actions/store-artifact
         with:
-          upload-to-github: ${{ github.event_name == 'push' || inputs.upload_artifacts == true || job.status == 'failure' }}
+          upload-to-github: ${{ github.event_name == 'push' || inputs.upload_artifacts == true || steps.simulator.outcome == 'failure' }}
           name: ios-simulator-results
           path: |
             build/ios/simulator-test.log

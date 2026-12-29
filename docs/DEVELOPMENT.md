@@ -625,9 +625,11 @@ with `apps/ios/.swift-format`; when it fails it uploads `swift-format-patch` (`s
 retained for 7 days), which `git apply` applies; findings that swift-format cannot fix automatically
 remain in its log.
 
-Pushes and pull-request Apple checks always run the simulator integration suite, selecting the newest
-available iPhone simulator runtime via `xcrun simctl`. Manual runs default **simulator_tests** to true;
-turn it off only for an explicit compile-only check. The `MicDropAppTests` target uses fake control
+After the unsigned IPA passes verification, pushes and pull requests run the simulator suite
+using the newest available iPhone simulator runtime from `xcrun simctl`. If IPA retention or the
+build summary fails, the tests still run and the job stays failed. Canceled runs and builds that
+fail verification skip the tests. Manual runs default **simulator_tests** to true.
+Turn it off only for an explicit compile-only check. The `MicDropAppTests` target uses fake control
 transports to exercise the actual session worker's routing, cancellation and deadline plumbing,
 plus local-output Stop lifetime, protected settings storage, the TURN/TLS platform-trust
 verifier (`SecTrust` with in-memory test anchors and public-only test certificates) and phone

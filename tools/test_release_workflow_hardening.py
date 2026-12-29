@@ -119,6 +119,32 @@ def step_run_body(step_text):
 
 
 class ReleaseWorkflowHardeningTests(unittest.TestCase):
+    def test_ios_simulator_requires_a_verified_bundle_but_not_artifact_retention(self):
+        steps = parse_workflow(IOS_WORKFLOW.read_text(encoding="utf-8"))["ios"]["steps"]
+        verify, = (s for s in steps if "tools/check_ios_bundle.py build/ios/MicDrop.ipa" in s)
+        retain, = (s for s in steps if "id: ios_ipa" in s)
+        simulator, = (s for s in steps if "id: simulator" in s)
+        evidence, = (s for s in steps if "name: ios-simulator-results" in s)
+        self.assertLess(steps.index(verify), steps.index(retain))
+        self.assertLess(steps.index(retain), steps.index(simulator))
+        self.assertNotIn("continue-on-error", retain)
+        self.assertIn("id: verify_ipa", verify)
+        self.assertEqual(
+            step_if_condition(simulator),
+            "${{ !cancelled() && steps.verify_ipa.outcome == 'success' && "
+            "(github.event_name == 'pull_request' || github.event_name == 'push' || inputs.simulator_tests) }}",
+        )
+        self.assertLess(steps.index(simulator), steps.index(evidence))
+        self.assertEqual(
+            step_if_condition(evidence),
+            "${{ !cancelled() && (steps.simulator.outcome == 'success' || steps.simulator.outcome == 'failure') }}",
+        )
+        self.assertIn(
+            "upload-to-github: ${{ github.event_name == 'push' || inputs.upload_artifacts == true "
+            "|| steps.simulator.outcome == 'failure' }}",
+            evidence,
+        )
+
     def test_optional_iphone_run_is_pinned_before_draft_creation_and_rechecked_before_download(self):
         jobs = parse_workflow((WORKFLOWS_DIR / "draft-release.yml").read_text(encoding="utf-8"))
         prepare = jobs["prepare"]
