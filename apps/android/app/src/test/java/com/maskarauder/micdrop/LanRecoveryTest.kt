@@ -59,4 +59,43 @@ class LanRecoveryTest {
         for (host in listOf("172.15.0.1", "172.32.0.1", "192.169.0.1", "8.8.8.8", "host.example", "::1", "10.2.3", "10.2.3.256"))
             assertNull(host, LanAddress.bytes(host))
     }
+    @Test fun networkChangedAfterExhaustedRestartsDoesNotPreventSettling() {
+        for (maxRestarts in listOf(1, 2)) {
+            val recovery = LanRecovery(true, maxRestarts = maxRestarts)
+            recovery.observe(true, 0)
+            recovery.observe(false, 100)
+            var t = 1100L
+            repeat(maxRestarts) {
+                recovery.begin(t)
+                recovery.accepted(t + 100)
+                t += 8000L
+            }
+            recovery.networkChanged(t)
+            assertFalse(recovery.restartRequested)
+            assertTrue(recovery.observe(true, t + 500))
+            assertFalse(recovery.active)
+        }
+    }
+    @Test fun networkChangedWhenCooldownExceedsDeadlineDoesNotPreventSettling() {
+        val r1 = LanRecovery(true, limitMs = 30000L, restartIntervalMs = 8000L, maxRestarts = 2)
+        r1.observe(true, 0)
+        r1.observe(false, 1000) // deadline = 31000
+        r1.begin(23500) // next attempt earliest = 31500 > 31000
+        r1.accepted(23600)
+        r1.networkChanged(24000)
+        assertFalse(r1.restartRequested)
+        assertTrue(r1.observe(true, 24500))
+        assertFalse(r1.active)
+
+        val r2 = LanRecovery(true, limitMs = 30000L, restartIntervalMs = 8000L, maxRestarts = 2)
+        r2.observe(true, 0)
+        r2.observe(false, 1000) // deadline = 31000
+        r2.begin(18000)
+        r2.networkChanged(20000)
+        assertTrue(r2.restartRequested)
+        r2.accepted(26500) // 26500 + 5000 = 31500 > 31000
+        assertFalse(r2.restartRequested)
+        assertTrue(r2.observe(true, 27000))
+        assertFalse(r2.active)
+    }
 }
