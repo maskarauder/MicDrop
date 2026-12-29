@@ -35,6 +35,18 @@ class OutputPermissionsTest {
         }
     }
 
+    @Test fun returningFromSettingsOnlyClearsTheResolvedOutputDenial() {
+        for (kind in listOf(OutputKind.BLUETOOTH, OutputKind.LE, OutputKind.HEARING_AID)) {
+            val warning = requireNotNull(OutputPermissions.denial(kind) { false })
+            assertFalse(OutputPermissions.denialResolved(warning) { false })
+            assertFalse(OutputPermissions.denialResolved(warning) { it == Manifest.permission.BLUETOOTH_CONNECT })
+            assertFalse(OutputPermissions.denialResolved(warning) { it == Manifest.permission.BLUETOOTH_SCAN })
+            assertTrue(OutputPermissions.denialResolved(warning) { true })
+        }
+        assertFalse(OutputPermissions.denialResolved("Choose another output.") { true })
+        assertFalse(OutputPermissions.denialResolved(null) { true })
+    }
+
     @Test fun consentCannotAuthorizeAnotherSessionOrMicrophoneMode() {
         val listening = OutputPermissionScope(StreamMode.PLAYBACK, "original-generation")
         assertTrue(listening.matches(listening.copy()))

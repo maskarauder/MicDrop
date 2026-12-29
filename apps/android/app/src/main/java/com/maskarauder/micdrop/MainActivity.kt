@@ -90,6 +90,7 @@ open class MainActivity : ComponentActivity() {
     private var preferences = AudioPreferences()
     private var renderingControls = false
     private var idleMessage: String? = null
+    private var outputBlockedConnect = false
     private lateinit var stopButton: Button
     private lateinit var pauseButton: Button
     private lateinit var connectButton: Button
@@ -1738,7 +1739,8 @@ open class MainActivity : ComponentActivity() {
             return true
         }
         outputSection.expand(true)
-        showConnectionFailure(getString(R.string.output_reselect))
+        showConnectionFailure(getString(R.string.output_reselect),
+            outputBlocked = !microphoneView.ownsSession && !sessionView.retained)
         return false
     }
 
@@ -1827,7 +1829,12 @@ open class MainActivity : ComponentActivity() {
             showConnectionFailure(it); updateControls(); return
         }
         val selected = OutputDevices.refresh(this, pending.selection, revealAddress = true)
-            ?: run { showConnectionFailure(getString(R.string.output_reselect)); updateControls(); return }
+            ?: run {
+                showConnectionFailure(getString(R.string.output_reselect),
+                    outputBlocked = pending.action == OutputPermissionAction.CONNECT)
+                updateControls()
+                return
+            }
         when (pending.action) {
             OutputPermissionAction.SELECT -> applyOutputChoice(selected)
             OutputPermissionAction.CONNECT -> {
@@ -1998,7 +2005,8 @@ open class MainActivity : ComponentActivity() {
         connect(text, true)
     }
 
-    private fun showConnectionFailure(detail: String, notice: Int = R.string.connection_failed) {
+    private fun showConnectionFailure(detail: String, notice: Int = R.string.connection_failed, outputBlocked: Boolean = false) {
+        outputBlockedConnect = outputBlocked
         idleMessage = detail
         statusView.text = detail
         statusTitle.text = "Connection needs attention"
@@ -2239,13 +2247,19 @@ open class MainActivity : ComponentActivity() {
             outputActionButton.visibility = if (outputActionAvailable) android.view.View.VISIBLE else android.view.View.GONE
             outputActionButton.isEnabled = outputDeviceButton.isEnabled && outputActionAvailable
             val outputNeedsSelection = preferences.needsOutputSelection(selectedOutput)
+            val outputReady = !outputNeedsSelection && OutputDevices.available(this, selectedOutput)
+            val reconnectedOutput = loadingChoices && outputWarningResolved(outputBlockedConnect,
+                preferences.connectionMode, selection.kind, outputReady) && idleMessage == getString(R.string.output_reselect)
+            if (reconnectedOutput || OutputPermissions.denialResolved(idleMessage, ::permissionGranted)) {
+                idleMessage = null
+                outputBlockedConnect = false
+            }
             val outputs = runCatching { OutputDevices.choices(this) }.getOrNull()
             val outputTitle = outputs?.firstOrNull { it.selection == selectedOutput }?.title ?: selectedOutput.kind.label
             outputDeviceButton.text = if (outputNeedsSelection) getString(R.string.choose_output)
                 else getString(if (mode?.microphone == true && selection.kind.bluetooth) R.string.next_media_output
                     else R.string.selected_output, outputTitle) +
-                    deviceAvailability(loadingChoices && selectedOutput.maskedPort,
-                        OutputDevices.available(this, selectedOutput)) {
+                    deviceAvailability(loadingChoices && selectedOutput.maskedPort, outputReady) {
                         OutputPermissions.missing(selectedOutput.kind, ::permissionGranted).isNotEmpty()
                     }
             updateVolume((mode?.playback ?: true) && current.phase != SessionPhase.STOPPING)
