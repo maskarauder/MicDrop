@@ -253,6 +253,10 @@ class MicrophoneService : Service() {
                     if (phase == SessionPhase.PLAYING) {
                         inputSwitchActionOrigin = null
                         resumable = mode == StreamMode.DUPLEX
+                        // A playing headset has taken both directions back. Don't advertise
+                        // an earlier temporary speaker as the next media output.
+                        if (mode == StreamMode.DUPLEX && input.kind.bluetooth && outputSelection.temporarySpeaker)
+                            outputSelection = OutputSelection()
                         if (!remembered) { remembered = true; SavedConnections.get(applicationContext).remember(text) }
                     }
                     publish()
@@ -355,6 +359,7 @@ class MicrophoneService : Service() {
         if (mode.playback && !selected.kind.bluetooth &&
             (AppAudioSettings.load(this).needsOutputSelection(outputSelection) || !OutputDevices.available(this, outputSelection))) return false
         if (selected == input) return true
+        val previous = input.kind
         if (state.view.phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED)) {
             input = selected
         } else {
@@ -363,14 +368,14 @@ class MicrophoneService : Service() {
             supersededReceiver = expected; inputSwitchActionOrigin = expected
             input = selected; changing = true
             receiver?.close(StopReason.PAUSE)
-            // The old worker owns the actual output route. Its last callback
-            // may still be queued, and a device can disappear before the
-            // replacement starts observing routes. Read after the gate closes.
-            if ((!outputSelection.explicit || outputSelection.temporarySpeaker) && receiver?.protectSpeakerOnResume() == true) {
-                outputSelection = outputSelection.forPlaybackResume(protectDefaultSpeaker = true)
-                protectedDefaultSpeaker = true
-            }
             handler.postDelayed(inputChangeTimeout, 20000)
+        }
+        // Read after the old gate closes. A paused session has no worker.
+        // A temporary speaker override from before the headset cannot resume.
+        if (outputSelection.protectSpeakerOnInputChange(mode, previous, selected.kind,
+                receiver?.protectSpeakerOnResume() == true)) {
+            outputSelection = outputSelection.forPlaybackResume(protectDefaultSpeaker = true)
+            protectedDefaultSpeaker = true
         }
         AppAudioSettings.selectInput(this, selected)
         publish()
@@ -383,6 +388,7 @@ class MicrophoneService : Service() {
     internal fun setOutputSelection(selected: OutputSelection): Boolean {
         if (expirePauseIfNeeded() || destroyed || !mode.playback || state.view.phase !in listOf(SessionPhase.PLAYING,
                 SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.PAUSED, SessionPhase.INTERRUPTED) ||
+            (input.kind.bluetooth && selected.temporarySpeaker) ||
             OutputPermissions.denial(selected.kind) { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED } != null) return false
         val refreshed = OutputDevices.refresh(this, selected) ?: return false
         outputSelection = refreshed
