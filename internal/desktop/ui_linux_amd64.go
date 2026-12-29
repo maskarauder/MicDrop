@@ -974,7 +974,7 @@ func (u *desktopWindow) tick() {
 	uiEnabled(idPair, canPair)
 	uiEnabled(idRemove, canPair && len(state.Phones) != 0)
 	uiEnabled(idPhoneList, ready && !u.closing)
-	view := pairingView{link: state.Link, pending: state.Pending, removing: state.removing != ""}
+	view := state.pairingCard(canPair, editable)
 	canDecide := ready && view.canDecide(state) && !u.closing
 	uiEnabled(idApprove, canDecide && !state.needsPairingSlot())
 	uiEnabled(idReject, canDecide)

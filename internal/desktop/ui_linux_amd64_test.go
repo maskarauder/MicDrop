@@ -280,6 +280,9 @@ func TestLinuxDesktopControls(t *testing.T) {
 	}
 
 	wait(func() bool { return uiRead(idStatus) == "Ready for a paired phone" })
+	if hint := uiRead(idQR); !uiEnabledAt(idPair) || hint != qrPlaceholder {
+		t.Fatalf("ready pairing card = %q", hint)
+	}
 	wait(func() bool {
 		var count int
 		uiDo(func() { count = popupCountForTest(idCapture) })
@@ -622,6 +625,9 @@ func TestLinuxDesktopControls(t *testing.T) {
 		t.Fatal("Stop did not cancel host")
 	}
 	wait(func() bool { return uiRead(idStatus) == "Stopped" })
+	if hint := uiRead(idQR); uiEnabledAt(idPair) || !uiEnabledAt(idStart) || !strings.Contains(hint, "Start host") {
+		t.Fatalf("stopped pairing card = %q", hint)
+	}
 	if uiRead(idLogWarning) == "" {
 		t.Fatal("Stop hid the log warning")
 	}

@@ -78,3 +78,37 @@ func TestPairingCardReplacesQRWithRequestID(t *testing.T) {
 		t.Fatal("unencodable invitation lost its manual fallback")
 	}
 }
+
+func TestPairingCardFollowsAvailableActions(t *testing.T) {
+	stopped := Snapshot{Phase: "stopped"}
+	for _, tc := range []struct {
+		name              string
+		state             Snapshot
+		canPair, canStart bool
+		want              string
+	}{
+		{"refresh", stopped, false, false, "wait"},
+		{"refresh complete", stopped, false, true, "Connection"},
+		{"failed", Snapshot{Phase: "stopped", Failed: true, Message: pairingSaveFailure}, false, true, "error"},
+		{"checking settings", Snapshot{Phase: "starting"}, false, false, "wait"},
+		{"stopping", Snapshot{Phase: "stopping"}, false, false, "wait"},
+		{"closing", Snapshot{Phase: "ready"}, false, false, "wait"},
+		{"removing", Snapshot{Phase: "ready", removing: "key"}, false, false, "Removing phone"},
+		{"expired", Snapshot{Phase: "ready"}, true, false, qrPlaceholder},
+		{"remote ready", Snapshot{Phase: "ready", Message: "LAN listener unavailable"}, true, false, qrPlaceholder},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			qr, hint := tc.state.pairingCard(tc.canPair, tc.canStart).qrDisplay()
+			if qr != nil || !strings.Contains(hint, tc.want) || strings.Contains(hint, "Pair a phone") != tc.canPair ||
+				strings.Contains(hint, "Start host") != tc.canStart {
+				t.Fatalf("pairing card = %q", hint)
+			}
+		})
+	}
+	for _, request := range []Pending{{}, {ID: "a12"}, {ID: "a12", deciding: true}} {
+		state := Snapshot{Phase: "ready", Link: "test-link", Pending: request}
+		if view := state.pairingCard(!state.pairingBusy(), false); view != (pairingView{link: state.Link, pending: request}) {
+			t.Fatal("idle guidance changed a live invitation's identity")
+		}
+	}
+}

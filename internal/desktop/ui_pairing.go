@@ -18,6 +18,24 @@ type pairingView struct {
 	link     string
 	pending  Pending
 	removing bool
+	idleHint string
+}
+
+// Follow the enabled buttons even when a desktop job starts or finishes
+// without a host revision. Keep live invitation identities unchanged.
+func (s Snapshot) pairingCard(canPair, canStart bool) pairingView {
+	view := pairingView{link: s.Link, pending: s.Pending, removing: s.removing != ""}
+	if view.link == "" && !view.removing && !canPair {
+		switch {
+		case !canStart:
+			view.idleHint = "Please wait for MicDrop\nto finish."
+		case s.Failed:
+			view.idleHint = "Resolve the host error,\nthen click Start host."
+		default:
+			view.idleHint = "In Connection, check\nyour LAN adapter.\nThen click Start host."
+		}
+	}
+	return view
 }
 
 // Once a request has arrived, the invitation can no longer admit another
@@ -95,6 +113,9 @@ func (v pairingView) qrDisplay() ([][]bool, string) {
 		return nil, "Removing phone…"
 	}
 	if v.link == "" {
+		if v.idleHint != "" {
+			return nil, v.idleHint
+		}
 		return nil, qrPlaceholder
 	}
 	if v.pending.deciding {
