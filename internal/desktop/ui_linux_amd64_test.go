@@ -160,7 +160,16 @@ func TestLinuxDesktopControls(t *testing.T) {
 	hostDone := make(chan struct{})
 	finished := make(chan error, 1)
 
+	var cableMissing, moved atomic.Bool
+	currentLAN := Network{Interface: "Test LAN", Address: "192.168.1.4"}
+	holdDevices := make(chan (<-chan struct{}), 1)
 	backend := Backend{
+		Networks: func() ([]Network, error) {
+			if moved.Load() {
+				return []Network{currentLAN}, nil
+			}
+			return testLAN()
+		},
 		Run: func(ctx context.Context, _ Settings, commands <-chan Command, emit func(Event)) error {
 			emit(Event{Kind: "ready", Message: "LAN control ready (test host)"})
 			started <- emit
@@ -181,12 +190,21 @@ func TestLinuxDesktopControls(t *testing.T) {
 			}
 		},
 		Devices: func() ([]AudioDevice, error) {
+			select {
+			case resume := <-holdDevices:
+				<-resume
+			default:
+			}
+			if cableMissing.Load() {
+				return []AudioDevice{{ID: "speaker", Name: "Speakers", Default: true}}, nil
+			}
 			return []AudioDevice{
 				{ID: "speaker", Name: "PipeWire Built-in Audio Analog Stereo (test fixture)", Default: true},
 				{ID: "cable", Name: "MicDropCable Virtual Sink (test fixture)"},
 			}, nil
 		},
 		RemoteStatus: func() (string, error) { return "No remote configuration imported", errors.New("private fixture") },
+		ForgetRemote: func() error { return nil },
 	}
 
 	directory := t.TempDir()
@@ -748,11 +766,10 @@ func TestLinuxDesktopControls(t *testing.T) {
 	// on screen alone. The user can still correct them.
 	uiDo(func() { uiSetText(idLogRetention, "7") })
 	autostartFile := filepath.Join(xdgConfig, "autostart", "micdrop.desktop")
-	rejectStartup := func(reason string) {
+	checkUnchanged := func() {
 		t.Helper()
-		uiClick(idStartup)
-		if msg := uiRead(idMessage); uiCheckedAt(idStartup) || !strings.Contains(msg, reason) || strings.Contains(msg, "private fixture") {
-			t.Fatalf("startup should reject %q and explain the problem, got %q", reason, msg)
+		if uiCheckedAt(idStartup) || uiRead(idStatus) != "Stopped" {
+			t.Fatal("rejected startup enabled sign-in or started the host")
 		}
 		if _, err := os.Stat(autostartFile); !os.IsNotExist(err) {
 			t.Fatalf("failed startup created a login entry: %v", err)
@@ -765,47 +782,143 @@ func TestLinuxDesktopControls(t *testing.T) {
 			t.Fatal("failed startup discarded unsaved edits")
 		}
 	}
-	rejectStartup("network adapter")
-	if nets, err := Networks(); err == nil && len(nets) > 0 {
+	rejectStartup := func(reason string) {
+		t.Helper()
+		uiClick(idStartup)
+		wait(func() bool { return uiEnabledAt(idSave) })
+		if msg := uiRead(idMessage); !strings.Contains(msg, reason) || strings.Contains(msg, "private fixture") {
+			t.Fatalf("startup should reject %q and explain the problem, got %q", reason, msg)
+		}
+		checkUnchanged()
+	}
+	rejectStartup("LAN adapter")
+	uiDo(func() {
+		uiComboItems(idNetwork, []string{"Choose", "Test LAN"}, 1)
+		uiComboItems(idMicrophone, []string{"Disabled", "Speakers", "Cable"}, 1)
+	})
+	rejectStartup("feedback loop")
+	uiDo(func() { uiComboItems(idMicrophone, []string{"Disabled", "Speakers", "Cable"}, 2) })
+	rejectStartup("remote connections")
+	uiDo(func() { uiCheck(idRemote, false) })
+	// The virtual cable was present at Refresh, but has since disappeared.
+	cableMissing.Store(true)
+	rejectStartup("Refresh devices")
+	uiClick(idRefreshAudio)
+	wait(func() bool { return uiEnabledAt(idSave) })
+	// The adapter gets a new address and the selected cable returns
+	// between Refresh and the next sign-in check.
+	cableMissing.Store(false)
+	moved.Store(true)
+	checkInventory := func(fresh bool) {
+		t.Helper()
 		uiDo(func() {
-			if activeWindow != nil && len(activeWindow.networks) > 1 {
-				labels := []string{"Choose your home LAN adapter"}
-				for _, n := range activeWindow.networks[1:] {
-					labels = append(labels, n.Label())
-				}
-				uiComboItems(idNetwork, labels, 1)
+			selected := func(id int, label string) bool {
+				row := popupFindExactForTest(id, label)
+				return row >= 0 && uiComboSelected(id) == row
 			}
-			uiComboItems(idMicrophone, []string{"Disabled", "Speakers", "Cable"}, 1)
+			if selected(idMicrophone, "MicDropCable Virtual Sink (test fixture)") != fresh ||
+				selected(idNetwork, currentLAN.Label()) != fresh {
+				t.Errorf("returned cable and new address should be selected only after save (saved=%v)", fresh)
+			}
+			if uiTextAt(idRemoteStatus) != "No remote configuration imported" {
+				t.Error("device check lost remote status")
+			}
 		})
-		rejectStartup("feedback loop")
-		uiDo(func() { uiComboItems(idMicrophone, []string{"Disabled", "Speakers", "Cable"}, 2) })
-		rejectStartup("remote connections")
-		uiDo(func() { uiCheck(idRemote, false) })
+	}
+	checkInventory(false)
+
+	// Stop or clearing the checkbox must cancel a pending sign-in change
+	// even if the check later succeeds.
+	for _, cancel := range []int{idStop, idStartup} {
+		resume := make(chan struct{})
+		release := sync.OnceFunc(func() { close(resume) })
+		defer release()
+		holdDevices <- resume
 		uiClick(idStartup)
-		if !uiCheckedAt(idStartup) {
-			t.Fatal("XDG autostart checkbox did not enable")
+		wait(func() bool { return uiRead(idStatus) == "Checking sign-in settings…" })
+		if !uiCheckedAt(idStartup) || !uiEnabledAt(idStartup) || !uiEnabledAt(idStop) {
+			t.Fatal("sign-in change should be cancellable while checking devices")
 		}
-		if got, err := LoadSettings(directory); err != nil || got.Remote || got.Interface == "" || got.Port != 9876 ||
-			got.LogRetention != 7 || got.CaptureDevice != "speaker" || got.MicrophoneDevice != "cable" {
-			t.Fatal("startup did not save the corrected draft", err)
-		}
-		if _, err := os.Stat(autostartFile); err != nil {
-			t.Fatalf("expected XDG autostart file %s: %v", autostartFile, err)
-		}
-		// Turning startup off never needs a working configuration.
-		uiDo(func() { uiCheck(idRemote, true) })
-		uiClick(idStartup)
-		if uiCheckedAt(idStartup) {
-			t.Fatal("XDG autostart checkbox did not disable")
-		}
-		if _, err := os.Stat(autostartFile); !os.IsNotExist(err) {
-			t.Fatalf("expected XDG autostart file removal, got %v", err)
-		}
-		if got, err := LoadSettings(directory); err != nil || got.Remote {
-			t.Fatalf("disabling startup changed saved remote setting: remote=%v err=%v", got.Remote, err)
-		}
+		uiClick(cancel)
+		release()
+		wait(func() bool { return uiEnabledAt(idSave) })
+		checkUnchanged()
+		checkInventory(false)
 	}
 
+	// Retry with the cable attached. This must not launch the host now.
+	// A registration failure comes after the settings file has been saved.
+	if err := os.MkdirAll(autostartFile, 0700); err != nil {
+		t.Fatal(err)
+	}
+	uiClick(idStartup)
+	wait(func() bool { return uiEnabledAt(idSave) })
+	if msg := uiRead(idMessage); uiCheckedAt(idStartup) || !strings.Contains(msg, "Settings saved, but") {
+		t.Fatalf("registration failure after saving should be clear: %q", msg)
+	}
+	checkInventory(true)
+	if got, err := LoadSettings(directory); err != nil || got.AddressHint != currentLAN.Address {
+		t.Fatalf("sign-in check saved address %q, want %q (%v)", got.AddressHint, currentLAN.Address, err)
+	}
+	if err := os.Remove(autostartFile); err != nil {
+		t.Fatal(err)
+	}
+
+	uiClick(idStartup)
+	wait(func() bool { return uiEnabledAt(idSave) })
+	if !uiCheckedAt(idStartup) || uiRead(idStatus) != "Stopped" {
+		t.Fatal("enabling XDG autostart should leave the host stopped")
+	}
+	if got, err := LoadSettings(directory); err != nil || got.Remote || got.Interface == "" || got.Port != 9876 ||
+		got.LogRetention != 7 || got.CaptureDevice != "speaker" || got.MicrophoneDevice != "cable" {
+		t.Fatal("startup did not save the corrected draft", err)
+	}
+	if _, err := os.Stat(autostartFile); err != nil {
+		t.Fatalf("expected XDG autostart file %s: %v", autostartFile, err)
+	}
+	// Disabling sign-in remains available even during a slow device refresh.
+	uiDo(func() { uiCheck(idRemote, true) })
+	refresh := make(chan struct{})
+	complete := sync.OnceFunc(func() { close(refresh) })
+	defer complete()
+	holdDevices <- refresh
+	uiClick(idRefreshAudio)
+	if !uiEnabledAt(idStartup) || uiEnabledAt(idSave) {
+		t.Fatal("could not turn off startup while refreshing devices")
+	}
+	uiClick(idStartup)
+	complete()
+	wait(func() bool { return uiEnabledAt(idSave) })
+	if uiCheckedAt(idStartup) {
+		t.Fatal("XDG autostart checkbox did not disable")
+	}
+	if _, err := os.Stat(autostartFile); !os.IsNotExist(err) {
+		t.Fatalf("expected XDG autostart file removal, got %v", err)
+	}
+	if got, err := LoadSettings(directory); err != nil || got.Remote {
+		t.Fatalf("disabling startup changed saved remote setting: remote=%v err=%v", got.Remote, err)
+	}
+
+	// Forget must clear even an unsaved opt-in. Keep the draft port on
+	// screen and save no other edits alongside the LAN-only preference.
+	before, err := LoadSettings(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uiClick(idConnection)
+	uiDo(func() {
+		uiSetText(idPort, "9822")
+		activeWindow.modalRunner = func(kind, _, _ string) (bool, string) { return kind == "confirm", "" }
+	})
+	uiClick(idForget)
+	wait(func() bool { return uiEnabledAt(idForget) })
+	uiDo(func() { activeWindow.modalRunner = nil })
+	before.Remote = false
+	if got, err := LoadSettings(directory); err != nil || !got.Equal(before) || uiCheckedAt(idRemote) || uiRead(idPort) != "9822" {
+		t.Fatalf("Forget failed to isolate LAN-only preference: %+v, %v", got, err)
+	}
+	uiDo(func() { uiSetText(idPort, "9876") })
+	uiClick(idOptions)
 	uiClick(idNotifications)
 	if !uiCheckedAt(idNotifications) {
 		t.Fatal("checkbox did not toggle on")

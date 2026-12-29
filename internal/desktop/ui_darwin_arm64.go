@@ -97,18 +97,6 @@ const (
 	idDeviceMicStatus
 )
 
-type uiResult struct {
-	devices  []AudioDevice
-	networks []Network
-	remote   string
-	err      error
-	refresh  bool
-	message  string
-	// shown holds the choices on screen when a refresh began, saved or not,
-	// for the refreshed lists to select again.
-	shown Settings
-}
-
 type desktopWindow struct {
 	backend                    Backend
 	controller                 *Controller
@@ -121,6 +109,7 @@ type desktopWindow struct {
 	trayRunning, trayConnected bool
 	trayStatus                 string
 	busy, closing, destroyed   bool
+	pendingStart               startAction
 	modal                      bool
 	requestShow                atomic.Bool
 	requestQuit                atomic.Bool
@@ -635,9 +624,13 @@ func (u *desktopWindow) build() error {
 	if err != nil {
 		uiSetText(idMessage, "macOS login startup preference could not be read.")
 	}
-	uiCheck(idStartup, startup)
+	u.setStartupChecked(startup)
 	u.tick()
 	return nil
+}
+
+func (u *desktopWindow) setStartupChecked(yes bool) {
+	uiCheck(idStartup, yes)
 }
 
 func (u *desktopWindow) selectPage(page int) {
@@ -701,7 +694,7 @@ func (u *desktopWindow) commitPreferences(s Settings) error {
 	}
 	u.settings = s
 	u.updates.SetAutoCheck(s.CheckUpdates)
-	uiSetText(idMessage, "Settings saved.")
+	uiSetText(idMessage, s.savedMessage())
 	return nil
 }
 
@@ -731,7 +724,7 @@ func (u *desktopWindow) refresh() {
 	shown := u.inventorySettings()
 	u.work(func() uiResult {
 		devices, err := u.backend.Devices()
-		networks, netErr := Networks()
+		networks, netErr := u.backend.networks()
 		if err == nil {
 			err = netErr
 		}
@@ -791,7 +784,6 @@ func (u *desktopWindow) inventory(r uiResult) {
 		selection = len(labels) - 1
 	}
 	uiComboItems(idNetwork, labels, selection)
-	uiSetText(idRemoteStatus, r.remote)
 }
 
 func (u *desktopWindow) finishModal() {
@@ -898,8 +890,15 @@ func (u *desktopWindow) tick() {
 	select {
 	case r := <-u.jobs:
 		u.busy = false
-		if r.refresh {
+		if r.forgotRemote {
+			uiCheck(idRemote, false)
+			r.err = u.disableRemote()
+		}
+		if r.start {
+			r.err = u.finishStart(r)
+		} else if r.refresh {
 			u.inventory(r)
+			uiSetText(idRemoteStatus, r.remote)
 		} else {
 			remote, _ := u.backend.RemoteStatus()
 			uiSetText(idRemoteStatus, remote)
@@ -918,6 +917,7 @@ func (u *desktopWindow) tick() {
 
 	state := u.controller.Snapshot()
 	u.renderConnections(state)
+	u.showStartCheck(&state)
 	stopped, ready := state.Phase == "stopped", state.Phase == "ready"
 	// Under NSTerminateLater, -[NSApplication terminate:] blocks on top of an
 	// active modal until replyToApplicationShouldTerminate: is called, so
@@ -1113,8 +1113,9 @@ func (u *desktopWindow) action(id int) {
 		if u.busy || state.Phase != "stopped" {
 			return
 		}
-		u.showErr(u.startHost())
+		u.showErr(u.checkStart(startNow))
 	case idStop:
+		u.cancelStart()
 		u.controller.Stop()
 	case idSave:
 		if !u.busy && state.Phase == "stopped" {
@@ -1143,13 +1144,11 @@ func (u *desktopWindow) action(id int) {
 		if state.Phase != "stopped" || u.busy {
 			return
 		}
-		if u.askConfirm("Remove remote configuration? Paired phones stay on LAN; remote access will require re-importing a config.") {
+		if u.askConfirm(forgetRemotePrompt) {
 			if u.closing || u.destroyed || u.busy || u.controller.Snapshot().Phase != "stopped" {
 				return
 			}
-			u.work(func() uiResult {
-				return uiResult{err: u.backend.ForgetRemote(), message: "Remote config removed."}
-			})
+			u.work(u.forgetRemote)
 		}
 	case idSaveLogs:
 		// A read-only limit must not block Save or Start. Keep a valid edit.
@@ -1159,24 +1158,7 @@ func (u *desktopWindow) action(id int) {
 			}
 		}
 	case idStartup:
-		yes := uiChecked(idStartup)
-		if yes {
-			if state.Phase != "stopped" || u.busy {
-				u.showErr(errors.New("stop the host and save its settings before enabling startup"))
-				uiCheck(idStartup, false)
-				return
-			}
-			if err := u.saveForStartup(); err != nil {
-				u.showErr(err)
-				uiCheck(idStartup, false)
-				return
-			}
-		}
-		if err := setStartup(yes); err != nil {
-			u.showErr(err)
-			actual, _ := startupEnabled()
-			uiCheck(idStartup, actual)
-		}
+		u.showErr(u.changeStartup(uiChecked(idStartup)))
 	case idPair:
 		u.showErr(u.pairPhone(state))
 	case idApprove, idReject:

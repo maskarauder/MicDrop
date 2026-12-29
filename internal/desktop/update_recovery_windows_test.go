@@ -642,6 +642,13 @@ const (
 
 func newInstallWindow(t *testing.T) *installWindow {
 	t.Helper()
+	return installWindowWithDevices(t, func() ([]AudioDevice, error) {
+		return []AudioDevice{{ID: "speaker", Name: "Speakers (test fixture)", Default: true}}, nil
+	})
+}
+
+func installWindowWithDevices(t *testing.T, devices func() ([]AudioDevice, error)) *installWindow {
+	t.Helper()
 	prevDelay := updateAutoCheckDelay
 	updateAutoCheckDelay = 0
 	t.Cleanup(func() { updateAutoCheckDelay = prevDelay })
@@ -656,10 +663,9 @@ func newInstallWindow(t *testing.T) *installWindow {
 			<-ctx.Done()
 			return nil
 		},
-		Devices: func() ([]AudioDevice, error) {
-			return []AudioDevice{{ID: "speaker", Name: "Speakers (test fixture)", Default: true}}, nil
-		},
-		RemoteStatus: func() (string, error) { return "No remote configuration imported", nil },
+		Networks:     testLAN,
+		Devices:      devices,
+		RemoteStatus: func() (string, error) { return "No remote configuration imported", errors.New("private fixture") },
 		CanInstall:   true,
 		CheckUpdate: func(context.Context, bool) (*updater.Release, error) {
 			if w.withdrawn.Load() {

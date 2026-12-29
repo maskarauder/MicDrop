@@ -9,6 +9,29 @@ import (
 	"testing"
 )
 
+func TestSavedMessageOnlyWarnsForIdenticalExplicitDevices(t *testing.T) {
+	for _, tc := range []struct {
+		capture, mic string
+		warn         bool
+	}{
+		{"", "", false},
+		{"", "cable", false},
+		{"speaker", "", false},
+		{"speaker", "cable", false},
+		{"cable", "cable", true},
+	} {
+		s := Defaults()
+		s.CaptureDevice, s.MicrophoneDevice = tc.capture, tc.mic
+		want := "Settings saved."
+		if tc.warn {
+			want += " Choose different devices in Audio before starting the host."
+		}
+		if got := s.savedMessage(); got != want {
+			t.Errorf("capture %q, microphone %q: got %q, want %q", tc.capture, tc.mic, got, want)
+		}
+	}
+}
+
 func TestStartupValidatesOnlySelectedRoutes(t *testing.T) {
 	nets := []Network{{Interface: "LAN", Address: "192.168.1.2"}}
 	outputs := []AudioDevice{{ID: "speakers", Default: true}, {ID: "cable"}}
@@ -27,11 +50,14 @@ func TestStartupValidatesOnlySelectedRoutes(t *testing.T) {
 		{"default is the cable", "", "speakers", outputs, "feedback loop"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			u := desktopWindow{devices: tc.devices}
+			b := Backend{
+				Networks: func() ([]Network, error) { return nets, nil },
+				Devices:  func() ([]AudioDevice, error) { return tc.devices, nil },
+			}
 			s := Defaults()
 			s.Interface, s.AddressHint = nets[0].Interface, nets[0].Address
 			s.CaptureDevice, s.MicrophoneDevice = tc.capture, tc.mic
-			err := u.validateStartup(s, nets)
+			err := b.checkRoutes(s).err
 			if tc.want == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -48,17 +74,18 @@ func TestStartupChecksRemoteOnlyWhenEnabled(t *testing.T) {
 	s := Defaults()
 	s.Interface, s.AddressHint = nets[0].Interface, nets[0].Address
 	var u desktopWindow
-	if err := u.validateStartup(s, nets); err != nil {
+	if err := u.validateRemote(s); err != nil {
 		t.Fatalf("LAN-only startup depended on remote status: %v", err)
 	}
 	s.Remote = true
 	u.backend.RemoteStatus = func() (string, error) { return "", errors.New("private fixture") }
-	err := u.validateStartup(s, nets)
-	if err == nil || !strings.Contains(err.Error(), "import") || !strings.Contains(err.Error(), "turn off") || strings.Contains(err.Error(), "private fixture") {
+	err := u.validateRemote(s)
+	if err == nil || !strings.Contains(err.Error(), "Import remote config") || !strings.Contains(err.Error(), "Enable remote connections") ||
+		!strings.Contains(err.Error(), "turn off") || strings.Contains(err.Error(), "private fixture") {
 		t.Fatalf("missing remote config needs a safe recovery message, got %v", err)
 	}
 	u.backend.RemoteStatus = func() (string, error) { return "https://example.invalid", nil }
-	if err := u.validateStartup(s, nets); err != nil {
+	if err := u.validateRemote(s); err != nil {
 		t.Fatalf("remote startup after import: %v", err)
 	}
 }

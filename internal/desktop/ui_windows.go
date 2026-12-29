@@ -192,17 +192,6 @@ type control struct {
 	labelRole        labelRole
 	buttonRole       buttonRole
 }
-type uiResult struct {
-	devices  []AudioDevice
-	networks []Network
-	remote   string
-	err      error
-	refresh  bool
-	message  string
-	// shown holds the choices on screen when a refresh began, saved or not,
-	// for the refreshed lists to select again.
-	shown Settings
-}
 type desktopWindow struct {
 	hwnd, instance, icon                uintptr
 	controls                            map[int]control
@@ -226,6 +215,7 @@ type desktopWindow struct {
 	tray                                bool
 	trayStatus                          string
 	busy, closing, destroyed, modal     bool
+	pendingStart                        startAction
 	resumeHost                          atomic.Pointer[stoppedHost] // The running host that an install stopped.
 	updateErr                           error                       // That install's failure, until failedUpdate lets it be shown.
 	jobs                                chan uiResult
@@ -706,9 +696,13 @@ func (u *desktopWindow) build() error {
 	if err != nil {
 		setText(u.controls[idMessage].handle, "Windows startup preference could not be read.")
 	}
-	check(u.controls[idStartup].handle, startup)
+	u.setStartupChecked(startup)
 	u.tick()
 	return nil
+}
+
+func (u *desktopWindow) setStartupChecked(yes bool) {
+	check(u.controls[idStartup].handle, yes)
 }
 
 // windowWorkArea returns the work area of the screen the window is on.
@@ -958,7 +952,7 @@ func (u *desktopWindow) commitPreferences(s Settings) error {
 	if err := u.saveSettings(s); err != nil {
 		return err
 	}
-	setText(u.controls[idMessage].handle, "Settings saved.")
+	setText(u.controls[idMessage].handle, s.savedMessage())
 	return nil
 }
 func (u *desktopWindow) saveSettings(s Settings) error {
@@ -994,7 +988,7 @@ func (u *desktopWindow) refresh() {
 	shown := u.inventorySettings()
 	u.work(func() uiResult {
 		devices, err := u.backend.Devices()
-		networks, netErr := Networks()
+		networks, netErr := u.backend.networks()
 		if err == nil {
 			err = netErr
 		}
@@ -1059,7 +1053,6 @@ func (u *desktopWindow) inventory(r uiResult) {
 		selection = len(labels) - 1
 	}
 	comboItems(u.controls[idNetwork].handle, labels, selection)
-	setText(u.controls[idRemoteStatus].handle, r.remote)
 }
 func (u *desktopWindow) showErr(err error) {
 	if err == nil || u.closing || u.destroyed || u.modal {
@@ -1119,8 +1112,15 @@ func (u *desktopWindow) tick() {
 	select {
 	case r := <-u.jobs:
 		u.busy = false
-		if r.refresh {
+		if r.forgotRemote {
+			check(u.controls[idRemote].handle, false)
+			r.err = u.disableRemote()
+		}
+		if r.start {
+			r.err = u.finishStart(r)
+		} else if r.refresh {
 			u.inventory(r)
+			setText(u.controls[idRemoteStatus].handle, r.remote)
 		} else {
 			remote, _ := u.backend.RemoteStatus()
 			setText(u.controls[idRemoteStatus].handle, remote)
@@ -1138,6 +1138,7 @@ func (u *desktopWindow) tick() {
 	}
 	state := u.controller.Snapshot()
 	u.renderConnections(state)
+	u.showStartCheck(&state)
 	stopped, ready := state.Phase == "stopped", state.Phase == "ready"
 	if u.closing && stopped && !u.busy && !u.modal {
 		destroyWindow.Call(u.hwnd)
@@ -1280,6 +1281,7 @@ type stoppedHost struct {
 // stopForUpdate stops a running host for an install that has just begun. Setup
 // closes MicDrop once it runs; failedUpdate deals with the other outcome.
 func (u *desktopWindow) stopForUpdate(phase string) {
+	u.cancelStart()
 	u.updateErr = nil // An earlier install's failure is out of date now.
 	if phase == "ready" || phase == "starting" {
 		u.syncConfirmedDeviceAudio(u.controller.Snapshot())
@@ -1385,8 +1387,9 @@ func (u *desktopWindow) action(id int) {
 		if u.busy || state.Phase != "stopped" {
 			return
 		}
-		u.showErr(u.startHost())
+		u.showErr(u.checkStart(startNow))
 	case idStop:
+		u.cancelStart()
 		u.resumeHost.Store(nil)
 		u.controller.Stop()
 	case idSave:
@@ -1417,14 +1420,12 @@ func (u *desktopWindow) action(id int) {
 		if state.Phase != "stopped" || u.busy {
 			return
 		}
-		if u.askConfirm("Remove remote configuration? Paired phones stay on LAN; remote access will require re-importing a config.") {
+		if u.askConfirm(forgetRemotePrompt) {
 			if u.closing || u.destroyed || u.busy || u.controller.Snapshot().Phase != "stopped" {
 				return
 			}
 			u.resumeHost.Store(nil)
-			u.work(func() uiResult {
-				return uiResult{err: u.backend.ForgetRemote(), message: "Remote config removed."}
-			})
+			u.work(u.forgetRemote)
 		}
 	case idSaveLogs:
 		// A read-only limit must not block Save or Start. Keep a valid edit.
@@ -1434,24 +1435,7 @@ func (u *desktopWindow) action(id int) {
 			}
 		}
 	case idStartup:
-		yes := checked(u.controls[idStartup].handle)
-		if yes {
-			if state.Phase != "stopped" || u.busy {
-				u.showErr(errors.New("stop the host and save its settings before enabling startup"))
-				check(u.controls[idStartup].handle, false)
-				return
-			}
-			if err := u.saveForStartup(); err != nil {
-				u.showErr(err)
-				check(u.controls[idStartup].handle, false)
-				return
-			}
-		}
-		if err := setStartup(yes); err != nil {
-			u.showErr(err)
-			actual, _ := startupEnabled()
-			check(u.controls[idStartup].handle, actual)
-		}
+		u.showErr(u.changeStartup(checked(u.controls[idStartup].handle)))
 	case idPair:
 		u.showErr(u.pairPhone(state))
 	case idApprove, idReject:
@@ -1606,7 +1590,7 @@ func (u *desktopWindow) trayMenu() {
 	runtime.KeepAlive(openLabel)
 	action := idStart
 	label := "Start host"
-	if u.controller.Snapshot().Phase != "stopped" {
+	if u.pendingStart != noStart || u.controller.Snapshot().Phase != "stopped" {
 		action = idStop
 		label = "Stop host"
 	}
@@ -1843,6 +1827,7 @@ func desktopProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uint
 	case 0x11:
 		// A normal Exit remains asynchronous. Windows logoff gets a bounded cleanup
 		// opportunity; process termination will release any remaining OS resources.
+		u.cancelStart()
 		u.syncConfirmedDeviceAudio(u.controller.Snapshot())
 		u.resumeHost.Store(nil)
 		select {

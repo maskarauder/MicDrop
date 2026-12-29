@@ -74,6 +74,7 @@ func TestWindowsDesktopControls(t *testing.T) {
 	hostDone := make(chan struct{}, 1)
 	finished := make(chan error, 1)
 	backend := Backend{
+		Networks: testLAN,
 		Run: func(ctx context.Context, _ Settings, commands <-chan Command, emit func(Event)) error {
 			emit(Event{Kind: "ready", Message: "LAN control ready (test host)"})
 			started <- emit

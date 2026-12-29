@@ -2,7 +2,109 @@
 
 package desktop
 
-import "testing"
+import (
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+// The default preview was valid when the window opened. Selecting the same
+// device as the phone mic destination would feed the audio back into itself.
+func TestWindowsStartChecksCurrentDefaultBeforeSaving(t *testing.T) {
+	var changed atomic.Bool
+	w := installWindowWithDevices(t, func() ([]AudioDevice, error) {
+		afterRefresh := changed.Load()
+		return []AudioDevice{
+			{ID: "cable", Name: "Cable", Default: afterRefresh},
+			{ID: "speaker", Name: "Speakers", Default: !afterRefresh},
+		}, nil
+	})
+	send(w.hwnd, 0x111, uintptr(idStop), 0)
+	w.status("Stopped")
+	w.wait("editable host settings", func() bool { return themeEnabled(w.child(idStart)) })
+	changed.Store(true)
+	setText(w.child(idPort), "9876")
+	send(w.child(idCheckUpdates), 0xF5, 0, 0)
+	send(w.child(idCapture), 0x14E, 0, 0)
+	send(w.child(idMicrophone), 0x14E, 1, 0)
+	postMessage.Call(w.hwnd, 0x111, uintptr(idStart), 0)
+	w.wait("a conflicting default to be rejected", func() bool {
+		select {
+		case <-w.runs:
+			saved, err := LoadSettings(w.directory)
+			t.Fatalf("Start used the conflicting draft, saved port=%d, update checks=%v, err=%v", saved.Port, saved.CheckUpdates, err)
+		default:
+		}
+		d, msg := w.dialog()
+		// The dialog can appear before Windows creates its Static labels.
+		if d == 0 || !strings.Contains(msg, "default") || !strings.Contains(msg, "Disabled") {
+			return false
+		}
+		w.press(d, boxDismiss)
+		return true
+	})
+	w.wait("editable controls after conflict", func() bool { return themeEnabled(w.child(idStart)) })
+	if got, err := LoadSettings(w.directory); err != nil || !got.Equal(w.first) {
+		t.Fatalf("conflict saved the draft: %+v, %v", got, err)
+	}
+	if textAt(w.child(idPort)) != "9876" || checked(w.child(idCheckUpdates)) || send(w.child(idMicrophone), 0x147, 0, 0) != 1 {
+		t.Fatal("rejected Start lost the draft")
+	}
+	send(w.child(idMicrophone), 0x14E, 0, 0)
+	send(w.hwnd, 0x111, uintptr(idStart), 0)
+	if next := w.nextRun(); next.Port != 9876 || next.CheckUpdates || next.MicrophoneDevice != "" {
+		t.Fatal("corrected Start lost the draft", next)
+	}
+}
+
+func TestWindowsStartCanStopDuringDeviceCheck(t *testing.T) {
+	testWindowsCancelDeviceCheck(t, false)
+}
+
+func TestWindowsStartCanceledOnSessionEndRequest(t *testing.T) {
+	testWindowsCancelDeviceCheck(t, true)
+}
+
+func testWindowsCancelDeviceCheck(t *testing.T, logoff bool) {
+	t.Helper()
+	var checking atomic.Bool
+	unblock := make(chan struct{})
+	w := installWindowWithDevices(t, func() ([]AudioDevice, error) {
+		if checking.Load() {
+			<-unblock
+		}
+		return []AudioDevice{{ID: "speaker", Name: "Speakers", Default: true}}, nil
+	})
+	t.Cleanup(func() {
+		if checking.Load() {
+			close(unblock)
+		}
+	})
+	send(w.hwnd, 0x111, uintptr(idStop), 0)
+	w.status("Stopped")
+	w.wait("editable host settings", func() bool { return themeEnabled(w.child(idStart)) })
+	setText(w.child(idPort), "9876")
+	checking.Store(true)
+	postMessage.Call(w.hwnd, 0x111, uintptr(idStart), 0)
+	w.status("Checking devices…")
+	if !themeEnabled(w.child(idStop)) || themeEnabled(w.child(idStart)) || themeEnabled(w.child(idSave)) {
+		t.Fatal("Start must be cancellable without allowing a second edit")
+	}
+	if logoff {
+		// WM_QUERYENDSESSION may be followed by a canceled logoff.
+		send(w.hwnd, 0x11, 0, 0)
+		send(w.hwnd, 0x16, 0, 0)
+	} else {
+		send(w.hwnd, 0x111, uintptr(idStop), 0)
+	}
+	checking.Store(false)
+	close(unblock)
+	w.wait("editable controls after Stop", func() bool { return themeEnabled(w.child(idStart)) })
+	w.noRun("Stop canceled a pending device check")
+	if got, err := LoadSettings(w.directory); err != nil || !got.Equal(w.first) || textAt(w.child(idPort)) != "9876" {
+		t.Fatalf("canceled Start changed settings or lost draft: %+v, %v", got, err)
+	}
+}
 
 func TestWindowsStartPreservesSavedProfile(t *testing.T) {
 	w := newInstallWindow(t)
@@ -29,6 +131,13 @@ func TestWindowsStartPreservesSavedProfile(t *testing.T) {
 	send(w.child(idNetwork), 0x14E, 0, 0)
 	reject("LAN adapter")
 	send(w.child(idNetwork), 0x14E, adapter, 0)
+	send(w.hwnd, 0x111, uintptr(idConnection), 0)
+	send(w.child(idRemote), 0xF5, 0, 0) // BM_CLICK
+	reject("Import remote config")
+	if !checked(w.child(idRemote)) {
+		t.Fatal("rejected Start silently switched to LAN")
+	}
+	send(w.child(idRemote), 0xF5, 0, 0)
 	send(w.child(idCapture), 0x14E, 1, 0)
 	send(w.child(idMicrophone), 0x14E, 1, 0)
 	reject("feedback loop")
@@ -38,7 +147,19 @@ func TestWindowsStartPreservesSavedProfile(t *testing.T) {
 	if got, err := LoadSettings(w.directory); err != nil || got.Port != 9876 || got.CheckUpdates || got.MicrophoneDevice != "speaker" {
 		t.Fatalf("Save settings failed: %+v, %v", got, err)
 	}
+	if got := textAt(w.child(idMessage)); got != "Settings saved. Choose different devices in Audio before starting the host." {
+		t.Fatalf("Save did not explain the conflicting devices: %q", got)
+	}
 	send(w.child(idMicrophone), 0x14E, 0, 0)
+	send(w.child(idNetwork), 0x14E, 0, 0)
+	send(w.hwnd, 0x111, uintptr(idSave), 0)
+	if got := textAt(w.child(idMessage)); got != "Settings saved." {
+		t.Fatalf("correcting the devices left stale guidance: %q", got)
+	}
+	if got, err := LoadSettings(w.directory); err != nil || got.Interface != "" || got.CaptureDevice != "speaker" || got.MicrophoneDevice != "" {
+		t.Fatalf("Save with no LAN adapter lost the corrected route: %+v, %v", got, err)
+	}
+	send(w.child(idNetwork), 0x14E, adapter, 0)
 	postMessage.Call(w.hwnd, 0x111, uintptr(idStart), 0)
 	got := w.nextRun()
 	if got.Port != 9876 || got.CaptureDevice != "speaker" || got.MicrophoneDevice != "" {
