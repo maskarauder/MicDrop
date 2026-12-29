@@ -1446,6 +1446,71 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 	setWindowPos.Call(hwnd, 0, 0, 0, uintptr(u.scale(minWindowWidth)), uintptr(u.scale(minWindowHeight)), 0x16)
 	assertVisibleChildrenInvalidated("resize to compact layout")
 	checkWindowsAccessKeys(t, u)
+	checkWindowsPhoneFocus(t, u)
+}
+
+// Use the fixture's UI thread. Focus is local to its input queue.
+func checkWindowsPhoneFocus(t *testing.T, u *desktopWindow) {
+	t.Helper()
+	c, emit, _ := testController(t, nil)
+	u.controller = c
+	u.settings.Notifications = false
+	row := DeviceConnection{Key: "phone", UpdatedAt: time.Now(), SettingsSupported: true, Settings: controlSnapshot()}
+	row.Settings.Fields = []phonecontrol.Field{{
+		Key: "audio.output", Label: "Media output", Group: "Audio", Kind: "choice", Effect: "live",
+		Value: json.RawMessage(`"auto"`), Choices: []phonecontrol.Choice{{Value: "auto", Label: "Automatic"}, {Value: "speaker", Label: "Speaker"}},
+	}}
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: row.Key, Name: "Phone"}}})
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: row.Key})
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+	report := func() {
+		emit(Event{Kind: "phone_state", Session: 1, Connection: &row})
+		u.renderConnections(c.Snapshot())
+	}
+	child := func(id int) uintptr { return u.controls[id].handle }
+	wantFocus := func(stage string, id int) {
+		t.Helper()
+		if focus, _, _ := getFocus.Call(); focus != child(id) {
+			t.Errorf("%s: focus on %d, want %d", stage, u.controlByHandle[focus], id)
+		}
+	}
+	report()
+	u.openPhoneSettings()
+	send(child(idPhoneSettingsGroup), 0x14E, 1, 0) // CB_SETCURSEL: Audio
+	u.phoneSettingsGroupChanged()
+	send(child(idPhoneFieldChoice), 0x14E, 1, 0) // Speaker
+	setFocus.Call(child(idPhoneSettingsApply))
+	wantFocus("before Apply", idPhoneSettingsApply)
+	u.applyPhoneSetting()
+	if !u.phoneEditor.awaiting || themeEnabled(child(idPhoneSettingsApply)) {
+		t.Fatal("output change was not queued")
+	}
+	wantFocus("waiting for phone", idPhoneSettingsList)
+
+	row.SettingsCommandID = strings.Repeat("c", 32)
+	emit(Event{Kind: "phone_settings_queued", Session: 1, PhoneKey: row.Key, SettingsCommandID: row.SettingsCommandID})
+	row.Settings.Ack = &phonecontrol.Ack{ID: row.SettingsCommandID, Status: "applied"}
+	row.Settings.Fields[0].Value = json.RawMessage(`"speaker"`)
+	row.Settings.Revision = strings.Repeat("d", 64)
+	report()
+	wantFocus("after confirmation", idPhoneSettingsList)
+	tab := windowMessage{Window: child(idPhoneSettingsList), Message: 0x100, WParam: 9, LParam: 1} // WM_KEYDOWN, VK_TAB
+	isDialogMessage.Call(u.hwnd, uintptr(unsafe.Pointer(&tab)))
+	wantFocus("editing output", idPhoneFieldChoice)
+	row.Settings.Enabled = false
+	row.Settings.Revision = strings.Repeat("e", 64)
+	row.Settings.Fields[0].Value = json.RawMessage(`"auto"`)
+	report()
+	if themeEnabled(child(idPhoneFieldChoice)) || textAt(child(idPhoneFieldChoice)) != "Automatic" {
+		t.Error("read-only output did not follow the phone")
+	}
+	wantFocus("phone disabled editing", idPhoneSettingsList)
+	row.Settings = nil
+	report()
+	wantFocus("settings unavailable", idPhoneSettingsBack)
+	setFocus.Call(child(idDeviceList))
+	report()
+	wantFocus("browsing other phones", idDeviceList)
 }
 
 // Use the layout fixture's UI thread and our own HWNDs. No system key events.

@@ -210,12 +210,39 @@ func (u *desktopWindow) phoneSettingSelected() {
 	u.updatePhoneEditor(u.controller.Snapshot())
 }
 
+// Disabling the focused Apply button or picker leaves Windows without a
+// keyboard target. Move focus before it is lost, only within this editor.
+func (u *desktopWindow) movePhoneFocusFrom(hwnd uintptr) {
+	if hwnd == 0 || u.page != 4 || u.closing {
+		return
+	}
+	if focus, _, _ := getFocus.Call(); focus != hwnd {
+		return
+	}
+	target := idPhoneSettingsBack
+	if u.phoneFieldsVisible {
+		target = idPhoneSettingsList
+	}
+	setFocus.Call(u.controls[target].handle)
+}
+
+func (u *desktopWindow) enablePhoneControl(id int, yes bool) {
+	hwnd := u.controls[id].handle
+	if !yes {
+		u.movePhoneFocusFrom(hwnd)
+	}
+	enabled(hwnd, yes)
+}
+
 func (u *desktopWindow) showPhoneControl(id int, visible bool) {
 	mode := uintptr(0)
 	if visible {
 		mode = 5
 	}
 	if hwnd := u.controls[id].handle; hwnd != 0 {
+		if !visible {
+			u.movePhoneFocusFrom(hwnd)
+		}
 		showWindow.Call(hwnd, mode)
 	}
 	switch id {
@@ -229,8 +256,8 @@ func (u *desktopWindow) showPhoneControl(id int, visible bool) {
 func (u *desktopWindow) showNoPhoneSelected() {
 	setText(u.controls[idPhoneSettingsTitle].handle, "Phone settings")
 	setText(u.controls[idPhoneSettingsStatus].handle, selectPhoneForSettings)
-	enabled(u.controls[idPhoneSettingsApply].handle, false)
-	enabled(u.controls[idPhoneSettingsReload].handle, false)
+	u.enablePhoneControl(idPhoneSettingsApply, false)
+	u.enablePhoneControl(idPhoneSettingsReload, false)
 }
 
 func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
@@ -257,11 +284,11 @@ func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 	message, stale := e.statusMessage(device, available, unavailable)
 	setText(u.controls[idPhoneSettingsStatus].handle, message)
 	editable := available && device.Settings.Enabled && !stale && !e.awaiting && !device.SettingsPending && !u.closing
-	enabled(u.controls[idPhoneFieldBool].handle, editable)
-	enabled(u.controls[idPhoneFieldChoice].handle, editable)
+	u.enablePhoneControl(idPhoneFieldBool, editable)
+	u.enablePhoneControl(idPhoneFieldChoice, editable)
 	readOnly(u.controls[idPhoneFieldInt].handle, !editable)
-	enabled(u.controls[idPhoneSettingsApply].handle, editable && u.selectedPhoneField() != nil)
-	enabled(u.controls[idPhoneSettingsReload].handle, available && !e.awaiting && !device.SettingsPending)
+	u.enablePhoneControl(idPhoneSettingsApply, editable && u.selectedPhoneField() != nil)
+	u.enablePhoneControl(idPhoneSettingsReload, available && !e.awaiting && !device.SettingsPending)
 }
 
 func (u *desktopWindow) applyPhoneSetting() {
