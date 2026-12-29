@@ -80,6 +80,36 @@ class DiscoveryRecordTest {
         assertFalse(index.contains(current)); assertTrue(index.contains(next))
     }
 
+    @Test fun withdrawnResultCannotReturnThroughAnOldDialog() {
+        for (newRows in listOf(emptyList(), listOf(host.copy(host = "192.168.1.21")),
+                listOf(host.copy(port = 9912)), listOf(host.copy(keyHint = "ef".repeat(32))))) {
+            val prompt = DiscoveryPrompt<Any>()
+            val old = Any()
+            prompt.open(host, old)
+            assertSame(old, prompt.withdrawn(newRows))
+            assertNull(prompt.withdrawn(listOf(host)))
+            assertFalse(prompt.consume(old))
+            val fresh = Any()
+            prompt.open(host, fresh)
+            assertFalse(prompt.consume(old))
+            assertTrue(prompt.consume(fresh))
+            assertFalse(prompt.consume(fresh))
+        }
+    }
+
+    @Test fun retainedSearchResultsSurviveStopAndUnrelatedUpdates() {
+        val prompt = DiscoveryPrompt<Any>()
+        val first = Any()
+        val second = Any()
+        prompt.open(host, first)
+        assertNull(prompt.withdrawn(listOf(host.copy(port = 8000), host)))
+        prompt.open(host, second)
+        assertFalse(prompt.consume(first))
+        assertNull(prompt.withdrawn(listOf(host.copy())))
+        assertTrue(prompt.consume(second))
+        assertNull(prompt.withdrawn(emptyList()))
+    }
+
     @Test fun discoveryBoundsAndDeduplicatesWorkAndResults() {
         val index = DiscoveryIndex()
         assertNull(index.claim("")); assertNull(index.claim("x".repeat(257)))

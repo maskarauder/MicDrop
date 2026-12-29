@@ -105,6 +105,7 @@ open class MainActivity : ComponentActivity() {
     private lateinit var discoveryList: LinearLayout
     private lateinit var lanDiscovery: LanDiscovery
     private var discoveryView = DiscoveryView()
+    private val discoveryPrompt = DiscoveryPrompt<AlertDialog>()
     private var pendingScan: ScanIntentResult? = null
     private var screenResumed = false
     private var pendingVoiceCommand: VoiceCommandHandoff.Command? = null
@@ -2023,6 +2024,7 @@ open class MainActivity : ComponentActivity() {
 
     private fun renderDiscovery(view: DiscoveryView) {
         discoveryView = view
+        discoveryPrompt.withdrawn(view.hosts)?.dismiss()
         setStatusNote(discoveryStatusView, view.message)
         discoveryButton.setText(if (view.searching) R.string.stop_discovery else R.string.find_windows)
         discoveryList.removeAllViews()
@@ -2044,7 +2046,16 @@ open class MainActivity : ComponentActivity() {
         renderDiscovery(DiscoveryView())
     }
 
+    private fun canSelectDiscoveredHost() = screenResumed && screenVisible && !isFinishing && !isDestroyed &&
+        discoveryButton.isEnabled
+
+    private fun acceptDiscoveryAction(clicked: android.content.DialogInterface): Boolean {
+        val dialog = activeDialog ?: return false
+        return dialog === clicked && discoveryPrompt.consume(dialog) && dialog.isShowing && canSelectDiscoveredHost()
+    }
+
     private fun selectDiscoveredHost(host: DiscoveredHost) {
+        if (!canSelectDiscoveredHost()) return
         if (sessionView.busy || microphoneView.ownsSession || pendingMicrophoneText != null ||
             pendingOutputPermission != null || pendingConnect || savedState.working || playback == null) return
         if (host !in discoveryView.hosts) return
@@ -2053,7 +2064,8 @@ open class MainActivity : ComponentActivity() {
             showDialog(AlertDialog.Builder(this).setTitle(R.string.discovered_connect_title)
                 .setMessage(getString(R.string.discovered_connect_message, host.host, host.port))
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.connect) { _, _ ->
+                .setPositiveButton(R.string.connect) { clicked, _ ->
+                    if (!acceptDiscoveryAction(clicked)) return@setPositiveButton
                     if (sessionView.busy || microphoneView.ownsSession || pendingMicrophoneText != null ||
                         pendingOutputPermission != null || pendingConnect || savedState.working || playback == null) return@setPositiveButton
                     // Re-read the saved pairing after the dialog. An advertisement
@@ -2069,10 +2081,19 @@ open class MainActivity : ComponentActivity() {
             showDialog(AlertDialog.Builder(this).setTitle(R.string.discovery_pair_title)
                 .setMessage(R.string.discovery_pair_first)
                 .setNegativeButton(android.R.string.cancel, null)
-                .setNeutralButton(R.string.discovery_paste) { _, _ ->
+                .setNeutralButton(R.string.discovery_paste) { clicked, _ ->
+                    if (!acceptDiscoveryAction(clicked)) return@setNeutralButton
                     clearDiscovery(); invitationInput.requestFocus()
                 }
-                .setPositiveButton(R.string.scan_pairing) { _, _ -> scanPairing() }.create())
+                .setPositiveButton(R.string.scan_pairing) { clicked, _ ->
+                    if (acceptDiscoveryAction(clicked)) scanPairing()
+                }.create())
+        }
+        val dialog = activeDialog ?: return
+        discoveryPrompt.open(host, dialog)
+        dialog.setOnDismissListener {
+            discoveryPrompt.consume(dialog)
+            if (activeDialog === dialog) activeDialog = null
         }
     }
 
