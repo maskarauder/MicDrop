@@ -545,6 +545,9 @@ open class MainActivity : ComponentActivity() {
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    if (before != 0 || count != 0) {
+                        idleMessage = idleMessageAfterInvitationEdit(idleMessage, ::getString)
+                    }
                     // Manual edits supersede a scan, even if the user then deletes the edit.
                     clearScan()
                     if (error != null && !s.isNullOrBlank()) error = null
@@ -1666,7 +1669,7 @@ open class MainActivity : ComponentActivity() {
         if (PairingInvitation.isPairingLink(text)) { pairWithWindows(text); return }
         try {
             if (LanInvitation.parse(text).expired()) {
-                showConnectionFailure("That connection link expired. Reopen the desktop app and paste a new link.", R.string.connection_link_expired)
+                showConnectionFailure(EXPIRED_CONNECTION_LINK, R.string.connection_link_expired)
                 return
             }
         }
@@ -1993,7 +1996,7 @@ open class MainActivity : ComponentActivity() {
             invitationInput.text.clear()
             updateControls()
         } catch (_: Exception) {
-            showConnectionFailure("Paste the pairing invitation from the MicDrop desktop app.")
+            showConnectionFailure(INVALID_PAIRING_LINK)
         }
     }
 

@@ -75,6 +75,17 @@ internal fun canConnectFromIdle(
 internal const val RECONNECT_LABEL = "Reconnect"
 internal const val PAUSED_RECONNECT_STATUS = "Paused. Tap $RECONNECT_LABEL here or Play in the media controls."
 
+internal const val EXPIRED_CONNECTION_LINK = "That connection link expired. Reopen the desktop app and paste a new link."
+internal const val INVALID_PAIRING_LINK = "Paste the pairing invitation from the MicDrop desktop app."
+
+// Only the four immediate validation messages describe the previous field contents.
+// A pairing result, permission denial or device warning still applies after an edit.
+internal fun idleMessageAfterInvitationEdit(message: String?, string: (Int) -> String): String? = when (message) {
+    null, EXPIRED_CONNECTION_LINK, INVALID_PAIRING_LINK,
+    string(R.string.invalid_invitation), string(R.string.pairing_invitation_expired) -> null
+    else -> message
+}
+
 // A paused playback session says that Play reconnects. Play is a media control; in the app the action
 // that reconnects is the Reconnect button, so the status names it while that button is offered. Lines
 // after the first, such as the computer's acknowledgement, are kept.

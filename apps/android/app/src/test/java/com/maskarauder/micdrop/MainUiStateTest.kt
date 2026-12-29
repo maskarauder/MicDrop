@@ -41,6 +41,25 @@ class MainUiStateTest {
         assertTrue(canConnectFromIdle(idle = true, entered = "micdrop://pair/v1/example", savedAvailable = false, microphoneEnabled = true, microphoneReady = false))
     }
 
+    @Test fun replacingOrClearingAnInvitationRetiresOnlyThePreviousInputError() {
+        val invalid = "Incomplete link"
+        val expired = "Expired pairing invitation"
+        fun afterEdit(message: String?) = idleMessageAfterInvitationEdit(message) { id ->
+            when (id) {
+                R.string.invalid_invitation -> invalid
+                R.string.pairing_invitation_expired -> expired
+                else -> error("Unexpected resource")
+            }
+        }
+        for (message in listOf(null, invalid, expired, EXPIRED_CONNECTION_LINK, INVALID_PAIRING_LINK)) {
+            assertNull(afterEdit(message))
+        }
+        for (message in listOf("Microphone permission was denied.", PLAYBACK_START_FAILED,
+                "Choose your headset again.", "$expired\nReconnect still uses the previously saved computer.")) {
+            assertEquals(message, afterEdit(message))
+        }
+    }
+
     @Test fun pausedStatusNamesReconnectOnlyWhileThatButtonIsOffered() {
         val paused = "Paused. Play reconnects to live audio."
         val acknowledged = "\nWindows acknowledged Stop."
