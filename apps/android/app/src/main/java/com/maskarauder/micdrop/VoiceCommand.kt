@@ -35,7 +35,16 @@ internal sealed interface VoiceCommandEffect {
     data class UpdatePreferences(val outputEnabled: Boolean?, val microphoneEnabled: Boolean?) : VoiceCommandEffect
 }
 
-internal data class VoiceCommandPlan(val effect: VoiceCommandEffect?, val outcome: VoiceCommandOutcome)
+internal data class VoiceCommandPlan(val effect: VoiceCommandEffect?, val outcome: VoiceCommandOutcome) {
+    // A pending Play lookup and a new connection both present as Connecting.
+    // Pause cancels the lookup back to Paused, but can end a new attempt.
+    fun afterPause(phase: SessionPhase?): VoiceCommandOutcome = when (phase) {
+        SessionPhase.PAUSING, SessionPhase.PAUSED -> outcome
+        SessionPhase.STOPPING, SessionPhase.ENDED ->
+            VoiceCommandOutcome(false, "MicDrop had to stop playback. Open MicDrop to connect again.")
+        else -> VoiceCommandOutcome(false, "MicDrop could not pause this session.")
+    }
+}
 
 // A shortcut confirmation or permission dialog can outlive the settings it showed.
 // Never carry the saved connection itself in this snapshot.

@@ -105,7 +105,7 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
         private set
     var playAfterPause = false
         private set
-    private var stopDuringPause: StopReason? = null
+    private var stopHeadline: String? = null
     fun begin(id: String, destination: String, resumingDuplex: Boolean = false): Boolean {
         if (view.active) return false
         duplexResumeOrigin = token.takeIf { resumingDuplex &&
@@ -135,7 +135,14 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     fun stopping(id: String, reason: StopReason? = null): Boolean {
         if (token != id || !view.retained || view.phase == SessionPhase.STOPPING) return false
         duplexResumeOrigin = null
-        stopDuringPause = reason.takeIf { view.phase == SessionPhase.PAUSING }
+        // Before playback becomes resumable, a pause or focus loss ends the
+        // attempt. Keep the close reason. Play is gone and any saved computer
+        // may be different from the one we were trying to reach.
+        stopHeadline = when (reason) {
+            StopReason.PAUSE -> "Stopped. Playback could not be paused."
+            StopReason.FOCUS_TRANSIENT, StopReason.FOCUS_PERMANENT -> "Stopped after audio focus changed."
+            else -> reason?.message?.takeIf { view.phase == SessionPhase.PAUSING }
+        }
         resumeOnFocus = false; focusReturned = false; playAfterPause = false
         view = view.copy(phase = SessionPhase.STOPPING, message = "Stopping locally and notifying your computer…")
         return true
@@ -152,8 +159,8 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
         } else {
             // Playback may already have sent Pause to Windows. A later Stop
             // revokes Play, but keep the worker's confirmation or failure.
-            val headline = stopDuringPause?.message
-            stopDuringPause = null
+            val headline = stopHeadline
+            stopHeadline = null
             val result = if (failed || headline == null) message else message.withStopHeadline(headline)
             view = view.copy(phase = SessionPhase.ENDED, message = result, failureId = if (failed) id else null)
             token = null; resumeOnFocus = false; focusReturned = false; playAfterPause = false
