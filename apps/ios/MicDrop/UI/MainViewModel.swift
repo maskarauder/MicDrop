@@ -139,6 +139,10 @@ final class MainViewModel {
     @ObservationIgnored private var sessionView = SessionView()
     @ObservationIgnored private var micView = MicrophoneView()
     @ObservationIgnored private var savedView = SavedConnectionView()
+    /// A save started by a playing session can finish after that session fails. Retire only an
+    /// already-ended failure from before the write, never a failure that arrived during it.
+    @ObservationIgnored private var failureBeforeSave: String?
+    @ObservationIgnored private var retiredFailure: String?
     @ObservationIgnored private var discoveryView = DiscoveryView()
     /// Saved connection parsed when the discovery view was last rendered (row labels).
     @ObservationIgnored private var savedLink: ConnectionLink?
@@ -795,6 +799,15 @@ final class MainViewModel {
     /// Saved store observer (`MainActivity.kt:95-103`).
     private func savedChanged(_ view: SavedConnectionView) {
         let newFailure = view.pairingFailure != nil && view.pairingFailure?.id != savedView.pairingFailure?.id
+        if view.working && !savedView.working {
+            let current = (micView.ownsSession || showingMicrophone) ? micView.session : sessionView
+            failureBeforeSave = current.phase == .ended ? current.failureId : nil
+        } else if savedView.working && !view.working {
+            if view.destinationCommitted, let failureBeforeSave {
+                retiredFailure = failureBeforeSave
+            }
+            failureBeforeSave = nil
+        }
         idleMessage = view.idleMessage(after: savedView, current: idleMessage)
         if newFailure { failureNeedsSettings = false }
         savedView = view
@@ -908,6 +921,17 @@ final class MainViewModel {
             settingsLinkSuggested: (idleMessage != nil && failureNeedsSettings) || localNetworkBlocked,
             crashReportBuilding: crashReportBuilding)
         var next = ControlsDeriver.derive(input)
+        // The full failure and report still belong in Diagnostics. The idle card and its Settings
+        // shortcut now describe the new destination, even if the old worker publishes again.
+        if let retiredFailure, current.phase == .ended, current.failureId == retiredFailure, idleMessage == nil {
+            next.openSettingsVisible = false
+            if input.idle, !sessionView.retained, scanPreview == nil {
+                next.statusTitle = Strings.statusReady
+                next.statusTone = .ready
+                next.statusText =
+                    savedView.available ? ControlsDeriver.firstLine(savedView.message) : Strings.statusNotPaired
+            }
+        }
         next.copyEnabled = reportCopy.text != nil
         if next != render { render = next }
     }

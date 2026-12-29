@@ -32,6 +32,113 @@
         }
 
         @MainActor
+        private final class Playback: PlaybackSessionControlling {
+            var view = SessionView() { didSet { observer?(view) } }
+            private var observer: ((SessionView) -> Void)?
+
+            func observe(_ observer: @escaping (SessionView) -> Void) -> ObservationToken {
+                self.observer = observer
+                observer(view)
+                return ObservationToken { [weak self] in self?.observer = nil }
+            }
+
+            func connect(
+                text: String, fastRecovery: Bool, baseline: OutputSnapshot?, reconnect: Bool,
+                outputEnabled: Bool, outputSelection: OutputSelection
+            ) throws {
+                XCTFail("Changing the saved destination must not start playback")
+            }
+
+            func pause() {}
+            func stop() {}
+            func setOutputEnabled(_ enabled: Bool) {}
+            func setOutputSelection(_ selection: OutputSelection) -> Bool { false }
+        }
+
+        @MainActor
+        func testSavedDestinationChangeRetiresOnlyThePreviousFailure() {
+            enum Operation: CaseIterable {
+                case approved, sameServer, forgotten, address, cancelled, failed, writeFailed, lateWrite
+            }
+            let report = ConnectionFailure.describe(stage: .playback, error: ControlIOError(.localNetworkDenied))
+            let first = SavedConnectionView(
+                message: "Paired computer: 192.168.1.10:9844", available: true, present: true, working: false,
+                paired: true)
+            for operation in Operation.allCases {
+                let saved = Saved()
+                saved.view = first
+                let playback = Playback()
+                var deps = ScreenshotEnvironment(
+                    launch: ScreenshotLaunch(scene: .connection, readyFileName: nil)
+                ).dependencies
+                deps.playback = playback
+                deps.saved = saved
+                let screen = MainViewModel(dependencies: deps)
+                screen.scenePhaseChanged(.active)
+                let old = SessionView(phase: .ended, message: report, diagnostics: "Old report", failureId: "old")
+                playback.view = old
+                XCTAssertTrue(screen.render.openSettingsVisible)
+
+                var result = first
+                switch operation {
+                case .approved, .sameServer, .cancelled, .failed:
+                    saved.view = SavedConnectionView(
+                        message: SavedConnectionView.Messages.pairingStarted, pairing: true)
+                    screen.scenePhaseChanged(.background)
+                    if operation == .approved || operation == .sameServer {
+                        if operation == .approved { result.message = "Paired computer: 192.168.1.20:9844" }
+                        result.pairingSuccessID = 7
+                        result.destinationCommitted = true
+                    } else if operation == .failed {
+                        result.failedPairing(id: 7, reason: "New pairing failed.")
+                    } else {
+                        result.cancelledPairing()
+                    }
+                case .forgotten:
+                    saved.view = SavedConnectionView(message: SavedConnectionView.Messages.forgetting)
+                    result = SavedConnectionView(message: SavedConnectionView.Messages.forgotten, working: false)
+                    result.destinationCommitted = true
+                case .address, .writeFailed, .lateWrite:
+                    if operation == .lateWrite { playback.view = SessionView(phase: .playing) }
+                    saved.view.working = true
+                    XCTAssertFalse(screen.render.connectEnabled)
+                    if operation == .lateWrite {
+                        playback.view = SessionView(phase: .ended, message: report, failureId: "current")
+                    } else {
+                        XCTAssertTrue(screen.render.openSettingsVisible)
+                    }
+                    result.destinationCommitted = operation != .writeFailed
+                    result.message =
+                        operation == .writeFailed
+                        ? SavedConnectionView.Messages.saveNotConfirmed
+                        : "Paired computer: 192.168.1.20:9844"
+                }
+                saved.view = result
+                screen.scenePhaseChanged(.active)
+                XCTAssertTrue(screen.render.diagnosticsText.contains(report))
+                XCTAssertFalse(screen.isConnectPending)
+                switch operation {
+                case .approved, .sameServer, .forgotten, .address:
+                    playback.view = old
+                    XCTAssertEqual(screen.render.statusTone, .ready)
+                    XCTAssertEqual(
+                        screen.render.statusText, result.available ? result.message : Strings.statusNotPaired)
+                    XCTAssertFalse(screen.render.openSettingsVisible)
+                    XCTAssertTrue(screen.render.diagnosticsText.contains("Old report"))
+                    playback.view = SessionView(phase: .ended, message: report, failureId: "fresh")
+                    XCTAssertTrue(screen.render.openSettingsVisible)
+                    XCTAssertEqual(screen.render.statusTone, .attention)
+                case .failed:
+                    XCTAssertTrue(screen.render.statusText.contains("New pairing failed."))
+                    XCTAssertFalse(screen.render.openSettingsVisible)
+                case .cancelled, .writeFailed, .lateWrite:
+                    XCTAssertTrue(screen.render.openSettingsVisible)
+                    XCTAssertEqual(screen.render.statusTone, .attention)
+                }
+            }
+        }
+
+        @MainActor
         private func model(_ saved: Saved) -> MainViewModel {
             let fixture = ScreenshotEnvironment(
                 launch: ScreenshotLaunch(scene: .connection, readyFileName: nil),

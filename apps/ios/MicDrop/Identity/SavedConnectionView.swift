@@ -31,6 +31,8 @@ public struct SavedConnectionView: Equatable, Sendable {
     var pairingFailure: PairingFailure?
     /// Operation id of a saved, non-cancelled pairing (0 = none); consumed by `PairingConnectIntent.take(successID:…)`.
     public var pairingSuccessID: Int64
+    /// True only on the publication confirming a saved link write or Forget. Never persisted.
+    var destinationCommitted = false
 
     public init(
         message: String = Messages.loading, available: Bool = false, present: Bool = false,

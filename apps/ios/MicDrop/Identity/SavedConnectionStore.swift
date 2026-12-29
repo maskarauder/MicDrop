@@ -224,7 +224,7 @@ public final class SavedConnectionStore {
             guard operation == revision else { return }
             if saved, let confirmed = try? ConnectionLink.parse(normalized) {
                 link = normalized
-                publish(savedView(confirmed))
+                publish(savedView(confirmed), destinationCommitted: true)
             } else {
                 var failed = view
                 failed.message = SavedConnectionView.Messages.saveNotConfirmed
@@ -258,7 +258,7 @@ public final class SavedConnectionStore {
                 SavedConnectionView(
                     message: removed
                         ? SavedConnectionView.Messages.forgotten : SavedConnectionView.Messages.forgetNotConfirmed,
-                    present: !removed, working: false))
+                    present: !removed, working: false), destinationCommitted: removed)
         }
     }
 
@@ -417,7 +417,7 @@ public final class SavedConnectionStore {
             link = record
             var saved = savedView(parsed)
             saved.pairingSuccessID = attempt.isCancelled ? 0 : operation
-            publish(saved)
+            publish(saved, destinationCommitted: true)
         } else {
             var result =
                 previous.flatMap { try? ConnectionLink.parse($0) }.map { savedView($0) }
@@ -443,7 +443,9 @@ public final class SavedConnectionStore {
 
     /// Sets `view`, notifies observers synchronously, then resolves resume waiters once the view
     /// is not `working` (`SavedConnections.kt:50-53`).
-    private func publish(_ next: SavedConnectionView) {
+    private func publish(_ update: SavedConnectionView, destinationCommitted: Bool = false) {
+        var next = update
+        next.destinationCommitted = destinationCommitted
         view = next
         for observer in observers { observer.callback(next) }
         guard !next.working, !loadWaiters.isEmpty else { return }
