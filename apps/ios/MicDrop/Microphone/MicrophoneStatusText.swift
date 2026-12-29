@@ -50,26 +50,35 @@ enum MicrophoneStatusText {
         default:
             break
         }
+        let outputOn = playback && session.outputEnabled
+        let listening: String
+        if view.playbackHeld {
+            listening = "Playback paused"
+        } else if session.phase == .playing && session.hostDeafened {
+            listening = "PC audio silenced"
+        } else {
+            listening = "Listening"
+        }
         if view.microphoneHeld {
             let microphone = view.muted ? "microphone muted" : "microphone paused"
-            if playback && session.outputEnabled {
-                return view.playbackHeld ? "Playback paused · \(microphone)" : "Listening · \(microphone)"
-            }
+            if outputOn { return "\(listening) · \(microphone)" }
             return view.headsetRecoveryPending
                 ? "Restoring selected headset · \(microphone)" : "Recovering connection · \(microphone)"
         }
         if view.changing {
             return playback ? "Configuring playback and microphone" : "Configuring microphone return"
         }
-        let label = view.input.kind.label
-        if playback && session.outputEnabled && session.outputPause != nil {
-            return "Playback paused · " + (view.muted ? "microphone muted" : "sending \(label)")
+        // Computer Mute discards the microphone at the PC. The phone still sends it.
+        if session.phase == .playing && session.hostMuted && !view.muted {
+            let sending = "Mic sending · muted on PC"
+            return outputOn ? "\(sending) · \(listening)" : sending
         }
         if view.muted {
-            if playback && session.outputEnabled { return "Listening · microphone muted" }
+            if outputOn { return "\(listening) · microphone muted" }
             return keptOpenForBackground && !playback ? Messages.mutedKeptOpen : "Silenced · microphone stopped"
         }
-        return playback && session.outputEnabled ? "Listening · sending \(label)" : "Sending \(label) to computer"
+        let label = view.input.kind.label
+        return outputOn ? "\(listening) · sending \(label)" : "Sending \(label) to computer"
     }
 
     /// Available actions (`A/MicrophoneService.kt:490-501`): Mute/Unmute iff `canSetMuted(!muted)`,

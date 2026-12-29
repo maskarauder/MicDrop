@@ -67,6 +67,14 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
     fun notificationText(): String {
         resumeIssue?.let { return it }
         val listening = mode.playback && session.outputEnabled
+        // Computer Deafen silences only desktop audio. The last status poll
+        // cannot describe a different phase or override a local route hold.
+        val playback = when {
+            !listening -> null
+            session.outputPaused -> "Playback paused"
+            session.phase == SessionPhase.PLAYING && session.hostDeafened -> "PC audio silenced"
+            else -> "Listening"
+        }
         return when {
             session.phase == SessionPhase.STOPPING -> if (mode.playback) "Stopping playback and microphone" else "Stopping microphone return"
             session.phase == SessionPhase.SWITCHING && session.audioHolds == null -> "Changing audio device · audio gated"
@@ -77,16 +85,14 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
             }
             session.phase == SessionPhase.PAUSING -> "Pausing listen & talk for phone audio"
             session.phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED) -> "Listen & talk paused · microphone stopped"
-            microphonePaused -> when {
-                !listening -> "Microphone paused"
-                session.outputPaused -> "Playback paused · microphone paused"
-                else -> "Listening · microphone paused"
-            }
+            microphonePaused -> playback?.let { "$it · microphone paused" } ?: "Microphone paused"
             changing -> if (mode.playback) "Configuring playback and microphone" else "Configuring microphone return"
-            listening && session.outputPaused -> "Playback paused · " +
-                (if (muted) "microphone muted" else "sending ${input.kind.label}")
-            muted -> if (listening) "Listening · microphone muted" else "Silenced · microphone stopped"
-            else -> if (listening) "Listening · sending ${input.kind.label}" else "Sending ${input.kind.label} to computer"
+            muted -> playback?.let { "$it · microphone muted" } ?: "Microphone muted"
+            // Computer Mute drops the mic at the destination. Phone Mute above
+            // gates the stream and may keep the local capture device open.
+            session.phase == SessionPhase.PLAYING && mode.microphone && session.hostMuted ->
+                "Mic sending · muted on PC" + (playback?.let { " · $it" } ?: "")
+            else -> playback?.let { "$it · sending ${input.kind.label}" } ?: "Sending ${input.kind.label} to computer"
         }
     }
 }
@@ -675,11 +681,13 @@ class MicrophoneService : Service() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     private fun notification(id: String): Notification {
         val view = currentView()
+        val text = view.notificationText()
         val open = PendingIntent.getActivity(this, 203, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_microphone)
             .setContentTitle(if (mode.playback) "MicDrop desktop audio + microphone" else "MicDrop microphone")
-            .setContentText(view.notificationText()).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+            .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_SERVICE)
         if (view.canSetMuted(!muted)) {
             val name = if (muted) ACTION_UNMUTE else ACTION_MUTE

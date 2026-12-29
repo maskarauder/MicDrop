@@ -139,6 +139,32 @@ func deviceDeafenButton(device DeviceConnection, found bool) (label string, acti
 	return "Deafen", false
 }
 
+// A phone's reported mic state is independent of the host's Mute button.
+// A running input alone cannot establish that the cable is receiving sound.
+const (
+	ModeMicOnly        = "Phone microphone"
+	ModeMicOnlyMuted   = ModeMicOnly + " · microphone muted"
+	ModeMicOnlyWaiting = ModeMicOnly + " · microphone waiting"
+	ModeDuplex         = "Duplex"
+	ModeDuplexMuted    = ModeDuplex + " · microphone muted"
+	ModeDuplexWaiting  = ModeDuplex + " · microphone waiting"
+)
+
+// Duplex uses both statistics lines for playback. Keep the selected phone's
+// report separate so a mute change doesn't rebuild the list or move focus.
+func duplexMicLabel(device DeviceConnection, now time.Time) string {
+	if device.State != "connected" || !freshPhoneTime(device.MetricsAt, now) {
+		return ""
+	}
+	switch device.Mode {
+	case ModeDuplexMuted:
+		return "Selected phone mic\r\nMuted on phone"
+	case ModeDuplexWaiting:
+		return "Selected phone mic\r\nWaiting for input"
+	}
+	return ""
+}
+
 func connectionMetricsLabel(device DeviceConnection, now time.Time) string {
 	if device.State != "connected" {
 		return connectionStateLabel(device.State) + " · Live statistics unavailable."
@@ -152,8 +178,17 @@ func connectionMetricsLabel(device DeviceConnection, now time.Time) string {
 		}
 		return fmt.Sprintf("%.0f ms", *value)
 	}
-	return "RTT " + number(device.Metrics.RTTMS) + " · Jitter " + number(device.Metrics.JitterMS) +
-		"\r\nBuffer " + number(device.Metrics.PlaybackBufferMS) + " · Queue ~" + number(device.Metrics.OutputQueueMS)
+	network := "RTT " + number(device.Metrics.RTTMS) + " · Jitter " + number(device.Metrics.JitterMS) + "\r\n"
+	// Mic-only sessions have no desktop playback buffer or output queue.
+	switch device.Mode {
+	case ModeMicOnlyMuted:
+		return network + "Mic only · Muted on phone"
+	case ModeMicOnlyWaiting:
+		return network + "Mic only · Waiting for input"
+	case ModeMicOnly:
+		return network + "Mic only · Desktop playback off"
+	}
+	return network + "Buffer " + number(device.Metrics.PlaybackBufferMS) + " · Queue ~" + number(device.Metrics.OutputQueueMS)
 }
 
 func phoneFieldValue(field phonecontrol.Field) string {

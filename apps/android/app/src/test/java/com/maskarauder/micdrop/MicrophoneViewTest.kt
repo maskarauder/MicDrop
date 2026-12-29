@@ -5,6 +5,51 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MicrophoneViewTest {
+    @Test fun computerMuteAndDeafenDescribeSeparateDirectionsWithoutChangingPhoneControls() {
+        for (mode in listOf(StreamMode.MICROPHONE, StreamMode.DUPLEX)) {
+            val state = SessionLifecycle()
+            assertTrue(state.begin("a", "computer"))
+            assertTrue(state.update("a", SessionPhase.PLAYING))
+            fun status(hostMute: Boolean, deafen: Boolean): String {
+                assertTrue(state.update("a", hostMuted = hostMute, hostDeafened = deafen))
+                val view = MicrophoneView(state.view, muted = false, mode = mode)
+                assertTrue(view.canSetMuted(true))
+                assertFalse(view.canSetMuted(false))
+                assertFalse(view.canResume)
+                assertFalse(view.microphonePaused)
+                return view.notificationText()
+            }
+            val duplex = mode.playback
+            val live = if (duplex) "Listening · sending built-in microphone" else "Sending built-in microphone to computer"
+            assertEquals(live, status(false, false))
+            assertEquals("Mic sending · muted on PC" + if (duplex) " · Listening" else "", status(true, false))
+            assertEquals("Mic sending · muted on PC" + if (duplex) " · PC audio silenced" else "", status(true, true))
+            assertEquals(if (duplex) "PC audio silenced · sending built-in microphone" else live, status(false, true))
+            assertEquals(live, status(false, false))
+        }
+    }
+
+    @Test fun computerFlagsOnlyDescribeLiveDirectionsAndNeverClaimLocalMuteStoppedCapture() {
+        val session = SessionView(SessionPhase.PLAYING, hostMuted = true, hostDeafened = true)
+        val live = MicrophoneView(session, muted = false, mode = StreamMode.DUPLEX)
+        val noOutput = live.copy(session = session.copy(outputEnabled = false))
+        assertEquals("Mic sending · muted on PC", noOutput.notificationText())
+        assertEquals("Microphone muted", noOutput.copy(muted = true).notificationText())
+        assertEquals("Microphone muted", live.copy(mode = StreamMode.MICROPHONE, muted = true).notificationText())
+        assertEquals("PC audio silenced · microphone muted", live.copy(muted = true).notificationText())
+        val paused = live.copy(session = session.copy(audioHolds = AudioHolds(true, false)))
+        assertEquals("PC audio silenced · microphone paused", paused.notificationText())
+        val blocked = live.copy(session = session.copy(outputPause = OutputPause.FOCUS))
+        assertEquals("Mic sending · muted on PC · Playback paused", blocked.notificationText())
+        assertEquals("Playback paused · microphone muted", blocked.copy(muted = true).notificationText())
+        assertEquals("Configuring playback and microphone", live.copy(changing = true).notificationText())
+
+        for (phase in SessionPhase.entries.filter { it != SessionPhase.PLAYING }) {
+            val view = live.copy(session = session.copy(phase = phase))
+            assertEquals(phase.name, view.copy(session = SessionView(phase)).notificationText(), view.notificationText())
+        }
+    }
+
     @Test fun recoveryReportsPausedAudioWithoutChangingMuteOutputOrResumeActions() {
         for (phase in listOf(SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING)) {
             for (mode in listOf(StreamMode.DUPLEX, StreamMode.MICROPHONE)) {

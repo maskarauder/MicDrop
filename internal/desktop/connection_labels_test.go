@@ -30,6 +30,102 @@ func TestConnectionDetailsDoNotPresentOldMeasurementsAsLive(t *testing.T) {
 	}
 }
 
+func TestMicrophoneOnlyDetailsDistinguishPhoneMuteFromHostMute(t *testing.T) {
+	now := time.Now()
+	rtt, jitter := 24.0, 3.0
+	row := DeviceConnection{State: "connected", MetricsAt: now, Metrics: ConnectionMetrics{RTTMS: &rtt, JitterMS: &jitter}}
+	for _, tc := range []struct{ mode, detail string }{
+		{ModeMicOnly, "Desktop playback off"},
+		{ModeMicOnlyMuted, "Muted on phone"},
+		{ModeMicOnlyWaiting, "Waiting for input"},
+	} {
+		row.Mode = tc.mode
+		for _, hostMuted := range []bool{false, true} {
+			row.HostMuted = hostMuted
+			got := connectionMetricsLabel(row, now)
+			if got != "RTT 24 ms · Jitter 3 ms\r\nMic only · "+tc.detail {
+				t.Errorf("%s, host mute %v: %q", tc.mode, hostMuted, got)
+			}
+			if strings.Contains(deviceRowLabel(row), "[Muted]") != hostMuted {
+				t.Error("phone status changed the host mute tag")
+			}
+		}
+		if stale := connectionMetricsLabel(row, now.Add(11*time.Second)); strings.Contains(stale, "Mic only") {
+			t.Errorf("stale report still visible: %q", stale)
+		}
+		row.State = "reconnecting"
+		if got := connectionMetricsLabel(row, now); strings.Contains(got, "Mic only") {
+			t.Errorf("old report during reconnect: %q", got)
+		}
+		row.State = "connected"
+	}
+	buffer, queue := 60.0, 80.0
+	row.Metrics.PlaybackBufferMS, row.Metrics.OutputQueueMS = &buffer, &queue
+	for _, mode := range []string{"Desktop playback", "Duplex", "Duplex · microphone muted", ""} {
+		row.Mode = mode
+		if got := connectionMetricsLabel(row, now); !strings.Contains(got, "Buffer 60 ms · Queue ~80 ms") {
+			t.Errorf("%q lost playback measurements: %q", row.Mode, got)
+		}
+	}
+}
+
+func TestDuplexPhoneMicKeepsPlaybackMetricsAndHostControls(t *testing.T) {
+	now := time.Now()
+	rtt, jitter, buffer, queue := 15.0, 2.0, 60.0, 300.0
+	row := DeviceConnection{
+		Name: "Phone", Key: "12345678", State: "connected", MetricsAt: now,
+		Metrics: ConnectionMetrics{RTTMS: &rtt, JitterMS: &jitter, PlaybackBufferMS: &buffer, OutputQueueMS: &queue},
+	}
+	for _, host := range []bool{false, true} {
+		row.HostMuted, row.HostDeafened = host, host
+		row.Mode = "Duplex"
+		list := deviceRowLabel(row)
+		for _, tc := range []struct{ mode, want string }{
+			{"Duplex", ""},
+			{"Duplex · microphone muted", "Selected phone mic\r\nMuted on phone"},
+			{"Duplex · microphone waiting", "Selected phone mic\r\nWaiting for input"},
+		} {
+			row.Mode = tc.mode
+			if got := duplexMicLabel(row, now); got != tc.want {
+				t.Errorf("%s, host mute %v: got %q, want %q", tc.mode, host, got, tc.want)
+			}
+			if got := connectionMetricsLabel(row, now); got != "RTT 15 ms · Jitter 2 ms\r\nBuffer 60 ms · Queue ~300 ms" {
+				t.Errorf("lost playback measurements: %q", got)
+			}
+			_, muted := deviceMuteButton(row, true)
+			_, deafened := deviceDeafenButton(row, true)
+			if deviceRowLabel(row) != list || muted != host || deafened != host {
+				t.Errorf("%q changed the list or host controls", tc.mode)
+			}
+		}
+	}
+}
+
+func TestDuplexPhoneMicRequiresFreshConnectedReport(t *testing.T) {
+	now := time.Now()
+	row := DeviceConnection{State: "connected", Mode: "Duplex · microphone muted", UpdatedAt: now}
+	for _, at := range []time.Time{{}, now.Add(-11 * time.Second), now.Add(time.Second)} {
+		row.MetricsAt = at
+		if got := duplexMicLabel(row, now); got != "" {
+			t.Errorf("heartbeat made report from %v appear current: %q", at, got)
+		}
+	}
+	row.MetricsAt = now
+	for _, state := range []string{"paused", "interrupted", "reconnecting", "disconnected"} {
+		row.State = state
+		if got := duplexMicLabel(row, now); got != "" {
+			t.Errorf("phone %s still shows %q", state, got)
+		}
+	}
+	row.State = "connected"
+	for _, mode := range []string{"", "Desktop playback", ModeMicOnlyMuted, ModeMicOnlyWaiting} {
+		row.Mode = mode
+		if got := duplexMicLabel(row, now); got != "" {
+			t.Errorf("unexpected extra mic status in %q: %q", mode, got)
+		}
+	}
+}
+
 func TestUnavailablePhoneSettingsExplainTheCause(t *testing.T) {
 	const (
 		offline = "Available only while connected. Resume or reconnect it to make changes."

@@ -35,6 +35,30 @@ func TestDesktopMetricsUsePhoneObservationsNotConfiguredBufferLatency(t *testing
 	}
 }
 
+func TestDesktopPhoneMicrophoneStateComesFromReport(t *testing.T) {
+	now := time.Now()
+	mic := &diagnostics.Microphone{}
+	phone := &session.PhoneStatus{ReportAt: now, Report: &diagnostics.AndroidReport{Microphone: mic}}
+	for _, tc := range []struct{ direction, state, mode string }{
+		{"phone_microphone", "muted", "Phone microphone · microphone muted"},
+		{"phone_microphone", "waiting", "Phone microphone · microphone waiting"},
+		{"phone_microphone", "running", "Phone microphone"},
+		{"duplex", "muted", "Duplex · microphone muted"},
+		{"duplex", "waiting", "Duplex · microphone waiting"},
+		{"duplex", "running", "Duplex"},
+		{"desktop_playback", "muted", "Desktop playback"},
+	} {
+		mic.State = tc.state
+		for _, muted := range []bool{false, true} {
+			phone.HostMuted = muted
+			view := desktopPhoneState(phone, &rtc.Status{Direction: tc.direction, MicrophoneMuted: muted})
+			if view.Mode != tc.mode || view.HostMuted != muted || !view.MetricsAt.Equal(now) {
+				t.Errorf("%s, phone %s, host mute %v: %+v", tc.direction, tc.state, muted, view)
+			}
+		}
+	}
+}
+
 func TestDesktopRowCarriesTheOffersSettingsCapability(t *testing.T) {
 	key := strings.Repeat("b", 64)
 	manager := resetTestManager(t, &resetTestStore{data: resetTestState(strings.Repeat("a", 64), key)})

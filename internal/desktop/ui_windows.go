@@ -88,6 +88,7 @@ const (
 	idCaptureLabel
 	idMicrophoneLabel
 	idNetworkLabel
+	idDeviceMicStatus
 )
 
 // The Phones and phone settings pages need this client height, in 96 DPI
@@ -399,7 +400,7 @@ func (u *desktopWindow) controlOnCard(id int, c control) bool {
 		return true
 	}
 	switch id {
-	case idTitle, idStatus, idDeviceCount, idDeviceList, idDeviceMetrics, idStart, idStop, idDeviceSettings, idDeviceMute, idDeviceDeafen:
+	case idTitle, idStatus, idDeviceMicStatus, idDeviceCount, idDeviceList, idDeviceMetrics, idStart, idStop, idDeviceSettings, idDeviceMute, idDeviceDeafen:
 		return true
 	}
 	return false
@@ -566,8 +567,10 @@ func (u *desktopWindow) build() error {
 	// Persistent header card & navigation tabs.
 	add(idTitle, "STATIC", "MicDrop", 0, -1, 30, 18, 148, 32)
 	u.setLabelRole(idTitle, labelRoleTitle)
-	add(idStatus, "STATIC", "Stopped", 0, -1, 30, 54, 148, 74)
+	add(idStatus, "STATIC", "Stopped", 0, -1, 30, 54, 148, 40)
 	u.setLabelRole(idStatus, labelRoleStatus)
+	add(idDeviceMicStatus, "STATIC", "", 0, -1, 30, 96, 148, 38)
+	u.setLabelRole(idDeviceMicStatus, labelRoleHint)
 	add(idDeviceCount, "STATIC", "0 devices connected", 0, -1, 188, 16, -268, 20)
 	add(idDeviceList, "LISTBOX", "", 0x10000|0x800000|0x200000|1|0x10|0x40, -1, 188, 38, -268, 52)
 	add(idDeviceMetrics, "STATIC", "Select a phone to view its connection.", 0, -1, 188, 96, -268, 38)

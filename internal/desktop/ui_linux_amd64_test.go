@@ -331,10 +331,11 @@ func TestLinuxDesktopControls(t *testing.T) {
 	if !strings.Contains(uiRead(idDeviceMetrics), "RTT 8 ms") {
 		t.Fatal("connection statistics did not render with their measured meaning")
 	}
+	checkDuplexMic(t, emit, wait, uiRead, phoneState, "\n")
 
 	// Verify all primary controls lie strictly inside root bounds and do not overlap per page.
 	headerFooterIDs := []int{
-		idTitle, idStatus, idDeviceCount, idDeviceList, idDeviceMetrics,
+		idTitle, idStatus, idDeviceMicStatus, idDeviceCount, idDeviceList, idDeviceMetrics,
 		idStart, idStop, idDeviceSettings, idDeviceMute, idDeviceDeafen,
 		idAudio, idConnection, idPhones, idOptions,
 		idMessage, idSave, idLogs, idExit,
@@ -851,7 +852,7 @@ func TestLinuxUpdateBannerAndCheck(t *testing.T) {
 	var titleYWithBanner int
 	for _, id := range []int{
 		idUpdateBannerText, idUpdateBannerAction, idUpdateBannerDismiss,
-		idTitle, idStatus, idDeviceCount, idDeviceList, idDeviceMetrics,
+		idTitle, idStatus, idDeviceMicStatus, idDeviceCount, idDeviceList, idDeviceMetrics,
 		idStart, idStop, idDeviceSettings, idDeviceMute, idDeviceDeafen,
 		idAudio, idConnection, idPhones, idOptions,
 		idStartup, idNotifications, idSaveLogs, idLogRetention,

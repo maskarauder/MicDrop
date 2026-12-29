@@ -194,6 +194,16 @@ queue). None measures physical speaker or microphone delay. Live
 statistics continue while Windows file logging is off; the phone reports that
 Windows is not recording them.
 
+For **Mic only**, the second line shows **Desktop playback off**, **Muted on
+phone** or **Waiting for input** in place of Buffer and Queue. Check the phone
+if it reports a mute. **Unmute** on the computer clears only the computer's
+own `[Muted]` setting.
+
+When you listen and send microphone audio together, select the phone in the
+list. **Selected phone mic** shows **Muted on phone** or **Waiting for input**
+under the host status while that report is fresh. Buffer and Queue remain
+visible. A blank mic status does not confirm that sound is reaching your app.
+
 With matching updated Windows and phone builds, connect the phone and select
 its row, then choose **Device settings…** (double-clicking the row also opens
 the editor). The Live, Audio and Advanced groups display the phone's current

@@ -230,6 +230,34 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if !strings.Contains(textAt(child(idDeviceMetrics)), "RTT 8 ms") {
 		t.Fatal("connection statistics did not render with their measured meaning")
 	}
+	checkDuplexMic(t, emit, wait, func(id int) string { return textAt(child(id)) }, phoneState, "\r\n")
+	// Both labels must fit in the original header at the screen's DPI.
+	checkFits := func(id int, labels ...string) {
+		t.Helper()
+		control := child(id)
+		var area rect
+		getClientRect.Call(control, uintptr(unsafe.Pointer(&area)))
+		dc, _, _ := user32.NewProc("GetDC").Call(control)
+		if dc == 0 || area.Right == 0 {
+			t.Fatal("status area unavailable", id)
+		}
+		defer user32.NewProc("ReleaseDC").Call(control, dc)
+		font := send(control, 0x31, 0, 0) // WM_GETFONT
+		previous, _, _ := gdi32.NewProc("SelectObject").Call(dc, font)
+		defer gdi32.NewProc("SelectObject").Call(dc, previous)
+		for _, label := range labels {
+			needed := area
+			text := wide(label)
+			// DT_CALCRECT | DT_WORDBREAK
+			height, _, _ := user32.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(text)), ^uintptr(0), uintptr(unsafe.Pointer(&needed)), 0x400|0x10)
+			runtime.KeepAlive(text)
+			if height == 0 || needed.Right > area.Right || needed.Bottom > area.Bottom {
+				t.Errorf("label %q needs %+v, have %+v", label, needed, area)
+			}
+		}
+	}
+	checkFits(idStatus, "Restoring phone connection…", "Ready for a paired phone", "4 phones connected")
+	checkFits(idDeviceMicStatus, "Selected phone mic\r\nMuted on phone", "Selected phone mic\r\nWaiting for input")
 	// Assistive technology reads the active tab state from the control text while
 	// owner-draw painting strips the suffix to keep the visible button label concise.
 	tabs := []struct {
@@ -919,6 +947,11 @@ func TestWindowsUpdateBannerAndCheck(t *testing.T) {
 			if b := boundsOf(id); b.Top < headerCard.Top || b.Bottom > headerCard.Bottom {
 				t.Errorf("%s: header control %d at %+v is outside the header card %+v", state, id, b, headerCard)
 			}
+		}
+		mic, metrics := boundsOf(idDeviceMicStatus), boundsOf(idDeviceMetrics)
+		if !isVisible(idDeviceMicStatus) || mic.Left < 0 || mic.Right > metrics.Left || mic.Top < boundsOf(idStatus).Bottom ||
+			mic.Top != metrics.Top || mic.Bottom != metrics.Bottom {
+			t.Errorf("%s: selected phone mic at %+v is outside the statistics row or overlaps another label", state, mic)
 		}
 		if overlap(boundsOf(idDeviceMetrics), boundsOf(idDeviceMute)) || overlap(boundsOf(idDeviceMute), boundsOf(idDeviceDeafen)) {
 			t.Errorf("%s: header mute/deafen buttons overlap metrics or each other", state)

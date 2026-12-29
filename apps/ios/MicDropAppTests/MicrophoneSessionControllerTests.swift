@@ -280,6 +280,80 @@ final class MicrophoneSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testNowPlayingDistinguishesTheComputersMuteFromStoppingTheMicrophone() throws {
+        let made = Made()
+        let controller = try makeController(made)
+        let worker = try connectPlaying(controller, made, mode: .duplex)
+        worker.callbacks.onOutputState(nil, false)
+        func card() throws -> NowPlayingPublisher.Card {
+            try XCTUnwrap(
+                NowPlayingPublisher.microphoneCard(
+                    controller.view, title: controller.nowPlayingTitle, detail: controller.nowPlayingDetail))
+        }
+        let live = try card()
+        XCTAssertEqual(live.artist, "Listening · sending USB microphone")
+        worker.callbacks.onDiagnostics("Private report")
+        worker.callbacks.onStatus("Private session details")
+        worker.callbacks.onHostAudioState(true, false)
+        XCTAssertEqual(try card().artist, "Mic sending · muted on PC · Listening")
+        worker.callbacks.onHostAudioState(true, true)
+        XCTAssertEqual(try card().artist, "Mic sending · muted on PC · PC audio silenced")
+        XCTAssertEqual(try card().rate, 1)
+        XCTAssertFalse(controller.view.muted)
+        XCTAssertTrue(worker.muteRequests.isEmpty)
+
+        worker.microphoneRecoveryPending = true
+        worker.callbacks.onPhase(.playing)
+        XCTAssertEqual(try card().artist, "PC audio silenced · microphone paused")
+        XCTAssertEqual(try card().album, "Audio paused")
+        worker.microphoneRecoveryPending = false
+        worker.callbacks.onHostAudioState(false, true)
+        XCTAssertEqual(try card().artist, "PC audio silenced · sending USB microphone")
+        worker.callbacks.onHostAudioState(false, false)
+        XCTAssertEqual(try card(), live)
+        controller.stop()
+    }
+
+    @MainActor
+    func testComputerAudioNoticesRespectLocalHoldsAndMixableMicrophones() throws {
+        var view = MicrophoneView(
+            session: SessionView(phase: .playing, hostMuted: true, hostDeafened: true),
+            muted: false, mode: .duplex)
+        view.session.outputPause = .route
+        XCTAssertEqual(MicrophoneStatusText.detail(view), "Mic sending · muted on PC · Playback paused")
+        view.session.outputPause = nil
+        view.muted = true
+        XCTAssertEqual(MicrophoneStatusText.detail(view), "PC audio silenced · microphone muted")
+        let silent = NowPlayingPublisher.microphoneCard(
+            view, title: "MicDrop", detail: MicrophoneStatusText.detail(view))
+        XCTAssertEqual(silent?.album, "Audio paused")
+        XCTAssertEqual(silent?.rate, 1)
+        view.session.outputPause = .route
+        let paused = NowPlayingPublisher.microphoneCard(
+            view, title: "MicDrop", detail: MicrophoneStatusText.detail(view))
+        XCTAssertEqual(paused?.artist, "Playback paused · microphone muted")
+        XCTAssertEqual(paused?.album, "Audio paused")
+        view.session.outputPause = nil
+        view.session.networkHeld = true
+        XCTAssertEqual(MicrophoneStatusText.detail(view), "Playback paused · microphone muted")
+        view.session.networkHeld = false
+        view.muted = false
+        view.session.outputEnabled = false
+        XCTAssertEqual(MicrophoneStatusText.detail(view), "Mic sending · muted on PC")
+        view.mode = .microphone
+        view.session.outputEnabled = true
+        XCTAssertNil(
+            NowPlayingPublisher.microphoneCard(view, title: "MicDrop", detail: MicrophoneStatusText.detail(view)))
+        view.input = MicrophoneSelection(kind: .sco)
+        let card = NowPlayingPublisher.microphoneCard(view, title: "MicDrop", detail: MicrophoneStatusText.detail(view))
+        XCTAssertEqual(card?.artist, "Mic sending · muted on PC")
+        view.muted = true
+        XCTAssertEqual(
+            MicrophoneStatusText.detail(view, keptOpenForBackground: true),
+            MicrophoneStatusText.Messages.mutedKeptOpen)
+    }
+
+    @MainActor
     func testNowPlayingStatusWaitsForAudioWithoutChangingThePauseCommand() throws {
         for mode in [StreamMode.microphone, .duplex] {
             for muted in [false, true] {
