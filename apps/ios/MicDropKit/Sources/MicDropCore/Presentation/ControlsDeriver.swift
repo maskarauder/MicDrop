@@ -322,14 +322,17 @@ public enum ControlsDeriver {
                     hostMuted: current.hostMuted, hostDeafened: current.hostDeafened,
                     playbackActive: mode.hasPlayback && current.outputEnabled, microphoneActive: modeMicrophone)
                 : nil
+            // Explain the desktop control only while playback is otherwise ready.
+            // Reports and Now Playing keep the short status.
+            let readyToListen = r.statusTone == .connected && r.quickListenActive && r.outputToggleEnabled
             let showVolumeHint =
-                r.statusTone == .connected && r.quickListenActive && !current.hostDeafened
-                && r.outputToggleEnabled && !input.volumeUsesVoiceStream && input.volumePercent == 0
+                readyToListen && !current.hostDeafened && !input.volumeUsesVoiceStream && input.volumePercent == 0
             let lines: [String?] = [
                 current.destination,
                 current.networkStatus,
                 showVolumeHint ? Strings.mediaVolumeHint : nil,
                 hostNotice,
+                readyToListen && current.hostDeafened ? Strings.undeafenHint : nil,
                 (mode.hasPlayback && current.outputEnabled) ? current.outputPauseDetail : nil,
                 idleNotice ?? (current.phase == .playing ? nil : shown),
             ]

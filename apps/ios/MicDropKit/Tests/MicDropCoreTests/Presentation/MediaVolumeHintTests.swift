@@ -39,6 +39,60 @@ final class MediaVolumeHintTests: XCTestCase {
         XCTAssertFalse(ControlsDeriver.derive(input).statusText.contains(hint))
     }
 
+    func testComputerDeafenNamesTheDesktopActionAndFollowsLivePlayback() {
+        var input = PresentationFixtures.idle { $0.volumePercent = 0 }
+        let action = "To hear the computer, select this phone in the desktop app and click Undeafen."
+        input.session = PresentationFixtures.session(.playing)
+        input.session.hostDeafened = true
+        let card = ControlsDeriver.derive(input)
+        XCTAssertEqual(card.quickListenLabel, "Listen · On")
+        XCTAssertEqual(card.statusText, PresentationFixtures.destination + "\nDeafened by computer\n" + action)
+        XCTAssertFalse(card.diagnosticsText.contains(action))
+        input.session.hostDeafened = false
+        XCTAssertEqual(ControlsDeriver.derive(input).statusText, PresentationFixtures.destination + "\n" + hint)
+
+        input.mic = PresentationFixtures.mic(.playing, mode: .duplex)
+        input.mic.session.hostMuted = true
+        input.mic.session.hostDeafened = true
+        XCTAssertTrue(ControlsDeriver.derive(input).statusText.hasSuffix("Muted and deafened by computer\n" + action))
+        input.mic.session.hostDeafened = false
+        XCTAssertFalse(ControlsDeriver.derive(input).statusText.contains(action))
+        input.mic = PresentationFixtures.mic(.playing)
+        input.mic.session.hostDeafened = true
+        XCTAssertFalse(ControlsDeriver.derive(input).statusText.contains(action))
+    }
+
+    func testUndeafenHintWaitsForLocalPlaybackToBeReady() {
+        var input = PresentationFixtures.idle()
+        func check() { XCTAssertFalse(ControlsDeriver.derive(input).statusText.contains("Undeafen")) }
+        for phase in [
+            SessionPhase.idle, .connecting, .switching, .recovering, .routeRecovering, .pausing, .paused,
+            .interrupted, .stopping, .ended,
+        ] {
+            input.session = PresentationFixtures.session(phase)
+            input.session.hostDeafened = true
+            check()
+        }
+        input.session = PresentationFixtures.session(.playing, outputPause: .bluetooth)
+        input.session.hostDeafened = true
+        check()
+        input.session.outputPause = nil
+        input.session.networkHeld = true
+        check()
+        input.session.networkHeld = false
+        input.session.outputEnabled = false
+        check()
+        input.session.outputEnabled = true
+        input.idleMessage = "Choose an output."
+        check()
+        input.idleMessage = nil
+        input.pendingInputChoice = true
+        check()
+        input.pendingInputChoice = false
+        input.playbackAvailable = false
+        check()
+    }
+
     func testVolumeNeverCompetesWithAPauseOrSetupProblem() {
         var input = PresentationFixtures.idle { $0.volumePercent = 0 }
         for phase in [

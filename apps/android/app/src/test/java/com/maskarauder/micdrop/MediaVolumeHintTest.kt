@@ -29,6 +29,28 @@ class MediaVolumeHintTest {
         assertNull(mediaVolumeHint(playing, StreamMode.MICROPHONE, true, true, 0) { true })
     }
 
+    @Test fun onlyOfferUndeafenForLiveDesktopAudioHeldByTheComputer() {
+        val desktop = playing.copy(hostDeafened = true)
+        val action = "To hear the computer, select this phone in the desktop app and click Undeafen."
+        assertEquals("Deafened by computer\n$action", hostStatusLine(desktop, StreamMode.PLAYBACK, true))
+        assertEquals("Muted and deafened by computer\n$action",
+            hostStatusLine(desktop.copy(hostMuted = true), StreamMode.DUPLEX, true))
+        assertEquals("Muted by computer", hostStatusLine(playing.copy(hostMuted = true), StreamMode.DUPLEX, true))
+        assertNull(hostStatusLine(playing, StreamMode.PLAYBACK, true))
+        assertNull(hostStatusLine(desktop, StreamMode.MICROPHONE, true))
+        assertNull(hostStatusLine(desktop.copy(outputEnabled = false), StreamMode.PLAYBACK, true))
+        assertEquals("Deafened by computer", hostStatusLine(desktop, StreamMode.PLAYBACK, false))
+        for (held in listOf(desktop.copy(outputPause = OutputPause.BLUETOOTH),
+            desktop.copy(audioHolds = AudioHolds(microphone = false, output = true))) +
+            SessionPhase.entries.filterNot { it == SessionPhase.PLAYING }.map { desktop.copy(phase = it) }) {
+            assertEquals(if (held.active) "Deafened by computer" else null,
+                hostStatusLine(held, StreamMode.PLAYBACK, true))
+        }
+        // Shared report and media metadata remain compact.
+        assertEquals("Deafened by computer", playbackArtist(desktop))
+        assertEquals("Deafened by computer", hostAudioNotice(false, true, true, false))
+    }
+
     @Test fun noVolumePromptDuringPausesRecoveryOrSetupProblems() {
         fun check(view: SessionView = playing, ready: Boolean = true) {
             assertNull(mediaVolumeHint(view, StreamMode.PLAYBACK, ready, true, 0) { true })

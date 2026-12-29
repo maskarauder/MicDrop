@@ -2535,9 +2535,7 @@ open class MainActivity : ComponentActivity() {
                     // A disabled, stale or clamped slider is not proof of silence.
                     !audioManager.isVolumeFixed && audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
                 },
-                hostAudioNotice(current.hostMuted, current.hostDeafened,
-                    playbackActive = mode.playback && current.outputEnabled,
-                    microphoneActive = mode.microphone).takeIf { current.active },
+                hostStatusLine(current, mode, ready = outputEnabled.isEnabled && idleMessage == null),
                 current.outputPause?.takeIf { mode.playback && current.outputEnabled }?.detail,
                 idleNotice ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let { pausedStatus(it, reconnectOffered) })
                 .filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
