@@ -154,6 +154,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 			}, nil
 		},
 		RemoteStatus: func() (string, error) { return "No remote configuration imported", errors.New("private fixture") },
+		ForgetRemote: func() error { return nil },
 	}
 
 	directory := t.TempDir()
@@ -697,6 +698,26 @@ func TestLinuxDesktopControls(t *testing.T) {
 		}
 	}
 
+	// Forget must clear even an unsaved opt-in. Keep the draft port on
+	// screen and save no other edits alongside the LAN-only preference.
+	before, err := LoadSettings(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uiClick(idConnection)
+	uiDo(func() {
+		uiSetText(idPort, "9822")
+		activeWindow.modalRunner = func(kind, _, _ string) (bool, string) { return kind == "confirm", "" }
+	})
+	uiClick(idForget)
+	wait(func() bool { return uiEnabledAt(idForget) })
+	uiDo(func() { activeWindow.modalRunner = nil })
+	before.Remote = false
+	if got, err := LoadSettings(directory); err != nil || !got.Equal(before) || uiCheckedAt(idRemote) || uiRead(idPort) != "9822" {
+		t.Fatalf("Forget failed to isolate LAN-only preference: %+v, %v", got, err)
+	}
+	uiDo(func() { uiSetText(idPort, "9876") })
+	uiClick(idOptions)
 	uiClick(idNotifications)
 	if !uiCheckedAt(idNotifications) {
 		t.Fatal("checkbox did not toggle on")

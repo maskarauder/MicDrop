@@ -189,17 +189,6 @@ type control struct {
 	labelRole        labelRole
 	buttonRole       buttonRole
 }
-type uiResult struct {
-	devices  []AudioDevice
-	networks []Network
-	remote   string
-	err      error
-	refresh  bool
-	message  string
-	// shown holds the choices on screen when a refresh began, saved or not,
-	// for the refreshed lists to select again.
-	shown Settings
-}
 type desktopWindow struct {
 	hwnd, instance, icon                uintptr
 	controls                            map[int]control
@@ -1062,6 +1051,10 @@ func (u *desktopWindow) tick() {
 	select {
 	case r := <-u.jobs:
 		u.busy = false
+		if r.forgotRemote {
+			check(u.controls[idRemote].handle, false)
+			r.err = u.disableRemote()
+		}
 		if r.refresh {
 			u.inventory(r)
 		} else {
@@ -1347,14 +1340,12 @@ func (u *desktopWindow) action(id int) {
 		if state.Phase != "stopped" || u.busy {
 			return
 		}
-		if u.askConfirm("Remove remote configuration? Paired phones stay on LAN; remote access will require re-importing a config.") {
+		if u.askConfirm(forgetRemotePrompt) {
 			if u.closing || u.destroyed || u.busy || u.controller.Snapshot().Phase != "stopped" {
 				return
 			}
 			u.resumeHost.Store(nil)
-			u.work(func() uiResult {
-				return uiResult{err: u.backend.ForgetRemote(), message: "Remote config removed."}
-			})
+			u.work(u.forgetRemote)
 		}
 	case idSaveLogs:
 		// A read-only limit must not block Save or Start. Keep a valid edit.
