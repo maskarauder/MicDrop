@@ -34,8 +34,10 @@ to stream. MicDrop doesn't monitor jobs or send completion notifications.
    Tap **Stop** when you're done. Your pairing stays saved.
 
 Other sounds on the same PC output can reach [everyone listening](SHARE_PC_AUDIO.md).
-Check what is playing through the PC speakers too. Connecting a phone doesn't
-silence them.
+Connecting a phone leaves the PC speakers playing. To
+[keep the room quiet](SHARE_PC_AUDIO.md#how-do-i-keep-the-pc-speakers-quiet),
+try the speakers' own volume knob or route the app to a spare PC headset.
+Test the actual tutorial or export alert before you walk away.
 
 ## I hear the test but miss the alert
 

@@ -9,7 +9,8 @@ escuchar la misma compu con Windows 11 en **hasta cuatro celulares a la vez**.
 
 Antes de empezar, fijate si se sigue escuchando la compu en la habitación.
 MicDrop no apaga los parlantes de la PC. Usen auriculares porque el sonido
-puede llegar con distinta demora a cada celu.
+puede llegar con distinta demora a cada celu. Mirá
+[cómo bajar el volumen en la habitación](#cómo-hago-para-que-no-suenen-los-parlantes-de-la-compu).
 
 ## Qué necesitás
 
@@ -83,6 +84,33 @@ tocá **Reconnect** en los que ya estén vinculados.
 | Silenciar la voz de una persona en la mezcla | En la compu, elegí su celu y usá **Mute**. Para dejar de enviar la voz desde el celu, desactivá **Send microphone**. |
 | Hacerle lugar a otra persona | Tocá **Stop** en un celu conectado. Va a quedar vinculado. |
 | Sacarle el acceso a un equipo | En **Phones**, verificá que sea el equipo correcto y elegí **Remove phone**. También se cierra la invitación que esté abierta. |
+
+## ¿Cómo hago para que no suenen los parlantes de la compu?
+
+Si los parlantes tienen una perilla de volumen, bajala sin silenciar Windows
+ni el reproductor. Fijate si la peli se sigue escuchando en cada celu.
+**Deafen** corta el audio de un celular, así que no te sirve para esto.
+
+Si los parlantes están integrados y tenés otro par de auriculares USB,
+conectalo a la **compu**. Dejá los que van a usar conectados a los celus.
+
+1. Poné un video cortito a bajo volumen. En Windows 11, abrí **Configuración →
+   Sistema → Sonido → Mezclador de volumen**. En **Aplicaciones**, anotá qué
+   [salida](https://support.microsoft.com/es-es/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows)
+   usa el reproductor y cambiala por los auriculares USB.
+2. Si ya estás transmitiendo, hacé clic en **Stop host** en la compu.
+   Se van a desconectar todos. En **Audio → Desktop audio source**, elegí
+   esos mismos auriculares. Hacé clic en **Save settings** y después en
+   **Start host**. En cada celu vinculado, tocá **Reconnect**.
+3. Probá con la peli y fijate si se escucha algo en la habitación. Los
+   auriculares de la compu siguen sonando. Todos pueden escuchar otras apps
+   que usen [esa misma salida](https://learn.microsoft.com/es-es/windows/win32/coreaudio/loopback-recording).
+   Si el navegador usa otra salida, una prueba ahí no te dice si se va a
+   escuchar la peli.
+
+Antes de desenchufar los auriculares de la compu, poné la peli en pausa.
+Windows podría volver a usar los parlantes. Cuando termines, volvé a elegir
+la salida que usabas antes en el reproductor y en MicDrop.
 
 ## ¿Por qué se escucha en un solo celu?
 

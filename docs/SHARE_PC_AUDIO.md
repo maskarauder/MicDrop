@@ -10,8 +10,8 @@ host. Each listener controls their own phone volume.
 
 This works best with headphones. The phones buffer audio independently, so
 speakers in the same room may sound like an echo. MicDrop does not synchronize
-the speakers or silence your PC's speakers. Check the computer's own output
-before relying on private listening.
+the speakers or silence your PC's speakers. Here's
+[how to keep the room quiet](#how-do-i-keep-the-pc-speakers-quiet).
 
 ## What do I need?
 
@@ -81,6 +81,32 @@ Next time, use **Reconnect** on each saved phone.
 | Keep one phone's voice out of the PC mix | Use **Mute** for that phone on the PC. To stop sending from the phone, turn off **Send microphone** there. |
 | Free a spot for another listener | Tap **Stop** on a connected phone. Its pairing stays saved. |
 | End someone's access | Verify the device under **Phones** and choose **Remove phone**. This also closes any open invitation. |
+
+## How do I keep the PC speakers quiet?
+
+If your speakers have their own volume knob, turn it down while leaving
+Windows and the player unmuted. Check that you can still hear the movie on
+each phone. **Deafen** silences a phone, so it won't help here.
+
+If your PC has built-in speakers, plug a spare USB headset into the **PC**.
+Keep the headphones you're listening through connected to the phones.
+
+1. Play a short clip at low volume. In Windows 11, open **Settings → System →
+   Sound → Volume mixer**. Under **Apps**, note the player's current
+   [output device](https://support.microsoft.com/en-us/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows)
+   and switch it to the USB headset.
+2. In MicDrop on the PC, choose **Stop host** if it's running. This
+   disconnects everyone. Under **Audio → Desktop audio source**, choose the
+   same headset. Click **Save settings**, then **Start host**. Tap
+   **Reconnect** on each paired phone.
+3. Try the movie itself. Listen in the room too. The PC headset still plays,
+   and other apps on that [same output](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording)
+   can reach every phone. A browser test on a different output won't tell
+   you whether the movie works.
+
+Pause the movie before unplugging the PC headset. Windows may switch back
+to the speakers. Restore the player's previous output and the original
+MicDrop source when you're done.
 
 ## Why can only one phone hear my PC?
 

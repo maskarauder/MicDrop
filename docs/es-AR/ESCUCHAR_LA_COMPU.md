@@ -36,8 +36,11 @@ te manda una notificación cuando termina.
    el celu bloqueado. Cuando termines, tocá **Stop**. La vinculación queda guardada.
 
 Si [varias personas escuchan la misma compu](COMPARTIR_AUDIO.md), pueden oír
-otros sonidos que salgan por ese dispositivo. Fijate también si se siguen
-escuchando los parlantes de la PC. MicDrop no los apaga.
+otros sonidos que salgan por ese dispositivo. MicDrop no apaga los parlantes.
+Para [no molestar a los demás](COMPARTIR_AUDIO.md#cómo-hago-para-que-no-suenen-los-parlantes-de-la-compu),
+bajá el volumen con la perilla de los parlantes o elegí unos auriculares
+conectados a la compu como salida de la app. Probá con el tutorial o el aviso
+de fin de exportación antes de irte.
 
 ## La prueba se escucha, pero el aviso no
 
