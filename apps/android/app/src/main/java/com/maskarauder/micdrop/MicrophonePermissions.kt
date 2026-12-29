@@ -4,6 +4,7 @@ import android.Manifest
 
 internal object MicrophonePermissions {
     const val DENIED = "Microphone permission was denied."
+    const val LISTENING_STEP = "Both audio options are off. To listen, turn on Play desktop audio."
     private const val INPUT_DENIED = "$DENIED Allow microphone access for MicDrop in Settings to change input."
 
     fun required(kind: MicrophoneKind): List<String> = listOf(Manifest.permission.RECORD_AUDIO) +
@@ -28,8 +29,10 @@ internal object MicrophonePermissions {
     // Recheck on a settings change or a return from Android Settings. Clearing
     // a resolved notice never changes the saved choices or retries capture.
     fun idleMessage(message: String?, options: AudioPreferences, granted: (String) -> Boolean): String? = when {
-        message == DENIED && !options.microphoneEnabled -> null
-        (message == DENIED || message == INPUT_DENIED) && granted(Manifest.permission.RECORD_AUDIO) -> null
-        else -> message
+        message == INPUT_DENIED -> message.takeUnless { granted(Manifest.permission.RECORD_AUDIO) }
+        message != DENIED && message != LISTENING_STEP -> message
+        options.microphoneEnabled -> DENIED.takeUnless { granted(Manifest.permission.RECORD_AUDIO) }
+        !options.outputEnabled -> LISTENING_STEP
+        else -> null
     }
 }

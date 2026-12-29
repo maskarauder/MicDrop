@@ -86,10 +86,12 @@ internal const val PLAYBACK_START_FAILED = "Android could not start playback. Ke
 
 // A new invitation still requires Connect even if another link is saved.
 internal fun idleStatus(message: String, reconnectOffered: Boolean): String = when {
-    message == MicrophonePermissions.DENIED -> {
+    message == MicrophonePermissions.DENIED || message == MicrophonePermissions.LISTENING_STEP -> {
         val action = if (reconnectOffered) RECONNECT_LABEL else "Connect"
-        "$message To listen only, turn on Play desktop audio, then turn off Send microphone. " +
-            "To talk, allow microphone access for MicDrop in Settings. Then tap $action."
+        val steps = if (message == MicrophonePermissions.LISTENING_STEP) message else
+            "$message To listen only, turn on Play desktop audio, then turn off Send microphone. " +
+                "To talk, allow microphone access for MicDrop in Settings."
+        "$steps Then tap $action."
     }
     reconnectOffered && message == PLAYBACK_START_FAILED -> message.replace(" Connect ", " $RECONNECT_LABEL ")
     else -> message

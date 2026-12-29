@@ -30,6 +30,24 @@ class MicrophonePermissionsTest {
         assertNull(MicrophonePermissions.idleMessage(null, both) { error("Do not revive a cleared warning") })
     }
 
+    @Test fun turningTheMicrophoneOffFirstKeepsTheRemainingListeningStep() {
+        val denied = checkNotNull(MicrophonePermissions.denial(MicrophoneKind.BUILT_IN) { false })
+        val silent = AudioPreferences(outputEnabled = false, microphoneEnabled = false)
+        val hint = checkNotNull(MicrophonePermissions.idleMessage(denied, silent) { error("Mic is off") })
+        for (reconnect in listOf(true, false)) {
+            val text = idleStatus(hint, reconnect)
+            assertTrue(text, text.contains("turn on Play desktop audio"))
+            assertTrue(text, text.endsWith(if (reconnect) "tap Reconnect." else "tap Connect."))
+            assertFalse(text, text.contains("denied"))
+        }
+        assertEquals(hint, MicrophonePermissions.idleMessage(hint, silent) { error("Mic is off") })
+        assertNull(MicrophonePermissions.idleMessage(hint, silent.copy(outputEnabled = true)) { false })
+        val micOnly = silent.copy(microphoneEnabled = true)
+        assertEquals(denied, MicrophonePermissions.idleMessage(hint, micOnly) { false })
+        assertNull(MicrophonePermissions.idleMessage(hint, micOnly) { true })
+        assertNull(MicrophonePermissions.idleMessage(null, silent) { false })
+    }
+
     @Test fun permissionRefreshLeavesUnrelatedFailuresAndInputSwitchInstructionsAlone() {
         for (message in listOf(PLAYBACK_START_FAILED, MicrophoneRouteProblem.BLUETOOTH_PERMISSION.detail,
             "Microphone permission was denied. Try another input.")) {
