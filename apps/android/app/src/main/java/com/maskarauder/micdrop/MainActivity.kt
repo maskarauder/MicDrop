@@ -1317,13 +1317,17 @@ open class MainActivity : ComponentActivity() {
         view.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
     }
 
+    private fun showCameraFallback(reason: Int) {
+        setStatusNote(scanStatusView, cameraFallback(reason))
+        if (reason == R.string.scan_camera_unavailable) showConnectionNotice(reason)
+    }
+
     private fun scanPairing() {
         if (!scanButton.isEnabled) return
         clearDiscovery()
         clearScan()
         if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)) {
-            setStatusNote(scanStatusView, getString(R.string.scan_camera_unavailable))
-            showConnectionNotice(R.string.scan_camera_unavailable)
+            showCameraFallback(R.string.scan_camera_unavailable)
             return
         }
         // QrCaptureActivity requests CAMERA only when opened, pauses its camera
@@ -1336,8 +1340,7 @@ open class MainActivity : ComponentActivity() {
             .addExtra(Intents.Scan.SHOW_MISSING_CAMERA_PERMISSION_DIALOG, false)
         try { scanLauncher.launch(options) }
         catch (_: RuntimeException) {
-            setStatusNote(scanStatusView, getString(R.string.scan_camera_unavailable))
-            showConnectionNotice(R.string.scan_camera_unavailable)
+            showCameraFallback(R.string.scan_camera_unavailable)
         }
     }
 
@@ -1345,7 +1348,7 @@ open class MainActivity : ComponentActivity() {
         val result = pendingScan ?: return
         pendingScan = null
         if (result.originalIntent?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true) {
-            setStatusNote(scanStatusView, getString(R.string.scan_camera_denied))
+            showCameraFallback(R.string.scan_camera_denied)
             return
         }
         val contents = result.contents ?: return // Back/cancel is not a connection failure.

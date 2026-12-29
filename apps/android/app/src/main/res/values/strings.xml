@@ -108,8 +108,9 @@
   <string name="discovery_paste">Paste invitation</string>
   <string name="scan_pairing">Scan pairing QR</string>
   <string name="scan_prompt">Scan the code from Phones → Pair a phone on your computer. Use Back to paste a link.</string>
-  <string name="scan_camera_denied">Camera access is only needed to scan QR codes. You can paste a pairing link instead.</string>
+  <string name="scan_camera_denied">Camera access is only needed to scan QR codes.</string>
   <string name="scan_camera_unavailable">Camera unavailable. Paste a pairing link instead.</string>
+  <string name="scan_paste_steps">On your computer, select Copy pairing link below the QR code. Transfer the link privately to your phone, paste it in Connection setup and tap Connect. Approve only if the request IDs match.</string>
   <string name="scan_invalid_title">Not a pairing code</string>
   <string name="scan_invalid">Open Phones → Pair a phone in the desktop app and scan that code. Tap Clear scanned code to go back.</string>
   <string name="scan_expired_title">Pairing code expired</string>
