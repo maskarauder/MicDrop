@@ -3,6 +3,7 @@ package com.maskarauder.micdrop
 
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.content.res.AssetManager
 import android.os.LocaleList
 import androidx.core.content.edit
@@ -18,6 +19,7 @@ internal data class SetupGuide(
     val languages: String,
     val automatic: String,
     val listenTitle: String,
+    val shareDesktopApp: String,
     val micTitle: String,
     val listen: String,
     val mic: String,
@@ -25,6 +27,12 @@ internal data class SetupGuide(
     val rightToLeft: Boolean get() = id == "ar" || id == "he"
 
     companion object {
+        // Share the public download page only. Never use a pairing link or discovery result.
+        fun desktopAppIntent(context: Context) = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, context.getString(R.string.desktop_app_url))
+        }
+
         fun language(locale: Locale): String? = when (locale.language) {
             "es" -> when (locale.country) {
                 "AR" -> "es-AR"
@@ -71,7 +79,7 @@ internal data class SetupGuide(
                 SetupGuide(
                     entry.getString("id"), entry.getString("name"),
                     entry.getString("languages"), entry.getString("automatic"),
-                    entry.getString("listenTitle"), entry.getString("micTitle"),
+                    entry.getString("listenTitle"), entry.getString("shareDesktopApp"), entry.getString("micTitle"),
                     paragraphs("listen"), paragraphs("mic"),
                 )
             }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import MicDropCore
 import SwiftUI
 
 /// Expands inline so the session controls remain accessible while reading.
@@ -10,6 +11,7 @@ struct SetupGuideView: View {
     }
 
     let topic: Topic
+    var showDesktopAppShare = false
     @AppStorage("setup-guide.language") private var choice = ""
 
     var body: some View {
@@ -24,6 +26,18 @@ struct SetupGuideView: View {
                     }
                     .pickerStyle(.menu)
                     .frame(minHeight: Theme.minimumTouchTarget, alignment: .leading)
+                    if topic == .listen && showDesktopAppShare {
+                        ShareLink(item: Strings.desktopAppURLString) {
+                            Label {
+                                Text(verbatim: guide.shareDesktopApp)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            } icon: {
+                                Image(systemName: "square.and.arrow.up")
+                            }
+                            .frame(minHeight: Theme.minimumTouchTarget, alignment: .leading)
+                        }
+                    }
                     HelpText(
                         (topic == .listen ? guide.listen : guide.mic).joined(separator: "\n\n"),
                         padded: false

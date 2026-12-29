@@ -4,6 +4,33 @@ import MicDropCore
 import XCTest
 
 final class ScannedInvitationTests: XCTestCase {
+    func testDesktopAppShareIsOnlyOfferedBeforeStartingSetup() throws {
+        let endpoint = try LANEndpoint(host: "192.168.1.50", port: 9844)
+        XCTAssertEqual(Strings.desktopAppURLString, "https://maskarauder.com/micdrop/")
+        XCTAssertTrue(PresentationFixtures.derive().showDesktopAppShare)
+        // A failed first pairing can leave the phone identity but no usable connection.
+        XCTAssertTrue(PresentationFixtures.derive { $0.saved.present = true }.showDesktopAppShare)
+        let busy: [(inout ControlsInput) -> Void] = [
+            { $0.entered = "micdrop://pair/v1/example" },
+            { $0.scanPreview = .ready(endpoint, expiresAt: 2_000_000_000) },
+            { $0.scanPreview = .expired },
+            { $0.saved = PresentationFixtures.pairingSaved },
+            { $0.saved = PresentationFixtures.pairedSaved },
+            { $0.pendingConnect = true },
+            { $0.pendingMicrophone = true },
+            { $0.localProbeRunning = true },
+            { $0.discovery.searching = true },
+            {
+                $0.discovery.hosts = [
+                    DiscoveredHost(host: "192.168.1.50", port: 9844, keyHint: PresentationFixtures.pin)
+                ]
+            },
+        ]
+        for (index, configure) in busy.enumerated() {
+            XCTAssertFalse(PresentationFixtures.derive(configure).showDesktopAppShare, "case \(index)")
+        }
+    }
+
     func testScanOffersConnectAndShowsTheRightTargetEvenAfterAnEarlierSession() throws {
         let endpoint = try LANEndpoint(host: "192.168.1.50", port: 9844)
         for saved in [PresentationFixtures.emptySaved, PresentationFixtures.pairedSaved] {

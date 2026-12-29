@@ -5,6 +5,7 @@
     "languages": "Languages",
     "automatic": "Use phone language",
     "listenTitle": "Listen on your phone",
+    "shareDesktopApp": "Share the Windows app link",
     "micTitle": "Set up a PC microphone",
     "listen": [
       "1. Install the free MicDrop desktop app on your Windows 11 x64 PC. Join the same home network on your phone. The PC can use Ethernet.",
@@ -29,6 +30,7 @@
     "languages": "Idiomas",
     "automatic": "Usar el idioma del celu",
     "listenTitle": "Escuchá tu compu en el celu",
+    "shareDesktopApp": "Compartí el enlace de la app para Windows",
     "micTitle": "Usá el celu como micrófono",
     "listen": [
       "1. Instalá la aplicación de escritorio gratuita de MicDrop en tu compu con Windows 11 x64. Conectá el celu al wifi de tu casa. La compu puede estar en la misma red por cable.",
@@ -53,6 +55,7 @@
     "languages": "Idiomas",
     "automatic": "Usar el idioma del teléfono",
     "listenTitle": "Escucha tu PC en el celular",
+    "shareDesktopApp": "Compartir el enlace de la app para Windows",
     "micTitle": "Usa tu celular como micrófono",
     "listen": [
       "1. Instala la aplicación de escritorio gratuita de MicDrop en tu PC con Windows 11 x64. Conecta tu celular a la misma red de casa. La PC puede conectarse por cable.",
@@ -77,6 +80,7 @@
     "languages": "Idiomas",
     "automatic": "Usar el idioma del móvil",
     "listenTitle": "Escucha el PC en el móvil",
+    "shareDesktopApp": "Compartir el enlace de la aplicación para Windows",
     "micTitle": "Usa el móvil como micrófono",
     "listen": [
       "1. Instala la aplicación de escritorio gratuita de MicDrop en tu PC con Windows 11 x64. Conecta el móvil a la misma red de casa. El PC puede ir por cable.",
@@ -101,6 +105,7 @@
     "languages": "Idiomas",
     "automatic": "Usar o idioma do celular",
     "listenTitle": "Ouça o PC no celular",
+    "shareDesktopApp": "Compartilhar o link do app para Windows",
     "micTitle": "Use o celular como microfone",
     "listen": [
       "1. Instale o aplicativo gratuito do MicDrop no PC com Windows 11 x64. Conecte o celular à mesma rede doméstica. O PC pode estar conectado por cabo.",
@@ -125,6 +130,7 @@
     "languages": "Sprachen",
     "automatic": "Gerätesprache verwenden",
     "listenTitle": "PC-Ton auf dem Handy hören",
+    "shareDesktopApp": "Link zur Windows-App teilen",
     "micTitle": "Handy als PC-Mikrofon nutzen",
     "listen": [
       "1. Installiere die kostenlose Desktop-App von MicDrop auf deinem PC mit Windows 11 x64. Verbinde das Handy mit demselben Heimnetz. Der PC kann per Netzwerkkabel verbunden sein.",
@@ -149,6 +155,7 @@
     "languages": "言語",
     "automatic": "端末の言語を使う",
     "listenTitle": "PCの音をスマホで聴く",
+    "shareDesktopApp": "Windows アプリのリンクを共有",
     "micTitle": "スマホをPCのマイクにする",
     "listen": [
       "1. Windows 11 x64のPCに無料のMicDropデスクトップアプリをインストールします。スマホをPCと同じ家庭内ネットワークに接続します。PCは有線LANでも使えます。",
@@ -173,6 +180,7 @@
     "languages": "语言",
     "automatic": "跟随手机语言",
     "listenTitle": "用手机听电脑声音",
+    "shareDesktopApp": "分享 Windows 应用链接",
     "micTitle": "把手机当作电脑麦克风",
     "listen": [
       "1. 在 Windows 11 x64 电脑上安装免费的 MicDrop 桌面应用。手机连上家里的 Wi-Fi。电脑也可以用网线接入同一局域网。",
@@ -197,6 +205,7 @@
     "languages": "語言",
     "automatic": "使用手機語言",
     "listenTitle": "用手機聽電腦的聲音",
+    "shareDesktopApp": "分享 Windows 應用程式連結",
     "micTitle": "用手機當電腦麥克風",
     "listen": [
       "1. 在 Windows 11 x64 電腦上安裝免費的 MicDrop 桌面版。手機連上家裡的 Wi-Fi，電腦也可以用網路線連到同一個區域網路。",
@@ -221,6 +230,7 @@
     "languages": "語言",
     "automatic": "跟隨手機語言",
     "listenTitle": "用手機聽電腦聲",
+    "shareDesktopApp": "分享 Windows 應用程式連結",
     "micTitle": "用手機做電腦咪高峰",
     "listen": [
       "1. 喺 Windows 11 x64 電腦安裝免費嘅 MicDrop 桌面版。手機連上屋企嘅 Wi-Fi，電腦亦可以用網絡線接駁同一個網絡。",
@@ -245,6 +255,7 @@
     "languages": "भाषा",
     "automatic": "फ़ोन की भाषा इस्तेमाल करें",
     "listenTitle": "फ़ोन पर कंप्यूटर की आवाज़ सुनें",
+    "shareDesktopApp": "Windows ऐप का लिंक शेयर करें",
     "micTitle": "फ़ोन को कंप्यूटर का माइक बनाएँ",
     "listen": [
       "1. अपने Windows 11 x64 कंप्यूटर पर MicDrop का मुफ़्त डेस्कटॉप ऐप इंस्टॉल करें। फ़ोन को घर के वाई-फ़ाई से जोड़ें। कंप्यूटर को उसी नेटवर्क से केबल के ज़रिए भी जोड़ सकते हैं।",
@@ -269,6 +280,7 @@
     "languages": "ভাষা",
     "automatic": "ফোনের ভাষা ব্যবহার করুন",
     "listenTitle": "ফোনে কম্পিউটারের আওয়াজ শুনুন",
+    "shareDesktopApp": "Windows অ্যাপের লিঙ্ক শেয়ার করুন",
     "micTitle": "ফোনকে কম্পিউটারের মাইক বানান",
     "listen": [
       "1. Windows 11 x64 কম্পিউটারে MicDrop-এর বিনামূল্যের ডেস্কটপ অ্যাপটি ইনস্টল করুন। ফোনটি বাড়ির ওয়াই-ফাইয়ে যুক্ত করুন। কম্পিউটার একই নেটওয়ার্কে কেবল দিয়েও যুক্ত থাকতে পারে।",
@@ -293,6 +305,7 @@
     "languages": "மொழி",
     "automatic": "ஃபோனின் மொழியைப் பயன்படுத்து",
     "listenTitle": "கணினியின் ஒலியை ஃபோனில் கேளுங்கள்",
+    "shareDesktopApp": "Windows செயலியின் இணைப்பைப் பகிரவும்",
     "micTitle": "ஃபோனைக் கணினியின் மைக்காகப் பயன்படுத்துங்கள்",
     "listen": [
       "1. Windows 11 x64 கணினியில் இலவச MicDrop டெஸ்க்டாப் செயலியை நிறுவுங்கள். ஃபோனை வீட்டு வைஃபையில் இணைக்கவும். கணினியை அதே நெட்வொர்க்கில் கேபிள் மூலமும் இணைக்கலாம்.",
@@ -317,6 +330,7 @@
     "languages": "భాష",
     "automatic": "ఫోన్ భాషను ఉపయోగించు",
     "listenTitle": "కంప్యూటర్ ఆడియోను ఫోన్‌లో వినండి",
+    "shareDesktopApp": "Windows యాప్ లింక్‌ను షేర్ చేయండి",
     "micTitle": "ఫోన్‌ను కంప్యూటర్ మైక్‌గా వాడండి",
     "listen": [
       "1. Windows 11 x64 కంప్యూటర్‌లో ఉచిత MicDrop డెస్క్‌టాప్ యాప్‌ను ఇన్‌స్టాల్ చేయండి. ఫోన్‌ను ఇంటి వైఫైకి కనెక్ట్ చేయండి. కంప్యూటర్‌ను అదే నెట్‌వర్క్‌కు కేబుల్‌తో కూడా కనెక్ట్ చేయవచ్చు.",
@@ -341,6 +355,7 @@
     "languages": "언어",
     "automatic": "휴대폰 언어 사용",
     "listenTitle": "휴대폰으로 PC 소리 듣기",
+    "shareDesktopApp": "Windows 앱 링크 공유",
     "micTitle": "휴대폰을 PC 마이크로 쓰기",
     "listen": [
       "1. Windows 11 x64 PC에 무료 MicDrop 데스크톱 앱을 설치하세요. 휴대폰은 집의 Wi-Fi에 연결하세요. PC는 같은 공유기에 유선으로 연결해도 됩니다.",
@@ -365,6 +380,7 @@
     "languages": "Langues",
     "automatic": "Utiliser la langue du téléphone",
     "listenTitle": "Écouter le son du PC sur le téléphone",
+    "shareDesktopApp": "Partager le lien de l’application Windows",
     "micTitle": "Utiliser le téléphone comme micro sur le PC",
     "listen": [
       "1. Installez gratuitement MicDrop sur votre PC Windows 11 x64. Connectez le téléphone au même réseau domestique que le PC. Le PC peut être branché en Ethernet.",
@@ -389,6 +405,7 @@
     "languages": "Lingue",
     "automatic": "Usa la lingua del telefono",
     "listenTitle": "Ascolta l’audio del PC sul telefono",
+    "shareDesktopApp": "Condividi il link all’app per Windows",
     "micTitle": "Usa il telefono come microfono del PC",
     "listen": [
       "1. Installa l’app gratuita MicDrop sul PC con Windows 11 x64. Collega il telefono alla stessa rete domestica del PC. Il PC può essere collegato via Ethernet.",
@@ -413,6 +430,7 @@
     "languages": "Talen",
     "automatic": "Taal van de telefoon gebruiken",
     "listenTitle": "Pc-geluid op je telefoon beluisteren",
+    "shareDesktopApp": "Link naar de Windows-app delen",
     "micTitle": "Je telefoon als pc-microfoon gebruiken",
     "listen": [
       "1. Installeer de gratis MicDrop-app op je pc met Windows 11 x64. Verbind je telefoon met hetzelfde thuisnetwerk als je pc. De pc mag via een netwerkkabel verbonden zijn.",
@@ -437,6 +455,7 @@
     "languages": "Języki",
     "automatic": "Użyj języka telefonu",
     "listenTitle": "Słuchaj dźwięku z komputera na telefonie",
+    "shareDesktopApp": "Udostępnij link do aplikacji dla Windows",
     "micTitle": "Użyj telefonu jako mikrofonu komputera",
     "listen": [
       "1. Zainstaluj bezpłatną aplikację MicDrop na komputerze z systemem Windows 11 x64. Połącz telefon z tą samą siecią domową co komputer. Komputer może korzystać z połączenia Ethernet.",
@@ -461,6 +480,7 @@
     "languages": "Языки",
     "automatic": "Использовать язык телефона",
     "listenTitle": "Как слушать звук с компьютера на телефоне",
+    "shareDesktopApp": "Поделиться ссылкой на приложение для Windows",
     "micTitle": "Телефон как микрофон для компьютера",
     "listen": [
       "1. Установите бесплатное приложение MicDrop на компьютер с Windows 11 x64. Подключите телефон к той же домашней сети, что и компьютер. Компьютер можно подключить кабелем Ethernet.",
@@ -485,6 +505,7 @@
     "languages": "Diller",
     "automatic": "Telefonun dilini kullan",
     "listenTitle": "Bilgisayar sesini telefonda dinleyin",
+    "shareDesktopApp": "Windows uygulamasının bağlantısını paylaş",
     "micTitle": "Telefonu bilgisayar mikrofonu olarak kullanın",
     "listen": [
       "1. Windows 11 x64 yüklü bilgisayarınıza ücretsiz MicDrop uygulamasını kurun. Telefonu bilgisayarla aynı ev ağına bağlayın. Bilgisayar Ethernet kablosuyla bağlı olabilir.",
@@ -509,6 +530,7 @@
     "languages": "Ngôn ngữ",
     "automatic": "Dùng ngôn ngữ của điện thoại",
     "listenTitle": "Nghe âm thanh từ máy tính trên điện thoại",
+    "shareDesktopApp": "Chia sẻ liên kết ứng dụng Windows",
     "micTitle": "Dùng điện thoại làm micrô cho máy tính",
     "listen": [
       "1. Cài ứng dụng MicDrop miễn phí trên máy tính chạy Windows 11 x64. Kết nối điện thoại với cùng mạng gia đình mà máy tính đang dùng. Máy tính có thể kết nối bằng cáp Ethernet.",
@@ -533,6 +555,7 @@
     "languages": "Bahasa",
     "automatic": "Gunakan bahasa ponsel",
     "listenTitle": "Dengarkan audio PC di ponsel",
+    "shareDesktopApp": "Bagikan tautan aplikasi Windows",
     "micTitle": "Gunakan ponsel sebagai mikrofon PC",
     "listen": [
       "1. Instal aplikasi MicDrop gratis di PC Windows 11 x64. Hubungkan ponsel ke jaringan rumah yang sama dengan PC. PC boleh terhubung lewat kabel Ethernet.",
@@ -557,6 +580,7 @@
     "languages": "Idiomas",
     "automatic": "Usar o idioma do telemóvel",
     "listenTitle": "Ouvir o PC no telemóvel",
+    "shareDesktopApp": "Partilhar a ligação da aplicação para Windows",
     "micTitle": "Usar o telemóvel como microfone",
     "listen": [
       "1. Instale a aplicação gratuita MicDrop no PC com Windows 11 x64. Ligue o telemóvel à mesma rede doméstica. O PC pode estar ligado por cabo de rede.",
@@ -581,6 +605,7 @@
     "languages": "Мови",
     "automatic": "Використовувати мову телефона",
     "listenTitle": "Як слухати звук із ПК на телефоні",
+    "shareDesktopApp": "Поділитися посиланням на застосунок для Windows",
     "micTitle": "Як зробити телефон мікрофоном для ПК",
     "listen": [
       "1. Установіть безкоштовну програму MicDrop на ПК з Windows 11 x64. Під’єднайте телефон до тієї самої домашньої мережі. ПК можна під’єднати кабелем Ethernet.",
@@ -605,6 +630,7 @@
     "languages": "ภาษา",
     "automatic": "ใช้ภาษาของโทรศัพท์",
     "listenTitle": "ฟังเสียงจากพีซีบนโทรศัพท์",
+    "shareDesktopApp": "แชร์ลิงก์แอป Windows",
     "micTitle": "ใช้โทรศัพท์เป็นไมค์สำหรับพีซี",
     "listen": [
       "1. ติดตั้งแอป MicDrop ฟรีบนพีซีที่ใช้ Windows 11 x64 แล้วเชื่อมต่อโทรศัพท์กับเครือข่ายในบ้านเดียวกับพีซี โดยพีซีจะต่อผ่านสาย Ethernet ก็ได้",
@@ -629,6 +655,7 @@
     "languages": "Bahasa",
     "automatic": "Gunakan bahasa telefon",
     "listenTitle": "Dengar audio PC pada telefon",
+    "shareDesktopApp": "Kongsi pautan aplikasi Windows",
     "micTitle": "Gunakan telefon sebagai mikrofon PC",
     "listen": [
       "1. Pasang aplikasi desktop MicDrop percuma pada PC Windows 11 x64 anda. Sambungkan telefon ke rangkaian rumah yang sama. PC boleh menggunakan kabel Ethernet.",
@@ -653,6 +680,7 @@
     "languages": "भाषा",
     "automatic": "फोनची भाषा वापरा",
     "listenTitle": "पीसीचा आवाज फोनवर ऐका",
+    "shareDesktopApp": "Windows अ‍ॅपची लिंक शेअर करा",
     "micTitle": "फोनचा वापर पीसीसाठी माइक म्हणून करा",
     "listen": [
       "1. Windows 11 x64 असलेल्या पीसीवर मोफत MicDrop डेस्कटॉप ॲप इन्स्टॉल करा. तुमचा फोन घरातील त्याच नेटवर्कला जोडा. पीसी इथरनेट केबलने जोडलेला असला तरी चालेल.",
@@ -677,6 +705,7 @@
     "languages": "ભાષાઓ",
     "automatic": "ફોનની ભાષા વાપરો",
     "listenTitle": "પીસીનો અવાજ ફોન પર સાંભળો",
+    "shareDesktopApp": "Windows ઍપની લિંક શેર કરો",
     "micTitle": "ફોનને પીસીના માઇક તરીકે વાપરો",
     "listen": [
       "1. Windows 11 x64 ધરાવતા પીસી પર મફત MicDrop ડેસ્કટૉપ ઍપ ઇન્સ્ટૉલ કરો. ફોનને ઘરના એ જ નેટવર્ક સાથે જોડો. પીસી ઇથરનેટ કેબલથી જોડેલું હોય તો પણ ચાલે.",
@@ -701,6 +730,7 @@
     "languages": "ಭಾಷೆಗಳು",
     "automatic": "ಫೋನ್‌ನ ಭಾಷೆಯನ್ನು ಬಳಸಿ",
     "listenTitle": "ಪಿಸಿಯ ಧ್ವನಿಯನ್ನು ಫೋನ್‌ನಲ್ಲಿ ಆಲಿಸಿ",
+    "shareDesktopApp": "Windows ಆ್ಯಪ್‌ನ ಲಿಂಕ್ ಹಂಚಿಕೊಳ್ಳಿ",
     "micTitle": "ಫೋನನ್ನು ಪಿಸಿಯ ಮೈಕ್ ಆಗಿ ಬಳಸಿ",
     "listen": [
       "1. Windows 11 x64 ಇರುವ ಪಿಸಿಯಲ್ಲಿ ಉಚಿತ MicDrop ಡೆಸ್ಕ್‌ಟಾಪ್ ಆ್ಯಪ್ ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಿ. ಫೋನನ್ನು ಮನೆಯ ಅದೇ ನೆಟ್‌ವರ್ಕ್‌ಗೆ ಸಂಪರ್ಕಿಸಿ. ಪಿಸಿಯನ್ನು ಈಥರ್ನೆಟ್ ಕೇಬಲ್ ಮೂಲಕವೂ ಸಂಪರ್ಕಿಸಬಹುದು.",
@@ -725,6 +755,7 @@
     "languages": "ഭാഷകൾ",
     "automatic": "ഫോണിലെ ഭാഷ ഉപയോഗിക്കുക",
     "listenTitle": "പിസിയിലെ ശബ്ദം ഫോണിൽ കേൾക്കാം",
+    "shareDesktopApp": "Windows ആപ്പിന്റെ ലിങ്ക് പങ്കിടുക",
     "micTitle": "ഫോൺ പിസിയുടെ മൈക്കാക്കാം",
     "listen": [
       "1. Windows 11 x64 ഉള്ള പിസിയിൽ സൗജന്യ MicDrop ഡെസ്‌ക്‌ടോപ്പ് ആപ്പ് ഇൻസ്റ്റാൾ ചെയ്യുക. വീട്ടിലെ അതേ നെറ്റ്‌വർക്കിലേക്ക് ഫോൺ കണക്‌റ്റ് ചെയ്യുക. പിസി ഇഥർനെറ്റ് കേബിൾ വഴി ബന്ധിപ്പിച്ചാലും മതി.",
@@ -749,6 +780,7 @@
     "languages": "اللغات",
     "automatic": "استخدام لغة الهاتف",
     "listenTitle": "الاستماع على الهاتف",
+    "shareDesktopApp": "مشاركة رابط تطبيق Windows",
     "micTitle": "إعداد ميكروفون للكمبيوتر",
     "listen": [
       "1. ثبّت تطبيق MicDrop المجاني للكمبيوتر على جهاز يعمل بنظام Windows 11 x64. صِل هاتفك بالشبكة المنزلية نفسها. يمكن توصيل الكمبيوتر بكابل إيثرنت.",
@@ -773,6 +805,7 @@
     "languages": "שפות",
     "automatic": "שימוש בשפת הטלפון",
     "listenTitle": "האזנה בטלפון",
+    "shareDesktopApp": "שיתוף קישור לאפליקציה ל־Windows",
     "micTitle": "הגדרת מיקרופון למחשב",
     "listen": [
       "1. מתקינים את היישום החינמי של MicDrop במחשב עם Windows 11 x64. מחברים את הטלפון לאותה רשת ביתית. אפשר לחבר את המחשב בכבל רשת.",
@@ -797,6 +830,7 @@
     "languages": "Limbi",
     "automatic": "Folosește limba telefonului",
     "listenTitle": "Ascultă pe telefon",
+    "shareDesktopApp": "Distribuie linkul aplicației pentru Windows",
     "micTitle": "Folosește telefonul ca microfon pentru PC",
     "listen": [
       "1. Instalează aplicația gratuită MicDrop pe PC-ul cu Windows 11 x64. Conectează telefonul la aceeași rețea de acasă. PC-ul poate fi conectat prin cablu Ethernet.",
@@ -821,6 +855,7 @@
     "languages": "Jazyky",
     "automatic": "Použít jazyk telefonu",
     "listenTitle": "Poslech na telefonu",
+    "shareDesktopApp": "Sdílet odkaz na aplikaci pro Windows",
     "micTitle": "Nastavení mikrofonu pro počítač",
     "listen": [
       "1. Na počítač s Windows 11 x64 nainstalujte bezplatnou aplikaci MicDrop. Telefon připojte ke stejné domácí síti. Počítač může být připojený síťovým kabelem.",
@@ -845,6 +880,7 @@
     "languages": "Γλώσσες",
     "automatic": "Χρήση γλώσσας τηλεφώνου",
     "listenTitle": "Ακρόαση στο τηλέφωνο",
+    "shareDesktopApp": "Κοινοποίηση συνδέσμου της εφαρμογής για Windows",
     "micTitle": "Ρύθμιση μικροφώνου για τον υπολογιστή",
     "listen": [
       "1. Εγκαταστήστε τη δωρεάν εφαρμογή MicDrop στον υπολογιστή με Windows 11 x64. Συνδέστε το τηλέφωνο στο ίδιο οικιακό δίκτυο. Ο υπολογιστής μπορεί να συνδεθεί με καλώδιο Ethernet.",
@@ -869,6 +905,7 @@
     "languages": "Nyelvek",
     "automatic": "A telefon nyelvének használata",
     "listenTitle": "Hallgatás a telefonon",
+    "shareDesktopApp": "A Windows-alkalmazás hivatkozásának megosztása",
     "micTitle": "Mikrofon beállítása a számítógéphez",
     "listen": [
       "1. Telepítsd az ingyenes MicDrop alkalmazást a Windows 11 x64 rendszert futtató számítógépre. A telefont csatlakoztasd ugyanahhoz az otthoni hálózathoz. A számítógép hálózati kábellel is csatlakozhat.",
@@ -893,6 +930,7 @@
     "languages": "Språk",
     "automatic": "Använd telefonens språk",
     "listenTitle": "Lyssna i telefonen",
+    "shareDesktopApp": "Dela länken till Windows-appen",
     "micTitle": "Ställ in en mikrofon för datorn",
     "listen": [
       "1. Installera gratisappen MicDrop på datorn med Windows 11 x64. Anslut telefonen till samma hemnätverk. Datorn kan vara ansluten med nätverkskabel.",
@@ -917,6 +955,7 @@
     "languages": "Sprog",
     "automatic": "Brug telefonens sprog",
     "listenTitle": "Lyt på telefonen",
+    "shareDesktopApp": "Del linket til Windows-appen",
     "micTitle": "Konfigurer en mikrofon til computeren",
     "listen": [
       "1. Installer den gratis MicDrop-app på din computer med Windows 11 x64. Slut telefonen til det samme hjemmenetværk. Computeren kan være tilsluttet med et netværkskabel.",

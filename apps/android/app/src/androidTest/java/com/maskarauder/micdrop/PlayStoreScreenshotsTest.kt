@@ -186,6 +186,17 @@ class PlayStoreScreenshotsTest {
     }
 
     @Test
+    fun desktopShareOffersOnlyThePublicPage() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val intent = SetupGuide.desktopAppIntent(context)
+        assertEquals(Intent.ACTION_SEND, intent.action)
+        assertEquals("text/plain", intent.type)
+        assertEquals(setOf(Intent.EXTRA_TEXT), intent.extras?.keySet())
+        assertEquals("https://maskarauder.com/micdrop/", intent.getStringExtra(Intent.EXTRA_TEXT))
+        assertTrue(intent.data == null && intent.clipData == null && intent.component == null)
+    }
+
+    @Test
     fun setupGuideIsBundledWithBothTopics() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val guides = SetupGuide.load(context.assets)
@@ -203,6 +214,7 @@ class PlayStoreScreenshotsTest {
         assertEquals(ids.sorted(), guides.map { it.id }.sorted())
         for (id in ids) {
             val guide = guides.single { it.id == id }
+            assertTrue("$id needs a Windows sharing label", guide.shareDesktopApp.contains("Windows"))
             assertEquals(id, id == "ar" || id == "he", guide.rightToLeft)
             for (control in listOf("Desktop audio source", "LAN adapter", "Save settings",
                 audioPath, micPath, scanPath, "Approve", RECONNECT_LABEL, "Undeafen")) {

@@ -94,6 +94,7 @@ open class MainActivity : ComponentActivity() {
     private lateinit var pauseButton: Button
     private lateinit var connectButton: Button
     private lateinit var scanButton: Button
+    private var shareDesktopButton: Button? = null
     private var scanButtonEmphasized: Boolean? = null
     private lateinit var scanStatusView: TextView
     private lateinit var clearScanButton: TextView
@@ -835,6 +836,19 @@ open class MainActivity : ComponentActivity() {
         val picker = linkButton { showDialog(selection.picker()) }.apply { minHeight = dp(48) }
         val instructions = help()
         body.addView(picker)
+        val share = if (microphone) null else Button(context).apply {
+            isGone = true
+            isAllCaps = false
+            setSingleLine(false)
+            minWidth = 0
+            minHeight = dp(48)
+            styleTonalButton(this)
+            setOnClickListener { if (isShown) shareDesktopApp() }
+        }
+        if (share != null) {
+            shareDesktopButton = share
+            body.addView(share)
+        }
         body.addView(instructions)
         addView(toggle)
         addView(body)
@@ -842,10 +856,11 @@ open class MainActivity : ComponentActivity() {
             val title = if (microphone) guide.micTitle else guide.listenTitle
             toggle.text = getString(R.string.setup_guide_label, title, guide.languages)
             picker.text = getString(R.string.setup_guide_label, guide.languages, guide.name)
+            share?.text = guide.shareDesktopApp
             instructions.text = if (microphone) guide.mic else guide.listen
             val locale = java.util.Locale.forLanguageTag(guide.id)
             // The reader can switch directions without changing the rest of the app.
-            for (view in listOf(toggle, picker, instructions)) {
+            for (view in listOfNotNull(toggle, picker, share, instructions)) {
                 view.textLocale = locale
                 view.textDirection = if (guide.rightToLeft) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
                 view.textAlignment = View.TEXT_ALIGNMENT_TEXT_START
@@ -948,6 +963,14 @@ open class MainActivity : ComponentActivity() {
         }
     }
     private fun openDesktopAppPage() = openExternalUrl(R.string.connection_setup, R.string.desktop_app_url)
+    private fun shareDesktopApp() {
+        val chooser = Intent.createChooser(SetupGuide.desktopAppIntent(this), null)
+        runCatching { startActivity(chooser) }.onFailure {
+            showDialog(AlertDialog.Builder(this).setTitle(R.string.connection_setup)
+                .setMessage(R.string.desktop_app_url)
+                .setPositiveButton(android.R.string.ok, null).create())
+        }
+    }
     private fun openPrivacyPolicy() = openExternalUrl(R.string.privacy_policy, R.string.privacy_policy_url)
 
     override fun onStart() {
@@ -2293,6 +2316,7 @@ open class MainActivity : ComponentActivity() {
             val scan = scannedInvitation
             clearScanButton.isGone = scan == null
             clearScanButton.isEnabled = idle
+            shareDesktopButton?.isGone = !showDesktopAppShare(idle, savedState.available, entered, scan, discoveryView)
             connectButton.isEnabled = resume || canConnectFromIdle(
                 idle = idle,
                 entered = entered,

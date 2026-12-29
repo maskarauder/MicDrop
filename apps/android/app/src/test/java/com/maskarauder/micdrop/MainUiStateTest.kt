@@ -30,6 +30,24 @@ class MainUiStateTest {
         assertFalse(shouldEmphasizeScanAction(savedAvailable = false, entered = "micdrop://pair/v1/example"))
     }
 
+    @Test fun shareDesktopAppOnlyBeforeStartingSetup() {
+        fun visible(idle: Boolean = true, saved: Boolean = false, entry: String = "",
+                    scan: ScannedInvitation? = null, discovery: DiscoveryView = DiscoveryView()) =
+            showDesktopAppShare(idle, saved, entry, scan, discovery)
+        assertTrue(visible())
+        assertFalse(visible(idle = false))
+        assertFalse(visible(saved = true))
+        assertFalse(visible(entry = "micdrop://pair/v1/example"))
+        val scan = ScannedInvitation("example", "192.168.1.50", 9844, 2_000_000_000L)
+        assertFalse(visible(scan = scan))
+        scan.refresh(2_000_000_000_000L)
+        assertTrue(scan.expired)
+        assertFalse(visible(scan = scan))
+        assertFalse(visible(discovery = DiscoveryView(searching = true)))
+        val host = DiscoveredHost("192.168.1.50", 9844, "ab".repeat(32))
+        assertFalse(visible(discovery = DiscoveryView(hosts = listOf(host))))
+    }
+
     @Test fun connectRequiresInvitationOrSavedConnectionWhenIdle() {
         assertFalse(canConnectFromIdle(idle = true, entered = "", savedAvailable = false, microphoneEnabled = false, microphoneReady = true))
         assertTrue(canConnectFromIdle(idle = true, entered = "", savedAvailable = true, microphoneEnabled = false, microphoneReady = true))

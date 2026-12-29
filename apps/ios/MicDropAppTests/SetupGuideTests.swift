@@ -140,6 +140,8 @@ final class SetupGuideTests: XCTestCase {
             let matches = SetupGuide.guides.filter { $0.id == code }
             XCTAssertEqual(matches.count, 1)
             let entry = try XCTUnwrap(matches.first)
+            XCTAssertFalse(entry.shareDesktopApp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, code)
+            XCTAssertTrue(entry.shareDesktopApp.contains("Windows"), code)
             XCTAssertEqual(entry.rightToLeft, code == "ar" || code == "he", code)
             let listen = entry.listen.joined()
             let mic = entry.mic.joined()

@@ -9,6 +9,7 @@ struct SetupGuide: Decodable, Identifiable {
     let languages: String
     let automatic: String
     let listenTitle: String
+    let shareDesktopApp: String
     let micTitle: String
     let listen: [String]
     let mic: [String]
