@@ -51,15 +51,48 @@ or hearing yourself through the speakers.
      [Enable audible input monitoring](https://manual.audacityteam.org/man/transport_menu_transport_options.html)
      unchecked. Right-click the [recording meter](https://manual.audacityteam.org/man/meter_toolbar.html)
      and select **Enable Silent Monitoring**.
-3. [Connect the phone](#connecting-from-the-phone) with **Send microphone**
-   on and **Play desktop audio** off. Say a few words as you tap **Mute**
-   and **Unmute** on the phone. The moving bars should fall and return.
-   Tap **Stop** on the phone and check that the bars fall again. The peak
-   marker can stay put. Restore your previous meter and device settings.
+3. Follow [phone steps 1 and 2](#connecting-from-the-phone) with
+   **Send microphone** on and **Play desktop audio** off. Count aloud with
+   MicDrop open. Switch **Send microphone** off. Wait for the bars to fall and the
+   switch to become available again. Turn it on. The bars should move as
+   you speak. Tap **Stop** and watch them fall. The peak marker can stay put.
+   Restore your previous meter and device settings. Check **Send microphone**
+   before reconnecting because the phone remembers your last choice.
 
 If the bars still follow your voice after **Stop**, check that Audacity
 isn't using the PC mic. If they never move, check whether the computer
 has muted that phone and confirm MicDrop sends to **CABLE Input**.
+
+#### Use a phone mic in Google Meet on Windows
+
+Keep the camera and headphones on your PC. Put one phone near you for
+speech. Open Meet only on the PC and close other apps that use the cable.
+MicDrop uses your local network and a virtual cable. Google also offers
+[phone calls for meeting audio](https://support.google.com/meet/answer/9518557?hl=en)
+for eligible meetings.
+
+1. Follow the [Windows setup](#windows-11). Choose your PC headphones as
+   **Desktop audio source** and set **Phone microphone destination** to
+   **CABLE Input**. Follow [phone steps 1 and 2](#connecting-from-the-phone)
+   with **Send microphone** on and **Play desktop audio** off. Keep MicDrop
+   open. Your voice now goes to the PC.
+2. In [Meet's preview](https://support.google.com/meet/answer/10409699?hl=en),
+   open **More options → Settings → Audio**. Choose **CABLE Output** for
+   the microphone and your PC headphones for the speaker. Use **Test speakers**
+   in the preview. If you hear the sound in the room, fix the playback
+   device before joining.
+3. Stay in the preview. Allow Meet to use the mic and enable it. Count aloud.
+   In MicDrop, turn **Send microphone** off. When the switch is available
+   again, turn it on. The input bar should stop following your voice, then
+   start again. If it keeps moving with your voice, check for the laptop
+   mic. If it never moves, check
+   [Meet's microphone access](https://support.google.com/meet/answer/10620276?hl=en)
+   and both ends of the cable.
+
+Meet's mute button controls the meeting. MicDrop can still send audio to
+the PC while you're muted in Meet. Tap **Stop** on the phone when you're
+done. For listening only next time, turn **Play desktop audio** on and
+**Send microphone** off before reconnecting.
 
 ### Linux (PipeWire / PulseAudio)
 
@@ -105,9 +138,10 @@ has muted that phone and confirm MicDrop sends to **CABLE Input**.
    tap **Reconnect**. Allow microphone access when prompted. If you're
    also listening, wear headphones to reduce echo.
 3. Test privately with one phone before joining a call or going live.
-   Speak and check the microphone meter in your PC app. Mute the phone's
-   microphone, unmute it, then tap **Stop**. Your voice should drop out,
-   return, then drop out again. [Other unmuted phones](SHARE_PC_AUDIO.md#can-both-phones-be-microphones-too)
+   Speak and check the microphone meter in your PC app. In MicDrop, switch
+   **Send microphone** off and back on, then tap **Stop**. Your voice should
+   drop out, return, then drop out again.
+   [Other unmuted phones](SHARE_PC_AUDIO.md#can-both-phones-be-microphones-too)
    can still be heard in the same mix.
 
 Keep the desktop host and phone app on matching builds. If the selected cable

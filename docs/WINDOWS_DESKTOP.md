@@ -17,7 +17,8 @@ session.
    virtual cable's playback endpoint (usually **CABLE Input**) for microphone/
    duplex. The receiving Windows app uses **CABLE Output**. MicDrop neither
    installs nor bundles a virtual audio driver. Before a call, you can
-   [check your phone mic in Audacity without recording](VIRTUAL_AUDIO_CABLE.md#check-your-phone-mic-in-audacity-without-recording).
+   [check your phone mic in Audacity without recording](VIRTUAL_AUDIO_CABLE.md#check-your-phone-mic-in-audacity-without-recording)
+   or [try the Google Meet preview](VIRTUAL_AUDIO_CABLE.md#use-a-phone-mic-in-google-meet-on-windows).
 3. Under **Connection**, select the physical home-LAN adapter and its private
    IPv4 address. Adapter names and current addresses are shown, including virtual
    adapters; MicDrop does not guess which one is your home network. Save and
