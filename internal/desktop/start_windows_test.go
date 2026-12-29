@@ -36,11 +36,9 @@ func TestWindowsStartChecksCurrentDefaultBeforeSaving(t *testing.T) {
 		default:
 		}
 		d, msg := w.dialog()
-		if d == 0 {
+		// The dialog can appear before Windows creates its Static labels.
+		if d == 0 || !strings.Contains(msg, "default") || !strings.Contains(msg, "Disabled") {
 			return false
-		}
-		if !strings.Contains(msg, "default") || !strings.Contains(msg, "Disabled") {
-			t.Fatalf("missing default-output recovery: %q", msg)
 		}
 		w.press(d, boxDismiss)
 		return true
