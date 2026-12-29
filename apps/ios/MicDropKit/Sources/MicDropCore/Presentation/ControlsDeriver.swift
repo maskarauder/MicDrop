@@ -366,8 +366,9 @@ public enum ControlsDeriver {
         return r
     }
 
+    /// Match the status card and spoken retry instruction to the available button.
     /// A new invitation still requires Connect even if another link is saved.
-    private static func idleStatus(_ message: String, reconnectOffered: Bool) -> String {
+    public static func idleStatus(_ message: String, reconnectOffered: Bool) -> String {
         guard reconnectOffered,
             message == MicrophonePermissions.deniedText || message == MicrophonePermissions.listeningStep
                 || message == Strings.connectStartFailed

@@ -202,6 +202,21 @@
         }
 
         @MainActor
+        func testPreviouslyDeniedVoiceRequestNamesTheAvailableButton() throws {
+            for pasted in [false, true] {
+                let f = Fixture()
+                if pasted { f.model.invitationChanged(try XCTUnwrap(f.saved.record)) }
+                f.permissions.recordPermission = .denied
+                let failure = try XCTUnwrap(f.model.connectSavedForVoice())
+                XCTAssertTrue(failure.hasSuffix("Then tap \(pasted ? Strings.connect : Strings.reconnect)."))
+                XCTAssertEqual(failure, f.model.render.statusText)
+                XCTAssertTrue(f.model.render.openSettingsVisible)
+                XCTAssertFalse(f.model.isConnectPending)
+                XCTAssertTrue(f.microphone.starts.isEmpty)
+            }
+        }
+
+        @MainActor
         func testDecliningMicrophoneStillOffersListeningWithoutOpeningSettings() {
             for voice in [true, false] {
                 let f = Fixture()
@@ -262,20 +277,41 @@
         }
 
         @MainActor
-        func testRemovingOnlyLinkClearsTheRemainingListeningStep() throws {
+        func testRemovingOnlyLinkClearsBothMicrophoneDenialAndRemainingListeningStep() throws {
             let invitation = try XCTUnwrap(Fixture().saved.record)
-            let f = Fixture(scene: .connection)
-            f.model.invitationChanged(invitation)
-            f.model.changeMicrophone(true)
-            f.model.changeOutput(false)
+            for keepMicrophone in [false, true] {
+                let f = Fixture(scene: .connection)
+                f.model.invitationChanged(invitation)
+                f.model.changeMicrophone(true)
+                f.model.changeOutput(false)
+                f.model.connectTapped()
+                f.permissions.answer(false)
+                if !keepMicrophone { f.model.changeMicrophone(false) }
+                XCTAssertTrue(f.model.render.statusText.contains("tap Connect"))
+                XCTAssertEqual(f.model.render.openSettingsVisible, keepMicrophone)
+                f.model.invitationChanged(" ")
+                XCTAssertFalse(f.model.render.connectEnabled)
+                XCTAssertFalse(f.model.render.openSettingsVisible)
+                XCTAssertEqual(f.model.render.statusText, Strings.statusNotPaired)
+                XCTAssertEqual(f.model.render.micChecked, keepMicrophone)
+                XCTAssertFalse(f.model.isConnectPending)
+                XCTAssertTrue(f.microphone.starts.isEmpty)
+            }
+        }
+
+        @MainActor
+        func testClearingPastedLinkAfterDenialKeepsSavedReconnectAvailable() throws {
+            let f = Fixture()
+            f.model.invitationChanged(try XCTUnwrap(f.saved.record))
             f.model.connectTapped()
             f.permissions.answer(false)
-            f.model.changeMicrophone(false)
             XCTAssertTrue(f.model.render.statusText.contains("tap Connect"))
-            f.model.invitationChanged(" ")
-            XCTAssertFalse(f.model.render.connectEnabled)
-            XCTAssertFalse(f.model.render.openSettingsVisible)
-            XCTAssertEqual(f.model.render.statusText, Strings.statusNotPaired)
+            f.model.invitationChanged("")
+            XCTAssertEqual(f.model.render.connectLabel, Strings.reconnect)
+            XCTAssertTrue(f.model.render.connectEnabled)
+            XCTAssertTrue(f.model.render.statusText.contains("tap Reconnect"))
+            XCTAssertTrue(f.model.render.openSettingsVisible)
+            XCTAssertFalse(f.model.isConnectPending)
             XCTAssertTrue(f.microphone.starts.isEmpty)
         }
 

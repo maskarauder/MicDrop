@@ -346,7 +346,11 @@ final class MainViewModel {
         }
         idleMessage = nil
         connect(text, reconnect: true, forVoice: true)
-        return idleMessage
+        // Only speak the failure. The full card can include the network and destination.
+        return idleMessage.map {
+            ControlsDeriver.idleStatus(
+                $0, reconnectOffered: render.connectEnabled && render.connectLabel == Strings.reconnect)
+        }
     }
 
     /// Stops any active or paused session and cancels pending setup flows.
@@ -833,11 +837,13 @@ final class MainViewModel {
             || idleMessage == MicrophonePermissions.listeningStep
         {
             let hasTarget = savedView.available || !ConnectionLink.trimmed(invitationText).isEmpty
-            if permissions.recordPermission == .granted {
+            // Clearing the last pasted link also removes the Connect action. A live input
+            // change can still need Settings independently of that action.
+            if permissions.recordPermission == .granted || (!hasTarget && !micView.ownsSession) {
                 idleMessage = nil
                 failureNeedsSettings = false
             } else if !micView.ownsSession && !prefs.microphoneEnabled {
-                let needsOutput = !prefs.outputEnabled && !sessionView.retained && hasTarget && !savedView.working
+                let needsOutput = !prefs.outputEnabled && !sessionView.retained && !savedView.working
                 idleMessage = needsOutput ? MicrophonePermissions.listeningStep : nil
                 failureNeedsSettings = false
             } else {
