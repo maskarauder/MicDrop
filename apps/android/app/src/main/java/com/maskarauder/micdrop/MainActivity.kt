@@ -2087,19 +2087,44 @@ open class MainActivity : ComponentActivity() {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
         }
         fields.addView(host); fields.addView(port)
-        showDialog(AlertDialog.Builder(this).setTitle(R.string.change_address)
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.change_address)
             .setMessage("Use the same paired computer. Its identity will still be checked when connecting.")
             .setView(fields).setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton("Save address") { _, _ ->
-                if (sessionView.busy || microphoneView.ownsSession || pendingMicrophoneText != null ||
-                    pendingOutputPermission != null || savedState.working) return@setPositiveButton
-                try {
-                    LanInvitation.validateEndpoint(host.text.toString().trim(), port.text.toString().toInt())
-                    if (sessionView.phase == SessionPhase.PAUSED) playback?.stopFromActivity()
-                    PausedPlayback.clear(this)
-                    savedConnections.updateAddress(host.text.toString().trim(), port.text.toString().toInt())
-                } catch (_: Exception) { showConnectionFailure("Use a private IPv4 address and a port from 1 to 65535.") }
-            }.create())
+            .setPositiveButton("Save address", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                // Discard an editor opened for a different PC or before another setup took over.
+                if (dialog !== activeDialog || !screenResumed || !addressButton.isEnabled ||
+                    savedConnections.connection() != text) {
+                    dialog.dismiss()
+                    return@setOnClickListener
+                }
+                host.error = null
+                port.error = null
+                when (val edit = AddressEdit.check(connection.host, connection.port, host.text.toString(), port.text.toString())) {
+                    AddressEdit.InvalidPort -> {
+                        port.error = "Enter a port from 1 to 65535."
+                        port.requestFocus()
+                    }
+                    AddressEdit.InvalidHost -> {
+                        host.error = "Enter the computer’s private IPv4 address."
+                        host.requestFocus()
+                    }
+                    AddressEdit.Unchanged -> dialog.dismiss()
+                    is AddressEdit.Change -> {
+                        dialog.dismiss()
+                        try {
+                            if (sessionView.phase == SessionPhase.PAUSED) playback?.stopFromActivity()
+                            PausedPlayback.clear(this)
+                            savedConnections.updateAddress(edit.host, edit.port)
+                        } catch (_: Exception) {
+                            showConnectionFailure("Could not change the computer address. Check the saved computer and try again.")
+                        }
+                    }
+                }
+            }
+        }
+        showDialog(dialog)
     }
 
     private fun startLocalOutput() {

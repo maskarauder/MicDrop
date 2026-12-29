@@ -36,6 +36,13 @@ internal data class SavedConnectionView(val message: String = "Loading saved con
         else -> current
     }
 
+    // This write may come from listening, microphone capture, or just editing the address.
+    fun saveFailed(): SavedConnectionView {
+        val next = if (available) "Reconnect still uses the previous entry in this app session."
+            else "Connect again to retry."
+        return copy(message = "Could not confirm saving the connection. $next", working = false)
+    }
+
     // The first line identifies the computer Reconnect will use. Only decorate
     // a restored, usable connection, never the pending approval or its request ID.
     fun cancelledPairing(notice: String): SavedConnectionView = copy(
@@ -171,8 +178,8 @@ internal class SavedConnections private constructor(context: Context) {
         if (view.pairingFailure != null) publish(view.copy(pairingFailure = null))
     }
 
-    // Called only after the stream first reaches Playing. A rejected link never
-    // replaces the last successful one. Legacy v1 links are intentionally unsaved.
+    // Save a stream only after it first reaches Playing, or a validated address edit.
+    // Legacy v1 links are intentionally unsaved.
     fun remember(text: String) {
         if (LanInvitation.parse(text).version < 2 || pairingAttempt != null) return
         val normalized = text.trim()
@@ -191,7 +198,7 @@ internal class SavedConnections private constructor(context: Context) {
             main.post {
                 if (operation != revision) return@post
                 if (saved) { link = normalized; publish(savedView(normalized), previous) }
-                else publish(view.copy(message = "Playback connected, but saving could not be confirmed. Reconnect still uses the previous entry in this app session.", working = false))
+                else publish(view.saveFailed())
             }
         }
     }
