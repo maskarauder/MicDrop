@@ -64,6 +64,12 @@ IDs before approving. **Alt+U** checks for updates only on Options.
 
 **Start host** opens the paired listener. It does not itself start desktop or
 microphone capture. The phone still authorizes a session and chooses its modes.
+
+If two outputs share a name, **Audio** adds numbers such as **Device 1 — USB Audio**.
+The same numbers appear in both lists and in the default output preview.
+Numbers can change when devices are added or removed. **Refresh devices**
+keeps your selection by device ID. Check both lists before starting the host.
+
 **Stop host** stops media and closes listeners; Start stays disabled until cleanup
 releases ownership. Changes to audio/network/remote choices require stopping the
 host. **Exit** waits for that same cleanup. Closing the window keeps the tray app
