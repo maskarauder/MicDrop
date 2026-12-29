@@ -1069,6 +1069,20 @@ func (u *desktopWindow) enablePairingAction(id int, yes bool) {
 	enabled(hwnd, yes)
 }
 
+// Windows can leave focus on the frame after either answer to a prompt.
+// Return to the request details only if no other control took focus.
+func (u *desktopWindow) recoverPairingFocus() {
+	if u.closing || u.destroyed || u.modal || u.page != 2 {
+		return
+	}
+	details := u.controls[idPending].handle
+	if focus, _, _ := getFocus.Call(); focus == u.hwnd {
+		if visible, _, _ := user32.NewProc("IsWindowVisible").Call(details); visible != 0 {
+			setFocus.Call(details)
+		}
+	}
+}
+
 func (u *desktopWindow) tick() {
 	if u.hwnd == 0 || u.destroyed || len(u.controls) == 0 {
 		return
@@ -1303,6 +1317,11 @@ func (u *desktopWindow) action(id int) {
 	state := u.controller.Snapshot()
 	if u.closing || u.destroyed || (u.modal && id != idStop && id != idExit) {
 		return
+	}
+	if u.page == 2 && (id == idPair || id == idRemove || id == idApprove) {
+		if focus, _, _ := getFocus.Call(); focus != 0 && focus == u.controls[id].handle {
+			defer u.recoverPairingFocus()
+		}
 	}
 	u.syncConfirmedDeviceAudio(state)
 	switch id {
