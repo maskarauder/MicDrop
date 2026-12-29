@@ -17,9 +17,9 @@ and tap **Open** after installing. Each app keeps its own saved computers, so
 pair the Play app once with a fresh code from your PC. Leave the microphone off
 and play something on the PC to check the sound before removing the old app.
 
-The Play app is **MicDrop**. New developer builds are labeled **MicDrop Dev**.
-Older developer builds also used **MicDrop**, so use the Play page if both
-icons look the same.
+The Play app and the [v0.1.8 developer APK](https://github.com/maskarauder/MicDrop/releases/tag/v0.1.8)
+both appear as **MicDrop**. Use **Open** on Google Play if the icons look
+the same. Developer builds from the current source use **MicDrop Dev**.
 
 ## Connection and audio
 

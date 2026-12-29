@@ -7,9 +7,15 @@ session.
 
 ## Get the phone app
 
-Open **Get phone app** before starting the host. Scan the Android or iPhone
-code with your phone camera, or open the matching store with the button.
 The Windows app is free. Each store app is a one-time purchase.
+The [v0.1.8 downloads](https://github.com/maskarauder/MicDrop/releases/tag/v0.1.8)
+have no **Get phone app** tab. Use [Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)
+or the [App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)
+directly, then [start the host](#start-without-a-console).
+
+If you have a **Get phone app** tab, you can open it before starting the host.
+Scan the Android or iPhone code with your phone camera, or open the matching
+store with the button.
 
 With a keyboard, press **Alt+O** for Options, **Tab** to **Get phone app**,
 then **Space** to open it. Press **Tab** once for **Open Google Play** or
@@ -56,13 +62,18 @@ If a request is waiting, compare the request IDs on both screens before approvin
 5. For a new phone, open **Phones → Pair a phone**, scan the private QR and tap
    **Connect** on your phone (Android or iPhone). If you prefer to paste the
    private invitation, use **Copy pairing link** before tapping **Connect**.
-6. When the request arrives, its ID replaces the QR and **Copy pairing link**
-   becomes unavailable. This does not erase a link you already copied. Compare
-   the IDs on both screens. The phone name is unverified. Click **Approve**
-   and confirm only if the IDs match. Otherwise choose **Reject**. If you need
-   another code, choose **Pair a phone** again and confirm the replacement.
-   This cancels the waiting request and invalidates the old QR code and link.
-   Choose **No** to keep comparing IDs with the current phone.
+6. Compare the request ID on **Phones** with the one on the phone. The phone
+   name is unverified. Click **Approve** and confirm only if the IDs match.
+   Otherwise choose **Reject**.
+
+In the published **v0.1.8** build, the QR can stay visible during a request. Choosing
+**Pair a phone** again replaces the code immediately and can cancel that
+request. Finish comparing IDs first.
+
+In builds that hide the QR when a request arrives, **Copy pairing link**
+also becomes unavailable. Hiding the QR does not clear a link you copied.
+If asked to replace the code, choose **No** to keep the current request.
+Confirming replacement cancels it and invalidates the old code and link.
 
 To [listen on two to four phones at once](SHARE_PC_AUDIO.md), leave the
 first phone connected and open a fresh invitation for each additional phone.
@@ -229,6 +240,10 @@ estimated **Queue** (network RTT, RTP jitter, playback buffer, and output
 queue). None measures physical speaker or microphone delay. Live
 statistics continue while Windows file logging is off; the phone reports that
 Windows is not recording them.
+
+In the published **v0.1.8** build, check microphone status on your phone.
+The **Mic only** and **Selected phone mic** status details below were added
+after that release.
 
 For **Mic only**, the second line shows **Desktop playback off**, **Muted on
 phone** or **Waiting for input** in place of Buffer and Queue. Check the phone

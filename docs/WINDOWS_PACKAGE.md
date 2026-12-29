@@ -54,10 +54,10 @@ Only one host may use the same identity store at a time.
   Transfer the link privately to your phone. In **Connection setup**, use the
   field labeled **Or paste a pairing link**. Keep the QR code and link private.
 - After scanning or pasting, tap **Connect** on the phone.
-- The request ID replaces the QR code on the PC. Choose **Approve** only if
-  the IDs on the PC and phone match. Otherwise choose **Reject**. Play audio
-  on the PC. If the phone saved the pairing but stayed idle, tap **Reconnect**.
-  Use **Reconnect** for later sessions.
+- Find the request ID on the PC's **Phones** page. Choose **Approve** only
+  if it matches the ID on the phone. Otherwise choose **Reject**.
+  Play audio on the PC. If the phone saved the pairing but stayed idle, tap
+  **Reconnect**. Use **Reconnect** for later sessions.
 - Microphone return needs a separately installed virtual audio cable. Select its
   playback endpoint in MicDrop (usually **CABLE Input**) and its recording
   endpoint in the receiving app (usually **CABLE Output**). Test with headphones
