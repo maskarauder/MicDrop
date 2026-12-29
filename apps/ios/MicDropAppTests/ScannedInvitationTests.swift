@@ -270,6 +270,33 @@
         }
 
         @MainActor
+        func testScanExpiryOnReturnRejectsConnectWithASavedMicrophoneSession() throws {
+            let screen = model(.microphone)
+            let saved = screen.render.connectionSummary
+            XCTAssertEqual(screen.render.connectLabel, Strings.reconnect)
+            scan(try invitation(), into: screen)
+            screen.scenePhaseChanged(.inactive)
+            screen.refreshScannedCode(now: 4_102_444_800)
+            XCTAssertNil(screen.scanPreview?.endpoint)
+            XCTAssertNil(screen.toasts.current)
+
+            screen.scenePhaseChanged(.active)
+            let notice = try XCTUnwrap(screen.toasts.current)
+            XCTAssertEqual(notice.text, Strings.scanExpired)
+            XCTAssertFalse(screen.render.connectEnabled)
+            screen.connectTapped()
+            XCTAssertFalse(screen.isConnectPending)
+            XCTAssertEqual(screen.render.connectionSummary, Strings.scanExpiredTitle)
+            XCTAssertEqual(screen.toasts.current?.id, notice.id)
+
+            screen.clearScannedInvitation()
+            XCTAssertNil(screen.toasts.current)
+            XCTAssertEqual(screen.render.connectionSummary, saved)
+            XCTAssertEqual(screen.render.connectLabel, Strings.reconnect)
+            XCTAssertTrue(screen.render.connectEnabled)
+        }
+
+        @MainActor
         func testLeavingTheAppDiscardsReadyAndUndeliveredCodes() throws {
             let screen = model()
             let code = try invitation()
