@@ -10,6 +10,17 @@ development), or sideload the free GitHub Releases development APK
 manually). The two package IDs install side-by-side and cannot update each other
 in place. Use a matching desktop host version.
 
+### Switching from the free APK to Google Play
+
+Open [MicDrop on Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)
+and tap **Open** after installing. Each app keeps its own saved computers, so
+pair the Play app once with a fresh code from your PC. Leave the microphone off
+and play something on the PC to check the sound before removing the old app.
+
+The Play app is **MicDrop**. New developer builds are labeled **MicDrop Dev**.
+Older developer builds also used **MicDrop**, so use the Play page if both
+icons look the same.
+
 ## Connection and audio
 
 Select a paired desktop host or scan/paste a private pairing invitation. Choose
