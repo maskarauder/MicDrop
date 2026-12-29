@@ -136,15 +136,14 @@ internal class MicrophoneRouting(private val context: Context, private val selec
             val sink = selectedSink() ?: throw MicrophoneRouteException(MicrophoneRouteProblem.UNAVAILABLE)
             if (headsetEndpoint == null) headsetEndpoint = HeadsetEndpoint(requireNotNull(describe(sink)))
             boundSink = describe(sink)
-            if (!communicationMatches()) {
-                activateBluetoothRoute(
-                    ownsCommunication = ownsCommunication,
-                    currentMode = manager.mode,
-                    claimOwnership = { ownsCommunication = true },
-                    setMode = { manager.mode = it },
-                    selectDevice = { manager.setCommunicationDevice(sink) },
-                )
-            }
+            activateBluetoothRoute(
+                ownsCommunication = ownsCommunication,
+                routeMatches = communicationMatches(),
+                currentMode = manager.mode,
+                claimOwnership = { ownsCommunication = true },
+                setMode = { manager.mode = it },
+                selectDevice = { manager.setCommunicationDevice(sink) },
+            )
         }
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         do {
@@ -228,6 +227,7 @@ internal class MicrophoneRouting(private val context: Context, private val selec
     companion object {
         internal fun activateBluetoothRoute(
             ownsCommunication: Boolean,
+            routeMatches: Boolean = false,
             currentMode: Int,
             claimOwnership: () -> Unit,
             setMode: (Int) -> Unit,
@@ -239,6 +239,9 @@ internal class MicrophoneRouting(private val context: Context, private val selec
                 currentMode == AudioManager.MODE_NORMAL
             }
             if (!allowed) throw MicrophoneRouteException(MicrophoneRouteProblem.IN_USE)
+            // A different app can start using this same headset while we look
+            // up the sink. Only reuse an active request that we already own.
+            if (currentMode == AudioManager.MODE_IN_COMMUNICATION && routeMatches) return
             claimOwnership() // Also release mode if route selection subsequently fails.
             if (currentMode != AudioManager.MODE_IN_COMMUNICATION) setMode(AudioManager.MODE_IN_COMMUNICATION)
             // The public device list can change between query and selection.

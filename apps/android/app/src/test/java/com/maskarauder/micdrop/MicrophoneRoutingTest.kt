@@ -5,6 +5,37 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MicrophoneRoutingTest {
+    @Test fun matchingHeadsetCannotBorrowAnotherAppsCommunicationRoute() {
+        fun activate(owned: Boolean) = MicrophoneRouting.activateBluetoothRoute(
+            ownsCommunication = owned,
+            routeMatches = true,
+            currentMode = AudioManager.MODE_IN_COMMUNICATION,
+            claimOwnership = { error("unexpected ownership change") },
+            setMode = { error("unexpected mode change") },
+            selectDevice = { error("unexpected device selection") },
+        )
+        val rejected = assertThrows(MicrophoneRouteException::class.java) { activate(false) }
+        assertEquals(MicrophoneRouteProblem.IN_USE, rejected.problem)
+        activate(true) // Unmute on our own active headset needs no new request.
+    }
+
+    @Test fun staleHeadsetMatchStillChecksCurrentMode() {
+        val requests = mutableListOf<String>()
+        fun activate(mode: Int) = MicrophoneRouting.activateBluetoothRoute(
+            ownsCommunication = true,
+            routeMatches = true,
+            currentMode = mode,
+            claimOwnership = {},
+            setMode = { assertEquals(AudioManager.MODE_IN_COMMUNICATION, it); requests.add("mode") },
+            selectDevice = { requests.add("device"); true },
+        )
+        val rejected = assertThrows(MicrophoneRouteException::class.java) { activate(AudioManager.MODE_IN_CALL) }
+        assertEquals(MicrophoneRouteProblem.IN_USE, rejected.problem)
+        assertTrue(requests.isEmpty())
+        activate(AudioManager.MODE_NORMAL) // Android idled the route while the microphone was muted.
+        assertEquals(listOf("mode", "device"), requests)
+    }
+
     @Test fun bluetoothActivationRejectsActiveCallOrForeignCommunicationModeWithoutMutatingAudioMode() {
         val foreignModes = listOf(
             AudioManager.MODE_IN_CALL,
