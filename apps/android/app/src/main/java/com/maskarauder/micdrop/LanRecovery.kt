@@ -41,9 +41,20 @@ internal class LanRecovery(val supported: Boolean,
     }
     fun remaining(now: Long) = failedAt?.let { (limitMs - (now - it)).coerceAtLeast(0) } ?: limitMs
     fun expired(now: Long) = active && remaining(now) == 0L
+    private fun saturatingAdd(lhs: Long, rhs: Long): Long =
+        lhs.coerceAtMost(Long.MAX_VALUE - rhs) + rhs
+    private fun canScheduleRestart(now: Long): Boolean {
+        val deadline = deadlineMs ?: return false
+        if (!supported || !established || attempts >= maxRestarts) return false
+        var earliest = now
+        if (attempts > 0) earliest = maxOf(earliest, saturatingAdd(lastAttemptAt, restartIntervalMs))
+        lastAcceptedAt?.let { earliest = maxOf(earliest, saturatingAdd(it, 5000L)) }
+        return earliest < deadline
+    }
     fun networkChanged(now: Long) {
         if (!supported || !established || expired(now)) return
-        observe(false, now); restartRequested = true
+        observe(false, now)
+        restartRequested = canScheduleRestart(now)
     }
     fun restartDue(now: Long) = supported && established && active && !pending && !expired(now) && attempts < maxRestarts &&
         (restartRequested || now - requireNotNull(failedAt) >= restartDelayMs) && (attempts == 0 || now - lastAttemptAt >= restartIntervalMs) &&
@@ -91,7 +102,12 @@ internal class LanRecovery(val supported: Boolean,
     }
     // The host throttles new offers for five seconds. Retain this guard across
     // recovered episodes so a quick return to Wi-Fi cannot provoke HTTP 409.
-    fun accepted(now: Long) { check(pending); pending = false; lastAcceptedAt = now }
+    fun accepted(now: Long) {
+        check(pending)
+        pending = false
+        lastAcceptedAt = now
+        if (restartRequested && !canScheduleRestart(now)) restartRequested = false
+    }
     fun text() = "LAN media recovery: ${if (active) "recovering" else "settled"} · ICE restarts requested: $generation · Window: ${ConnectionTimeout.seconds(limitMs.toInt())} seconds"
     fun fields(route: String): Map<String, Any> = mapOf("phase" to if (active) "recovering" else "settled",
         "restarts" to generation, "signaling_route" to route)

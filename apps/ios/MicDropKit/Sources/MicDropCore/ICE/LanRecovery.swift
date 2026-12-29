@@ -140,11 +140,12 @@ public final class LanRecovery: CustomStringConvertible, CustomReflectable {
         return accepted
     }
 
-    /// A taken network handoff (step 2): opens/keeps the episode and requests a restart.
+    /// A taken network handoff (step 2): opens/keeps the episode and requests a restart only when another restart can
+    /// still become due before the episode deadline.
     public func networkChanged(_ now: Int64) {
         if !supported || !established || expired(now) { return }
         observe(healthy: false, now: now)
-        restartRequested = true
+        restartRequested = canScheduleRestart(now)
     }
 
     /// Restart policy of `LanRecovery.kt:105-107`.
@@ -175,6 +176,26 @@ public final class LanRecovery: CustomStringConvertible, CustomReflectable {
         guard pending else { throw ICEProtocolError.recoveryNotPending }
         pending = false
         lastAcceptedAt = now
+        if restartRequested && !canScheduleRestart(now) {
+            restartRequested = false
+        }
+    }
+
+    private static func saturatingAdd(_ lhs: Int64, _ rhs: Int64) -> Int64 {
+        let result = lhs.addingReportingOverflow(rhs)
+        return result.overflow ? Int64.max : result.partialValue
+    }
+
+    private func canScheduleRestart(_ now: Int64) -> Bool {
+        guard supported, established, let deadline = deadlineMs, attempts < restartLimit else { return false }
+        var earliest = now
+        if attempts > 0 {
+            earliest = max(earliest, Self.saturatingAdd(lastAttemptAt, restartIntervalMs))
+        }
+        if let lastAcceptedAt = lastAcceptedAt {
+            earliest = max(earliest, Self.saturatingAdd(lastAcceptedAt, Self.acceptedSpacingMs))
+        }
+        return earliest < deadline
     }
 
     /// Check the window before restart, before polling and before handing the reply to the session.
