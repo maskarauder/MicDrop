@@ -11,6 +11,11 @@ Open **Get phone app** before starting the host. Scan the Android or iPhone
 code with your phone camera, or open the matching store with the button.
 The Windows app is free. Each store app is a one-time purchase.
 
+With a keyboard, press **Alt+O** for Options, **Tab** to **Get phone app**,
+then **Space** to open it. Press **Tab** once for **Open Google Play** or
+twice for **Open App Store**. **Alt+C** returns to Connection and **Alt+P**
+opens Phones.
+
 Check the line under the store buttons before adding a phone. If all four
 streams are in use, tap **Stop** on one phone. **Stop host** would disconnect
 everyone. If the 16 saved slots are full, only a new phone needs a free slot.

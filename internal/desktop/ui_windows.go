@@ -585,15 +585,6 @@ func (u *desktopWindow) build() error {
 	button(idOptions, "&Options", buttonRoleTab, -1, 380, 152, 108)
 	button(idGetApp, "Get phone app", buttonRoleTab, -1, 496, 152, 152)
 
-	// Persistent footer.
-	add(idMessage, "STATIC", "Select your audio devices and LAN adapter, then start the host.", 0, -1, 18, -76, -18, 26)
-	u.setLabelRole(idMessage, labelRoleHint)
-	button(idSave, "&Save settings", buttonRolePrimary, -1, 16, -42, 136)
-	button(idLogs, "Open &logs", buttonRoleDefault, -1, 164, -42, 120)
-	add(idLogWarning, "STATIC", "", 0, -1, 296, -38, -124, 22)
-	u.setLabelRole(idLogWarning, labelRoleHint)
-	button(idExit, "E&xit", buttonRoleDefault, -1, -112, -42, 96)
-
 	// Page 0: Audio.
 	section("Audio routing", 0, 34, 208, -34, 24)
 	add(idCaptureLabel, "STATIC", "&Desktop audio source", 0, 0, 34, 244, -34, 20)
@@ -680,6 +671,17 @@ func (u *desktopWindow) build() error {
 	button(idPhoneSettingsReload, "Reload", buttonRoleDefault, 4, 548, 392, 112)
 	add(idPhoneSettingsStatus, "STATIC", "", 0, 4, 388, 436, -34, 114)
 	u.setLabelRole(idPhoneSettingsStatus, labelRoleHint)
+
+	// Windows follows creation order for Tab. Reach the active page's
+	// controls before Save, Open logs and Exit at the bottom of the window.
+	add(idMessage, "STATIC", "Select your audio devices and LAN adapter, then start the host.", 0, -1, 18, -76, -18, 26)
+	u.setLabelRole(idMessage, labelRoleHint)
+	button(idSave, "&Save settings", buttonRolePrimary, -1, 16, -42, 136)
+	button(idLogs, "Open &logs", buttonRoleDefault, -1, 164, -42, 120)
+	add(idLogWarning, "STATIC", "", 0, -1, 296, -38, -124, 22)
+	u.setLabelRole(idLogWarning, labelRoleHint)
+	button(idExit, "E&xit", buttonRoleDefault, -1, -112, -42, 96)
+
 	if first != nil {
 		return first
 	}
