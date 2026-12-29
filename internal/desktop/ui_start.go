@@ -31,15 +31,39 @@ func (s Settings) validateStart() error {
 
 func (u *desktopWindow) changeStartup(enable bool) error {
 	if !enable {
+		// The user can uncheck a pending request without changing the OS setting.
+		if u.pendingStart == startAtSignIn {
+			u.cancelStart()
+			return nil
+		}
 		// Disabling must work even if the saved profile is unusable.
 		return u.applyStartup(false)
 	}
-	// Keep the box off until both validation and registration succeed.
-	u.setStartupChecked(false)
 	if u.busy || u.controller.Snapshot().Phase != "stopped" {
+		u.setStartupChecked(false)
 		return errors.New("stop the host and save its settings before enabling startup")
 	}
-	return u.checkStart(startAtSignIn)
+	if err := u.checkStart(startAtSignIn); err != nil {
+		u.setStartupChecked(false)
+		return err
+	}
+	return nil
+}
+
+func (u *desktopWindow) cancelStart() {
+	if u.pendingStart == startAtSignIn && !u.destroyed {
+		u.setStartupChecked(false)
+	}
+	u.pendingStart = noStart
+}
+
+func (u *desktopWindow) showStartCheck(state *Snapshot) {
+	switch u.pendingStart {
+	case startNow:
+		state.Phase, state.Status = "starting", "Checking devices…"
+	case startAtSignIn:
+		state.Phase, state.Status = "starting", "Checking sign-in settings…"
+	}
 }
 
 func (u *desktopWindow) applyStartup(enable bool) error {
@@ -65,9 +89,9 @@ func (u *desktopWindow) checkStart(action startAction) error {
 	}
 	// The user may have plugged in a cable, changed the system default
 	// or lost the adapter since Refresh. Keep enumeration off the UI thread.
-	u.checkingStart = true
+	u.pendingStart = action
 	u.work(func() uiResult {
-		return uiResult{start: action, shown: s, err: u.backend.checkRoutes(s)}
+		return uiResult{start: true, shown: s, err: u.backend.checkRoutes(s)}
 	})
 	return nil
 }
@@ -103,21 +127,24 @@ func (b Backend) checkRoutes(s Settings) error {
 }
 
 func (u *desktopWindow) finishStart(r uiResult) error {
-	wanted := u.checkingStart
-	u.checkingStart = false
-	if !wanted || u.closing || u.destroyed || u.controller.Snapshot().Phase != "stopped" {
+	action := u.pendingStart
+	if action == noStart || u.closing || u.destroyed || u.controller.Snapshot().Phase != "stopped" {
+		u.cancelStart()
 		return nil
 	}
 	if r.err != nil {
+		u.cancelStart()
 		return r.err
 	}
 	// Offline Mute and Deafen can still change while the check runs.
 	s := r.shown
 	s.DeviceAudio = u.settings.Clone().DeviceAudio
 	if err := u.commitPreferences(s); err != nil {
+		u.cancelStart()
 		return err
 	}
-	if r.start == startAtSignIn {
+	u.pendingStart = noStart
+	if action == startAtSignIn {
 		if err := u.applyStartup(true); err != nil {
 			return fmt.Errorf("Settings saved, but MicDrop could not update the sign-in preference. %w", err)
 		}

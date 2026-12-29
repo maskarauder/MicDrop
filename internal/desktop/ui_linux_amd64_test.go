@@ -690,20 +690,23 @@ func TestLinuxDesktopControls(t *testing.T) {
 	rejectStartup("Refresh devices")
 	cableMissing.Store(false)
 
-	// Stop must cancel a pending sign-in change even if it later validates.
-	resume := make(chan struct{})
-	release := sync.OnceFunc(func() { close(resume) })
-	defer release()
-	holdDevices <- resume
-	uiClick(idStartup)
-	wait(func() bool { return uiRead(idStatus) == "Checking devices…" })
-	if uiCheckedAt(idStartup) || uiEnabledAt(idStartup) || !uiEnabledAt(idStop) {
-		t.Fatal("sign-in should be unchecked and pending until device checks finish")
+	// Stop or clearing the checkbox must cancel a pending sign-in change
+	// even if the check later succeeds.
+	for _, cancel := range []int{idStop, idStartup} {
+		resume := make(chan struct{})
+		release := sync.OnceFunc(func() { close(resume) })
+		defer release()
+		holdDevices <- resume
+		uiClick(idStartup)
+		wait(func() bool { return uiRead(idStatus) == "Checking sign-in settings…" })
+		if !uiCheckedAt(idStartup) || !uiEnabledAt(idStartup) || !uiEnabledAt(idStop) {
+			t.Fatal("sign-in change should be cancellable while checking devices")
+		}
+		uiClick(cancel)
+		release()
+		wait(func() bool { return uiEnabledAt(idSave) })
+		checkUnchanged()
 	}
-	uiClick(idStop)
-	release()
-	wait(func() bool { return uiEnabledAt(idSave) })
-	checkUnchanged()
 
 	// Retry with the cable attached. This must not launch the host now.
 	// A registration failure comes after the settings file has been saved.

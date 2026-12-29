@@ -11,7 +11,7 @@ type uiResult struct {
 	remote       string
 	err          error
 	refresh      bool
-	start        startAction
+	start        bool
 	forgotRemote bool
 	message      string
 	// Keep the draft the user saw when Refresh or Start began.

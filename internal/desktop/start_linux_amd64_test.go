@@ -19,11 +19,11 @@ func TestManualStartKeepsOfflineAudioChanges(t *testing.T) {
 				<-ctx.Done()
 				return nil
 			}}
-			u := desktopWindow{controller: NewController(b), settings: Defaults(), directory: t.TempDir(), checkingStart: true}
+			u := desktopWindow{controller: NewController(b), settings: Defaults(), directory: t.TempDir(), pendingStart: startNow}
 			t.Cleanup(func() { <-u.controller.Stop() })
 			s := u.settings.Clone()
 			s.Interface, s.Port = "Test LAN", 9876
-			result := uiResult{start: startNow, shown: s}
+			result := uiResult{start: true, shown: s}
 			key := strings.Repeat("a", 64)
 			if err := u.changeDeviceAudio("stopped", DeviceConnection{Key: key}, true, false); err != nil {
 				t.Fatal(err)
@@ -32,11 +32,11 @@ func TestManualStartKeepsOfflineAudioChanges(t *testing.T) {
 			case "close":
 				u.closing = true
 			case "stop":
-				u.checkingStart = false
+				u.cancelStart()
 			case "error":
 				result.err = context.Canceled
 			}
-			if err := u.finishStart(result); err != result.err || u.checkingStart {
+			if err := u.finishStart(result); err != result.err || u.pendingStart != noStart {
 				t.Fatalf("check completion: %v", err)
 			}
 			want := Defaults()
