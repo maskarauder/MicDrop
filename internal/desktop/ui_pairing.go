@@ -3,7 +3,11 @@
 
 package desktop
 
-import qrcode "github.com/skip2/go-qrcode"
+import (
+	"errors"
+
+	qrcode "github.com/skip2/go-qrcode"
+)
 
 const qrPlaceholder = "Click Pair a phone to generate\na private QR code."
 
@@ -11,8 +15,9 @@ const qrPlaceholder = "Click Pair a phone to generate\na private QR code."
 // Bind the action to the last displayed value. Unrelated status updates
 // should not invalidate a click.
 type pairingView struct {
-	link    string
-	pending Pending
+	link     string
+	pending  Pending
+	removing bool
 }
 
 // Once a request has arrived, the invitation can no longer admit another
@@ -30,10 +35,29 @@ func (v pairingView) canDecide(state Snapshot) bool {
 	return v.link != "" && v.link == state.Link && v.pending.ID != "" && !v.pending.deciding && v.pending == state.Pending
 }
 
+func (u *desktopWindow) removePhone(state Snapshot, idx int, newline string) error {
+	if state.Phase != "ready" || state.pairingBusy() || u.closing || u.destroyed {
+		return nil
+	}
+	if idx < 0 || idx >= len(u.phoneKeys) {
+		return errors.New("select a paired phone first")
+	}
+	// Keep the selected key across modal redraws. Even a different phone's
+	// request can arrive while the confirmation is open.
+	key := u.phoneKeys[idx]
+	prompt := "Remove this phone and stop its active stream?" + newline + newline +
+		"Any open QR code and copied pairing link will stop working. Any waiting request will be canceled." +
+		newline + newline + "Phone key: " + key
+	if !u.askConfirm(prompt) {
+		return nil
+	}
+	return u.queuePhoneRemoval(key)
+}
+
 // Pair a phone replaces a live invitation, including a phone waiting for approval.
 // Take a copy before opening the native dialog: its event loop can redraw u.pairing.
 func (u *desktopWindow) pairPhone(state Snapshot) error {
-	if state.Pending.deciding {
+	if state.pairingBusy() {
 		return nil // A queued click can outlive the enabled button.
 	}
 	view := pairingView{link: state.Link, pending: state.Pending}
@@ -67,6 +91,9 @@ func (c *Controller) pairIfCurrent(view pairingView) error {
 // qrDisplay supplies either an invitation bitmap or the text in its place.
 // Only show the host-generated request ID here, never the supplied phone name.
 func (v pairingView) qrDisplay() ([][]bool, string) {
+	if v.removing {
+		return nil, "Removing phone…"
+	}
 	if v.link == "" {
 		return nil, qrPlaceholder
 	}

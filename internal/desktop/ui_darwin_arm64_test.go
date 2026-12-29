@@ -212,6 +212,7 @@ func TestDarwinDesktopControls(t *testing.T) {
 	}
 
 	checkFirstPhoneHints(t, emit, wait, uiRead, uiClick)
+	checkRemovalDuringDecision(emit, wait, uiRead, uiEnabledAt, uiClick)
 
 	phoneKey := strings.Repeat("1", 64)
 	otherKey := strings.Repeat("2", 64)

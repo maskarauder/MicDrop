@@ -110,6 +110,39 @@ func TestLinuxDesktopMissingDisplayFailsCleanly(t *testing.T) {
 // previewSettle outlasts the CSS transitions of the GTK themes the previews use.
 const previewSettle = 300 * time.Millisecond
 
+func TestPhoneRemovalConfirmation(t *testing.T) {
+	c, emit, commands := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: "saved"}, {Key: "other"}}})
+	u := desktopWindow{controller: c, headlessTest: true, phoneKeys: []string{"saved", "other"}}
+	confirm := false
+	calls := 0
+	u.modalRunner = func(kind, title, message string) (bool, string) {
+		calls++
+		if kind != "confirm" || !strings.Contains(message, "active stream") || !strings.Contains(message, "QR code") ||
+			!strings.Contains(message, "copied pairing link") || !strings.Contains(message, "waiting request") ||
+			!strings.HasSuffix(message, "Phone key: saved") {
+			t.Fatalf("missing consequences of phone removal: %q", message)
+		}
+		if confirm {
+			u.phoneKeys = []string{"other", "saved"} // redraw during the prompt
+		}
+		return confirm, ""
+	}
+	if err := u.removePhone(c.Snapshot(), 0, "\n"); err != nil || len(commands) != 0 {
+		t.Fatal("cancel queued a removal", err)
+	}
+	confirm = true
+	if err := u.removePhone(c.Snapshot(), 0, "\n"); err != nil || len(commands) != 1 {
+		t.Fatal("confirmed removal missing", err)
+	}
+	if cmd := <-commands; cmd.Action != "revoke" || cmd.Value != "saved" {
+		t.Fatal("redraw changed the selected phone", cmd)
+	}
+	if err := u.removePhone(c.Snapshot(), 0, "\n"); err != nil || calls != 2 || len(commands) != 0 {
+		t.Fatal("stale click opened another confirmation", err)
+	}
+}
+
 func TestLinuxDesktopControls(t *testing.T) {
 	if !hasLinuxDisplay() {
 		if strings.TrimSpace(os.Getenv("MICDROP_DESKTOP_PREVIEW_DIR")) != "" {
@@ -274,6 +307,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 	}
 
 	checkFirstPhoneHints(t, emit, wait, uiRead, uiClick)
+	checkRemovalDuringDecision(emit, wait, uiRead, uiEnabledAt, uiClick)
 
 	phoneKey := strings.Repeat("1", 64)
 	otherKey := strings.Repeat("2", 64)

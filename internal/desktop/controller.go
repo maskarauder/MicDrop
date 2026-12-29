@@ -87,6 +87,7 @@ type Snapshot struct {
 	Revision     uint64
 
 	unlistedSession bool
+	removing        string // Wait for the host's saved phone list, not just the QR closing.
 	replaceOnStop   bool
 	logIncomplete   bool
 	// The window may miss a confirmation between two clicks. Keep the
@@ -199,7 +200,7 @@ func (c *Controller) expireInvitationLocked() {
 		return
 	}
 	c.closeInvitationLocked()
-	if c.state.Message == invitationPrompt {
+	if c.state.Message == invitationPrompt && c.state.removing == "" {
 		c.state.hostGuidance("Pairing expired. Choose Pair a phone to get a new code.")
 	}
 	c.state.Revision++
@@ -210,6 +211,14 @@ func (c *Controller) Snapshot() Snapshot {
 	defer c.mu.Unlock()
 	c.expireInvitationLocked()
 	s := c.state
+	// Revoking any phone also closes enrollment. Hide the outgoing code
+	// and request while saving, without predicting the new approval list.
+	if s.removing != "" {
+		s.Link, s.Expires, s.Pending = "", time.Time{}, Pending{}
+		if s.Message == invitationPrompt {
+			s.Message = removalWait
+		}
+	}
 	// Replace only the scan prompt. A different phone may already be
 	// streaming, and a newer action error or session update takes priority.
 	if s.Phase == "ready" && s.Pending.ID != "" {
@@ -446,6 +455,7 @@ func (c *Controller) Start(settings Settings) error {
 		c.state.Phase = "stopped"
 		c.state.Status = "Stopped"
 		c.closeInvitationLocked()
+		c.state.removing = ""
 		c.state.Session = 0
 		c.state.PhoneKey = ""
 		c.state.SessionState = ""
@@ -485,6 +495,7 @@ func (c *Controller) stopLocked() <-chan struct{} {
 			c.state.Message = "Wait for the host to stop before starting it again."
 		}
 		c.closeInvitationLocked()
+		c.state.removing = ""
 		c.disconnectAll()
 		c.state.Revision++
 		c.notices = nil
@@ -508,8 +519,14 @@ func (c *Controller) commandLocked(command Command) error {
 	if c.state.Phase != "ready" {
 		return errors.New("start the host before managing phones")
 	}
-	if command.Action == "pair" && c.state.Pending.deciding {
-		return errors.New(decisionWait)
+	switch command.Action {
+	case "pair", "approve", "reject", "revoke":
+		if c.state.removing != "" {
+			return errors.New(removalWait)
+		}
+		if c.state.Pending.deciding {
+			return errors.New(decisionWait)
+		}
 	}
 	var settingsSession *sessionState
 	switch command.Action {
@@ -562,9 +579,6 @@ func (c *Controller) commandLocked(command Command) error {
 		if command.Value == "" || c.state.Pending.ID != command.Value || !time.Now().Before(c.state.Expires) {
 			return errors.New("that pairing request is no longer current")
 		}
-		if c.state.Pending.deciding {
-			return errors.New(decisionWait)
-		}
 		if command.Action == "approve" && c.state.needsPairingSlot() {
 			return errors.New(PairingListFull)
 		}
@@ -583,7 +597,11 @@ func (c *Controller) commandLocked(command Command) error {
 	}
 	select {
 	case c.commands <- command:
-		if command.Action == "approve" || command.Action == "reject" {
+		if command.Action == "revoke" {
+			c.state.removing = command.Value
+			c.clearApprovalNoticeLocked()
+			c.state.Revision++
+		} else if command.Action == "approve" || command.Action == "reject" {
 			c.state.Pending.deciding = true
 			c.clearApprovalNoticeLocked()
 			c.state.Revision++
@@ -685,6 +703,9 @@ func (c *Controller) publish(generation uint64, e Event) {
 		c.state.Phones = append([]Phone(nil), e.Phones...)
 		c.state.PhonesLoaded = true
 		c.syncPhones()
+		if c.removed(c.state.removing) {
+			c.state.removing = ""
+		}
 	case "device_audio":
 		if e.PhoneKey == "" || c.removed(e.PhoneKey) {
 			return
@@ -758,6 +779,9 @@ func (c *Controller) publish(generation uint64, e Event) {
 		c.state.hostGuidance(invitationPrompt)
 	case "pending":
 		c.state.Pending = e.Pending
+		if c.state.removing != "" {
+			break
+		}
 		if c.state.needsPairingSlot() {
 			c.notice(approvalTitle, "The paired phone list is full. Open MicDrop to review it.", false)
 		} else {

@@ -929,11 +929,11 @@ func (u *desktopWindow) tick() {
 	uiReadOnly(idLogRetention, !editable || !uiChecked(idSaveLogs))
 	uiEnabled(idStop, !stopped && state.Phase != "stopping" && !u.closing)
 	uiEnabled(idStartup, !u.closing)
-	uiEnabled(idPair, ready && !state.Pending.deciding && !u.closing)
-	for _, id := range []int{idRemove, idPhoneList} {
-		uiEnabled(id, ready && !u.closing)
-	}
-	view := pairingView{link: state.Link, pending: state.Pending}
+	canPair := ready && !state.pairingBusy() && !u.closing
+	uiEnabled(idPair, canPair)
+	uiEnabled(idRemove, canPair && len(state.Phones) != 0)
+	uiEnabled(idPhoneList, ready && !u.closing)
+	view := pairingView{link: state.Link, pending: state.Pending, removing: state.removing != ""}
 	canDecide := ready && view.canDecide(state) && !u.closing
 	uiEnabled(idApprove, canDecide && !state.needsPairingSlot())
 	uiEnabled(idReject, canDecide)
@@ -1162,14 +1162,7 @@ func (u *desktopWindow) action(id int) {
 		u.showErr(u.controller.Command(Command{Action: action, Value: pending.ID}))
 	case idRemove:
 		idx := uiListSelected(idPhoneList)
-		if idx < 0 || idx >= len(u.phoneKeys) {
-			u.showErr(errors.New("select a paired phone first"))
-			return
-		}
-		key := u.phoneKeys[idx]
-		if u.askConfirm("Remove this phone and stop its active stream?\n\nPhone key: " + key) {
-			u.showErr(u.queuePhoneRemoval(key))
-		}
+		u.showErr(u.removePhone(state, idx, "\n"))
 	case idCopy:
 		if u.pairing.canCopy(state) {
 			cs := C.CString(state.Link)

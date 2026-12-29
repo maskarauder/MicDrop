@@ -184,6 +184,8 @@ func TestWindowsDesktopControls(t *testing.T) {
 	}
 	checkFirstPhoneHints(t, emit, wait, func(id int) string { return textAt(child(id)) },
 		func(id int) { send(hwnd, 0x111, uintptr(id), 0) })
+	checkRemovalDuringDecision(emit, wait, func(id int) string { return textAt(child(id)) },
+		func(id int) bool { return themeEnabled(child(id)) }, func(id int) { send(hwnd, 0x111, uintptr(id), 0) })
 	phoneKey := strings.Repeat("1", 64)
 	otherKey := strings.Repeat("2", 64)
 	checkFullPhoneListControls(emit, wait, func(id int) string { return textAt(child(id)) },
