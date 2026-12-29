@@ -383,6 +383,44 @@ class AudioSettingsStoreTest {
             { error("permission") }) { it.refresh(outputs) })
     }
 
+    @Test fun duplexResumeUsesTheGrantedOutputOnlyForItsOwnHeldChoiceAndVerifiedReport() {
+        val prefs = Preferences()
+        val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
+        prefs.store.selectOutput(chosen(masked))
+        val current = prefs.output(listOf(masked))
+        val granted = checkNotNull(current.refresh(outputs, revealAddress = true))
+        val paused = MicrophoneView(SessionView(SessionPhase.PAUSED, outputSelection = current), mode = StreamMode.DUPLEX)
+        val resolved = checkNotNull(paused.pendingResumeOutput(granted, { true }) { it.refresh(outputs) })
+        assertSame(granted, resolved)
+        assertFalse(prefs.fields.containsKey("outputBluetoothAddress"))
+        for (replacement in listOf(current.copy(), chosen(usb), chosen(headset.copy(address = other)), OutputSelection())) {
+            val changed = paused.copy(session = paused.session.copy(outputSelection = replacement))
+            assertNull(changed.pendingResumeOutput(granted, { true }) { it.refresh(outputs) })
+        }
+        assertNull(paused.pendingResumeOutput(granted, { true }) { it.refresh(outputs - headset) })
+        assertNull(paused.pendingResumeOutput(granted, { true }) { it.refresh(outputs - headset + headset.copy(id = 71)) })
+        assertTrue(prefs.output().acceptsOutputReport(resolved, resolved, { true }) { true })
+        prefs.store.selectOutput(resolved)
+        val moved = listOf(headset.copy(id = 71))
+        val stable = paused.copy(session = paused.session.copy(outputSelection = resolved))
+        assertEquals(71, stable.pendingResumeOutput(granted, { true }) { it.refresh(moved) }?.deviceId)
+        assertEquals(71, prefs.restart().output(moved).deviceId)
+    }
+
+    @Test fun resumePermissionCannotOutliveEitherRequiredPortOrTheLatestPermissionCheck() {
+        val current = chosen(headset)
+        val paused = MicrophoneView(SessionView(SessionPhase.INTERRUPTED, outputSelection = current), mode = StreamMode.DUPLEX)
+        for (view in listOf(paused.copy(input = MicrophoneSelection(MicrophoneKind.WIRED, -1, 0)),
+                paused.copy(input = headsetMic()), paused.copy(session = paused.session.copy(phase = SessionPhase.PAUSING)),
+                paused.copy(session = paused.session.copy(phase = SessionPhase.STOPPING))))
+            assertNull(view.pendingResumeOutput(current, { true }) { it.refresh(outputs) })
+        val granted = OutputPermissions.required(current.kind).toMutableSet()
+        assertNull(paused.pendingResumeOutput(current, granted::contains) {
+            granted.clear()
+            it.refresh(outputs)
+        })
+    }
+
     @Test fun maskedPortsAreForgottenOnRemovalAmbiguityOrReplacement() {
         val masked = headsetSink.copy(address = "XX:XX:XX:XX:90:AB")
         val mic = chosen(masked).copy(headsetEndpoint = HeadsetEndpoint(masked))

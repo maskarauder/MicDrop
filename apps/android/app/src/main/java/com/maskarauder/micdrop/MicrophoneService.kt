@@ -42,6 +42,11 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
         else -> null
     }
     val canResume: Boolean get() = duplexPaused && resumeIssue == null
+    fun pendingResumeOutput(selected: OutputSelection, granted: (String) -> Boolean,
+        refresh: (OutputSelection) -> OutputSelection?): OutputSelection? {
+        if (!canResume || session.phase == SessionPhase.PAUSING || !mode.usesMediaOutput(input.kind)) return null
+        return MicrophoneDevices(input, selected).outputForInputSwitch(mode, session.outputSelection, granted, refresh)
+    }
     fun withResumeNotice(): MicrophoneView {
         val issue = resumeIssue ?: return this
         return copy(session = session.copy(message = session.message.withStopHeadline(issue)))
@@ -517,6 +522,16 @@ class MicrophoneService : Service() {
         if (firstPause) handler.postDelayed(interruptionTimeout, pauseWindow.limitMs)
         if (!state.resumeOnFocus) releasePlaybackFocus()
         publish()
+    }
+    // Nearby consent completes Resume. Keep the original preference
+    // until the resumed receiver verifies the route.
+    internal fun resumeAfterOutputPermission(selected: OutputSelection): Boolean {
+        if (destroyed || expirePauseIfNeeded()) return false
+        val refreshed = currentView().pendingResumeOutput(selected,
+            { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) { OutputDevices.refresh(this, it) } ?: return false
+        outputSelection = refreshed
+        resumeFromActivity()
+        return true
     }
     internal fun resumeFromActivity() {
         if (expirePauseIfNeeded()) return

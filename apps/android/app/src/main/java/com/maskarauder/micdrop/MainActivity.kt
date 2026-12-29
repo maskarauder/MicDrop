@@ -1889,6 +1889,11 @@ open class MainActivity : ComponentActivity() {
         val current = if (microphoneView.ownsSession) microphoneView.session else sessionView
         if (current.phase == SessionPhase.PAUSING) return
         pendingOutputPermission = null; outputPermissionReady = false
+        if (pending.action == OutputPermissionAction.RESUME_DUPLEX && !microphoneView.canResume) {
+            // A removal may have replaced Resume with a device picker.
+            updateControls()
+            return
+        }
         OutputPermissions.denial(pending.selection.kind, ::permissionGranted)?.let {
             showConnectionFailure(it); updateControls(); return
         }
@@ -1911,9 +1916,10 @@ open class MainActivity : ComponentActivity() {
                     updateControls()
                     return
                 }
-                if (microphoneView.canResume && microphone?.setOutputSelection(selected) == true) {
-                    selectedOutput = selected; rememberedOutput = selected
-                    microphone?.resumeFromActivity()
+                if (microphone?.resumeAfterOutputPermission(selected) != true &&
+                    microphoneView.canResume && pending.scope.matches(outputPermissionScope())) {
+                    showConnectionFailure(OutputPermissions.denial(selected.kind, ::permissionGranted)
+                        ?: getString(R.string.output_reselect))
                 }
             }
         }
