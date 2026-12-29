@@ -199,6 +199,7 @@ final class PlaybackSessionController {
     @ObservationIgnored private var terminating = false
     @ObservationIgnored private var observers: [(id: UInt64, callback: (SessionView) -> Void)] = []
     @ObservationIgnored private var nextObserverID: UInt64 = 0
+    @ObservationIgnored private var publication: UInt64 = 0
 
     // MARK: - Creation
 
@@ -251,7 +252,7 @@ final class PlaybackSessionController {
     /// already pressed Play. Both a headset toggle and a spoken Pause must cancel that request.
     var commandView: SessionView {
         var mediaView = view
-        if playLookup != nil && mediaView.phase == .paused { mediaView.phase = .connecting }
+        if mediaView.playLookupPending { mediaView.phase = .connecting }
         return mediaView
     }
 
@@ -276,7 +277,7 @@ final class PlaybackSessionController {
         outputEnabled: Bool, outputSelection: OutputSelection
     ) {
         _ = expireInterruptionIfNeeded()
-        guard !terminating, !lifecycle.view.busy else { return }
+        guard !terminating, !view.busy else { return }
         outputPause = nil
         if protectedDefaultSpeaker {
             let ticket = dependencies.pausedPlayback.ticket()
@@ -1098,6 +1099,7 @@ final class PlaybackSessionController {
     /// to the diagnostics.
     private func shownView() -> SessionView {
         var shown = lifecycle.view
+        shown.playLookupPending = playLookup != nil && shown.phase == .paused
         shown.outputEnabled = outputEnabled
         shown.outputSelection = outputSelection
         shown.outputPause = outputPause
@@ -1110,9 +1112,16 @@ final class PlaybackSessionController {
     /// `view = shownView()`; lease policy; observers (synchronously; `SessionCoordinator` refreshes
     /// Now Playing and remote-command enablement from here).
     private func publish() {
+        publication &+= 1
+        let current = publication
         let shown = shownView()
         if shown != view { view = shown }
         updateLease()
-        for observer in observers { observer.callback(shown) }
+        for observer in observers {
+            // Expiry or Pause can synchronously publish a newer view to all observers.
+            // Never overwrite that update with an older pending Play.
+            guard current == publication else { return }
+            observer.callback(shown)
+        }
     }
 }

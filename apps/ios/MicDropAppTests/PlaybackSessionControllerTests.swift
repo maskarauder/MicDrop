@@ -399,6 +399,84 @@ final class PlaybackSessionControllerTests: XCTestCase {
     // MARK: - Resume hint
 
     @MainActor
+    func testAppCanKeepPausedWhileMediaPlayChecksTheSavedComputer() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        defer { controller.stop() }
+        pauseAndEnd(controller, try playing(made))
+        let ticket = try XCTUnwrap(made.tickets?.ticket())
+        var shown = SessionView()
+        let observation = controller.observe { shown = $0 }
+        defer { observation.cancel() }
+        let saved = ControlsInput.SavedState(available: true, working: false, paired: true)
+        XCTAssertTrue(ControlsDeriver.derive(ControlsInput(session: shown, saved: saved)).connectEnabled)
+
+        controller.playFromMediaControls()
+        XCTAssertEqual(shown.phase, .paused)
+        XCTAssertTrue(shown.busy)
+        XCTAssertEqual(controller.commandView.phase, .connecting)
+        for loading in [true, false] {
+            let state = loading ? ControlsInput.SavedState() : saved
+            let card = ControlsDeriver.derive(ControlsInput(session: shown, saved: state))
+            XCTAssertEqual(card.statusTitle, Strings.statusConnecting)
+            XCTAssertTrue(card.statusText.contains("Checking the saved computer"))
+            XCTAssertFalse(card.statusText.contains("Play reconnects"))
+            XCTAssertFalse(card.connectEnabled)
+            XCTAssertEqual(card.connectLabel, Strings.connecting)
+            XCTAssertFalse(card.scanEnabled)
+            XCTAssertTrue(card.stopEnabled)
+            XCTAssertTrue(card.pauseVisible && card.pauseEnabled)
+            XCTAssertEqual(card.pauseLabel, Strings.keepPaused)
+            XCTAssertFalse(card.quickListenActive)
+        }
+        controller.connect(
+            text: try Self.pairedLink(), fastRecovery: true, baseline: nil, reconnect: true,
+            outputEnabled: true, outputSelection: OutputSelection())
+        XCTAssertEqual(made.configurations.count, 1, "A delayed Reconnect tap must not take over Play")
+        controller.pause()
+        let paused = ControlsDeriver.derive(ControlsInput(session: shown, saved: saved))
+        XCTAssertFalse(shown.busy)
+        XCTAssertTrue(paused.connectEnabled)
+        XCTAssertFalse(paused.pauseVisible)
+        XCTAssertEqual(made.tickets?.ticket(), ticket)
+        XCTAssertEqual(made.configurations.count, 1)
+
+        controller.playFromMediaControls()
+        waitUntil { made.configurations.count == 2 }
+        XCTAssertEqual(shown.phase, .connecting)
+        let connecting = ControlsDeriver.derive(ControlsInput(session: shown, saved: saved))
+        XCTAssertFalse(connecting.statusText.contains("Checking the saved computer"))
+        XCTAssertFalse(connecting.pauseVisible)
+    }
+
+    @MainActor
+    func testCancelledPlayDoesNotRepublishPendingStateToLaterObservers() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        defer { controller.stop() }
+        pauseAndEnd(controller, try playing(made))
+        var cancelled = false
+        let first = controller.observe { view in
+            if view.playLookupPending && !cancelled {
+                cancelled = true
+                made.expireLease?()
+            }
+        }
+        var last = SessionView()
+        let second = controller.observe { last = $0 }
+        defer {
+            first.cancel()
+            second.cancel()
+        }
+        controller.playFromMediaControls()
+        XCTAssertTrue(cancelled)
+        XCTAssertFalse(controller.view.busy)
+        XCTAssertFalse(last.busy)
+        XCTAssertEqual(last.phase, .paused)
+        XCTAssertEqual(made.configurations.count, 1)
+    }
+
+    @MainActor
     func testPendingMediaPlayCanBeCancelledBeforeTheSavedLinkReturns() throws {
         enum Event: CaseIterable { case toggle, voicePause, interruption, leaseExpiry }
         for event in Event.allCases {
