@@ -99,6 +99,7 @@ public enum Strings {
     /// `voice_volume` (34), ADAPTED to a percentage.
     public static func voiceVolume(percent: Int) -> String { "\(voiceVolumeTitle) · \(percent)%" }
     public static let mediaVolumeHint = "Media volume is at zero. Press Volume Up on your phone."
+    public static let undeafenHint = "To hear the computer, select this phone in the desktop app and click Undeafen."
     public static let microphoneInput = "Choose microphone input"  // (35)
     /// `selected_microphone` (36).
     public static func selectedMicrophone(_ title: String) -> String { "Microphone input: \(title)" }

@@ -192,6 +192,31 @@ internal fun hostAudioNotice(
     }
 }
 
+// Only the in-app card has space for the next step. Leave the report and media item unchanged.
+internal fun hostStatusLine(current: SessionView, mode: StreamMode, ready: Boolean): String? {
+    if (!current.active) return null
+    val notice = hostAudioNotice(current.hostMuted, current.hostDeafened,
+        playbackActive = mode.playback && current.outputEnabled,
+        microphoneActive = mode.microphone) ?: return null
+    if (!ready || !mode.playback || current.phase != SessionPhase.PLAYING ||
+        !current.outputEnabled || current.outputPaused || !current.hostDeafened) return notice
+    return "$notice\nTo hear the computer, select this phone in the desktop app and click Undeafen."
+}
+
+// Listen-only Media3 metadata. A cached computer flag must not describe a
+// paused, reconnecting or restored card, or override local route guidance.
+internal fun playbackArtist(view: SessionView?): String {
+    // The switch can be turned off on either device. A route change or PC
+    // Undeafen cannot restore sound until the switch is turned on again.
+    if (view?.phase == SessionPhase.PLAYING && !view.outputEnabled) return "Play desktop audio is off"
+    view?.outputPause?.let { return it.detail }
+    if (view != null && view.phase == SessionPhase.PLAYING && !view.outputPaused) {
+        hostAudioNotice(view.hostMuted, view.hostDeafened,
+            playbackActive = view.outputEnabled, microphoneActive = false)?.let { return it }
+    }
+    return "Windows audio"
+}
+
 internal fun statusTone(
     local: Boolean,
     pendingConnect: Boolean,

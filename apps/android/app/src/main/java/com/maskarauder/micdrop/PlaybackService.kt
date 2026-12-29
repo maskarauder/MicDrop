@@ -343,7 +343,7 @@ class PlaybackService : MediaLibraryService() {
 
     internal fun currentMediaItem(): MediaItem? = sessionState.token?.takeIf {
         MediaPresentation.of(sessionState.view.phase, sessionState.resumeOnFocus, playLookup.playQueued(sessionState)).visible
-    }?.let { LiveMediaPlayer.liveItem(it) }
+    }?.let { LiveMediaPlayer.liveItem(it, shownView()) }
 
     // Used by System UI's recent-media browser and playback resumption. Looking
     // up metadata never starts foreground work, requests focus or connects.

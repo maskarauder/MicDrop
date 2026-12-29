@@ -102,18 +102,22 @@ final class NowPlayingPublisher {
     // MARK: - Pure card construction (testable)
 
     /// `nowPlaying(view, token, automatic, queued)`: `MediaPresentation.of(view:…)` (includes the output-hold buffering
-    /// rule, `LiveMediaPlayer.kt:25-26`); nil unless visible and a token exists; artist = `outputPauseDetail ??
-    /// "Windows audio"` (the pause text, naming the session's selected-Bluetooth window); album =
-    /// `MediaPresentation.nowPlayingStatus`; rate = `playWhenReady ? 1 : 0`.
+    /// rule, `LiveMediaPlayer.kt:25-26`); nil unless visible and a token exists. Explain a disabled playback
+    /// switch before a route hold or PC Deafen. Keep the playback rate so the headset button still pauses.
     static func playbackCard(_ state: PlaybackState) -> Card? {
         let presentation = MediaPresentation.of(view: state.view, automatic: state.automatic, queued: state.queued)
         guard presentation.visible, let token = state.token else { return nil }
+        let view = state.view
+        let notice = ControlsDeriver.hostAudioNotice(
+            hostMuted: view.hostMuted, hostDeafened: view.hostDeafened,
+            playbackActive: view.phase == .playing && view.outputEnabled && !presentation.buffering,
+            microphoneActive: false)
+        let off = view.phase == .playing && !view.outputEnabled
+        let status = MediaPresentation.nowPlayingStatus(view, automatic: state.automatic, queued: state.queued)
         return Card(
             title: playbackTitle,
-            artist: state.view.outputPauseDetail ?? defaultArtist,
-            album: MediaPresentation.nowPlayingStatus(
-                state.view, automatic: state.automatic,
-                queued: state.queued),
+            artist: off ? "Play desktop audio is off" : view.outputPauseDetail ?? notice ?? defaultArtist,
+            album: off ? Strings.audioSilenced : (notice == nil ? status : Strings.audioPaused),
             rate: presentation.playWhenReady ? 1 : 0,
             contentIdentifier: "live/\(token)")
     }

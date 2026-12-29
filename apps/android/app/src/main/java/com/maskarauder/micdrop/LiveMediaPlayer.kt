@@ -24,10 +24,7 @@ internal class LiveMediaPlayer(private val onPlay: () -> Unit, private val onPau
         presentation = MediaPresentation.of(view.phase, automatic, queued)
         if (view.outputEnabled && view.outputPause != null && view.active)
             presentation = presentation.copy(buffering = true)
-        item = if (presentation.visible && id != null) liveItem(id).let { live ->
-            live.buildUpon().setMediaMetadata(live.mediaMetadata.buildUpon()
-                .setArtist(view.outputPause?.detail ?: "Windows audio").build()).build()
-        } else null
+        item = if (presentation.visible && id != null) liveItem(id, view) else null
         invalidateState()
     }
 
@@ -57,9 +54,9 @@ internal class LiveMediaPlayer(private val onPlay: () -> Unit, private val onPau
             else Futures.immediateFailedFuture<Void>(IllegalArgumentException("That live connection is no longer available."))
     }
     companion object {
-        fun liveItem(id: String): MediaItem = MediaItem.Builder().setMediaId("live/$id")
+        fun liveItem(id: String, view: SessionView? = null): MediaItem = MediaItem.Builder().setMediaId("live/$id")
             .setMediaMetadata(MediaMetadata.Builder().setTitle("MicDrop live audio")
-                .setArtist("Windows audio").setIsPlayable(true).setIsBrowsable(false)
+                .setArtist(playbackArtist(view)).setIsPlayable(true).setIsBrowsable(false)
                 .setMediaType(MediaMetadata.MEDIA_TYPE_RADIO_STATION).build()).build()
     }
 }

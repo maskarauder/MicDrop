@@ -232,6 +232,52 @@ class MainUiStateTest {
         assertEquals("Muted and deafened by computer", hostAudioNotice(hostMuted = true, hostDeafened = true, playbackActive = true, microphoneActive = true))
     }
 
+    @Test fun playbackCardShowsComputerDeafenUntilAudioReturnsOrTheSessionChanges() {
+        val session = SessionLifecycle()
+        assertTrue(session.begin("current", "host"))
+        assertTrue(session.update("current", SessionPhase.PLAYING, hostMuted = true))
+        assertEquals("Windows audio", playbackArtist(session.view)) // Computer Mute affects only the microphone.
+        assertTrue(session.update("current", hostDeafened = true))
+        assertEquals("Deafened by computer", playbackArtist(session.view))
+        assertTrue(session.update("current", hostDeafened = false))
+        assertEquals("Windows audio", playbackArtist(session.view))
+        assertTrue(session.update("current", hostDeafened = true))
+        assertTrue(session.pause("current", automatic = true))
+        assertEquals("Windows audio", playbackArtist(session.view))
+        assertTrue(session.finish("current", "Interrupted"))
+        assertTrue(session.begin("new", "host"))
+        assertFalse(session.update("current", hostDeafened = true))
+        assertTrue(session.update("new", SessionPhase.PLAYING))
+        assertEquals("Windows audio", playbackArtist(session.view))
+    }
+
+    @Test fun playbackCardPreservesLocalOutputGuidanceAndIgnoresInactiveDeafen() {
+        val live = SessionView(SessionPhase.PLAYING, hostDeafened = true)
+        for (pause in OutputPause.entries) {
+            assertEquals(pause.detail, playbackArtist(live.copy(outputPause = pause)))
+        }
+        assertEquals("Play desktop audio is off", playbackArtist(live.copy(outputEnabled = false)))
+        assertEquals("Windows audio", playbackArtist(live.copy(audioHolds = AudioHolds(false, true))))
+        for (phase in SessionPhase.entries.filter { it != SessionPhase.PLAYING }) {
+            assertEquals(phase.name, "Windows audio", playbackArtist(live.copy(phase = phase)))
+        }
+        assertEquals("Windows audio", playbackArtist(null)) // Metadata-only restoration.
+    }
+
+    @Test fun listeningCardDistinguishesThePlaybackSwitchFromPCDeafenAndPause() {
+        val off = SessionView(SessionPhase.PLAYING, outputEnabled = false)
+        assertEquals("Play desktop audio is off", playbackArtist(off))
+        for (pause in OutputPause.entries) {
+            val held = off.copy(outputPause = pause, hostDeafened = true)
+            assertEquals("Play desktop audio is off", playbackArtist(held))
+            assertEquals(pause.detail, playbackArtist(held.copy(outputEnabled = true)))
+        }
+        for (phase in SessionPhase.entries.filter { it != SessionPhase.PLAYING }) {
+            assertEquals(phase.name, "Windows audio", playbackArtist(off.copy(phase = phase)))
+        }
+        assertEquals("Windows audio", playbackArtist(off.copy(outputEnabled = true)))
+    }
+
     @Test fun statusToneDifferentiatesReadyConnectedAndAttention() {
         assertEquals(StatusTone.READY, statusTone(
             local = false, pendingConnect = false, pendingPermission = false, pairing = false,
