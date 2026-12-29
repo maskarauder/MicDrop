@@ -1191,9 +1191,11 @@ func TestStartupCommandMatchesQuotedAndUnquoted(t *testing.T) {
 	}
 }
 
-func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
+// Keep native focus and window messages on this test's own UI thread.
+func newWindowsTestWindow(t *testing.T) *desktopWindow {
+	t.Helper()
 	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
+	t.Cleanup(runtime.UnlockOSThread)
 
 	var instance windows.Handle
 	if err := windows.GetModuleHandleEx(2, nil, &instance); err != nil {
@@ -1207,10 +1209,10 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 	if atom == 0 {
 		t.Fatalf("register test class: %v", callErr)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		unregisterClass.Call(uintptr(unsafe.Pointer(className)), uintptr(instance))
 		runtime.KeepAlive(className)
-	}()
+	})
 
 	u := &desktopWindow{
 		instance:        uintptr(instance),
@@ -1224,10 +1226,10 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 	}
 	prevActive := activeWindow
 	activeWindow = u
-	defer func() { activeWindow = prevActive }()
+	t.Cleanup(func() { activeWindow = prevActive })
 
 	u.colors()
-	defer u.releaseGraphics()
+	t.Cleanup(u.releaseGraphics)
 
 	windowTitle := wide("MicDrop Layout Repaint Test")
 	hwnd, _, callErr := createWindow.Call(0x10000, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(windowTitle)), 0xCF0000|0x02000000, 0x80000000, 0x80000000, 880, 750, 0, 0, uintptr(instance), 0)
@@ -1238,7 +1240,7 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 	}
 	u.hwnd = hwnd
 	u.updateControlTheme()
-	defer func() {
+	t.Cleanup(func() {
 		destroyWindow.Call(hwnd)
 		peekMessage := user32.NewProc("PeekMessageW")
 		var msg windowMessage
@@ -1248,7 +1250,7 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 				break
 			}
 		}
-	}()
+	})
 
 	if dpi, _, _ := getDPI.Call(hwnd); dpi != 0 {
 		u.dpi = int(dpi)
@@ -1257,7 +1259,7 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 	if err := u.build(); err != nil {
 		t.Fatal(err)
 	}
-	defer u.removeTray()
+	t.Cleanup(u.removeTray)
 
 	work, ok := windowWorkArea(hwnd)
 	if !ok {
@@ -1273,7 +1275,12 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 	u.layout()
 	u.selectPage(3) // Options page exercises stacked static labels, checkboxes, and edit fields.
 	showWindow.Call(hwnd, 4)
+	return u
+}
 
+func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
+	u := newWindowsTestWindow(t)
+	hwnd := u.hwnd
 	isWindowVisible := user32.NewProc("IsWindowVisible")
 	getUpdateRect := user32.NewProc("GetUpdateRect")
 	getWindowRect := user32.NewProc("GetWindowRect")
