@@ -400,10 +400,15 @@ final class MainViewModel {
         scanExpiryTask?.cancel()
         guard let delay = scanPreview?.refresh(now: now) else {
             scanExpiryTask = nil
+            // A scan can arrive expired, or expire after VoiceOver has already said
+            // to tap Connect. A delayed wake must not displace a newer notice.
+            let justScanned = scannedLink == nil
             scannedLink = nil
-            if toasts.current?.text == Strings.scanComplete { toasts.cancel() }
             scanStatus = Strings.scanExpired
             derive()
+            if justScanned || toasts.current == nil || toasts.current?.text == Strings.scanComplete {
+                toasts.show(Strings.scanExpired, length: .long)
+            }
             return
         }
         scanExpiryTask = Task { @MainActor [weak self] in
@@ -417,7 +422,7 @@ final class MainViewModel {
         scanExpiryTask?.cancel()
         scanExpiryTask = nil
         if scanPreview != nil, let text = toasts.current?.text,
-            text == Strings.scanComplete || text == Strings.scanInvalidTitle || text == Strings.connectionLinkExpired
+            text == Strings.scanComplete || text == Strings.scanInvalidTitle || text == Strings.scanExpired
         {
             toasts.cancel()
         }
@@ -1373,9 +1378,7 @@ final class MainViewModel {
                 let invitation = try PairingInvitation.parse(text)
                 scanPreview = .ready(invitation.endpoint, expiresAt: invitation.expiresAt)
                 refreshScannedCode()
-                if scanPreview == .expired {
-                    showConnectionNotice(Strings.connectionLinkExpired)
-                } else {
+                if scanPreview != .expired {
                     scannedLink = text
                     scanStatus = Strings.scanReady(
                         host: invitation.endpoint.host.description,

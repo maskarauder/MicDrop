@@ -108,6 +108,56 @@
         }
 
         @MainActor
+        func testScanExpiryAnnouncesNextStepOnlyOnceWithoutReadingTheLink() throws {
+            var spoken: [String] = []
+            let toasts = ToastCenter(announce: { spoken.append($0) })
+            let fixture = ScreenshotEnvironment(
+                launch: ScreenshotLaunch(scene: .connection, readyFileName: nil),
+                revision: "abcdef123456", versionName: "0.1.0")
+            let screen = MainViewModel(dependencies: fixture.dependencies, toasts: toasts)
+            screen.scenePhaseChanged(.active)
+
+            scan(try invitation(), into: screen)
+            screen.refreshScannedCode(now: 4_102_444_800)
+            screen.refreshScannedCode(now: 4_102_444_801)
+            screen.scenePhaseChanged(.inactive)
+            screen.scenePhaseChanged(.active)
+            XCTAssertEqual(spoken, [Strings.scanComplete, Strings.scanExpired])
+            XCTAssertEqual(toasts.current?.text, Strings.scanExpired)
+            screen.clearScannedInvitation()
+            XCTAssertNil(toasts.current)
+
+            spoken.removeAll()
+            scan(try invitation(expires: 1), into: screen)
+            XCTAssertEqual(spoken, [Strings.scanExpired])
+            XCTAssertFalse(screen.render.connectEnabled)
+        }
+
+        @MainActor
+        func testScanExpiryAfterToastHidesOrAnotherNoticeTakesItsPlace() throws {
+            let screen = model()
+            scan(try invitation(), into: screen)
+            screen.toasts.cancel()
+            screen.refreshScannedCode(now: 4_102_444_800)
+            XCTAssertEqual(screen.toasts.current?.text, Strings.scanExpired)
+
+            scan(try invitation(), into: screen)
+            screen.toasts.show(Strings.defaultFailureNotice)
+            let failure = try XCTUnwrap(screen.toasts.current)
+            screen.refreshScannedCode(now: 4_102_444_800)
+            XCTAssertFalse(screen.render.connectEnabled)
+            XCTAssertEqual(screen.scanStatus, Strings.scanExpired)
+            screen.clearScannedInvitation()
+            XCTAssertEqual(screen.toasts.current?.id, failure.id)
+
+            scan(try invitation(), into: screen)
+            screen.scenePhaseChanged(.background)
+            screen.refreshScannedCode(now: 4_102_444_800)
+            screen.scenePhaseChanged(.active)
+            XCTAssertNil(screen.toasts.current)
+        }
+
+        @MainActor
         func testWrongQRDoesNotSwitchToTheSavedComputerWithMicrophoneEnabled() throws {
             let screen = model(.microphone)
             let saved = screen.render.connectionSummary
