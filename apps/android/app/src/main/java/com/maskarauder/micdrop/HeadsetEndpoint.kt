@@ -14,10 +14,25 @@ internal data class HeadsetEndpointMatch(val device: MicrophoneDevice?, val stat
 // address/profile may be saved privately; port IDs are process-local.
 // A recreated port is eligible only with one matching,
 // non-redacted Bluetooth address and the original audio profile.
-internal class HeadsetEndpoint(private val original: MicrophoneDevice) {
+internal class HeadsetEndpoint private constructor(private val original: MicrophoneDevice,
+    private val revealedFrom: HeadsetEndpoint?) {
+    constructor(original: MicrophoneDevice) : this(original, null)
+
+    // A new choice of the same Android port is a separate selection.
+    fun continuesChoice(choice: HeadsetEndpoint): Boolean = this === choice || revealedFrom === choice
+
     private val address = BluetoothAudioIdentity.stableAddress(original.address)
     val hasStableAddress get() = address != null
     fun addressForStorage(type: Int): String? = address.takeIf { original.type == type }
+
+    fun maskedPort(id: Int, type: Int): Boolean = !original.source && original.id == id && original.type == type &&
+        BluetoothAudioIdentity.needsPairedLookup(original.address)
+
+    // A settings redraw can check the exact port across a permission change.
+    // Do not learn its address here. Only an explicit start may upgrade it.
+    fun stillSelected(device: MicrophoneDevice): Boolean = !device.source && device.id == original.id &&
+        device.type == original.type && (sameAddress(device) ||
+            BluetoothAudioIdentity.sameRedactedAddress(original.address, device.address))
 
     // A profile connection can expose the original headset even while audio
     // policy exposes only the newly active headset's SCO port.
@@ -33,7 +48,7 @@ internal class HeadsetEndpoint(private val original: MicrophoneDevice) {
         val exact = devices.singleOrNull { !it.source && it.id == original.id && it.type == original.type }
             ?: return this
         return if (BluetoothAudioIdentity.sameRedactedAddress(original.address, exact.address))
-            HeadsetEndpoint(exact) else this
+            HeadsetEndpoint(exact, this) else this
     }
 
     fun resolve(devices: List<MicrophoneDevice>): MicrophoneDevice? = inspect(devices).device

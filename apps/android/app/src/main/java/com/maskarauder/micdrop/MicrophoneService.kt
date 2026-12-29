@@ -308,7 +308,7 @@ class MicrophoneService : Service() {
                         // Keep a verified replacement port for this service's
                         // retained duplex consent, including a queued focus pause.
                         val savedInput = AppAudioSettings.input(this)
-                        val updateSavedInput = savedInput.sameDevice(input) || savedInput.sameDevice(selected)
+                        val updateSavedInput = savedInput.acceptsInputReport(input, selected)
                         input = selected
                         if (updateSavedInput) AppAudioSettings.selectInput(this, selected.copy(leStereo = AppAudioSettings.load(this).leStereo))
                         publish()

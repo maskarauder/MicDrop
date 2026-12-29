@@ -1,8 +1,9 @@
 package com.maskarauder.micdrop
 
 import android.content.Context
+import android.media.AudioManager
 
-// One store per process, so its in-memory wired/USB port (see AudioSettingsStore)
+// One store per process, so an in-memory port (see AudioSettingsStore)
 // is shared by the activity, both services and Windows phone control.
 internal object AppAudioSettings {
     @Volatile private var opened: AudioSettingsStore? = null
@@ -36,7 +37,18 @@ internal object AppAudioSettings {
     fun selectOutput(context: Context, selection: OutputSelection): AudioPreferences =
         store(context).selectOutput(selection)
 
-    fun input(context: Context): MicrophoneSelection = store(context).input { MicrophoneRouting.lookup(context, it) }
+    fun input(context: Context): MicrophoneSelection = store(context).input { choice ->
+        if (choice.maskedPort) {
+            val sinks = context.getSystemService(AudioManager::class.java).availableCommunicationDevices
+            choice.checkMaskedPort(sinks.filter { it.isSink && it.id == choice.deviceId }
+                .map { MicrophoneDevice(it.id, it.type, false, it.address) })
+        } else MicrophoneRouting.lookup(context, choice)
+    }
 
-    fun output(context: Context): OutputSelection = store(context).output { OutputDevices.lookup(context, it) }
+    fun output(context: Context): OutputSelection = store(context).output { choice ->
+        if (choice.maskedPort) {
+            val sinks = context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            choice.checkMaskedPort(sinks.map(OutputDevices::describe))
+        } else OutputDevices.lookup(context, choice)
+    }
 }

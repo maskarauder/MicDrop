@@ -2173,6 +2173,13 @@ open class MainActivity : ComponentActivity() {
         updateControls()
     }
 
+    private fun deviceAvailability(maskedChoice: Boolean, available: Boolean, needsNearby: () -> Boolean): String = when {
+        maskedChoice && needsNearby() -> " (Nearby devices permission needed)"
+        available -> ""
+        maskedChoice -> " (verify when connecting)"
+        else -> " (unavailable)"
+    }
+
     private fun updateControls() {
         if (renderingControls) return
         renderingControls = true
@@ -2185,9 +2192,9 @@ open class MainActivity : ComponentActivity() {
                 pendingOutputPermission != null || pendingConnect || pairingConnect.pending
             val idle = !setupPending && !sessionView.busy && !microphoneView.ownsSession &&
                 !local && playback != null && !savedState.working
-            if (idle && !sessionView.retained) {
-                // Shows idle Windows edits. A wired/USB port chosen in this
-                // process comes back exactly while attached (AudioSettingsStore).
+            val loadingChoices = idle && !sessionView.retained
+            if (loadingChoices) {
+                // A direct or masked port comes back only while still attached.
                 selectedMicrophone = AppAudioSettings.input(this)
                 selectedOutput = AppAudioSettings.output(this)
                 rememberedInput = selectedMicrophone; rememberedOutput = selectedOutput
@@ -2236,7 +2243,10 @@ open class MainActivity : ComponentActivity() {
             outputDeviceButton.text = if (outputNeedsSelection) getString(R.string.choose_output)
                 else getString(if (mode?.microphone == true && selection.kind.bluetooth) R.string.next_media_output
                     else R.string.selected_output, outputTitle) +
-                    (if (!OutputDevices.available(this, selectedOutput)) " (unavailable)" else "")
+                    deviceAvailability(loadingChoices && selectedOutput.maskedPort,
+                        OutputDevices.available(this, selectedOutput)) {
+                        OutputPermissions.missing(selectedOutput.kind, ::permissionGranted).isNotEmpty()
+                    }
             updateVolume((mode?.playback ?: true) && current.phase != SessionPhase.STOPPING)
 
             // Only retained duplex pauses offer Resume. Recovery resumes on its own.
@@ -2264,7 +2274,10 @@ open class MainActivity : ComponentActivity() {
             val inputTitle = choices?.firstOrNull { it.selection.sameDevice(selection) }?.title ?: selection.kind.label
             microphoneInputButton.text = if (inputNeedsSelection) getString(R.string.microphone_input)
                 else getString(R.string.selected_microphone, inputTitle) +
-                    (if (!microphoneView.ownsSession && !MicrophoneRouting.available(this, selection)) " (unavailable)" else "")
+                    deviceAvailability(loadingChoices && selection.maskedPort,
+                        microphoneView.ownsSession || MicrophoneRouting.available(this, selection)) {
+                        !permissionGranted(Manifest.permission.BLUETOOTH_CONNECT)
+                    }
             microphoneInputHelp.text = when {
                 selection.leStereoRequested -> "LE Audio stereo playback selected. Switching mics briefly reconnects; echo reduction is off."
                 selection.kind == MicrophoneKind.LE -> "LE Audio mono playback selected. Switching mics briefly reconnects; echo reduction is off."

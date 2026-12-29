@@ -6,7 +6,7 @@ package com.maskarauder.micdrop
 // Wired, USB and other direct ports save only their kind, because port IDs are
 // process-local and are never persisted. A reload of the saved fields alone
 // would therefore replace a just-chosen port with an unresolvable one.
-// The last saved wired/USB/other output and wired/USB input are also kept in
+// Direct ports and explicitly selected, Android-masked Bluetooth ports are kept in
 // process memory, from every writer (the activity, both services and Windows
 // phone control). A load returns that exact port while its kind is still the
 // saved kind and the port is still attached. Any other save replaces it, a kind
@@ -87,10 +87,46 @@ internal class AudioSettingsStore(private val read: () -> Map<String, *>,
     @Synchronized private fun forgetInput(port: MicrophoneSelection) { if (heldInput === port) heldInput = null }
     @Synchronized private fun forgetOutput(port: OutputSelection) { if (heldOutput === port) heldOutput = null }
 
-    // Bluetooth already restores through its saved stable address; the default
-    // output, phone speaker and built-in microphone need no port.
-    private fun holds(selection: OutputSelection) = selection.explicit && !selection.kind.bluetooth &&
-        selection.kind != OutputKind.PHONE && selection.deviceId > 0
-    private fun holds(selection: MicrophoneSelection) = !selection.kind.bluetooth &&
-        selection.kind != MicrophoneKind.BUILT_IN && selection.deviceId > 0
+    // Stable Bluetooth addresses already restore through private preferences.
+    // Never infer a Bluetooth pin from a kind, bare port ID or opaque address.
+    private fun holds(selection: OutputSelection) = selection.explicit &&
+        selection.kind != OutputKind.PHONE && selection.deviceId > 0 &&
+        (!selection.kind.bluetooth || selection.maskedPort)
+    private fun holds(selection: MicrophoneSelection) = selection.kind != MicrophoneKind.BUILT_IN &&
+        selection.deviceId > 0 && (!selection.kind.bluetooth || selection.maskedPort)
+}
+
+internal val MicrophoneSelection.maskedPort: Boolean get() =
+    kind.bluetooth && deviceId > 0 && MicrophoneKind.forType(deviceType) == kind &&
+        headsetEndpoint?.maskedPort(deviceId, deviceType) == true
+
+internal val OutputSelection.maskedPort: Boolean get() =
+    kind.bluetooth && deviceId > 0 && OutputKind.forType(deviceType) == kind &&
+        BluetoothAudioIdentity.needsPairedLookup(address)
+
+// A delayed report may upgrade its own original choice. A later selection
+// can reuse the same port and profile, so a matching ID alone is insufficient.
+internal fun MicrophoneSelection.acceptsInputReport(previous: MicrophoneSelection, verified: MicrophoneSelection): Boolean {
+    if (!sameDevice(previous) && !sameDevice(verified)) return false
+    if (!kind.bluetooth) return true
+    val saved = headsetEndpoint ?: return false
+    val reported = verified.headsetEndpoint ?: return false
+    if (maskedPort) return reported.continuesChoice(saved)
+    val address = saved.addressForStorage(deviceType) ?: return false
+    return reported.addressForStorage(verified.deviceType) == address
+}
+
+// For a settings read only, match the exact masked port in the same public
+// device list as the picker, even before Nearby devices consent. A revealed
+// address can confirm continuity but must not become the saved selection.
+internal fun MicrophoneSelection.checkMaskedPort(devices: List<MicrophoneDevice>): MicrophoneSelection? {
+    if (!maskedPort) return null
+    val exact = devices.singleOrNull { !it.source && it.id == deviceId && it.type == deviceType } ?: return null
+    return takeIf { headsetEndpoint?.stillSelected(exact) == true }
+}
+
+internal fun OutputSelection.checkMaskedPort(devices: List<OutputDevice>): OutputSelection? {
+    if (!maskedPort) return null
+    val exact = devices.singleOrNull { it.sink && it.id == deviceId && it.type == deviceType } ?: return null
+    return takeIf { matches(exact) || BluetoothAudioIdentity.sameRedactedAddress(address, exact.address) }
 }
