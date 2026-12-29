@@ -204,14 +204,20 @@ final class VoiceCommandController {
         case .resumePlayback:
             dependencies.resumePlayback()
             dependencies.refreshUI()
-            return refreshedPlan.outcome
+            return resumeOutcome(refreshedPlan.outcome, session: dependencies.sessionView())
         case .resumeDuplex:
             dependencies.resumeDuplex()
             dependencies.refreshUI()
-            return refreshedPlan.outcome
+            return resumeOutcome(refreshedPlan.outcome, session: dependencies.microphoneView().session)
         case .pausePlayback:
             dependencies.pausePlayback()
             dependencies.refreshUI()
+            // Before playback starts, Pause closes the transport without a resumable card.
+            let phase = dependencies.sessionView().phase
+            if phase == .stopping || phase == .ended {
+                return VoiceCommandOutcome(
+                    performed: false, message: "MicDrop stopped playback. Open MicDrop to reconnect.")
+            }
             return refreshedPlan.outcome
         case .stop:
             dependencies.stop()
@@ -245,6 +251,25 @@ final class VoiceCommandController {
             dependencies.refreshUI()
             return refreshedPlan.outcome
         }
+    }
+
+    // Preflight can end a session synchronously. A queued Play (.pausing) or a ticket lookup
+    // (.connecting in commandView) is still a valid request in progress.
+    private func resumeOutcome(_ planned: VoiceCommandOutcome, session: SessionView) -> VoiceCommandOutcome {
+        if session.active && session.phase != .stopping { return planned }
+        // Speak only fixed guidance. A worker's status or destination can contain private details.
+        let message: String
+        switch session.message {
+        case SessionLifecycle.Messages.duplexPauseExpired:
+            message = SessionLifecycle.Messages.duplexPauseExpired
+        case SessionLifecycle.Messages.duplexResumeFailed:
+            message = "MicDrop could not resume. Check microphone access and your audio devices."
+        case SessionLifecycle.Messages.outputReselect:
+            message = "MicDrop could not resume. Reconnect your audio output or choose another in MicDrop."
+        default:
+            message = "MicDrop could not resume. Open MicDrop to check the connection."
+        }
+        return VoiceCommandOutcome(performed: false, message: message)
     }
 
     private func snapshot() -> VoiceCommandState {

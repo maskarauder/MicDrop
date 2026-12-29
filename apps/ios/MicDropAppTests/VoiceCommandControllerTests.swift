@@ -18,6 +18,7 @@ final class VoiceCommandControllerTests: XCTestCase {
         var screenResumed = true
         var deviceLocked = false
         var connectFailure: String?
+        var transportResult: SessionView?
         var actions: [String] = []
         var foregroundWaitDeadlineNs: UInt64 = 100_000_000
         var duringLoad: (() async -> Void)?
@@ -55,9 +56,18 @@ final class VoiceCommandControllerTests: XCTestCase {
                         self.actions.append("connectSaved")
                         return self.connectFailure
                     },
-                    resumePlayback: { self.actions.append("resumePlayback") },
-                    resumeDuplex: { self.actions.append("resumeDuplex") },
-                    pausePlayback: { self.actions.append("pausePlayback") },
+                    resumePlayback: {
+                        self.actions.append("resumePlayback")
+                        self.session = self.transportResult ?? SessionView(phase: .connecting)
+                    },
+                    resumeDuplex: {
+                        self.actions.append("resumeDuplex")
+                        self.microphone.session = self.transportResult ?? SessionView(phase: .connecting)
+                    },
+                    pausePlayback: {
+                        self.actions.append("pausePlayback")
+                        self.session = self.transportResult ?? SessionView(phase: .pausing)
+                    },
                     stop: { self.actions.append("stop") },
                     setMicrophoneMuted: { muted in
                         self.actions.append("micMuted(\(muted))")
@@ -305,6 +315,77 @@ final class VoiceCommandControllerTests: XCTestCase {
         XCTAssertTrue(outcome.performed)
         XCTAssertTrue(harness.actions.contains("resumeDuplex"))
         XCTAssertFalse(harness.actions.contains("connectSaved"))
+    }
+
+    func testResumeReportsImmediateRejectionWithoutSpeakingPrivateStatusOrTryingAnotherComputer() async {
+        for action in [VoiceCommandAction.connect, .resume] {
+            for (duplex, message, guidance) in [
+                (true, SessionLifecycle.Messages.duplexResumeFailed, "microphone access"),
+                (true, SessionLifecycle.Messages.duplexPauseExpired, "5 minutes"),
+                (false, SessionLifecycle.Messages.outputReselect, "audio output"),
+                (false, "Private computer name and connection details", "check the connection"),
+            ] {
+                let harness = Harness()
+                if duplex {
+                    harness.microphone = MicrophoneView(session: SessionView(phase: .paused), mode: .duplex)
+                } else {
+                    harness.session = SessionView(phase: .interrupted)
+                }
+                harness.transportResult = SessionView(phase: .ended, message: message)
+                let outcome = await harness.makeController().perform(action)
+                XCTAssertFalse(outcome.performed)
+                XCTAssertTrue(outcome.message.contains(guidance))
+                XCTAssertFalse(outcome.message.contains("Private"))
+                XCTAssertTrue(harness.actions.contains(duplex ? "resumeDuplex" : "resumePlayback"))
+                XCTAssertFalse(harness.actions.contains("connectSaved"))
+                XCTAssertEqual(harness.actions.last, "refresh")
+            }
+        }
+    }
+
+    func testQueuedResumeAndPendingSavedLinkLookupStillReportProgress() async {
+        for duplex in [true, false] {
+            let harness = Harness()
+            if duplex {
+                harness.microphone = MicrophoneView(session: SessionView(phase: .pausing), mode: .duplex)
+            } else {
+                harness.session = SessionView(phase: .pausing)
+            }
+            harness.transportResult = SessionView(phase: .pausing)
+            let queued = await harness.makeController().perform(.resume)
+            XCTAssertTrue(queued.performed)
+            XCTAssertEqual(queued.message, "Resuming MicDrop.")
+        }
+        let harness = Harness()
+        harness.session = SessionView(phase: .paused)
+        // PlaybackSessionController.commandView projects a pending Play lookup as connecting.
+        let lookup = await harness.makeController().perform(.resume)
+        XCTAssertTrue(lookup.performed)
+        XCTAssertTrue(harness.actions.contains("resumePlayback"))
+    }
+
+    func testResumeWithoutAnAcceptedPlayRequestDoesNotClaimProgress() async {
+        for phase in [SessionPhase.paused, .interrupted, .stopping] {
+            let harness = Harness()
+            harness.session = SessionView(phase: .paused)
+            harness.transportResult = SessionView(phase: phase)
+            let outcome = await harness.makeController().perform(.resume)
+            XCTAssertFalse(outcome.performed)
+            XCTAssertFalse(harness.actions.contains("connectSaved"))
+        }
+    }
+
+    func testPauseDuringStartupReportsStopInsteadOfPromisingAResumableCard() async {
+        for phase in [SessionPhase.stopping, .ended] {
+            let harness = Harness()
+            harness.session = SessionView(phase: .connecting)
+            harness.transportResult = SessionView(phase: phase, message: "Private status")
+            let outcome = await harness.makeController().perform(.pause)
+            XCTAssertFalse(outcome.performed)
+            XCTAssertTrue(outcome.message.contains("stopped"))
+            XCTAssertFalse(outcome.message.contains("Private"))
+            XCTAssertTrue(harness.actions.contains("pausePlayback"))
+        }
     }
 
     func testUnmuteDoesNotFollowAReplacementSessionOrChangeIdlePreferences() async {
