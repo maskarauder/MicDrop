@@ -127,11 +127,13 @@ public enum ControlsDeriver {
         }
         r.volumeEnabled = (mode?.hasPlayback ?? true) && current.phase != .stopping && input.volumePercent != nil
         if let percent = input.volumePercent {
-            r.volumeLabel =
-                input.volumeUsesVoiceStream
-                ? Strings.voiceVolume(percent: percent) : Strings.mediaVolume(percent: percent)
-        } else {
-            r.volumeLabel = Strings.playbackVolume
+            if input.volumeUsesVoiceStream {
+                r.volumeAccessibilityLabel = Strings.voiceVolumeTitle
+                r.volumeLabel = Strings.voiceVolume(percent: percent)
+            } else {
+                r.volumeAccessibilityLabel = Strings.mediaVolumeTitle
+                r.volumeLabel = Strings.mediaVolume(percent: percent)
+            }
         }
 
         // MARK: Microphone
