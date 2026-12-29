@@ -1101,11 +1101,12 @@ func (u *desktopWindow) tick() {
 	readOnly(u.controls[idLogRetention].handle, !editable || !checked(u.controls[idSaveLogs].handle))
 	enabled(u.controls[idStop].handle, !stopped && state.Phase != "stopping" && !u.closing)
 	enabled(u.controls[idStartup].handle, !u.closing)
-	for _, id := range []int{idPair, idRemove, idPhoneList} {
+	enabled(u.controls[idPair].handle, ready && !state.Pending.deciding && !u.closing)
+	for _, id := range []int{idRemove, idPhoneList} {
 		enabled(u.controls[id].handle, ready && !u.closing)
 	}
 	view := pairingView{link: state.Link, pending: state.Pending}
-	canDecide := ready && state.Pending.ID != "" && !u.closing
+	canDecide := ready && view.canDecide(state) && !u.closing
 	enabled(u.controls[idApprove].handle, canDecide && !state.needsPairingSlot())
 	enabled(u.controls[idReject].handle, canDecide)
 	enabled(u.controls[idCopy].handle, view.offersLink() && !u.closing)

@@ -929,11 +929,12 @@ func (u *desktopWindow) tick() {
 	uiReadOnly(idLogRetention, !editable || !uiChecked(idSaveLogs))
 	uiEnabled(idStop, !stopped && state.Phase != "stopping" && !u.closing)
 	uiEnabled(idStartup, !u.closing)
-	for _, id := range []int{idPair, idRemove, idPhoneList} {
+	uiEnabled(idPair, ready && !state.Pending.deciding && !u.closing)
+	for _, id := range []int{idRemove, idPhoneList} {
 		uiEnabled(id, ready && !u.closing)
 	}
 	view := pairingView{link: state.Link, pending: state.Pending}
-	canDecide := ready && state.Pending.ID != "" && !u.closing
+	canDecide := ready && view.canDecide(state) && !u.closing
 	uiEnabled(idApprove, canDecide && !state.needsPairingSlot())
 	uiEnabled(idReject, canDecide)
 	uiEnabled(idCopy, view.offersLink() && !u.closing)

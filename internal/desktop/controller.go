@@ -34,7 +34,10 @@ type Command struct {
 	AudioOnly     AudioControl
 }
 type Phone struct{ Name, Key string }
-type Pending struct{ ID, Name, Key string }
+type Pending struct {
+	ID, Name, Key string
+	deciding      bool // An Approve or Reject was queued for this request.
+}
 type Event struct {
 	Kind              string
 	Message           string
@@ -182,6 +185,10 @@ func (c *Controller) closeInvitationLocked() {
 	c.state.Link = ""
 	c.state.Expires = time.Time{}
 	c.state.Pending = Pending{}
+	c.clearApprovalNoticeLocked()
+}
+
+func (c *Controller) clearApprovalNoticeLocked() {
 	c.notices = slices.DeleteFunc(c.notices, func(n Notice) bool { return n.Title == approvalTitle })
 }
 
@@ -208,10 +215,15 @@ func (c *Controller) Snapshot() Snapshot {
 	if s.Phase == "ready" && s.Pending.ID != "" {
 		if s.SessionState == "" {
 			s.Status = "Check request ID"
+			if s.Pending.deciding {
+				s.Status = "Updating pairing…"
+			}
 		}
 		if s.Message == invitationPrompt {
 			s.Message = "Approve only if the request IDs match. Otherwise choose Reject."
-			if s.needsPairingSlot() {
+			if s.Pending.deciding {
+				s.Message = decisionWait
+			} else if s.needsPairingSlot() {
 				s.Message = PairingListFull
 			}
 		}
@@ -496,6 +508,9 @@ func (c *Controller) commandLocked(command Command) error {
 	if c.state.Phase != "ready" {
 		return errors.New("start the host before managing phones")
 	}
+	if command.Action == "pair" && c.state.Pending.deciding {
+		return errors.New(decisionWait)
+	}
 	var settingsSession *sessionState
 	switch command.Action {
 	case "pair":
@@ -547,6 +562,9 @@ func (c *Controller) commandLocked(command Command) error {
 		if command.Value == "" || c.state.Pending.ID != command.Value || !time.Now().Before(c.state.Expires) {
 			return errors.New("that pairing request is no longer current")
 		}
+		if c.state.Pending.deciding {
+			return errors.New(decisionWait)
+		}
 		if command.Action == "approve" && c.state.needsPairingSlot() {
 			return errors.New(PairingListFull)
 		}
@@ -565,7 +583,11 @@ func (c *Controller) commandLocked(command Command) error {
 	}
 	select {
 	case c.commands <- command:
-		if command.Action == "phone_settings" {
+		if command.Action == "approve" || command.Action == "reject" {
+			c.state.Pending.deciding = true
+			c.clearApprovalNoticeLocked()
+			c.state.Revision++
+		} else if command.Action == "phone_settings" {
 			settingsSession.settingsQueued = true
 			row := c.connections[command.Value]
 			row.clearSettingsCommand()
@@ -637,6 +659,14 @@ func (c *Controller) publish(generation uint64, e Event) {
 	}
 	if generation != c.generation || c.state.Phase == "stopping" || c.state.Phase == "stopped" {
 		return
+	}
+	if e.Kind == "pairing_error" {
+		// The request can expire while waiting in the command queue.
+		// Keep the new-code instructions or a newer request's feedback.
+		c.expireInvitationLocked()
+		if !c.state.Pending.deciding || c.state.Pending.ID != e.Pending.ID {
+			return
+		}
 	}
 	if e.Kind == "pending" {
 		c.expireInvitationLocked()
@@ -736,6 +766,9 @@ func (c *Controller) publish(generation uint64, e Event) {
 	case "pairing_closed":
 		c.closeInvitationLocked()
 		c.state.hostGuidance(e.Message)
+	case "pairing_error":
+		c.state.Pending.deciding = false
+		c.state.Message, c.state.replaceOnStop = e.Message, false
 	case "message":
 		c.state.Message, c.state.replaceOnStop = e.Message, false
 	case "session_begin":

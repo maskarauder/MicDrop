@@ -27,12 +27,15 @@ func (v pairingView) canCopy(state Snapshot) bool {
 }
 
 func (v pairingView) canDecide(state Snapshot) bool {
-	return v.link != "" && v.link == state.Link && v.pending.ID != "" && v.pending == state.Pending
+	return v.link != "" && v.link == state.Link && v.pending.ID != "" && !v.pending.deciding && v.pending == state.Pending
 }
 
 // Pair a phone replaces a live invitation, including a phone waiting for approval.
 // Take a copy before opening the native dialog: its event loop can redraw u.pairing.
 func (u *desktopWindow) pairPhone(state Snapshot) error {
+	if state.Pending.deciding {
+		return nil // A queued click can outlive the enabled button.
+	}
 	view := pairingView{link: state.Link, pending: state.Pending}
 	if view.link != "" {
 		if view != u.pairing {
@@ -66,6 +69,9 @@ func (c *Controller) pairIfCurrent(view pairingView) error {
 func (v pairingView) qrDisplay() ([][]bool, string) {
 	if v.link == "" {
 		return nil, qrPlaceholder
+	}
+	if v.pending.deciding {
+		return nil, "Request ID\n" + v.pending.ID + "\n\nUpdating pairing…"
 	}
 	if v.pending.ID != "" {
 		return nil, "Request ID\n" + v.pending.ID + "\n\nCompare with your phone.\nReject if the IDs differ."

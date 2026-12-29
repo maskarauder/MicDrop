@@ -1078,6 +1078,15 @@ func TestLinuxPairingActionsWaitForDisplayedRequest(t *testing.T) {
 			if action == "approve" && (len(prompts) != 1 || !strings.Contains(prompts[0], "key-second")) {
 				t.Fatalf("approval dialogs: %v", prompts)
 			}
+			// The host can take time to save. Ignore queued native clicks
+			// until the first decision returns, without a second dialog.
+			shown := len(prompts)
+			u.action(idApprove)
+			u.action(idReject)
+			u.action(idPair)
+			if len(prompts) != shown || len(commands) != 0 {
+				t.Fatalf("while waiting for %s: %d extra dialogs, %d extra commands", action, len(prompts)-shown, len(commands))
+			}
 		})
 	}
 }

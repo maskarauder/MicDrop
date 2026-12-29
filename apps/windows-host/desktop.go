@@ -137,7 +137,11 @@ func (d *desktopStream) command(command desktop.Command, manager *pairing.Manage
 		return
 	}
 	if err != nil {
-		d.emit(desktop.Event{Kind: "message", Message: err.Error()})
+		event := desktop.Event{Kind: "message", Message: err.Error()}
+		if command.Action == "approve" || command.Action == "reject" {
+			event.Kind, event.Pending.ID = "pairing_error", command.Value
+		}
+		d.emit(event)
 	}
 	d.phones(manager)
 }
