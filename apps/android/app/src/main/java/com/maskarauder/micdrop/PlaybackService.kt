@@ -305,8 +305,7 @@ class PlaybackService : MediaLibraryService() {
                     if (!destroyed && sessionState.token == id && sessionState.view.active &&
                         sessionState.view.phase !in listOf(SessionPhase.STOPPING, SessionPhase.PAUSING) &&
                         outputSelection.acceptsUpdate(selected) && receiver?.matchesOutputSelection(selected) == true) {
-                        val savedOutput = AppAudioSettings.output(this)
-                        val updateSavedOutput = savedOutput.sameEndpoint(outputSelection) || savedOutput.sameEndpoint(selected)
+                        val updateSavedOutput = AppAudioSettings.acceptsOutputReport(this, outputSelection, selected)
                         outputSelection = selected
                         // Do not overwrite a newer Windows choice saved for the next connection.
                         if (updateSavedOutput) AppAudioSettings.selectOutput(this, selected)

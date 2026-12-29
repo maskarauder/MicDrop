@@ -246,6 +246,53 @@ class AudioSettingsStoreTest {
         assertEquals(-1, prefs.restart().output().deviceId)
     }
 
+    @Test fun verifiedMediaOutputSurvivesTheFirstPermissionGrantAndANewProcess() {
+        for (type in listOf(a2dp, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,
+                AudioDeviceInfo.TYPE_HEARING_AID)) {
+            val prefs = Preferences()
+            val visible = headset.copy(type = type)
+            val masked = visible.copy(address = "XX:XX:XX:XX:90:AB")
+            prefs.store.selectOutput(chosen(masked))
+            val original = prefs.output(listOf(masked))
+            val granted = checkNotNull(original.refresh(listOf(visible), revealAddress = true))
+            // Activity preflight, service startup and worker verification each refresh the selection.
+            val started = checkNotNull(granted.refresh(listOf(visible), revealAddress = true))
+            val verified = checkNotNull(started.refresh(listOf(visible)))
+            val saved = prefs.output(listOf(visible))
+            assertEquals(setOf("preferredOutputKind"), prefs.fields.keys)
+            assertEquals(chosen(visible), verified)
+            assertEquals(chosen(visible).toString(), verified.toString())
+            assertTrue(started.acceptsUpdate(verified))
+            assertTrue(saved.acceptsOutputReport(started, verified, { true }) { true })
+            prefs.store.selectOutput(verified)
+            assertEquals(setOf("preferredOutputKind", "outputBluetoothType", "outputBluetoothAddress"), prefs.fields.keys)
+            assertEquals(address, prefs.fields["outputBluetoothAddress"])
+            assertEquals(73, prefs.restart().output(listOf(visible.copy(id = 73))).deviceId)
+        }
+    }
+
+    @Test fun aLateMediaReportCannotUpgradeARevokedRemovedOrSupersededChoice() {
+        val prefs = Preferences()
+        val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
+        prefs.store.selectOutput(chosen(masked))
+        val original = prefs.output(listOf(masked))
+        val granted = checkNotNull(original.refresh(outputs, revealAddress = true))
+        for (permission in OutputPermissions.required(granted.kind))
+            assertFalse(original.acceptsOutputReport(granted, granted, { it != permission }) { true })
+        assertFalse(original.acceptsOutputReport(granted, granted, { true }) { false })
+        assertFalse(original.acceptsOutputReport(chosen(headset), chosen(headset), { true }) { true })
+        assertFalse(original.acceptsOutputReport(granted, granted.copy(address = other), { true }) { true })
+        assertFalse(original.acceptsOutputReport(granted, granted.copy(deviceId = 73), { true }) { true })
+        prefs.store.devicesRemoved(listOf(RemovedAudioPort(masked.id, masked.type, false, true)))
+        assertFalse(prefs.output().acceptsOutputReport(granted, granted, { true }) { true })
+        for (newer in listOf(original, chosen(masked), chosen(masked.copy(id = 40)), chosen(headset.copy(address = other)),
+                chosen(usb), OutputSelection(), OutputSelection.restored(OutputKind.PHONE))) {
+            prefs.store.selectOutput(newer)
+            val saved = prefs.output(listOf(masked.copy(id = newer.deviceId), usb, speaker))
+            assertFalse(saved.acceptsOutputReport(granted, granted, { true }) { true })
+        }
+    }
+
     @Test fun cleanupRedrawsCannotReplaceTheGrantedHeadsetOnTheWayToTheService() {
         for (type in listOf(sco, AudioDeviceInfo.TYPE_BLE_HEADSET)) {
             val prefs = Preferences()

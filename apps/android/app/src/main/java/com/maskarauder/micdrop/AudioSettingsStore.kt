@@ -53,7 +53,8 @@ internal class AudioSettingsStore(private val read: () -> Map<String, *>,
     @Synchronized fun selectOutput(selection: OutputSelection): AudioPreferences {
         write(AudioDevicePreferences.outputFields(selection) +
             ("preferredOutputKind" to selection.preferenceKind.name))
-        heldOutput = selection.takeIf { holds(it) }
+        // Even choosing the same masked row again starts a new action.
+        heldOutput = selection.takeIf { holds(it) }?.let { if (it.maskedPort) it.copy() else it }
         return load()
     }
 
@@ -162,6 +163,13 @@ internal val OutputSelection.canSaveChoice: Boolean get() = !kind.bluetooth || m
 
 // A delayed report may upgrade its own original choice. A later selection
 // can reuse the same port and profile, so a matching ID alone is insufficient.
+internal fun OutputSelection.acceptsOutputReport(previous: OutputSelection, verified: OutputSelection,
+    granted: (String) -> Boolean, stillAttached: () -> Boolean): Boolean {
+    if (!maskedPort) return sameEndpoint(previous) || sameEndpoint(verified)
+    if (!verified.revealedBy(this) || !previous.sameEndpoint(verified)) return false
+    return OutputPermissions.denial(kind, granted) == null && stillAttached()
+}
+
 internal fun MicrophoneSelection.acceptsInputReport(previous: MicrophoneSelection, verified: MicrophoneSelection): Boolean {
     if (!sameDevice(previous) && !sameDevice(verified)) return false
     if (!kind.bluetooth) return true

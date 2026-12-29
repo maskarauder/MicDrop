@@ -31,6 +31,11 @@ internal data class OutputDevice(val id: Int, val type: Int, val sink: Boolean, 
 internal data class OutputSelection(val kind: OutputKind = OutputKind.DEFAULT, val deviceId: Int = 0,
     val deviceType: Int = 0, val address: String = "", val returnOnBluetooth: Boolean = false,
     val fallbackPorts: Set<Pair<Int, Int>>? = null) {
+    // Keep the original picker action only on the exact port it revealed.
+    // This reference never participates in equality, copies or phone-control IDs.
+    private var revealedFrom: OutputSelection? = null
+    fun revealedBy(choice: OutputSelection) = revealedFrom === choice
+
     val explicit get() = kind != OutputKind.DEFAULT
     val requiresReselection get() = explicit && kind != OutputKind.PHONE && deviceId < 0 && deviceType == 0
     val temporarySpeaker get() = kind == OutputKind.PHONE && returnOnBluetooth
@@ -76,11 +81,13 @@ internal data class OutputSelection(val kind: OutputKind = OutputKind.DEFAULT, v
         if (stable != null) {
             val chosen = exact?.takeIf { sameAddress(it.address) } ?: profile.singleOrNull { sameAddress(it.address) }
                 ?: return null
+            if (chosen.id == deviceId && address == stable) return this
             return copy(deviceId = chosen.id, address = stable)
         }
         if (exact == null) return null
         if (revealAddress && BluetoothAudioIdentity.sameRedactedAddress(address, exact.address))
             return copy(address = requireNotNull(BluetoothAudioIdentity.stableAddress(exact.address)))
+                .also { it.revealedFrom = this }
         return takeIf { matches(exact) }
     }
 

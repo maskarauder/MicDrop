@@ -2316,7 +2316,7 @@ open class MainActivity : ComponentActivity() {
                 routeBlockedConnect = false
             }
             val outputs = runCatching { OutputDevices.choices(this) }.getOrNull()
-            val outputTitle = outputs?.firstOrNull { it.selection == selectedOutput }?.title ?: selectedOutput.kind.label
+            val outputTitle = outputs?.let { selectedOutput.listedChoice(it) }?.title ?: selectedOutput.kind.label
             outputDeviceButton.text = if (outputNeedsSelection) getString(R.string.choose_output)
                 else getString(if (mode?.microphone == true && selection.kind.bluetooth) R.string.next_media_output
                     else R.string.selected_output, outputTitle) +

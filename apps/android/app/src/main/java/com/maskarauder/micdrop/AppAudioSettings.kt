@@ -1,6 +1,7 @@
 package com.maskarauder.micdrop
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -43,6 +44,12 @@ internal object AppAudioSettings {
 
     fun selectOutput(context: Context, selection: OutputSelection): AudioPreferences =
         store(context).selectOutput(selection)
+
+    fun acceptsOutputReport(context: Context, previous: OutputSelection, verified: OutputSelection) =
+        output(context).acceptsOutputReport(previous, verified,
+            { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
+            OutputDevices.refresh(context, verified) == verified
+        }
 
     fun input(context: Context): MicrophoneSelection = store(context).input { choice ->
         if (choice.maskedPort) {
