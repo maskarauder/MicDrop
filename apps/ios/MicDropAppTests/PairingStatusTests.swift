@@ -401,13 +401,17 @@
             let unknown = MainViewModel.DiscoveryAlert(host: host, saved: nil, preferences: preferences)
             XCTAssertEqual(unknown.message, Strings.discoveryPairFirst)
 
-            for (alert, current, changed) in [
-                (warning, local, true), (ordinary, remote, true), (warning, remote, false), (ordinary, local, false),
+            for (shown, current, changed) in [
+                (remote, local, true), (local, remote, true), (remote, remote, false), (local, local, false),
             ] {
                 let saved = Saved()
-                saved.record = try current.pairedRecord()
-                saved.view = .saved(current, now: 0)
+                saved.record = try shown.pairedRecord()
+                saved.view = .saved(shown, now: 0)
                 let screen = model(saved)
+                screen.renderDiscovery(DiscoveryView(hosts: [host]))
+                screen.discoveredHostTapped(host)
+                let alert = try XCTUnwrap(screen.discoveryAlert)
+                saved.record = try current.pairedRecord()
                 // The screenshot fixture's playback controller never starts audio or finishes a connection.
                 screen.confirmDiscoveredConnect(alert)
                 XCTAssertEqual(screen.isConnectPending, !changed)

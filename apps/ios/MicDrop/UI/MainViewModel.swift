@@ -32,7 +32,10 @@ final class MainViewModel {
     /// Microphone input list dialog (non-nil = presented).
     var inputChoicesDialog: [MicrophoneChoice]? = nil
     /// "Connect to saved Windows?" / "Pair with Windows first".
-    var discoveryAlert: DiscoveryAlert? = nil
+    private var discoveryPrompt: DiscoveryAlert?
+    // SwiftUI may hide the prompt before dispatching its button action.
+    private var discoveryHidden = false
+    var discoveryAlert: DiscoveryAlert? { discoveryHidden ? nil : discoveryPrompt }
     /// Change computer address sheet (non-nil = presented).
     var addressForm: AddressForm? = nil
     var scannerPresented = false
@@ -48,55 +51,35 @@ final class MainViewModel {
     let phoneControlOptIn: PhoneControlOptIn
 
     /// Discovered-host dialog state; the tapped host is re-validated on confirmation.
-    enum DiscoveryAlert: Identifiable, Equatable {
+    struct DiscoveryAlert: Identifiable, Equatable {
         struct SavedChoice: Equatable {
             let replacesRemote: Bool
             let outputEnabled: Bool
             let microphoneEnabled: Bool
         }
 
-        case savedHost(DiscoveredHost, SavedChoice)
-        case unknownHost(DiscoveredHost)
+        let id = UUID()
+        let host: DiscoveredHost
+        let choice: SavedChoice?
 
         init(host: DiscoveredHost, saved: ConnectionLink?, preferences: AudioPreferences) {
             // Keep the consent decision with the presented alert, never the remote credentials.
+            self.host = host
             guard host.matches(saved) else {
-                self = .unknownHost(host)
+                choice = nil
                 return
             }
-            let choice = SavedChoice(
+            choice = SavedChoice(
                 replacesRemote: saved?.remote != nil, outputEnabled: preferences.outputEnabled,
                 microphoneEnabled: preferences.microphoneEnabled)
-            self = .savedHost(host, choice)
         }
 
-        var id: String {
-            switch self {
-            case .savedHost(let host, let choice): return (choice.replacesRemote ? "remote/" : "saved/") + host.id
-            case .unknownHost(let host): return "unknown/" + host.id
-            }
-        }
-
-        var host: DiscoveredHost {
-            switch self {
-            case .savedHost(let host, _), .unknownHost(let host): return host
-            }
-        }
-
-        var title: String {
-            switch self {
-            case .savedHost: return Strings.discoveredConnectTitle
-            case .unknownHost: return Strings.discoveryPairTitle
-            }
-        }
+        var title: String { choice == nil ? Strings.discoveryPairTitle : Strings.discoveredConnectTitle }
 
         var message: String {
-            switch self {
-            case .savedHost(let host, let choice):
-                return Strings.discoveredConnectMessage(
-                    host: host.host, port: host.port, replacesRemote: choice.replacesRemote)
-            case .unknownHost: return Strings.discoveryPairFirst
-            }
+            guard let choice else { return Strings.discoveryPairFirst }
+            return Strings.discoveredConnectMessage(
+                host: host.host, port: host.port, replacesRemote: choice.replacesRemote)
         }
     }
 
@@ -493,15 +476,30 @@ final class MainViewModel {
 
     /// `selectDiscoveredHost` (`MainActivity.kt:1026-1056`).
     func discoveredHostTapped(_ host: DiscoveredHost) {
-        guard !discoveryActionBlocked, discoveryView.hosts.contains(host) else { return }
+        guard screenResumed, render.discoveryEnabled, discoveryView.hosts.contains(host) else { return }
         let current = saved.connection().flatMap { try? ConnectionLink.parse($0) }
-        discoveryAlert = DiscoveryAlert(host: host, saved: current, preferences: prefs)
+        discoveryPrompt = DiscoveryAlert(host: host, saved: current, preferences: prefs)
+        discoveryHidden = false
+    }
+
+    func hideDiscoveryAlert(_ alert: DiscoveryAlert) {
+        if discoveryPrompt == alert { discoveryHidden = true }
+    }
+
+    func cancelDiscoveryAlert(_ alert: DiscoveryAlert) {
+        if discoveryPrompt == alert { discoveryPrompt = nil }
+    }
+
+    private func takeDiscoveryAlert(_ alert: DiscoveryAlert) -> Bool {
+        guard discoveryPrompt == alert else { return false }
+        discoveryPrompt = nil
+        return screenResumed && render.discoveryEnabled && discoveryView.hosts.contains(alert.host)
     }
 
     /// SwiftUI can dismiss the alert before this action runs. Check the choice the user actually saw.
     func confirmDiscoveredConnect(_ alert: DiscoveryAlert) {
-        discoveryAlert = nil
-        guard case .savedHost(let host, let choice) = alert, !discoveryActionBlocked else { return }
+        guard takeDiscoveryAlert(alert), let choice = alert.choice else { return }
+        let host = alert.host
         guard let current = saved.connection().flatMap({ try? ConnectionLink.parse($0) }),
             host.matches(current),
             let record = try? host.connection(for: current).pairedRecord()
@@ -524,15 +522,15 @@ final class MainViewModel {
     }
 
     /// "Paste invitation" in "Pair with Windows first".
-    func pasteFromDiscoveryDialog() {
-        discoveryAlert = nil
+    func pasteFromDiscoveryDialog(_ alert: DiscoveryAlert) {
+        guard takeDiscoveryAlert(alert), alert.choice == nil else { return }
         clearDiscovery()
         focusInvitation()
     }
 
     /// "Scan pairing QR" in "Pair with Windows first".
-    func scanFromDiscoveryDialog() {
-        discoveryAlert = nil
+    func scanFromDiscoveryDialog(_ alert: DiscoveryAlert) {
+        guard takeDiscoveryAlert(alert), alert.choice == nil else { return }
         scanTapped()
     }
 
@@ -977,6 +975,11 @@ final class MainViewModel {
             }
         }
         next.copyEnabled = reportCopy.text != nil
+        // A withdrawn result cannot be confirmed if it later reappears. Stop and
+        // timeout keep the current rows, so their prompts remain valid.
+        if let discoveryPrompt, !next.discoveryEnabled || !discoveryView.hosts.contains(discoveryPrompt.host) {
+            self.discoveryPrompt = nil
+        }
         if next != render { render = next }
     }
 
@@ -1080,11 +1083,6 @@ final class MainViewModel {
 
     /// `connect` step 2 guard (`MainActivity.kt:694-697`).
     private var connectBlocked: Bool {
-        sessionView.busy || micView.ownsSession || pendingMicrophone != nil || pendingConnect || savedView.working
-    }
-
-    /// `selectDiscoveredHost` guard (`MainActivity.kt:1027-1029`).
-    private var discoveryActionBlocked: Bool {
         sessionView.busy || micView.ownsSession || pendingMicrophone != nil || pendingConnect || savedView.working
     }
 
@@ -1393,7 +1391,7 @@ final class MainViewModel {
     }
 
     /// `renderDiscovery` (`MainActivity.kt:1005-1019`).
-    private func renderDiscovery(_ view: DiscoveryView) {
+    func renderDiscovery(_ view: DiscoveryView) {
         discoveryView = view
         savedLink = view.hosts.isEmpty ? nil : saved.connection().flatMap { try? ConnectionLink.parse($0) }
         derive()

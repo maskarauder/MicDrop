@@ -33,38 +33,162 @@ final class LanDiscoveryTests: XCTestCase {
     }
 
     private final class FakeScheduler: BonjourScheduling {
+        var fire: (@MainActor () -> Void)?
         private final class Handle: BonjourCancellable {
             func cancel() {}
         }
 
         func schedule(afterMs: Int64, _ action: @escaping @MainActor () -> Void) -> BonjourCancellable {
-            Handle()
+            fire = action
+            return Handle()
         }
     }
 
     #if DEBUG
-        func testForgetDropsSavedRowsEvenAfterSearchStops() {
-            for stopFirst in [false, true] {
-                var deps = ScreenshotEnvironment(
-                    launch: ScreenshotLaunch(scene: .diagnostics, readyFileName: nil)
-                ).dependencies
+        private func startSearch(_ browser: FakeBrowser, _ resolver: FakeResolver, _ scheduler: FakeScheduler)
+            -> (MainViewModel, BonjourBrowseResult)
+        {
+            var deps = ScreenshotEnvironment(
+                launch: ScreenshotLaunch(scene: .diagnostics, readyFileName: nil)
+            ).dependencies
+            resolver.address = BonjourResolvedAddress(host: "192.168.1.21", port: 9844)
+            deps.discovery = LanDiscovery(makeBrowser: { browser }, resolver: resolver, scheduler: scheduler)
+            let model = MainViewModel(dependencies: deps)
+            model.scenePhaseChanged(.active)
+            model.findTapped()
+            browser.onState?(.ready)
+            let result = BonjourBrowseResult(
+                name: "PC", type: DiscoveryRecord.type, domain: DiscoveryRecord.domain,
+                attributes: [
+                    "v": Data("1".utf8), "p": Data("3".utf8), "id": Data(ScreenshotEnvironment.hostKey.utf8),
+                ],
+                endpoint: .service(
+                    name: "PC", type: DiscoveryRecord.type, domain: DiscoveryRecord.domain, interface: nil))
+            browser.onChanges?([.added(result)])
+            return (model, result)
+        }
+
+        func testOnlyTheDisplayedDiscoveryResultCanConfirmConnect() throws {
+            enum Event: CaseIterable { case removed, moved, reappeared, background, active, stopped, timeout }
+            for event in Event.allCases {
                 let browser = FakeBrowser()
                 let resolver = FakeResolver()
-                resolver.address = BonjourResolvedAddress(host: "192.168.1.21", port: 9844)
-                deps.discovery = LanDiscovery(
-                    makeBrowser: { browser }, resolver: resolver, scheduler: FakeScheduler())
-                let model = MainViewModel(dependencies: deps)
-                model.scenePhaseChanged(.active)
-                model.findTapped()
-                browser.onState?(.ready)
-                let result = BonjourBrowseResult(
-                    name: "PC", type: DiscoveryRecord.type, domain: DiscoveryRecord.domain,
-                    attributes: [
-                        "v": Data("1".utf8), "p": Data("3".utf8), "id": Data(ScreenshotEnvironment.hostKey.utf8),
-                    ],
-                    endpoint: .service(
-                        name: "PC", type: DiscoveryRecord.type, domain: DiscoveryRecord.domain, interface: nil))
-                browser.onChanges?([.added(result)])
+                let scheduler = FakeScheduler()
+                let (model, result) = startSearch(browser, resolver, scheduler)
+                let host = try XCTUnwrap(model.render.discoveryRows.first).host
+                model.discoveredHostTapped(host)
+                let shown = try XCTUnwrap(model.discoveryAlert)
+                switch event {
+                case .removed: browser.onChanges?([.removed(result)])
+                case .moved:
+                    resolver.address = BonjourResolvedAddress(host: "192.168.1.22", port: 9844)
+                    browser.onChanges?([.metadataChanged(result)])
+                case .reappeared: browser.onChanges?([.removed(result), .added(result)])
+                case .background:
+                    model.scenePhaseChanged(.background)
+                    model.scenePhaseChanged(.active)
+                case .active: break
+                case .stopped: model.findTapped()
+                case .timeout: scheduler.fire?()
+                }
+                let retained = event == .active || event == .stopped || event == .timeout
+                if event == .timeout || event == .stopped {
+                    XCTAssertEqual(model.render.discoveryButtonLabel, Strings.findWindows)
+                }
+                XCTAssertEqual(model.discoveryAlert != nil, retained, "\(event)")
+                if event == .removed || event == .moved || event == .background {
+                    model.discoveredHostTapped(host)
+                    XCTAssertNil(model.discoveryAlert)
+                }
+                // A button callback may arrive after SwiftUI hid the alert.
+                model.hideDiscoveryAlert(shown)
+                model.confirmDiscoveredConnect(shown)
+                XCTAssertEqual(model.isConnectPending, retained, "\(event)")
+            }
+        }
+
+        func testLateDiscoveryActionsNeverConsumeAReplacementPrompt() throws {
+            let browser = FakeBrowser()
+            let (model, result) = startSearch(browser, FakeResolver(), FakeScheduler())
+            let host = try XCTUnwrap(model.render.discoveryRows.first).host
+            model.discoveredHostTapped(host)
+            let first = try XCTUnwrap(model.discoveryAlert)
+            browser.onChanges?([.removed(result), .added(result)])
+            model.discoveredHostTapped(host)
+            let second = try XCTUnwrap(model.discoveryAlert)
+            XCTAssertNotEqual(first.id, second.id)
+            model.hideDiscoveryAlert(first)
+            model.cancelDiscoveryAlert(first)
+            model.confirmDiscoveredConnect(first)
+            XCTAssertEqual(model.discoveryAlert, second)
+            XCTAssertFalse(model.isConnectPending)
+            model.cancelDiscoveryAlert(second)
+            model.confirmDiscoveredConnect(second)
+            XCTAssertFalse(model.isConnectPending)
+            XCTAssertNil(model.discoveryAlert)
+
+            let unknown = DiscoveredHost(host: host.host, port: host.port, keyHint: String(repeating: "0", count: 64))
+            model.renderDiscovery(DiscoveryView(hosts: [unknown, host]))
+            model.discoveredHostTapped(unknown)
+            let pair = try XCTUnwrap(model.discoveryAlert)
+            model.hideDiscoveryAlert(pair)
+            model.discoveredHostTapped(host)
+            let current = try XCTUnwrap(model.discoveryAlert)
+            model.scanFromDiscoveryDialog(pair)
+            model.pasteFromDiscoveryDialog(pair)
+            XCTAssertEqual(model.invitationFocusRequest, 0)
+            XCTAssertFalse(model.scannerPresented)
+            XCTAssertEqual(model.discoveryAlert, current)
+            model.confirmDiscoveredConnect(current)
+            XCTAssertTrue(model.isConnectPending)
+        }
+
+        func testOnlyACurrentEnabledRowCanOpenAnAlert() throws {
+            let (model, _) = startSearch(FakeBrowser(), FakeResolver(), FakeScheduler())
+            let host = try XCTUnwrap(model.render.discoveryRows.first).host
+            model.scenePhaseChanged(.inactive)
+            model.discoveredHostTapped(host)
+            XCTAssertNil(model.discoveryAlert)
+            model.scenePhaseChanged(.active)
+            model.discoveredHostTapped(host)
+            let alert = try XCTUnwrap(model.discoveryAlert)
+            model.hideDiscoveryAlert(alert)
+            model.scenePhaseChanged(.background)
+            model.scenePhaseChanged(.active)
+            model.renderDiscovery(DiscoveryView(hosts: [host]))
+            model.confirmDiscoveredConnect(alert)
+            XCTAssertFalse(model.isConnectPending)
+            model.discoveredHostTapped(host)
+            XCTAssertNotNil(model.discoveryAlert)
+            XCTAssertNil(model.connectSavedForVoice())
+            XCTAssertTrue(model.isConnectPending)
+            XCTAssertNil(model.discoveryAlert)
+            model.renderDiscovery(DiscoveryView(hosts: [host]))
+            model.discoveredHostTapped(host)
+            XCTAssertNil(model.discoveryAlert)
+        }
+
+        func testPairFirstPromptCanOnlyPasteOrScanOnce() throws {
+            for scan in [false, true] {
+                let (model, _) = startSearch(FakeBrowser(), FakeResolver(), FakeScheduler())
+                let host = DiscoveredHost(host: "10.0.0.3", port: 9844, keyHint: String(repeating: "0", count: 64))
+                model.renderDiscovery(DiscoveryView(hosts: [host]))
+                model.discoveredHostTapped(host)
+                let alert = try XCTUnwrap(model.discoveryAlert)
+                model.hideDiscoveryAlert(alert)
+                if scan { model.scanFromDiscoveryDialog(alert) } else { model.pasteFromDiscoveryDialog(alert) }
+                model.pasteFromDiscoveryDialog(alert)
+                model.scanFromDiscoveryDialog(alert)
+                XCTAssertEqual(model.invitationFocusRequest, scan ? 0 : 1)
+                XCTAssertEqual(model.scannerPresented, scan)
+                XCTAssertFalse(model.isConnectPending)
+            }
+        }
+
+        func testForgetDropsSavedRowsEvenAfterSearchStops() {
+            for stopFirst in [false, true] {
+                let browser = FakeBrowser()
+                let (model, result) = startSearch(browser, FakeResolver(), FakeScheduler())
                 if stopFirst { model.findTapped() }
                 XCTAssertEqual(model.render.discoveryRows.map(\.savedCandidate), [true])
                 XCTAssertTrue(model.render.forgetEnabled)

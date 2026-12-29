@@ -52,6 +52,7 @@ struct MainView: View {
     #endif
 
     var body: some View {
+        let discoveryAlert = model.discoveryAlert
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -224,20 +225,18 @@ struct MainView: View {
         }
         // Discovered host: saved candidate or pair first.
         .alert(
-            model.discoveryAlert?.title ?? "",
+            discoveryAlert?.title ?? "",
             isPresented: Binding(
-                get: { model.discoveryAlert != nil },
-                set: { if !$0 { model.discoveryAlert = nil } }),
-            presenting: model.discoveryAlert
+                get: { discoveryAlert != nil && model.discoveryAlert == discoveryAlert },
+                set: { if !$0, let discoveryAlert { model.hideDiscoveryAlert(discoveryAlert) } }),
+            presenting: discoveryAlert
         ) { alert in
-            switch alert {
-            case .savedHost:
-                Button(Strings.cancel, role: .cancel) {}
+            Button(Strings.cancel, role: .cancel) { model.cancelDiscoveryAlert(alert) }
+            if alert.choice != nil {
                 Button(Strings.connect) { model.confirmDiscoveredConnect(alert) }
-            case .unknownHost:
-                Button(Strings.cancel, role: .cancel) {}
-                Button(Strings.discoveryPaste) { model.pasteFromDiscoveryDialog() }
-                Button(Strings.scanPairing) { model.scanFromDiscoveryDialog() }
+            } else {
+                Button(Strings.discoveryPaste) { model.pasteFromDiscoveryDialog(alert) }
+                Button(Strings.scanPairing) { model.scanFromDiscoveryDialog(alert) }
             }
         } message: { alert in
             Text(alert.message)

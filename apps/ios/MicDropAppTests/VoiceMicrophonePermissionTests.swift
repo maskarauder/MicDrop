@@ -120,20 +120,30 @@
                 let host = DiscoveredHost(host: "192.168.1.3", port: 9844, keyHint: saved.pinHex)
                 f.settings.update { _ in shown }
                 f.model.derive()
-                let alert = MainViewModel.DiscoveryAlert(host: host, saved: saved, preferences: shown)
+                f.model.renderDiscovery(DiscoveryView(hosts: [host]))
+                f.model.discoveredHostTapped(host)
+                let alert = try XCTUnwrap(f.model.discoveryAlert)
                 // SwiftUI may clear the binding before the Connect button action. A shortcut can
                 // meanwhile change what the next connection sends or plays.
-                f.model.discoveryAlert = alert
                 f.settings.update { _ in changed }
                 f.model.derive()
-                f.model.discoveryAlert = nil
+                f.model.hideDiscoveryAlert(alert)
                 f.model.confirmDiscoveredConnect(alert)
                 XCTAssertTrue(f.microphone.starts.isEmpty)
                 XCTAssertFalse(f.model.isConnectPending)
                 XCTAssertEqual(f.model.render.statusText, "Audio settings changed. Check them and try again.")
                 XCTAssertEqual(f.saved.record, try saved.pairedRecord())
 
-                let retry = MainViewModel.DiscoveryAlert(host: host, saved: saved, preferences: changed)
+                // Restoring the old settings cannot make its consumed action valid again.
+                f.settings.update { _ in shown }
+                f.model.derive()
+                f.model.confirmDiscoveredConnect(alert)
+                XCTAssertTrue(f.microphone.starts.isEmpty)
+                XCTAssertFalse(f.model.isConnectPending)
+                f.settings.update { _ in changed }
+                f.model.derive()
+                f.model.discoveredHostTapped(host)
+                let retry = try XCTUnwrap(f.model.discoveryAlert)
                 f.model.confirmDiscoveredConnect(retry)
                 XCTAssertEqual(f.microphone.starts, changed.microphoneEnabled ? [changed.connectionMode] : [])
                 XCTAssertEqual(f.model.isConnectPending, !changed.microphoneEnabled)
