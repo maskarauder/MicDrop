@@ -173,6 +173,34 @@ class PlayStoreScreenshotsTest {
         (button(R.string.connection_setup).parent as View).performClick()
         button(R.string.scan_clear).performClick()
         assertTrue(reconnect().isEnabled)
+
+        // A saved computer with Send microphone on must not inherit a tap
+        // meant for the newly scanned computer after an unrelated QR.
+        val unrelated = "https://example.invalid/store"
+        activity.acceptScannedCode(code)
+        activity.acceptScannedCode(unrelated)
+        activity.refreshScannedCode(4_102_444_800_000L)
+        assertTrue(field.text.isEmpty() && !isProtected())
+        assertTrue(!button(R.string.connect).isEnabled)
+        assertTrue(button(R.string.scan_pairing).isEnabled)
+        assertTrue(views.none { it.isShown && it.text.toString() == RECONNECT_LABEL })
+        assertTrue(views.none { it.text.toString().contains(unrelated) || it.text.toString().contains("192.168.1.50") })
+        assertTrue(views.any { it.isShown && it.isAccessibilityHeading &&
+            it.text.toString() == activity.getString(R.string.scan_invalid_title) })
+        // Both the status card and the expanded Connection section explain how to recover.
+        assertEquals(2, views.count { it.isShown && it.text.toString() == activity.getString(R.string.scan_invalid) })
+        button(R.string.scan_clear).performClick()
+        assertTrue(reconnect().isEnabled)
+        activity.acceptScannedCode(unrelated)
+        field.setText("new link")
+        assertTrue(isProtected() && button(R.string.connect).isEnabled)
+        field.text.clear()
+        assertTrue(reconnect().isEnabled)
+        activity.acceptScannedCode(unrelated)
+        activity.acceptScannedCode(code)
+        assertTrue(isProtected() && button(R.string.connect).isEnabled)
+        button(R.string.scan_clear).performClick()
+        assertTrue(reconnect().isEnabled)
     }
 
     @After

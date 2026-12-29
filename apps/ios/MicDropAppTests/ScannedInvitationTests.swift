@@ -107,6 +107,49 @@
         }
 
         @MainActor
+        func testWrongQRDoesNotSwitchToTheSavedComputerWithMicrophoneEnabled() throws {
+            let screen = model(.microphone)
+            let saved = screen.render.connectionSummary
+            XCTAssertEqual(screen.render.connectLabel, Strings.reconnect)
+            let code = try invitation()
+            let other = "https://example.invalid/store"
+            scan(code, into: screen)
+            scan(other, into: screen)
+            screen.refreshScannedCode(now: 4_102_444_801)
+            XCTAssertEqual(screen.scanPreview, .rejected)
+            XCTAssertTrue(screen.invitationText.isEmpty)
+            XCTAssertEqual(screen.scanStatus, Strings.scanInvalid)
+            XCTAssertFalse(screen.render.diagnosticsText.contains(other))
+            XCTAssertEqual(screen.render.connectionSummary, Strings.scanInvalidTitle)
+            XCTAssertEqual(screen.render.connectLabel, Strings.connect)
+            XCTAssertFalse(screen.render.connectEnabled)
+            screen.connectTapped()
+            XCTAssertFalse(screen.isConnectPending)
+            screen.scenePhaseChanged(.inactive)
+            screen.scenePhaseChanged(.active)
+            XCTAssertEqual(screen.scanPreview, .rejected)
+            screen.clearScannedInvitation()
+            XCTAssertEqual(screen.render.connectionSummary, saved)
+            XCTAssertEqual(screen.render.connectLabel, Strings.reconnect)
+            XCTAssertTrue(screen.render.connectEnabled)
+
+            scan(other, into: screen)
+            screen.invitationChanged(code)
+            XCTAssertNil(screen.scanPreview)
+            XCTAssertTrue(screen.render.connectEnabled)
+            XCTAssertEqual(screen.render.connectLabel, Strings.connect)
+            scan(other, into: screen)
+            scan(code, into: screen)
+            XCTAssertNotNil(screen.scanPreview?.endpoint)
+            XCTAssertEqual(screen.render.statusTitle, Strings.scanReadyTitle)
+            scan(other, into: screen)
+            screen.scenePhaseChanged(.background)
+            screen.scenePhaseChanged(.active)
+            XCTAssertNil(screen.scanPreview)
+            XCTAssertEqual(screen.render.connectLabel, Strings.reconnect)
+        }
+
+        @MainActor
         func testExpiryCannotSilentlySelectASavedComputer() throws {
             let screen = model(.microphone)
             XCTAssertEqual(screen.render.connectLabel, Strings.reconnect)

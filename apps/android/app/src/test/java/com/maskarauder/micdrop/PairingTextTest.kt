@@ -21,6 +21,8 @@ class PairingTextTest {
 
     @Test fun pairingInstructionsUseTheDesktopAppsPhonesPage() {
         val strings = resources()
+        assertEquals("Scan the code from Phones → Pair a phone on your computer. Use Back to paste a link.",
+            strings["scan_prompt"])
         assertEquals("That pairing invitation expired. In the desktop app, open Phones → Pair a phone for a new one.",
             strings["pairing_invitation_expired"])
         assertEquals("Pairing ended, was rejected, or another phone is pending. In the desktop app, open Phones → Pair a phone for a new invitation.",

@@ -407,7 +407,11 @@ final class MainViewModel {
     private func resetScan() {
         scanExpiryTask?.cancel()
         scanExpiryTask = nil
-        if scanPreview != nil && toasts.current?.text == Strings.scanComplete { toasts.cancel() }
+        if scanPreview != nil, let text = toasts.current?.text,
+            text == Strings.scanComplete || text == Strings.scanInvalidTitle || text == Strings.connectionLinkExpired
+        {
+            toasts.cancel()
+        }
         scannedLink = nil
         scanPreview = nil
         scanStatus = ""
@@ -1348,11 +1352,11 @@ final class MainViewModel {
             // A rejected scan must not leave an older link ready to connect.
             resetScan()
             invitationText = ""
+            invitationPrompt = ""
+            idleMessage = nil
             let text = ConnectionLink.trimmed(payload)
             do {
                 let invitation = try PairingInvitation.parse(text)
-                invitationPrompt = ""
-                idleMessage = nil
                 scanPreview = .ready(invitation.endpoint, expiresAt: invitation.expiresAt)
                 refreshScannedCode()
                 if scanPreview == .expired {
@@ -1365,8 +1369,9 @@ final class MainViewModel {
                     showConnectionNotice(Strings.scanComplete)
                 }
             } catch {
+                scanPreview = .rejected
                 scanStatus = Strings.scanInvalid
-                showConnectionNotice(Strings.scanInvalid)
+                showConnectionNotice(Strings.scanInvalidTitle)
             }
         }
         derive()

@@ -100,7 +100,7 @@ open class MainActivity : ComponentActivity() {
     private lateinit var clearScanButton: TextView
     private var scannedInvitation: ScannedInvitation? = null
     private val scanExpiry = Runnable { refreshScannedCode() }
-    private var scanCompleteToast: Toast? = null
+    private var scanResultToast: Toast? = null
     private lateinit var discoveryButton: Button
     private lateinit var discoveryStatusView: TextView
     private lateinit var discoveryList: LinearLayout
@@ -876,8 +876,8 @@ open class MainActivity : ComponentActivity() {
 
     private fun showExpiredScan() {
         handler.removeCallbacks(scanExpiry)
-        scanCompleteToast?.cancel()
-        scanCompleteToast = null
+        scanResultToast?.cancel()
+        scanResultToast = null
         setStatusNote(scanStatusView, getString(R.string.scan_expired))
         updateWindowSecurity()
         updateControls()
@@ -886,8 +886,8 @@ open class MainActivity : ComponentActivity() {
     private fun clearScan() {
         val hadScan = scannedInvitation != null
         handler.removeCallbacks(scanExpiry)
-        scanCompleteToast?.cancel()
-        scanCompleteToast = null
+        scanResultToast?.cancel()
+        scanResultToast = null
         scannedInvitation = null
         setStatusNote(scanStatusView, "")
         updateWindowSecurity()
@@ -1353,29 +1353,33 @@ open class MainActivity : ComponentActivity() {
     internal fun acceptScannedCode(contents: String) {
         clearScan()
         invitationInput.text.clear() // A rejected scan must not leave an older link ready to connect.
+        invitationInput.error = null
+        idleMessage = null
         val text = contents.trim()
-        try {
-            val invitation = PairingInvitation.parse(text)
-            // Only enrollment QR codes are accepted. Never open arbitrary URLs,
-            // import saved credentials, start audio, or replace a pairing here.
-            invitationInput.error = null
-            val scan = ScannedInvitation(text, invitation.host, invitation.port, invitation.expiresAt)
-            scannedInvitation = scan
-            idleMessage = null
-            refreshScannedCode()
-            if (scan.expired) {
-                showConnectionNotice(R.string.connection_link_expired)
-                return
-            }
-            updateWindowSecurity()
-            setStatusNote(scanStatusView, getString(R.string.scan_ready, invitation.host, invitation.port))
-            updateControls()
-            showConnectionNotice(R.string.scan_complete)
-            scanCompleteToast = connectionToast
-        } catch (_: Exception) {
+        // Only enrollment QR codes are accepted. Never open arbitrary URLs,
+        // import saved credentials, start audio, or replace a pairing here.
+        val invitation = try { PairingInvitation.parse(text) } catch (_: Exception) {
+            scannedInvitation = ScannedInvitation.Rejected
             setStatusNote(scanStatusView, getString(R.string.scan_invalid))
-            showConnectionNotice(R.string.scan_invalid)
+            updateWindowSecurity()
+            updateControls()
+            showConnectionNotice(R.string.scan_invalid_title)
+            scanResultToast = connectionToast
+            return
         }
+        val scan = ScannedInvitation(text, invitation.host, invitation.port, invitation.expiresAt)
+        scannedInvitation = scan
+        refreshScannedCode()
+        if (scan.expired) {
+            showConnectionNotice(R.string.connection_link_expired)
+            scanResultToast = connectionToast
+            return
+        }
+        updateWindowSecurity()
+        setStatusNote(scanStatusView, getString(R.string.scan_ready, invitation.host, invitation.port))
+        updateControls()
+        showConnectionNotice(R.string.scan_complete)
+        scanResultToast = connectionToast
     }
 
     // Only the debug source-set's permission-protected activity calls this.
@@ -1622,6 +1626,7 @@ open class MainActivity : ComponentActivity() {
             microphone?.resumeFromActivity(); return
         }
         scannedInvitation?.let { scan ->
+            if (scan === ScannedInvitation.Rejected) return
             val code = scan.forConnect(System.currentTimeMillis())
             if (code == null) {
                 // A delayed callback must not leave an expired preview or fall through to saved.
@@ -2390,7 +2395,8 @@ open class MainActivity : ComponentActivity() {
             )
 
             val scanSummary = scan?.let {
-                if (it.expired) getString(R.string.scan_expired_title)
+                if (it === ScannedInvitation.Rejected) getString(R.string.scan_invalid_title)
+                else if (it.expired) getString(R.string.scan_expired_title)
                 else getString(R.string.scan_target, it.host, it.port)
             }
             connectionSection.summarize(scanSummary ?: savedState.message.lineSequence().firstOrNull().orEmpty())
@@ -2404,8 +2410,12 @@ open class MainActivity : ComponentActivity() {
             diagnosticsSection.summarize(getString(R.string.version_label, BuildConfig.VERSION_NAME))
             renderStatus(local, current, mode, reconnectOffered)
             if (scan != null && idle && idleMessage == null) {
-                statusTitle.setText(if (scan.expired) R.string.scan_expired_title else R.string.scan_ready_title)
-                setStatusBody(if (scan.expired) getString(R.string.scan_expired) else scanSummary.orEmpty())
+                statusTitle.text = if (scan.expired) scanSummary else getString(R.string.scan_ready_title)
+                setStatusBody(when {
+                    scan === ScannedInvitation.Rejected -> getString(R.string.scan_invalid)
+                    scan.expired -> getString(R.string.scan_expired)
+                    else -> scanSummary.orEmpty()
+                })
                 applyStatusTone(if (scan.expired) StatusTone.ATTENTION else StatusTone.READY)
             }
         } finally { renderingControls = false }

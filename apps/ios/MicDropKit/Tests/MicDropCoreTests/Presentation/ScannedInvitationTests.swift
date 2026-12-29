@@ -86,6 +86,37 @@ final class ScannedInvitationTests: XCTestCase {
         }
     }
 
+    func testRejectedScanRequiresANewChoiceWithOrWithoutASavedComputer() {
+        for saved in [PresentationFixtures.emptySaved, PresentationFixtures.pairedSaved] {
+            var input = PresentationFixtures.idle {
+                $0.saved = saved
+                $0.prefs.microphoneEnabled = true
+                $0.scanPreview = .rejected
+                $0.settingsLinkSuggested = true
+            }
+            XCTAssertNil(input.scanPreview?.endpoint)
+            XCTAssertNil(input.scanPreview?.refresh(now: 1))
+            XCTAssertEqual(input.scanPreview, .rejected)
+            let rejected = ControlsDeriver.derive(input)
+            XCTAssertFalse(rejected.connectEnabled)
+            XCTAssertEqual(rejected.connectLabel, Strings.connect)
+            XCTAssertTrue(rejected.scanEnabled)
+            XCTAssertTrue(rejected.emphasizeScanAction)
+            XCTAssertTrue(rejected.invitationEnabled)
+            XCTAssertEqual(rejected.statusTitle, "Not a pairing code")
+            XCTAssertEqual(rejected.connectionSummary, rejected.statusTitle)
+            XCTAssertEqual(rejected.statusTone, .attention)
+            XCTAssertTrue(rejected.statusText.contains("Phones → Pair a phone"))
+            XCTAssertTrue(rejected.statusText.contains(Strings.clearScannedCode))
+            XCTAssertEqual(rejected.savedMessage, saved.message)
+            XCTAssertFalse(rejected.openSettingsVisible)
+            input.idleMessage = Strings.outputReselect
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, Strings.outputReselect)
+            input.scanPreview = nil
+            XCTAssertEqual(ControlsDeriver.derive(input).connectEnabled, saved.available)
+        }
+    }
+
     func testLongExpiryIsBoundedAndOldWakeRechecksCurrentDeadline() throws {
         let endpoint = try LANEndpoint(host: "192.168.1.50", port: 9844)
         var preview = ControlsInput.ScanPreview.ready(endpoint, expiresAt: UnixTime.maxExpiry)

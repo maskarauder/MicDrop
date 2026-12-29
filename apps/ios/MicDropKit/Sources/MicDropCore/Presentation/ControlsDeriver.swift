@@ -209,9 +209,11 @@ public enum ControlsDeriver {
         r.resumeDuplex = resume
         let scan = input.scanPreview?.endpoint
         let expired = input.scanPreview == .expired
+        // A scan owns Connect, even when there is no usable endpoint.
+        let hasTarget = input.scanPreview != nil ? scan != nil : !input.entered.isEmpty || input.saved.available
         r.connectEnabled =
             resume
-            || (idle && !expired && (scan != nil || !input.entered.isEmpty || input.saved.available)
+            || (idle && hasTarget
                 && (!prefs.microphoneEnabled || scan != nil
                     || PairingInvitation.isPairingLink(input.entered) || input.microphoneAvailable))
         if resume {
@@ -346,10 +348,15 @@ public enum ControlsDeriver {
         } else {
             r.statusText = Strings.statusNotPaired
         }
+        // Keep the rejected scan visible in Connection even while a newer notice owns the card.
+        if input.scanPreview == .rejected {
+            r.connectionSummary = Strings.scanInvalidTitle
+            r.emphasizeScanAction = true
+        }
         if input.scanPreview != nil, idle && input.idleMessage == nil {
-            r.statusTitle = expired ? Strings.scanExpiredTitle : Strings.scanReadyTitle
-            r.statusTone = expired ? .attention : .ready
-            r.statusText = scan.map(Strings.scanTarget) ?? Strings.scanExpired
+            r.statusTitle = scan == nil ? r.connectionSummary : Strings.scanReadyTitle
+            r.statusTone = scan == nil ? .attention : .ready
+            r.statusText = scan.map(Strings.scanTarget) ?? (expired ? Strings.scanExpired : Strings.scanInvalid)
             r.openSettingsVisible = false
         } else {
             r.openSettingsVisible = input.settingsLinkSuggested

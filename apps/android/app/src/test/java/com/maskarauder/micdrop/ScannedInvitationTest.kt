@@ -11,6 +11,23 @@ class ScannedInvitationTest {
     private fun staged(expiry: Long = 2_000_000_000L) =
         ScannedInvitation(link, "192.168.1.50", 9844, expiry)
 
+    @Test fun rejectedScanBlocksSavedComputerUntilClearedOrReplaced() {
+        val rejected = ScannedInvitation.Rejected
+        assertNull(rejected.host)
+        assertNull(rejected.port)
+        assertNull(rejected.forConnect(0L))
+        assertEquals(0L, rejected.refresh(Long.MAX_VALUE))
+        assertNull(rejected.forConnect(0L))
+        for (saved in listOf(true, false)) for (microphone in listOf(true, false)) {
+            assertFalse(canConnectFromIdle(true, "", saved, microphone, true, scanned = rejected))
+            assertTrue(canConnectFromIdle(true, "", saved, microphone, true, scanned = staged()))
+            assertEquals(saved, canConnectFromIdle(true, "", saved, microphone, true))
+        }
+        val expired = staged(1)
+        expired.refresh(1000L)
+        assertNotSame(rejected, expired)
+    }
+
     @Test fun validatedScanDoesNotNeedTheEditableFieldOrAnExistingPairing() {
         val scan = staged()
         for (saved in listOf(false, true)) {
