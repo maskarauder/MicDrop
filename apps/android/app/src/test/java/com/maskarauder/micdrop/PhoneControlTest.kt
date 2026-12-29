@@ -1,5 +1,6 @@
 package com.maskarauder.micdrop
 
+import android.media.AudioDeviceInfo
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -13,6 +14,54 @@ class PhoneControlTest {
     private fun command(current: PhoneSettingsSnapshot, changes: Map<String, Any?>,
         commandId: String = id): Map<String, Any?> = mapOf("id" to commandId,
         "base_revision" to current.revision, "changes" to changes)
+
+    @Test fun aReusedMaskedMicrophonePortInvalidatesTheWindowsPicker() {
+        for ((kind, type) in listOf(MicrophoneKind.SCO to AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                MicrophoneKind.LE to AudioDeviceInfo.TYPE_BLE_HEADSET)) {
+            fun handle(address: String, salt: String = "session") = microphoneChoiceId(
+                MicrophoneSelection(kind, 7, type, headsetEndpoint = HeadsetEndpoint(
+                    MicrophoneDevice(7, type, false, address))), salt)
+            fun status(choice: String) = PhoneSettingsSnapshot(true, listOf(PhoneSetting(
+                "audio.input", "Input", "Audio", "choice", "phone",
+                choices = listOf("phone" to "Phone", choice to "Headset 1"))))
+            val masked = "XX:XX:XX:XX:11:22"
+            val first = handle(masked)
+            val shown = status(first)
+            val replacement = status(handle("XX:XX:XX:XX:33:44"))
+            assertEquals(first, handle(masked))
+            assertNotEquals(first, handle(masked, "other session"))
+            assertEquals(handle("AA:BB:CC:DD:11:22"), handle("aa:bb:cc:dd:11:22"))
+            assertFalse(shown.fields().toString().contains("11:22"))
+            val change = command(shown, mapOf("audio.input" to first))
+            val ack = PhoneControlSession().receive(change, { replacement }) { fail("accepted a different headset") }
+            assertEquals("rejected", ack?.status)
+            assertEquals("applied", PhoneControlSession().receive(change, { status(handle(masked)) }) {}?.status)
+        }
+    }
+
+    @Test fun permissionReturnCanNameTheSameOutputWithoutUpgradingOrRedirectingIt() {
+        val held = OutputSelection(OutputKind.BLUETOOTH, 7, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, "XX:XX:XX:XX:11:22")
+        val row = OutputChoice(held.copy(address = "AA:BB:CC:DD:11:22"), "Headset")
+        val other = row.copy(selection = row.selection.copy(deviceId = 8))
+        assertSame(row, held.listedChoice(listOf(other, row)))
+        assertNull(held.listedChoice(listOf(other)))
+        assertNull(held.listedChoice(listOf(row, row)))
+        assertNull(held.listedChoice(listOf(row.copy(selection = held.copy(address = "AA:BB:CC:DD:33:44")))))
+        assertNull(held.listedChoice(listOf(row.copy(selection = held.copy(address = "XX:XX:XX:XX:33:44")))))
+        assertTrue(held.maskedPort)
+        assertTrue(AudioDevicePreferences.outputFields(held).values.all { it == null })
+    }
+
+    @Test fun keepTheSelectedDeviceLabelEvenAtAndBeyondTheChoiceLimit() {
+        val rows = (1..48).map { OutputChoice(OutputSelection(OutputKind.USB, it,
+            AudioDeviceInfo.TYPE_USB_HEADSET), "USB $it") }
+        assertEquals(rows.take(32), boundedDeviceChoices(rows, rows.first()))
+        assertEquals(rows.take(32), boundedDeviceChoices(rows, rows[31]))
+        assertEquals(rows.take(31) + rows.last(), boundedDeviceChoices(rows, rows.last()))
+        val missing = OutputChoice(OutputSelection(OutputKind.WIRED, -1), "Saved headphones")
+        assertEquals(listOf(missing), boundedDeviceChoices(emptyList(), missing))
+        assertEquals(rows.take(31) + missing, boundedDeviceChoices(rows, missing))
+    }
 
     @Test fun inconsistentVolumeIsOmittedWithoutInventingALevelOrDroppingTheReply() {
         val volume = snapshot().settings.single { it.key == "live.volume" }

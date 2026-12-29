@@ -9,6 +9,26 @@ import java.util.UUID
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
+internal fun microphoneChoiceId(value: MicrophoneSelection, salt: String): String {
+    val prefix = "$salt${value.kind.name}|${value.deviceId}|${value.deviceType}|${value.leStereo}|"
+    return value.headsetEndpoint?.choiceHandle(prefix) ?: sha256(prefix)
+}
+
+internal fun OutputSelection.listedChoice(choices: List<OutputChoice>): OutputChoice? {
+    if (!maskedPort) return choices.firstOrNull { it.selection == this }
+    val row = choices.singleOrNull { it.selection.deviceId == deviceId && it.selection.deviceType == deviceType }
+        ?: return null
+    val current = row.selection
+    return row.takeIf { current.kind == kind && (current == this ||
+        BluetoothAudioIdentity.sameRedactedAddress(address, current.address)) }
+}
+
+// Keep the real label even when the selected port falls beyond the 32-row wire limit.
+internal fun <T> boundedDeviceChoices(available: List<T>, current: T): List<T> {
+    val rows = available.take(32)
+    return if (current in rows) rows else rows.take(31) + current
+}
+
 internal object AppPhoneControlSettings {
     fun enabled(context: Context) = context.getSharedPreferences("phone-control", Context.MODE_PRIVATE)
         .getBoolean("allowWindows", false)
@@ -172,12 +192,8 @@ internal class AppPhoneControl(private val context: Context, private val binding
         if (end > 0 && clean[end - 1].isHighSurrogate()) end--
         return clean.substring(0, end).ifBlank { "Audio device" }
     }
-    private fun token(value: Any): String {
-        val identity = if (value is MicrophoneSelection) listOf(value.kind.name, value.deviceId,
-            value.deviceType, value.leStereo, value.headsetEndpoint?.addressForStorage(value.deviceType)).joinToString("|")
-            else value.toString()
-        return sha256(salt + identity)
-    }
+    private fun token(value: MicrophoneSelection) = microphoneChoiceId(value, salt)
+    private fun token(value: OutputSelection) = sha256(salt + value)
 
     private fun current(): PhoneSettingsSnapshot {
         val live = binding.current()
@@ -197,24 +213,28 @@ internal class AppPhoneControl(private val context: Context, private val binding
         // Choices expose opaque session-local handles, never Bluetooth addresses.
         // Inputs are saved selections; no choice can start capture or a connection.
         val selectedInput = AppAudioSettings.input(context).copy(leStereo = options.leStereo)
-        val inputChoices = runCatching { MicrophoneRouting.choices(context) }.getOrDefault(emptyList())
+        val listedInputs = runCatching { MicrophoneRouting.choices(context) }.getOrDefault(emptyList())
             .filter { it.selection.canSaveChoice }
-            .map { it.copy(selection = it.selection.copy(leStereo = options.leStereo)) }.take(31).toMutableList()
-        if (inputChoices.none { token(it.selection) == token(selectedInput) })
-            inputChoices += MicrophoneChoice(selectedInput, "${selectedInput.kind.label} (saved; unavailable)")
-        inputs = inputChoices.associate { token(it.selection) to it.selection }
-        fields += PhoneSetting("audio.input", "Microphone input", "Audio", "choice", token(selectedInput),
+            .map { it.copy(selection = it.selection.copy(leStereo = options.leStereo)) }
+        // Permission can reveal a held port. Use its current row for display and
+        // revision checks without upgrading the saved pin during a settings edit.
+        val inputRow = selectedInput.listedChoice(listedInputs)
+            ?: MicrophoneChoice(selectedInput, "${selectedInput.kind.label} (saved; unavailable)")
+        val inputChoices = boundedDeviceChoices(listedInputs, inputRow)
+        inputs = inputChoices.associate { token(it.selection) to if (it === inputRow) selectedInput else it.selection }
+        fields += PhoneSetting("audio.input", "Microphone input", "Audio", "choice", token(inputRow.selection),
             choices = inputChoices.map { token(it.selection) to label(it.title) }.distinctBy { it.first })
 
         // A running playback or duplex session shows its own output, not the saved one.
         val selectedOutput = PhoneOutputControl.value(live, AppAudioSettings.output(context))
-        val outputChoices = runCatching { OutputDevices.choices(context) }.getOrDefault(emptyList())
-            .filter { live?.output != null || it.selection.canSaveChoice }.take(31).toMutableList()
-        if (outputChoices.none { token(it.selection) == token(selectedOutput) })
-            outputChoices += OutputChoice(selectedOutput, PhoneOutputControl.unlisted(live, selectedOutput.kind,
+        val listedOutputs = runCatching { OutputDevices.choices(context) }.getOrDefault(emptyList())
+            .filter { live?.output != null || it.selection.canSaveChoice }
+        val outputRow = selectedOutput.listedChoice(listedOutputs)
+            ?: OutputChoice(selectedOutput, PhoneOutputControl.unlisted(live, selectedOutput.kind,
                 runCatching { OutputDevices.available(context, selectedOutput) }.getOrDefault(false)))
-        outputs = outputChoices.associate { token(it.selection) to it.selection }
-        fields += PhoneSetting("audio.output", "Media output", "Audio", "choice", token(selectedOutput),
+        val outputChoices = boundedDeviceChoices(listedOutputs, outputRow)
+        outputs = outputChoices.associate { token(it.selection) to if (it === outputRow) selectedOutput else it.selection }
+        fields += PhoneSetting("audio.output", "Media output", "Audio", "choice", token(outputRow.selection),
             PhoneOutputControl.effect(live), choices = outputChoices.map { token(it.selection) to label(it.title) }.distinctBy { it.first })
 
         val orders = ConnectionOrder.entries.map { it.name to it.label }

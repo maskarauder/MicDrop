@@ -31,6 +31,10 @@ internal class HeadsetEndpoint private constructor(private val original: Microph
     val hasStableAddress get() = address != null
     fun addressForStorage(type: Int): String? = address.takeIf { original.type == type }
 
+    // Two masked headsets can occupy the same Android port in succession.
+    // Keep this distinction inside the session handle, never in preferences.
+    fun choiceHandle(prefix: String): String = sha256(prefix + (address ?: original.address))
+
     fun maskedPort(id: Int, type: Int): Boolean = !original.source && original.id == id && original.type == type &&
         BluetoothAudioIdentity.needsPairedLookup(original.address)
 
