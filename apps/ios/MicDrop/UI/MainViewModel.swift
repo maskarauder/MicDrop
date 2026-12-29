@@ -143,6 +143,8 @@ final class MainViewModel {
     @ObservationIgnored private var idleMessage: String?
     /// The last failure shown needs the iOS `Open Settings` link (denied permission).
     @ObservationIgnored private var failureNeedsSettings = false
+    /// Keep only the validation message and toast ID, never the submitted link.
+    @ObservationIgnored private var pasteWarning: (message: String, noticeID: UInt64?)?
     @ObservationIgnored private var latestDiagnostics: String?
     /// Latest local output probe snapshot (the "local output baseline" of later reports).
     @ObservationIgnored private var localBaseline: OutputSnapshot?
@@ -372,16 +374,12 @@ final class MainViewModel {
             text.count > ConnectionLink.maxLinkLength ? String(text.prefix(ConnectionLink.maxLinkLength)) : text
         if limited != invitationText {
             resetScan()
-            // Only these immediate errors describe the previous paste. A reported
-            // pairing failure, permission denial or device warning can still apply.
-            if !invitationText.isEmpty, let message = idleMessage {
-                let expired =
-                    message == Strings.pairingInvitationExpired || message == Strings.connectionLinkExpiredDetail
-                if expired || message == Strings.pairingInvitationInvalid || message == Strings.invalidInvitation {
-                    idleMessage = nil
-                    let notice = expired ? Strings.connectionLinkExpired : Strings.defaultFailureNotice
-                    if toasts.current?.text == notice { toasts.cancel() }
-                }
+            // The status and toast can be replaced separately. A playback failure
+            // can even use exactly the same short notice as a rejected paste.
+            if let warning = pasteWarning {
+                pasteWarning = nil
+                if idleMessage == warning.message { idleMessage = nil }
+                if let id = warning.noticeID, toasts.current?.id == id { toasts.cancel() }
             }
             invitationText = limited
             if !invitationPrompt.isEmpty, !ConnectionLink.trimmed(limited).isEmpty {
@@ -977,11 +975,11 @@ final class MainViewModel {
         do {
             link = try ConnectionLink.parse(text)
         } catch {
-            showConnectionFailure(Strings.invalidInvitation)
+            showInvitationFailure(Strings.invalidInvitation)
             return
         }
         if link.isExpired() {
-            showConnectionFailure(Strings.connectionLinkExpiredDetail, notice: Strings.connectionLinkExpired)
+            showInvitationFailure(Strings.connectionLinkExpiredDetail, notice: Strings.connectionLinkExpired)
             return
         }
         prefs = settings.load()
@@ -1044,7 +1042,7 @@ final class MainViewModel {
         do {
             let invitation = try PairingInvitation.parse(text)
             if invitation.isExpired() {
-                showConnectionFailure(Strings.pairingInvitationExpired, notice: Strings.connectionLinkExpired)
+                showInvitationFailure(Strings.pairingInvitationExpired, notice: Strings.connectionLinkExpired)
                 return
             }
             if sessionView.phase == .paused { playback.stop() }
@@ -1054,8 +1052,13 @@ final class MainViewModel {
             invitationText = ""
             derive()
         } catch {
-            showConnectionFailure(Strings.pairingInvitationInvalid)
+            showInvitationFailure(Strings.pairingInvitationInvalid)
         }
+    }
+
+    private func showInvitationFailure(_ message: String, notice: String = Strings.defaultFailureNotice) {
+        showConnectionFailure(message, notice: notice)
+        pasteWarning = invitationText.isEmpty ? nil : (message, toasts.current?.id)
     }
 
     /// `consumeApprovedPairing` (`MainActivity.kt:975-990`).

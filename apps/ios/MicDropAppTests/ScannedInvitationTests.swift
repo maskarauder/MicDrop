@@ -267,6 +267,32 @@
         }
 
         @MainActor
+        func testEditingAPasteOnlyCancelsItsOwnNotice() throws {
+            let screen = model()
+            screen.invitationChanged("incomplete")
+            screen.connectTapped()
+            let original = try XCTUnwrap(screen.toasts.current)
+            XCTAssertEqual(original.text, Strings.defaultFailureNotice)
+            // An independent playback failure can publish identical words over the paste warning.
+            screen.toasts.show(Strings.defaultFailureNotice, length: .short)
+            let next = try XCTUnwrap(screen.toasts.current)
+            XCTAssertNotEqual(next.id, original.id)
+            screen.invitationChanged("still incomplete")
+            XCTAssertNotEqual(screen.render.statusText, Strings.invalidInvitation)
+            XCTAssertEqual(screen.toasts.current?.id, next.id)
+
+            screen.connectTapped()
+            let rejected = try XCTUnwrap(screen.toasts.current)
+            XCTAssertNotEqual(rejected.id, next.id)
+            screen.outputDeviceTapped()
+            screen.chooseOutput(try XCTUnwrap(screen.outputChoicesDialog?.first))
+            XCTAssertNotEqual(screen.render.statusText, Strings.invalidInvitation)
+            XCTAssertEqual(screen.toasts.current?.id, rejected.id)
+            screen.invitationChanged("")
+            XCTAssertNil(screen.toasts.current)
+        }
+
+        @MainActor
         func testClearingAPasteRestoresReconnectButEditingKeepsANewNetworkFailure() throws {
             let paired = model(.microphone)
             paired.invitationChanged("incomplete")
