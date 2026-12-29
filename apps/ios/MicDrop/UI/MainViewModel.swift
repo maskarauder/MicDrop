@@ -33,7 +33,7 @@ final class MainViewModel {
     var inputChoicesDialog: [MicrophoneChoice]? = nil
     /// "Connect to saved Windows?" / "Pair with Windows first".
     var discoveryAlert: DiscoveryAlert? = nil
-    /// Change Windows address alert fields (non-nil = presented).
+    /// Change computer address sheet (non-nil = presented).
     var addressForm: AddressForm? = nil
     var scannerPresented = false
     var noticesPresented = false
@@ -100,10 +100,18 @@ final class MainViewModel {
         }
     }
 
-    /// Change-address fields, prefilled from the saved v3 record (`MainActivity.kt:1058-1066`).
+    /// Keep the original endpoint and public computer hint, never the full saved link.
     struct AddressForm: Equatable {
-        var host: String
-        var port: String
+        let original: LANEndpoint
+        let computer: String
+        var host: String { didSet { saveFailed = false } }
+        var port: String { didSet { saveFailed = false } }
+        var saveFailed = false
+
+        var endpoint: LANEndpoint? {
+            guard let number = Int(ConnectionLink.trimmed(port)) else { return nil }
+            return try? ConnectionLink.validateEndpoint(host: ConnectionLink.trimmed(host), port: number)
+        }
     }
 
     /// `ConnectionFailure.describe` code of the iOS Local Network row.
@@ -193,10 +201,6 @@ final class MainViewModel {
     private struct PendingInputChoice {
         let token: String
         let selection: MicrophoneSelection
-    }
-
-    private enum AddressError: Error {
-        case invalidPort
     }
 
     // MARK: Init (`onCreate`, `MainActivity.kt:250-284`)
@@ -539,23 +543,33 @@ final class MainViewModel {
             let link = try? ConnectionLink.parse(text),
             link.version == .paired
         else { return }
-        addressForm = AddressForm(host: link.endpoint.host.description, port: String(link.endpoint.port))
+        addressForm = AddressForm(
+            original: link.endpoint, computer: link.pinHex,
+            host: link.endpoint.host.description, port: String(link.endpoint.port))
     }
 
-    /// `Save address` (`MainActivity.kt:1067-1082`). `pendingConnect` is not checked (parity).
-    func saveAddress(host: String, port: String) {
-        addressForm = nil
-        guard !sessionView.busy, !micView.ownsSession, pendingMicrophone == nil, !savedView.working else { return }
+    /// A cancelled, invalid or stale edit must leave paused playback and its ticket alone.
+    func saveAddress() {
+        guard let form = addressForm, screenResumed, render.addressEnabled, let endpoint = form.endpoint else { return }
+        guard let text = saved.connection(), let current = try? ConnectionLink.parse(text),
+            current.version == .paired, current.pinHex == form.computer, current.endpoint == form.original
+        else {
+            addressForm = nil
+            showConnectionNotice("The saved computer changed. Check the address and try again.")
+            return
+        }
+        guard endpoint != current.endpoint else {
+            addressForm = nil
+            return
+        }
         do {
-            let trimmedHost = ConnectionLink.trimmed(host)
-            guard let portNumber = Int(port) else { throw AddressError.invalidPort }
-            _ = try ConnectionLink.validateEndpoint(host: trimmedHost, port: portNumber)
+            try saved.updateAddress(host: endpoint.host.description, port: Int(endpoint.port))
+            addressForm = nil
             if sessionView.phase == .paused { playback.stop() }
             clearPausedPlayback()
-            try saved.updateAddress(host: trimmedHost, port: portNumber)
             derive()
         } catch {
-            showConnectionFailure(Strings.addressInvalid)
+            addressForm?.saveFailed = true
         }
     }
 
@@ -798,6 +812,8 @@ final class MainViewModel {
 
     /// Saved store observer (`MainActivity.kt:95-103`).
     private func savedChanged(_ view: SavedConnectionView) {
+        // A new pairing may reuse the same computer and address.
+        if view.destinationCommitted { addressForm = nil }
         let newFailure = view.pairingFailure != nil && view.pairingFailure?.id != savedView.pairingFailure?.id
         if view.working && !savedView.working {
             let current = (micView.ownsSession || showingMicrophone) ? micView.session : sessionView

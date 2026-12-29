@@ -70,6 +70,15 @@ public struct SavedConnectionView: Equatable, Sendable {
         pairingSuccessID = 0
     }
 
+    mutating func saveFailed() {
+        working = false
+        message = Messages.saveNotConfirmed
+        message +=
+            available
+            ? " Reconnect still uses the previous entry in this app session."
+            : " Connect again to retry."
+    }
+
     /// Verbatim store messages (`SavedConnections.kt`).
     public enum Messages {
         public static let loading = "Loading saved connection…"
@@ -77,8 +86,7 @@ public struct SavedConnectionView: Equatable, Sendable {
         public static let savedUnreadable = "Saved connection could not be read. Tap Forget and connect again."
         public static let savedOrIdentityUnreadable =
             "Saved connection or phone identity could not be read. Tap Forget before pairing again."
-        public static let saveNotConfirmed =
-            "Playback connected, but saving could not be confirmed. Reconnect still uses the previous entry in this app session."
+        public static let saveNotConfirmed = "Could not confirm saving the connection."
         public static let forgetting = "Forgetting saved connection…"
         public static let forgotten =
             "Saved connection and phone identity forgotten. Your computer may still list this phone; remove it in the desktop app under Phones → Remove phone."

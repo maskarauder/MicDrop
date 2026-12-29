@@ -227,8 +227,7 @@ public final class SavedConnectionStore {
                 publish(savedView(confirmed), destinationCommitted: true)
             } else {
                 var failed = view
-                failed.message = SavedConnectionView.Messages.saveNotConfirmed
-                failed.working = false
+                failed.saveFailed()
                 publish(failed)
             }
         }

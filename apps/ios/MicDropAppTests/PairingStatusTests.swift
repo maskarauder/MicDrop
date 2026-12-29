@@ -28,7 +28,14 @@
                 record = nil
                 view = SavedConnectionView(message: SavedConnectionView.Messages.forgotten, working: false)
             }
-            func updateAddress(host: String, port: Int) throws {}
+            var updates: [LANEndpoint] = []
+            var rejectUpdate = false
+            func updateAddress(host: String, port: Int) throws {
+                let endpoint = try ConnectionLink.validateEndpoint(host: host, port: port)
+                if rejectUpdate { throw ConnectionLink.FormatError.endpoint }
+                updates.append(endpoint)
+                view.working = true
+            }
         }
 
         @MainActor
@@ -50,9 +57,154 @@
             }
 
             func pause() {}
-            func stop() {}
+            var stops = 0
+            func stop() { stops += 1 }
             func setOutputEnabled(_ enabled: Bool) {}
             func setOutputSelection(_ selection: OutputSelection) -> Bool { false }
+        }
+
+        @MainActor
+        func testChangeAddressOnlyClearsPausedPlaybackForAValidEditOfTheSameComputer() throws {
+            enum Edit: CaseIterable {
+                case unchanged, padded, invalid, cancelled, replaced, moved, absent, busy, inactive, rejected
+                case committed, working, host, port
+            }
+            let original = try LANEndpoint(host: "192.168.1.2", port: 8443)
+            let other = try LANEndpoint(host: "10.0.0.3", port: 8443)
+            for edit in Edit.allCases {
+                let saved = Saved()
+                let link = try ConnectionLink(
+                    version: .paired, endpoint: original, token: "", pin: Array(repeating: 1, count: 32),
+                    expiresAt: 0, clientKey: String(repeating: "a", count: 64), remote: nil)
+                saved.record = try link.pairedRecord()
+                saved.view = .saved(link, now: 0)
+                let playback = Playback()
+                playback.view = SessionView(phase: .paused)
+                var clears = 0
+                var deps = ScreenshotEnvironment(
+                    launch: ScreenshotLaunch(scene: .connection, readyFileName: nil)
+                ).dependencies
+                deps.playback = playback
+                deps.saved = saved
+                deps.clearPausedPlayback = { clears += 1 }
+                let screen = MainViewModel(dependencies: deps)
+                screen.scenePhaseChanged(.active)
+                screen.changeAddressTapped()
+                XCTAssertEqual(screen.addressForm?.host, original.host.description)
+                XCTAssertEqual(screen.addressForm?.port, "8443")
+                if edit != .unchanged { screen.addressForm?.host = " 10.0.0.3 " }
+                switch edit {
+                case .unchanged, .host: break
+                case .padded:
+                    screen.addressForm?.host = " 192.168.1.2 "
+                    screen.addressForm?.port = "08443"
+                case .invalid: screen.addressForm?.port = "65536"
+                case .cancelled: screen.addressForm = nil
+                case .replaced:
+                    saved.record = try ConnectionLink(
+                        version: .paired, endpoint: original, token: "", pin: Array(repeating: 2, count: 32),
+                        expiresAt: 0, clientKey: link.clientKey, remote: nil
+                    ).pairedRecord()
+                case .moved:
+                    saved.record = try link.withEndpoint(other).pairedRecord()
+                case .absent: saved.record = nil
+                case .committed:
+                    saved.view.destinationCommitted = true
+                    XCTAssertNil(screen.addressForm)
+                case .working:
+                    saved.view.working = true
+                    XCTAssertFalse(screen.render.addressEnabled)
+                case .busy: playback.view = SessionView(phase: .playing)
+                case .inactive: screen.scenePhaseChanged(.inactive)
+                case .rejected: saved.rejectUpdate = true
+                case .port:
+                    screen.addressForm?.host = original.host.description
+                    screen.addressForm?.port = " 1 "
+                }
+                screen.saveAddress()
+                let changes = edit == .host || edit == .port
+                XCTAssertEqual(playback.stops, changes ? 1 : 0, "\(edit)")
+                XCTAssertEqual(clears, changes ? 1 : 0, "\(edit)")
+                let expected = edit == .port ? try LANEndpoint(host: original.host, port: 1) : other
+                XCTAssertEqual(saved.updates, changes ? [expected] : [], "\(edit)")
+                XCTAssertFalse(screen.isConnectPending)
+                if edit == .invalid { XCTAssertEqual(screen.addressForm?.port, "65536") }
+                if edit == .rejected {
+                    XCTAssertEqual(screen.addressForm?.saveFailed, true)
+                    screen.addressForm?.port = "65535"
+                    XCTAssertEqual(screen.addressForm?.saveFailed, false)
+                    screen.addressForm = nil
+                }
+                if changes { XCTAssertNil(screen.addressForm) }
+            }
+        }
+
+        @MainActor
+        func testAddressCorrectionsStayInTheEditorAndLeaveNoStaleErrorOnRetry() throws {
+            let saved = Saved()
+            let link = try ConnectionLink(
+                version: .paired, endpoint: LANEndpoint(host: "10.0.0.5", port: 8443), token: "",
+                pin: Array(repeating: 1, count: 32), expiresAt: 0, clientKey: String(repeating: "a", count: 64),
+                remote: nil)
+            saved.record = try link.pairedRecord()
+            saved.view = .saved(link, now: 0)
+            let screen = model(saved)
+            screen.changeAddressTapped()
+            for (host, port) in [
+                ("10.0.0.02", "1"), ("192.0.2.1", "1"), ("", "65535"), ("10.0.0.5", "0"),
+                ("10.0.0.5", "65536"), ("10.0.0.5", "port"), ("10.0.0.5", ""),
+            ] {
+                screen.addressForm?.host = host
+                screen.addressForm?.port = port
+                screen.saveAddress()
+                XCTAssertEqual(screen.addressForm?.host, host)
+                XCTAssertEqual(screen.addressForm?.port, port)
+                XCTAssertTrue(saved.updates.isEmpty)
+            }
+            screen.addressForm?.host = " 172.16.0.4 "
+            screen.addressForm?.port = "65535"
+            screen.saveAddress()
+            let next = try LANEndpoint(host: "172.16.0.4", port: 65535)
+            XCTAssertEqual(saved.updates, [next])
+            saved.record = try link.withEndpoint(next).pairedRecord()
+            saved.view = .saved(link.withEndpoint(next), now: 0)
+            XCTAssertEqual(screen.render.statusTone, .ready)
+            XCTAssertTrue(screen.render.statusText.contains(next.description))
+            XCTAssertFalse(screen.render.statusText.contains(Strings.addressInvalid))
+        }
+
+        @MainActor
+        func testAddressEditCannotSaveOverAPendingConnection() throws {
+            let saved = Saved()
+            let link = try ConnectionLink(
+                version: .paired, endpoint: LANEndpoint(host: "10.0.0.5", port: 8443), token: "",
+                pin: Array(repeating: 1, count: 32), expiresAt: 0, clientKey: String(repeating: "a", count: 64),
+                remote: nil)
+            saved.record = try link.pairedRecord()
+            saved.view = .saved(link, now: 0)
+            let screen = model(saved)
+            screen.changeAddressTapped()
+            screen.addressForm?.host = "10.0.0.6"
+            XCTAssertNil(screen.connectSavedForVoice())
+            XCTAssertTrue(screen.isConnectPending)
+            XCTAssertFalse(screen.render.addressEnabled)
+            screen.saveAddress()
+            XCTAssertTrue(saved.updates.isEmpty)
+            XCTAssertTrue(screen.isConnectPending)
+        }
+
+        @MainActor
+        func testSaveFailureDoesNotClaimPlaybackOrOfferAnUnavailableReconnect() {
+            for available in [true, false] {
+                var view = SavedConnectionView(available: available, present: available, paired: available)
+                view.saveFailed()
+                XCTAssertFalse(view.working)
+                XCTAssertEqual(view.available, available)
+                let next =
+                    available
+                    ? "Reconnect still uses the previous entry in this app session." : "Connect again to retry."
+                XCTAssertEqual(view.message, "Could not confirm saving the connection. " + next)
+            }
         }
 
         @MainActor

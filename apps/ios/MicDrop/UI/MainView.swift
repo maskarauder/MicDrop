@@ -241,26 +241,13 @@ struct MainView: View {
         } message: { alert in
             Text(alert.message)
         }
-        // Change Windows address.
-        .alert(
-            Strings.changeAddress,
+        // Keep corrections in place. An alert action dismisses its fields even on invalid input.
+        .sheet(
             isPresented: Binding(
                 get: { model.addressForm != nil },
                 set: { if !$0 { model.addressForm = nil } })
         ) {
-            TextField(Strings.addressHostHint, text: addressHostBinding)
-                .keyboardType(.numbersAndPunctuation)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            TextField(Strings.addressPortHint, text: addressPortBinding)
-                .keyboardType(.numberPad)
-            Button(Strings.cancel, role: .cancel) {}
-            Button(Strings.saveAddress) {
-                let form = model.addressForm
-                model.saveAddress(host: form?.host ?? "", port: form?.port ?? "")
-            }
-        } message: {
-            Text(Strings.changeAddressMessage)
+            AddressEditor(model: model)
         }
         .fullScreenCover(isPresented: $model.scannerPresented, onDismiss: { model.scannerDismissed() }) {
             QRScannerScreen { result in model.scannerFinished(result) }
@@ -270,18 +257,6 @@ struct MainView: View {
         }
     }
 
-    private var addressHostBinding: Binding<String> {
-        Binding(
-            get: { model.addressForm?.host ?? "" },
-            set: { model.addressForm?.host = $0 })
-    }
-
-    private var addressPortBinding: Binding<String> {
-        Binding(
-            get: { model.addressForm?.port ?? "" },
-            set: { model.addressForm?.port = $0 })
-    }
-
     private func setExpanded(_ section: SettingsSectionID) {
         switch section {
         case .connection: connectionExpanded = true
@@ -289,6 +264,52 @@ struct MainView: View {
         case .microphone: microphoneExpanded = true
         case .advanced: advancedExpanded = true
         case .diagnostics: diagnosticsExpanded = true
+        }
+    }
+}
+
+private struct AddressEditor: View {
+    @Bindable var model: MainViewModel
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(
+                        Strings.addressHostHint,
+                        text: Binding(get: { model.addressForm?.host ?? "" }, set: { model.addressForm?.host = $0 })
+                    )
+                    .keyboardType(.numbersAndPunctuation)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    TextField(
+                        Strings.addressPortHint,
+                        text: Binding(get: { model.addressForm?.port ?? "" }, set: { model.addressForm?.port = $0 })
+                    )
+                    .keyboardType(.numberPad)
+                } footer: {
+                    if let form = model.addressForm {
+                        if form.endpoint == nil {
+                            Text(Strings.addressInvalid).foregroundStyle(.red)
+                        } else if form.saveFailed {
+                            Text("Could not change the address. Check the saved computer and try again.")
+                                .foregroundStyle(.red)
+                        }
+                        Text(Strings.changeAddressMessage)
+                    }
+                }
+            }
+            .navigationTitle(Strings.changeAddress)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(Strings.cancel) { model.addressForm = nil }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(Strings.saveAddress) { model.saveAddress() }
+                        .disabled(!model.render.addressEnabled || model.addressForm?.endpoint == nil)
+                }
+            }
         }
     }
 }
