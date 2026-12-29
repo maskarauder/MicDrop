@@ -9,6 +9,29 @@ import (
 	"testing"
 )
 
+func TestSavedMessageOnlyWarnsForIdenticalExplicitDevices(t *testing.T) {
+	for _, tc := range []struct {
+		capture, mic string
+		warn         bool
+	}{
+		{"", "", false},
+		{"", "cable", false},
+		{"speaker", "", false},
+		{"speaker", "cable", false},
+		{"cable", "cable", true},
+	} {
+		s := Defaults()
+		s.CaptureDevice, s.MicrophoneDevice = tc.capture, tc.mic
+		want := "Settings saved."
+		if tc.warn {
+			want += " Choose different devices in Audio before starting the host."
+		}
+		if got := s.savedMessage(); got != want {
+			t.Errorf("capture %q, microphone %q: got %q, want %q", tc.capture, tc.mic, got, want)
+		}
+	}
+}
+
 func TestStartupValidatesOnlySelectedRoutes(t *testing.T) {
 	nets := []Network{{Interface: "LAN", Address: "192.168.1.2"}}
 	outputs := []AudioDevice{{ID: "speakers", Default: true}, {ID: "cable"}}

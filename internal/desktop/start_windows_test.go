@@ -45,7 +45,19 @@ func TestWindowsStartPreservesSavedProfile(t *testing.T) {
 	if got, err := LoadSettings(w.directory); err != nil || got.Port != 9876 || got.CheckUpdates || got.MicrophoneDevice != "speaker" {
 		t.Fatalf("Save settings failed: %+v, %v", got, err)
 	}
+	if got := textAt(w.child(idMessage)); got != "Settings saved. Choose different devices in Audio before starting the host." {
+		t.Fatalf("Save did not explain the conflicting devices: %q", got)
+	}
 	send(w.child(idMicrophone), 0x14E, 0, 0)
+	send(w.child(idNetwork), 0x14E, 0, 0)
+	send(w.hwnd, 0x111, uintptr(idSave), 0)
+	if got := textAt(w.child(idMessage)); got != "Settings saved." {
+		t.Fatalf("correcting the devices left stale guidance: %q", got)
+	}
+	if got, err := LoadSettings(w.directory); err != nil || got.Interface != "" || got.CaptureDevice != "speaker" || got.MicrophoneDevice != "" {
+		t.Fatalf("Save with no LAN adapter lost the corrected route: %+v, %v", got, err)
+	}
+	send(w.child(idNetwork), 0x14E, adapter, 0)
 	postMessage.Call(w.hwnd, 0x111, uintptr(idStart), 0)
 	got := w.nextRun()
 	if got.Port != 9876 || got.CaptureDevice != "speaker" || got.MicrophoneDevice != "" {

@@ -53,6 +53,15 @@ func (u *desktopWindow) save() error {
 	return u.commitPreferences(s)
 }
 
+// Save accepts unfinished settings. Only two matching explicit IDs are
+// guaranteed to conflict. The default output can change before Start.
+func (s Settings) savedMessage() string {
+	if s.feedbackLoop(s.CaptureDevice) {
+		return "Settings saved. Choose different devices in Audio before starting the host."
+	}
+	return "Settings saved."
+}
+
 // Enabling startup saves the entire draft. Check it before replacing the
 // previous profile or changing the user's automatic update preference.
 func (u *desktopWindow) saveForStartup() error {

@@ -679,7 +679,7 @@ func (u *desktopWindow) commitPreferences(s Settings) error {
 	}
 	u.settings = s
 	u.updates.SetAutoCheck(s.CheckUpdates)
-	uiSetText(idMessage, "Settings saved.")
+	uiSetText(idMessage, s.savedMessage())
 	return nil
 }
 

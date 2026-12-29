@@ -917,7 +917,7 @@ func (u *desktopWindow) commitPreferences(s Settings) error {
 	if err := u.saveSettings(s); err != nil {
 		return err
 	}
-	setText(u.controls[idMessage].handle, "Settings saved.")
+	setText(u.controls[idMessage].handle, s.savedMessage())
 	return nil
 }
 func (u *desktopWindow) saveSettings(s Settings) error {
