@@ -575,18 +575,30 @@ func TestApplyHostAudioMuteReportsTruthfulStateAndReverseFailure(t *testing.T) {
 
 	t.Run("revoked_and_closed_rejected", func(t *testing.T) {
 		h, auth, _, _ := connectDuplex(t)
+		if res, err := h.ApplyHostAudioMute("p1", true, false); err != nil || !res.Applied.Muted || res.Applied.Deafened {
+			t.Fatalf("initial mute failed: res=%+v err=%v", res, err)
+		}
+		deafen := true
 		auth.mu.Lock()
 		auth.allowed["p1"] = false
 		auth.mu.Unlock()
-		if _, err := h.ApplyHostAudioMute("p1", true, false); err == nil {
-			t.Fatal("expected revoked phone error")
+		res, err := h.UpdateHostAudio("p1", nil, &deafen)
+		if err == nil {
+			t.Fatal("expected disallowed phone error")
+		}
+		if res.Active || !res.Applied.Muted || res.Applied.Deafened {
+			t.Fatalf("disallowed phone error must preserve saved audio state, got %+v", res)
 		}
 		auth.mu.Lock()
 		auth.allowed["p1"] = true
 		auth.mu.Unlock()
 		h.Close("host_stopped")
-		if _, err := h.ApplyHostAudioMute("p1", true, false); err == nil {
+		res, err = h.UpdateHostAudio("p1", nil, &deafen)
+		if err == nil {
 			t.Fatal("expected closed host error")
+		}
+		if res.Active || !res.Applied.Muted || res.Applied.Deafened {
+			t.Fatalf("closed host error must preserve saved audio state, got %+v", res)
 		}
 	})
 }
