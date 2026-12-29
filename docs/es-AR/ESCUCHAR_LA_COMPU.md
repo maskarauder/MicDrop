@@ -26,9 +26,10 @@ te manda una notificación cuando termina.
    salida por la que lo escuchás. En **Connection**, elegí el adaptador de tu
    red en **LAN adapter**. Hacé clic en **Save settings** y después en **Start host**.
    Si Windows te pide permiso, consultá la [guía de configuración](../WINDOWS_DESKTOP.md#start-without-a-console).
-3. En el celu, activá **Play desktop audio** y dejá **Send microphone** apagado.
-   En el iPhone, permití el acceso a la red local. En la compu, abrí **Phones → Pair a phone**.
-   En el celu, tocá **Scan pairing QR**, escaneá el código privado y tocá **Connect**.
+3. En el celu, activá **Audio output → Play desktop audio** y dejá desactivada
+   la opción **Microphone → Send microphone**. En el iPhone, permití el acceso
+   a la red local. En la compu, abrí **Phones → Pair a phone**. En el celu,
+   tocá **Connection setup → Scan pairing QR**, escaneá el código privado y tocá **Connect**.
    Hacé clic en **Approve** en la compu solo si los códigos de solicitud coinciden.
    Si se guardó la vinculación pero el celu quedó desconectado, tocá **Reconnect**.
 4. Empezá con el volumen bajo en el celu. Abrí la [prueba de sonido estéreo](https://maskarauder.com/tools/stereo-test/)
@@ -36,10 +37,20 @@ te manda una notificación cuando termina.
    el celu bloqueado. Cuando termines, tocá **Stop**. La vinculación queda guardada.
 
 Si [varias personas escuchan la misma compu](COMPARTIR_AUDIO.md), pueden oír
-otros sonidos que salgan por ese dispositivo. Fijate también si se siguen
-escuchando los parlantes de la PC. MicDrop no los apaga.
+otros sonidos que salgan por ese dispositivo. MicDrop no apaga los parlantes.
+Para [no molestar a los demás](COMPARTIR_AUDIO.md#cómo-hago-para-que-no-suenen-los-parlantes-de-la-compu),
+bajá el volumen con la perilla de los parlantes o elegí unos auriculares
+conectados a la compu como salida de la app. Probá con el tutorial o el aviso
+de fin de exportación antes de irte.
 
 ## La prueba se escucha, pero el aviso no
+
+**¿Usás Adobe Media Encoder?** En [Editar → Preferencias → General](https://helpx.adobe.com/ar/media-encoder/desktop/encoding-quick-start-and-basics/preferences.html),
+activá **Reproducir sonido al finalizar la codificación**. Probá con un solo
+video corto en la cola. Escuchá el aviso en la compu y después repetí la
+prueba con el celu bloqueado. Si hay errores, [el aviso suena distinto](https://helpx.adobe.com/ar/media-encoder/desktop/encoding-and-exporting/encode-export-video-audio.html).
+Si te llaman o se corta el wifi, te podés perder el aviso.
+Revisá el estado del trabajo en la compu.
 
 Fijate si el programa tiene activado el aviso sonoro. En el
 [mezclador de volumen de Windows](https://support.microsoft.com/es-es/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows),
@@ -57,11 +68,27 @@ Si en Android el audio se corta al bloquear la pantalla, revisá
 
 ## ¿Puedo usarlo con una aplicación de escritorio remoto?
 
-Para ver la pantalla y manejar la compu, usá tu aplicación de escritorio remoto.
-[Escritorio remoto de Windows puede redirigir el audio](https://learn.microsoft.com/es-es/windows/win32/termserv/imsrdpclientsecuredsettings-autoredirectionmode).
-Si ya lo escuchás por ahí, quizás te alcance con esa aplicación. Para usar
-MicDrop, dejá el sonido en la salida de la PC que elegiste. Probalo al abrir y
-al cerrar la sesión remota porque la salida puede cambiar.
+Usá tu app de escritorio remoto para ver la pantalla y manejar la compu.
+Si ya escuchás lo que necesitás, quizás te alcance con esa app. Si querés
+seguir escuchando por MicDrop después de cerrar la vista remota, hacé esta
+prueba mientras estés cerca de la compu.
+
+1. Reproducí un video en la compu y fijate si lo escuchás por MicDrop.
+2. Si usás **Windows App** de Microsoft en el iPhone o en Android, mantené
+   presionada la PC que guardaste. En la
+   [configuración de esa PC](https://learn.microsoft.com/es-es/windows-app/device-audio-folder-redirection-teams),
+   elegí **Editar → Redireccionamiento de dispositivos y audio → Sonido →
+   Reproducir en equipo remoto**. El audio puede seguir saliendo por los
+   parlantes de la compu.
+3. Conectate a la PC y después desconectate sin cerrar la sesión de Windows.
+   Probá el sonido en ambos momentos. Windows puede
+   [cambiar la salida de audio durante la conexión remota](https://learn.microsoft.com/es-es/windows/win32/coreaudio/loopback-recording).
+   Si se corta, fijate si el video usa la salida que elegiste en MicDrop.
+   Si elegiste **Default Windows output**, tocá **Stop** y después
+   **Reconnect** en MicDrop en el celu para usar la salida predeterminada actual.
+
+El escritorio remoto y MicDrop se conectan por separado. Si vas a usar
+MicDrop con datos móviles, seguí los pasos de abajo.
 
 ## ¿Y si estoy fuera de casa?
 

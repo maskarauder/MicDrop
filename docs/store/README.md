@@ -254,6 +254,43 @@ including `ja-JP` and `es-419`. Check that the selected app ID is
 release notes, screenshots, prices and binaries. The exporter does not
 include those assets, sign in or submit anything.
 
+## Which screenshot shows that the mic is optional?
+
+Lead with **01** to show that the mic is off by default before pairing.
+**02** shows a separate example with the microphone enabled. Check the
+live order for each store, language and phone size. The numbers identify
+scenes in the [Android](../../apps/android/app/src/androidTest/java/com/maskarauder/micdrop/PlayStoreScreenshotsTest.kt)
+and [iPhone](../../apps/ios/MicDropAppTests/ScreenshotFixtureTests.swift) tests.
+
+| Image | What to look for |
+| --- | --- |
+| 01 · Setup | **Ready**, **Listen · On** and **Mic · Off**. Both **Scan pairing QR** and **Find computer on Wi-Fi** fit on screen. |
+| 02 · Connected | **Listen · On** and **Mic · On** demonstrate listening and talking together. |
+| 03 · Microphone | Look for **Microphone selected for the next connection** above **Send microphone**. **Reconnect** is available and **Stop** is disabled. |
+| 04 · Diagnostics | **Play click** tests local playback. Check the visible version and build ID against the release candidate. |
+
+For a connected example of listening alone, start a new session with
+**Play desktop audio** on and **Send microphone** off. Capture
+**Connected**, **Listen · On** and **Mic · Off** together. Muting a
+two-way session shows **Mic · Muted**.
+
+In GitHub Actions captures, **Build** shows the first 12 characters of
+the workflow commit. A pull request can show a temporary merge ID even
+when the version matches. Unpack the release candidate’s
+[screenshot artifacts](../STORE_PUBLISHING.md) under `build/`, each in a
+folder named after the artifact.
+From the repository root, run the checks for the sets you captured.
+The [Android](../../tools/play_store_screenshots.py) and
+[iPhone](../../tools/app_store_screenshots.py) tools verify PNGs offline.
+Inspect each image for the controls above. Exclude any image with private
+pairing details.
+
+```sh
+python -B tools/play_store_screenshots.py check build/android-play-screenshots
+python -B tools/app_store_screenshots.py check build/ios-app-store-screenshots/iphone-6.3 --display-class iphone-6.3
+python -B tools/app_store_screenshots.py check build/ios-app-store-screenshots/iphone-6.9 --display-class iphone-6.9
+```
+
 ## Which change should we try first?
 
 Start in the language with enough recent store visits to evaluate a difference.
@@ -261,13 +298,12 @@ Record the original listing, release version, dates, country, traffic source
 and baseline before any change. For a new translation, do a staged rollout
 and review local feedback. Do not pool new locales into a screenshot test.
 
-- **First impression.** If setup leads today, compare it with the connected
-  screen first. Use the same four current-build assets. Change only the order
-  from 01, 02, 03, 04 to **02, 01, 03, 04**. If connected already leads,
-  skip this test. The first shot shows the listening controls. The next shows
-  the mic off before pairing. The third shows the optional microphone setup.
-  Keep reports last. File numbers in the [capture tools](../../tools/play_store_screenshots.py)
-  identify scenes. The actual store order can differ.
+- **Swap the middle two images.** If the live order is **01, 02, 03, 04**,
+  test **01, 03, 02, 04** with the same four images. This shows the optional
+  **Send microphone** setting before the example with **Mic · On**. Keep the
+  release, price and text fixed. Refresh outdated screenshots separately.
+  Compare conversion and watch for questions about whether listening
+  requires microphone access.
 - **Play text.** In a separate experiment compare the current short description
   with the translated short field. Keep the title, price, long description
   and images unchanged. Use the title suggestion only in a later release.

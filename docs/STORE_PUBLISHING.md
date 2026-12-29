@@ -64,22 +64,24 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are configured in `release-signing`:
 
 - **App Icon (`512 × 512` 32-bit PNG):** `apps/android/play-store/icon-512.png`
 - **Feature Graphic (`1024 × 500` 24-bit PNG):** `apps/android/play-store/feature-graphic-1024x500.png`
-- **Phone Screenshots (`1080 × 1920` PNG):** `apps/android/play-store/screenshots/01-connection-setup.png` through `04-diagnostics-local-test.png` (captured/verified by `.github/workflows/android-screenshots.yml` on Android UI/screenshot/Gradle PRs or `workflow_dispatch`, and `tools/play_store_screenshots.py`, artifact `android-play-screenshots`)
+- **Phone screenshots (`1080 × 1920` PNG)** · Use the release candidate’s `android-play-screenshots` artifact from the [Android screenshot workflow](../.github/workflows/android-screenshots.yml). The examples in `apps/android/play-store/screenshots/` can show an older version and build ID. [Check each scene before upload](store/README.md#which-screenshot-shows-that-the-mic-is-optional).
 - **Category:** `Music & Audio` (or `Tools`)
 - **App Name (29 / 30 chars):**
   ```text
   MicDrop: PC Audio & Phone Mic
   ```
-- **Short Description (80 / 80 chars):**
+- **Short Description (78 / 80 chars):**
   ```text
-  Stream PC audio over Wi-Fi & send your mic back. Up to 4 phones, private, local.
+  Hear your Windows 11 PC on your phone over Wi-Fi, even with the screen locked.
   ```
-- **Full Description (2,451 / 4,000 chars):**
+- **Full Description (2,781 / 4,000 chars):**
   ```text
   Step away from your desk while a tutorial plays. MicDrop sends the sound from your PC to your Android phone over Wi-Fi. Connect your headphones to your phone and keep listening with the screen locked. If your editing app plays a sound when an export finishes, you can hear it in the next room.
 
   LISTEN TOGETHER
-  Watching a movie on one PC? Up to four phones can listen at once. Each person can use their own headphones and set their own volume. The phones can play slightly out of sync, and Bluetooth can add delay. Use headphones for shared listening.
+  Watching a movie together? The picture stays on your PC. Up to four people can listen over Wi-Fi, each with their own phone, headphones and volume setting. Sound can arrive at slightly different times on each phone. Bluetooth can add delay.
+
+  Your PC speakers can still play. Listeners can hear other apps on the same Windows output, so silence notifications before sharing. Some protected audio may be unavailable.
 
   CONNECT YOUR PHONE
   • Get the free Windows 11 x64 desktop app at maskarauder.com/micdrop/. Keep the PC awake and connect both devices to the same local network. The PC can use Ethernet.
@@ -95,8 +97,8 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are configured in `release-signing`:
   • Long-press the app icon for Connect, Stop, Mute or Deafen. Confirm Connect in the app. Android 16 and later also support AppFunctions. Voice control depends on your device and assistant.
 
   BEFORE YOU START
-  • MicDrop carries audio. To see or control your PC, use a separate remote desktop app. Keep sound playing through the PC output selected in MicDrop.
-  • For remote mode, set up your own connection service. If your devices cannot connect directly, you also need a TURN relay.
+  • MicDrop carries audio. To see or control your PC, use a separate remote desktop app. Keep sound playing through the PC output selected in MicDrop. Test the sound when you connect and disconnect.
+  • To listen over cellular or another network, set up your own connection service before you leave. You also need a TURN relay if your devices can't connect directly or you choose relay-only mode. Hosting and data charges may apply.
   • Support for Linux x64 and Apple Silicon Macs with macOS 14.2 or later is experimental.
   • Audio is encrypted between paired devices. Local use requires no account. No ads or subscriptions. MicDrop is open source under MPL-2.0.
   ```
@@ -232,12 +234,14 @@ no pairing code or personal information appears.
 - **Marketing URL:** `https://maskarauder.com/micdrop/`
 - **Privacy Policy URL:** `https://maskarauder.com/micdrop/privacy/`
 - **Copyright:** `2026 Maskarauder`
-- **Description (2,510 / 4,000 chars):**
+- **Description (2,840 / 4,000 chars):**
   ```text
   Step away from your desk while a tutorial plays. MicDrop sends the sound from your PC to your iPhone over Wi-Fi. Connect your headphones to your phone and keep listening with the screen locked. If your editing app plays a sound when an export finishes, you can hear it in the next room.
 
   LISTEN TOGETHER
-  Watching a movie on one PC? Up to four phones can listen at once. Each person can use their own headphones and set their own volume. The phones can play slightly out of sync, and Bluetooth can add delay. Use headphones for shared listening.
+  Watching a movie together? The picture stays on your PC. Up to four people can listen over Wi-Fi, each with their own phone, headphones and volume setting. Sound can arrive at slightly different times on each phone. Bluetooth can add delay.
+
+  Your PC speakers can still play. Listeners can hear other apps on the same Windows output, so silence notifications before sharing. Some protected audio may be unavailable.
 
   CONNECT YOUR IPHONE
   • Get the free Windows 11 x64 desktop app at maskarauder.com/micdrop/. Keep the PC awake and connect both devices to the same local network. The PC can use Ethernet.
@@ -253,8 +257,8 @@ no pairing code or personal information appears.
   • Siri and Shortcuts support Connect, Stop, Pause, Resume, Mute, Unmute, Deafen and Undeafen with a saved pairing. Commands that enable audio require authentication and open MicDrop. Pause is for listening without the mic.
 
   BEFORE YOU START
-  • MicDrop carries audio. To see or control your PC, use a separate remote desktop app. Keep sound playing through the PC output selected in MicDrop.
-  • For remote mode, set up your own connection service. If your devices cannot connect directly, you also need a TURN relay.
+  • MicDrop carries audio. To see or control your PC, use a separate remote desktop app. Keep sound playing through the PC output selected in MicDrop. Test the sound when you connect and disconnect.
+  • To listen over cellular or another network, set up your own connection service before you leave. You also need a TURN relay if your devices can't connect directly or you choose relay-only mode. Hosting and data charges may apply.
   • Support for Linux x64 and Apple Silicon Macs with macOS 14.2 or later is experimental.
   • Audio is encrypted between paired devices. Local use requires no account. No ads or subscriptions. MicDrop is open source under MPL-2.0.
   ```

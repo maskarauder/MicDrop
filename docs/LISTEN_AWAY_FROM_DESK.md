@@ -24,9 +24,10 @@ to stream. MicDrop doesn't monitor jobs or send completion notifications.
    to the output you hear. In **Connection**, choose your home **LAN adapter**,
    click **Save settings**, then **Start host**. For a firewall prompt, see
    [Windows setup](WINDOWS_DESKTOP.md#start-without-a-console).
-3. On the phone, turn on **Play desktop audio** and leave **Send microphone**
-   off. Allow local network access on iPhone. On the PC, choose **Phones → Pair a phone**.
-   On the phone, tap **Scan pairing QR**, scan the private code and tap **Connect**.
+3. On the phone, turn on **Audio output → Play desktop audio** and leave
+   **Microphone → Send microphone** off. Allow local network access on iPhone.
+   On the PC, choose **Phones → Pair a phone**. On the phone, tap
+   **Connection setup → Scan pairing QR**, scan the private code and tap **Connect**.
    Click **Approve** on the PC only if the request IDs match. If the pairing
    is saved and the phone is idle, tap **Reconnect**.
 4. Start with the phone volume low. Play the [stereo test](https://maskarauder.com/tools/stereo-test/)
@@ -34,10 +35,18 @@ to stream. MicDrop doesn't monitor jobs or send completion notifications.
    Tap **Stop** when you're done. Your pairing stays saved.
 
 Other sounds on the same PC output can reach [everyone listening](SHARE_PC_AUDIO.md).
-Check what is playing through the PC speakers too. Connecting a phone doesn't
-silence them.
+Connecting a phone leaves the PC speakers playing. To
+[keep the room quiet](SHARE_PC_AUDIO.md#how-do-i-keep-the-pc-speakers-quiet),
+try the speakers' own volume knob or route the app to a spare PC headset.
+Test the actual tutorial or export alert before you walk away.
 
 ## I hear the test but miss the alert
+
+**Using Adobe Media Encoder?** In [Edit → Preferences → General](https://helpx.adobe.com/media-encoder/desktop/encoding-quick-start-and-basics/preferences.html),
+enable **Play chime when finished encoding**. Try a queue with one short clip.
+Listen for the chime on the PC first, then repeat with the phone locked.
+Adobe plays [a different alert for errors](https://helpx.adobe.com/media-encoder/desktop/encoding-and-exporting/encode-export-video-audio.html).
+A call or a Wi-Fi drop can hide a brief sound. Check the job status on the PC.
 
 Check that the app plays a sound for this event and isn't muted in the
 [Windows volume mixer](https://support.microsoft.com/en-us/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows).
@@ -54,11 +63,25 @@ If Android goes quiet only when locked, check
 
 ## Can I use this with a remote desktop app?
 
-Use your remote desktop app for the screen, keyboard and mouse.
-[Windows Remote Desktop can redirect sound](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientsecuredsettings-autoredirectionmode).
-If it already gives you audio, you may only need that app. To listen through
-MicDrop, keep sound playing on the PC output you selected. Test after opening
-the remote session and again after disconnecting. Audio routing can change.
+Use your remote desktop app to see and control the PC. If you already hear
+the sound you want there, you may only need that app. To keep listening
+through MicDrop after you close the remote view, try this while you're
+still near the PC.
+
+1. Start a video on the PC and check that you hear it in MicDrop.
+2. If you're using Microsoft's **Windows App** on iPhone or Android, press and
+   hold the saved PC. Choose **Edit → Device & audio redirection → Sound →
+   Play on Remote PC** in the
+   [remote PC settings](https://learn.microsoft.com/en-us/windows-app/device-audio-folder-redirection-teams).
+   Sound can still play in the room.
+3. Connect to the remote PC, then disconnect without signing out. Listen
+   during both steps. Windows can [change the audio output for a remote session](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording).
+   If sound drops out, check that the video is playing on the output MicDrop
+   uses. With **Default Windows output**, tap **Stop** and **Reconnect** in
+   MicDrop on the phone to pick up the current default.
+
+To use MicDrop on cellular, follow the separate setup below, even if your
+remote desktop app already works away from home.
 
 ## What if I'm away from home?
 

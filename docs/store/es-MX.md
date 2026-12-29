@@ -39,12 +39,14 @@ audífonos,auriculares,sonido,inalámbrico,escuchar,compartir,computadora,voz,ch
 ## Description for both stores
 
 ```text
-Escucha el audio de tu computadora con los audífonos de tu celular, incluso con la pantalla bloqueada. Para ver un video en grupo, cada persona puede usar sus propios audífonos. Una sola PC puede enviar el audio a cuatro celulares a la vez por Wi-Fi.
+Escucha el audio de tu computadora con los audífonos de tu celular, incluso con la pantalla bloqueada. ¿Van a ver una película juntos? La imagen se queda en la PC y hasta cuatro celulares pueden recibir el audio por Wi-Fi.
 
 Las guías de audio y micrófono están en español y funcionan sin conexión a internet. Los controles están en inglés. En Connection setup, abre la guía debajo de Scan pairing QR y elige Español (Latinoamérica). También puedes elegir Español (Argentina).
 
 Qué necesitas
 Instala la aplicación de escritorio gratuita de MicDrop en una PC con Windows 11 x64 desde maskarauder.com/micdrop/. Conecta el celular a la misma red local. La computadora puede usar Ethernet. No necesitas un controlador de audio adicional para escuchar. Al principio, el micrófono está apagado.
+
+MicDrop no silencia las bocinas de tu PC. También se pueden escuchar otras aplicaciones que usan la misma salida de audio. Silencia las notificaciones antes de compartir el sonido. Algunos contenidos protegidos pueden reproducirse sin audio.
 
 Cómo vincular cada celular
 En la computadora, elige la salida de audio en Audio y tu red local en Connection. Guarda los cambios, haz clic en Start host y abre Phones → Pair a phone. Escanea el código con MicDrop y toca Connect. Haz clic en Approve en la computadora solo si los identificadores de la solicitud coinciden. La próxima vez, toca Reconnect.

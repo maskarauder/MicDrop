@@ -12,7 +12,7 @@ Use shared-mode WASAPI loopback capture on the selected render endpoint. Event-d
 Enumerate endpoints by stable identity where available. Offer “follow default output” and “use this endpoint” as distinct choices. Track invalidation and default-device changes; flush stale samples when rebuilding the path.
 
 The capture path implements default-at-start and explicit endpoint selection.
-In live multi-phone streaming, choosing **Follow default output** resolves the
+In live multi-phone streaming, choosing **Default Windows output** resolves the
 current Windows default endpoint for each new playback or duplex session while
 already-connected sessions remain on their original output; a default-device
 change is not a live migration promise. Event-driven loopback capture requests a 100 ms shared-mode

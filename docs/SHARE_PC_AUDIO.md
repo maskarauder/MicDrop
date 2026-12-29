@@ -10,8 +10,8 @@ host. Each listener controls their own phone volume.
 
 This works best with headphones. The phones buffer audio independently, so
 speakers in the same room may sound like an echo. MicDrop does not synchronize
-the speakers or silence your PC's speakers. Check the computer's own output
-before relying on private listening.
+the speakers or silence your PC's speakers. Here's
+[how to keep the room quiet](#how-do-i-keep-the-pc-speakers-quiet).
 
 ## What do I need?
 
@@ -26,6 +26,24 @@ before relying on private listening.
   Avoid guest networks that keep devices apart. There is no MicDrop account
   to create, and listening requires no virtual audio cable or microphone access.
 
+## Do I need to buy it for each phone?
+
+It depends on the store and account. Install MicDrop and pair each phone
+separately. The free PC app handles up to **four phones at once**.
+
+- **Two iPhones or two Android phones?** Use the account that bought MicDrop to
+  [download it again on another compatible iPhone](https://support.apple.com/en-us/102417)
+  or [reinstall it on another compatible Android phone](https://support.google.com/googleplay/answer/113410?hl=en)
+  without paying again.
+- **An iPhone and an Android phone?** They can listen together. App Store
+  and Google Play purchases are separate. Buying in one store does not
+  unlock the other store's download.
+- **Different accounts in one family?** Before buying again, check your
+  shared purchases. MicDrop supports [Apple Family Sharing with Purchase Sharing enabled](https://support.apple.com/en-us/108774).
+  On Android, look for the
+  [Family Library](https://support.google.com/googleplay/answer/7007852?hl=en)
+  icon on the Google Play listing. Availability varies by country.
+
 ## Get sound on the first phone
 
 1. Open MicDrop on the PC. In **Audio**, choose the Windows output playing
@@ -33,11 +51,14 @@ before relying on private listening.
 2. In **Connection**, choose the adapter and address for your home network.
    Save and select **Start host**. See the [Windows setup guide](WINDOWS_DESKTOP.md)
    for the first-run firewall prompt.
-3. On the phone, leave **Play desktop audio** on and **Send microphone** off.
-   On iPhone, allow local network access.
-4. On the PC, open **Phones → Pair a phone**. Tap **Scan pairing QR** on
-   the phone or paste the private pairing link. Tap **Connect**. Compare the
-   request IDs on both screens and approve on the PC only if they match.
+3. On the phone, leave **Audio output → Play desktop audio** on and
+   **Microphone → Send microphone** off. On iPhone, allow local network access.
+4. On the PC, open **Phones → Pair a phone**. On the phone, tap
+   **Connection setup → Scan pairing QR** and scan the private code,
+   or paste the private pairing link. Tap **Connect** and keep
+   MicDrop open. Compare the request IDs on both screens and approve on the
+   PC only if they match. If **Paired computer** shows this PC but the phone
+   stays idle, tap **Reconnect**.
 5. Start with the phone volume low. Play the
    [left and right stereo test](https://maskarauder.com/tools/stereo-test/)
    in the **PC browser**. Check both sides of the headphones connected to
@@ -45,9 +66,9 @@ before relying on private listening.
 
 ## Add another phone without disconnecting the first
 
-Leave the first phone playing. Open **Phones → Pair a phone** again for a
-fresh QR code. Repeat steps 3–5 on the second phone. Each phone needs its
-own approval. Keep codes and links private even after use.
+Leave the first phone playing. Repeat steps 3–5 for each unpaired phone.
+Each needs its own QR code and approval. Keep codes and links private
+even after use.
 
 Check the active count on the PC. Select the second phone and choose
 **Deafen**. Its audio should go quiet while the first phone keeps playing.
@@ -62,10 +83,36 @@ Next time, use **Reconnect** on each saved phone.
 | Free a spot for another listener | Tap **Stop** on a connected phone. Its pairing stays saved. |
 | End someone's access | Verify the device under **Phones** and choose **Remove phone**. This also closes any open invitation. |
 
+## How do I keep the PC speakers quiet?
+
+If your speakers have their own volume knob, turn it down while leaving
+Windows and the player unmuted. Check that you can still hear the movie on
+each phone. **Deafen** silences a phone, so it won't help here.
+
+If your PC has built-in speakers, plug a spare USB headset into the **PC**.
+Keep the headphones you're listening through connected to the phones.
+
+1. Play a short clip at low volume. In Windows 11, open **Settings → System →
+   Sound → Volume mixer**. Under **Apps**, note the player's current
+   [output device](https://support.microsoft.com/en-us/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows)
+   and switch it to the USB headset.
+2. In MicDrop on the PC, choose **Stop host** if it's running. This
+   disconnects everyone. Under **Audio → Desktop audio source**, choose the
+   same headset. Click **Save settings**, then **Start host**. Tap
+   **Reconnect** on each paired phone.
+3. Try the movie itself. Listen in the room too. The PC headset still plays,
+   and other apps on that [same output](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording)
+   can reach every phone. A browser test on a different output won't tell
+   you whether the movie works.
+
+Pause the movie before unplugging the PC headset. Windows may switch back
+to the speakers. Restore the player's previous output and the original
+MicDrop source when you're done.
+
 ## Why can only one phone hear my PC?
 
-- **Only one phone shows Connected.** Use a separate invitation for each new
-  phone. If discovery fails, use the QR code and check the
+- **Only one phone shows Connected.** If the other phone already has this PC
+  saved, try **Reconnect** first. If it still won't connect, check the
   [local network checklist](https://maskarauder.com/guides/micdrop-connection-troubleshooting/).
   The Windows host can remember 16 phones, but only four can stream at once.
 - **Both phones show Connected.** If one works, start on the silent phone.
