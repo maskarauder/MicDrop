@@ -90,10 +90,15 @@ developer certificate on the phone.
      then open MicDrop and allow **Local Network** access when prompted. Free Apple ID
      signatures expire after 7 days; re-sideload with the same Apple ID to keep saved
      pairings and settings.
-5. On your computer, choose **Phones → Pair a phone**. On the phone, scan the QR
-   or paste the pairing link and tap **Connect**. Camera permission is needed
-   only for scanning. Compare the request ID and approve the phone on your
-   computer.
+5. On the computer, choose **Phones → Pair a phone**. In MicDrop on your phone,
+   tap **Scan pairing QR** and scan the code on the **Phones** page.
+
+   To test without camera permission, choose **Copy pairing link** below that
+   code on the computer. Transfer the link privately to the phone. In
+   **Connection setup**, use the field labeled **Or paste a pairing link**.
+
+   After scanning or pasting, tap **Connect** on the phone. Click **Approve**
+   on the computer only if the request IDs match. Otherwise click **Reject**.
 6. Play familiar audio on your computer and check the phone speaker. Keep
    pairing links and QR images private.
 

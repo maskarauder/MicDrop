@@ -48,9 +48,12 @@ Only one host may use the same identity store at a time.
   **Connection → Windows Firewall…**.
   A rule for an old portable path does not cover the installed app.
 - For the first listen, enable **Play desktop audio** on the phone and leave
-  **Send microphone** off. Choose **Phones → Pair a phone** on the PC. Scan
-  the QR code in MicDrop or paste the private link, then tap **Connect** on
-  the phone. Keep the invitation private.
+  **Send microphone** off. Choose **Phones → Pair a phone** on the PC. Tap
+  **Scan pairing QR** in MicDrop and scan the code on the **Phones** page.
+- Without a camera, choose **Copy pairing link** below the code on the PC.
+  Transfer the link privately to your phone. In **Connection setup**, use the
+  field labeled **Or paste a pairing link**. Keep the QR code and link private.
+- After scanning or pasting, tap **Connect** on the phone.
 - The request ID replaces the QR code on the PC. Choose **Approve** only if
   the IDs on the PC and phone match. Otherwise choose **Reject**. Play audio
   on the PC. If the phone saved the pairing but stayed idle, tap **Reconnect**.

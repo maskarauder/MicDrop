@@ -112,8 +112,14 @@ sideloadable developer mobile builds) from the **[Releases page](https://github.
    `MicDrop.exe` you just opened only on your trusted **Private** home network.
    If you dismissed the prompt, use **Connection → Windows Firewall…**.
    Open **Phones → Pair a phone**. On your phone, turn on **Play desktop audio**
-   and leave **Send microphone** off. Scan the QR in MicDrop or paste the
-   private link, then tap **Connect**.
+   and leave **Send microphone** off. Tap **Scan pairing QR** in MicDrop
+   and scan the code on the **Phones** page.
+
+   **Can't scan?** Click **Copy pairing link** below that code on the computer.
+   Transfer the link privately to your phone. In **Connection setup**, use the
+   field labeled **Or paste a pairing link**.
+
+   After scanning or pasting, tap **Connect** on the phone.
 4. **Compare the request IDs.** The computer replaces the QR with a request ID.
    Click **Approve** only if it matches the one on the phone. Otherwise choose
    **Reject**. Play audio on the computer and start with the phone volume low.
