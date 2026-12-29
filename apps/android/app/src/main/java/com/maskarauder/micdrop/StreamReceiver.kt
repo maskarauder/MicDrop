@@ -921,12 +921,8 @@ internal class StreamReceiver(
             // Capture before intentional AudioRecord/route teardown. Native
             // cleanup callbacks cannot alter this immutable terminal evidence.
             val terminal = runCatching {
-                val connection = evidence.connection(runtime.snapshot(), android.os.SystemClock.elapsedRealtime())
-                val uptime = android.os.SystemClock.elapsedRealtime()
-                TerminalEvidence(java.time.Instant.now().toString(), uptime,
-                    if (reason == StopReason.FAILURE) stamp?.code ?: SessionFailure.SESSION_EXCEPTION else SessionFailure.NONE,
-                    stamp?.stage ?: stage, if (reason == StopReason.FAILURE) stamp?.uptimeMs ?: uptime else null,
-                    connection, evidence.tail(uptime), evidence.omitted(uptime), stamp?.httpStatus,
+                evidence.terminal(runtime.snapshot(), android.os.SystemClock.elapsedRealtime(),
+                    java.time.Instant.now().toString(), reason, stamp, stage,
                     if (usesMediaOutput && includeOutputControl) outputControlSnapshot() else null,
                     initialGathering)
             }.getOrNull()

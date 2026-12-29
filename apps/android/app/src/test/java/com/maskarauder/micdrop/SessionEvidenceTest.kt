@@ -7,6 +7,44 @@ import java.util.concurrent.TimeoutException
 import javax.net.ssl.SSLException
 
 class SessionEvidenceTest {
+    @Test fun terminalIncludesCallbacksThatArrivedAfterTheWorkerReadItsClock() {
+        val trace = SessionEvidence()
+        for (i in 0..25) trace.observe(EvidenceKind.ICE, if (i % 2 == 0) "connected" else "disconnected", i.toLong())
+        val runtime = RuntimeSnapshot(null, null, null, null, null, null, "unknown", null, null, null, 0)
+        // A callback at 25 ms won the race with a shutdown that first read 23 ms.
+        val end = trace.terminal(runtime, 23, "2026-10-09T00:00:00Z", StopReason.PAUSE, null, ConnectionStage.ROUTES)
+        trace.observe(EvidenceKind.ICE, "closed", 26)
+        assertEquals(25L, end.uptimeMs)
+        assertEquals(24, end.events.size)
+        assertEquals(14L, end.omittedEvents) // 26 ICE changes and 12 final runtime observations.
+        assertEquals("disconnected", end.connection.ice)
+        assertEquals(end.connection.ice, end.events.last { it.kind == EvidenceKind.ICE }.value)
+        assertEquals(EvidenceKind.FOREGROUND_SERVICE, end.events.last().kind)
+        assertTrue(end.events.all { it.uptimeMs in 0..end.uptimeMs })
+        assertTrue(end.events.zipWithNext().all { (a, b) -> a.uptimeMs <= b.uptimeMs })
+    }
+
+    @Test fun stopOnlySendsValidFailureFieldsToTheHost() {
+        val trace = SessionEvidence()
+        fun end(reason: StopReason, stamp: FailureEvidence?) =
+            trace.terminal(null, 50, "2026-10-09T00:00:00Z", reason, stamp, ConnectionStage.ROUTES)
+        val failure = FailureEvidence(SessionFailure.HTTP_REJECTED, ConnectionStage.MICROPHONE, 42, 403)
+        for (status in listOf(-1, 0, 99, 600, 999))
+            assertNull(end(StopReason.FAILURE, failure.copy(httpStatus = status)).fields()["http_status"])
+        for (status in listOf(100, 403, 599))
+            assertEquals(status, end(StopReason.FAILURE, failure.copy(httpStatus = status)).fields()["http_status"])
+        val stopped = end(StopReason.USER, failure)
+        assertEquals(SessionFailure.NONE, stopped.code)
+        assertNull(stopped.httpStatus)
+        assertNull(stopped.failureUptimeMs)
+        val failed = end(StopReason.FAILURE, failure.copy(code = SessionFailure.NONE, uptimeMs = 99))
+        assertEquals(SessionFailure.SESSION_EXCEPTION, failed.code)
+        assertEquals(50L, failed.failureUptimeMs)
+        assertEquals(0L, end(StopReason.FAILURE, failure.copy(uptimeMs = -1)).failureUptimeMs)
+        assertEquals(50L, end(StopReason.FAILURE, null).failureUptimeMs)
+        assertEquals(ConnectionStage.MICROPHONE, end(StopReason.FAILURE, failure).stage)
+    }
+
     @Test fun initialGatheringSurvivesSetupFailureAndIsNegotiatedSeparately() {
         val gathering = IceGathering.initial("", false, true, true, 15001, 1 to 701)
         val terminal = TerminalEvidence("2026-10-09T00:00:00Z", 10000, SessionFailure.STAGE_TIMEOUT,
@@ -23,9 +61,9 @@ class SessionEvidenceTest {
         for (i in 0..99) trace.observe(EvidenceKind.ICE, if (i % 2 == 0) "connected" else "disconnected", i.toLong())
         val tail = trace.tail(100)
         assertEquals(24, tail.size)
-        assertEquals(76L, trace.omitted(100))
+        assertEquals(76L, trace.omitted())
         trace.observe(EvidenceKind.ICE, "disconnected", 100) // Duplicate is not an event.
-        assertEquals(76L, trace.omitted(100))
+        assertEquals(76L, trace.omitted())
         trace.observe(EvidenceKind.PEER, "connected", 50) // Late callback cannot regress receipt time.
         assertEquals(99L, trace.tail(100).last().uptimeMs)
         trace.observe(EvidenceKind.PEER, "closed", 101)
