@@ -123,9 +123,10 @@ internal class OutputRouteChange(initial: OutputSelection, private val limitMs: 
         return request(OutputSelection())
     }
     fun trackStarted() {
-        if (stopped) return
-        ticket++; pending = true; invalid = false
-        if (!recovering) deadline = null
+        // A replacement track needs fresh verification, but it is not a new
+        // device choice. Keep the first deadline and any reported pin loss.
+        if (stopped || invalid) return
+        ticket++; pending = true
     }
     fun recoverBluetooth(id: Long, nowMs: Long): Boolean {
         if (stopped || id != ticket || !selection.kind.bluetooth || recovering) return false

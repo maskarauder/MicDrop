@@ -1054,8 +1054,13 @@ internal class StreamReceiver(
                 // device. The actual pinned track is sufficient to clear its
                 // temporary hold, without changing focus or user silence.
                 withCurrentOutput(id) {
-                    outputRefresh = false
-                    outputGate.verified(); module.setSpeakerMute(speakerMuted)
+                    // A wired/USB loss can arrive during the native check
+                    // without changing this ticket. Never reopen its gate.
+                    if (outputRoute.invalid) close(StopReason.OUTPUT)
+                    else {
+                        outputRefresh = false
+                        outputGate.verified(); module.setSpeakerMute(speakerMuted)
+                    }
                 }
                 publishOutputState()
             } else {
