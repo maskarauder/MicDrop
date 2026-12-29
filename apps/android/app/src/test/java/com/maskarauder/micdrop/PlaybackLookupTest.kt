@@ -75,9 +75,24 @@ class PlaybackLookupTest {
             assertEquals(VoiceCommandEffect.PausePlayback, pause.effect)
             assertEquals("saved", session.token)
             assertEquals(SessionPhase.PAUSED, session.view.phase)
+            assertEquals(pause.outcome, pause.afterPause(lookup.viewForVoice(session.view).phase))
             assertNull(plan(VoiceCommandAction.PAUSE).effect)
             assertEquals(VoiceCommandEffect.ResumePlayback, plan(VoiceCommandAction.RESUME).effect)
         }
+    }
+
+    @Test fun voicePauseConfirmsOnlyAnActualPauseWhenBothAttemptsLookLikeConnecting() {
+        val connecting = SessionLifecycle().apply { begin("new", "host") }
+        val command = VoiceCommandPlanner.plan(VoiceCommandAction.PAUSE, VoiceCommandState(session = connecting.view))
+        assertEquals(VoiceCommandEffect.PausePlayback, command.effect)
+        assertTrue(connecting.stopping("new", StopReason.PAUSE))
+        assertFalse(command.afterPause(connecting.view.phase).performed)
+        assertTrue(connecting.finish("new", StopReason.PAUSE.message))
+        val stopped = command.afterPause(connecting.view.phase)
+        assertFalse(stopped.performed)
+        assertTrue(stopped.message.contains("stop playback"))
+        assertEquals(command.outcome, command.afterPause(SessionPhase.PAUSING))
+        assertEquals(command.outcome, command.afterPause(SessionPhase.PAUSED))
     }
 
     @Test fun pauseWinsEvenWhenTheSavedConnectionAlreadyLoaded() {

@@ -89,7 +89,12 @@ class PlaybackService : MediaLibraryService() {
     internal fun stopFromActivity() { sessionState.token?.let { stopSession(it, StopReason.USER) } }
     internal fun pauseFromActivity() {
         if (expireInterruptionIfNeeded()) return
-        sessionState.token?.let { pauseSession(it, false, StopReason.PAUSE) }
+        sessionState.token?.let { id ->
+            // Media Pause can cancel Play while an earlier voice Resume for
+            // this same ticket is still waiting for the activity to bind.
+            VoiceSessionBridge.handoff.cancelPlaybackResume(id)
+            pauseSession(id, false, StopReason.PAUSE)
+        }
     }
     internal fun setOutputEnabled(enabled: Boolean, fromWindows: Boolean = false) {
         expireInterruptionIfNeeded()

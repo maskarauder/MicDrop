@@ -16,6 +16,32 @@ class ResumeTicketTest {
         assertTrue(ResumeTicket("random-action-id", ticket.digest, true, adaptiveJitterHold = true).adaptiveJitterHold)
     }
 
+    @Test fun cachedPauseCannotOutliveItsTicketAfterVoiceStop() {
+        val ticket = ResumeTicket("paused", ResumeTicket.fingerprint("saved"), true, protectDefaultSpeaker = true)
+        val previous = SessionLifecycle()
+        previous.begin(ticket.id, "Computer")
+        previous.pause(ticket.id, automatic = false)
+        previous.finish(ticket.id, "Paused.\nWindows acknowledged Stop.")
+        assertEquals(SessionPhase.PAUSED, previous.view.phase)
+
+        // Voice Stop can clear the ticket while only PlaybackService.lastView survives.
+        val restarted = SessionLifecycle(previous.view)
+        val state = VoiceCommandState(session = restarted.view, hasSavedConnection = true)
+        assertNull(restarted.token)
+        assertFalse(restarted.view.retained)
+        assertEquals(SessionPhase.ENDED, restarted.view.phase)
+        assertEquals("Stopped.\nWindows acknowledged Stop.", restarted.view.message)
+        assertEquals(VoiceCommandEffect.ConnectSaved, VoiceCommandPlanner.plan(VoiceCommandAction.CONNECT, state).effect)
+        assertNull(VoiceCommandPlanner.plan(VoiceCommandAction.STOP, state).effect)
+
+        // If the ticket survived instead, restore the paused card and speaker hold.
+        assertTrue(ticket.restorePause(restarted, OutputSelection()))
+        assertEquals(ticket.id, restarted.token)
+        assertEquals(SessionPhase.PAUSED, restarted.view.phase)
+        assertEquals("Computer", restarted.view.destination)
+        assertFalse(restarted.resumeOnFocus)
+    }
+
     @Test fun restoringAPausedCardKeepsTheSpeakerHoldWithoutStartingPlayback() {
         val ticket = ResumeTicket("paused", ResumeTicket.fingerprint("saved"), true, protectDefaultSpeaker = true)
         val session = SessionLifecycle()

@@ -118,7 +118,7 @@ internal object VoiceSessionBridge {
             VoiceCommandEffect.PausePlayback -> {
                 if (playback != null) {
                     playback.pauseFromActivity()
-                    plan.outcome
+                    plan.afterPause(playback.currentViewForVoice().phase)
                 } else {
                     VoiceCommandOutcome(false, "MicDrop is not connected.")
                 }

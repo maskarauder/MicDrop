@@ -170,6 +170,15 @@ internal enum class OfferReply { NONE, REJECTED, ACCEPTED }
 // Terminal copy-report labels. Until a Windows /offer reply is accepted nothing
 // was negotiated, so local defaults must not read as Windows limits or support.
 internal object TerminalLabels {
+    // The worker knows why it closed. Only the service knows whether Play is still available.
+    fun sessionResult(mode: StreamMode, reason: StopReason, failure: String?): String =
+        failure ?: when (reason) {
+            StopReason.PAUSE -> "Pause requested."
+            StopReason.FOCUS_TRANSIENT -> "Temporary audio focus loss."
+            StopReason.FOCUS_PERMANENT -> "Audio focus lost."
+            else -> mode.endedMessage(reason)
+        }
+
     const val NOT_CONFIRMED = "not confirmed"
     private val KNOWN_RECEIVER_DIAGNOSTICS = setOf(
         "accepted", "closed", "unavailable", "disabled", "not_recorded", "busy", "full", "rejected",

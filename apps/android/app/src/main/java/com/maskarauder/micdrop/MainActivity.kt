@@ -1167,7 +1167,7 @@ open class MainActivity : ComponentActivity() {
             }
             VoiceCommandEffect.PausePlayback -> {
                 playback?.pauseFromActivity()
-                showVoiceFeedback(plan.outcome.message)
+                showVoiceFeedback(plan.afterPause(playback?.currentViewForVoice()?.phase).message)
             }
             VoiceCommandEffect.Stop -> {
                 stopPlayback()

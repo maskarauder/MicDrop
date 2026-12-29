@@ -317,6 +317,32 @@ class SessionLifecycleTest {
         }
     }
 
+    @Test fun pauseOrFocusLossBeforePlaybackCanResumeReportsAStop() {
+        val receipt = "\nWindows acknowledged Stop."
+        for (reason in listOf(StopReason.PAUSE, StopReason.FOCUS_TRANSIENT, StopReason.FOCUS_PERMANENT)) {
+            val session = SessionLifecycle()
+            session.begin("first", "host")
+            assertTrue(session.stopping("first", reason))
+            val worker = StreamMode.PLAYBACK.endedMessage(reason) + receipt
+            assertTrue(session.finish("first", worker, diagnostics = "report"))
+            assertEquals(SessionPhase.ENDED, session.view.phase)
+            assertNull(session.token)
+            assertNull(session.view.failureId)
+            assertEquals("report", session.view.diagnostics)
+            assertTrue(session.view.message.endsWith(receipt))
+            val headline = endedStatus(session.view, reconnectOffered = false)
+            assertEquals(if (reason == StopReason.PAUSE) "Stopped. Playback could not be paused."
+                else "Stopped after audio focus changed.", headline)
+            assertEquals(headline, endedStatus(session.view, reconnectOffered = true))
+
+            session.begin("next", "host")
+            assertTrue(session.stopping("next", reason))
+            assertTrue(session.finish("next", "Worker failure", failed = true))
+            assertEquals("Worker failure", session.view.message)
+            assertEquals("next", session.view.failureId)
+        }
+    }
+
     @Test fun stopDuringPauseKeepsTheWorkersConfirmationWithoutOfferingPlay() {
         for (pause in listOf(StopReason.PAUSE, StopReason.FOCUS_TRANSIENT, StopReason.FOCUS_PERMANENT)) {
             for (confirmation in listOf("", "\nWindows acknowledged Stop.", "\nStopped locally. Windows Stop was not confirmed.")) {
