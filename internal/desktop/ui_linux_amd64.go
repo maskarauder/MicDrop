@@ -142,6 +142,7 @@ type desktopWindow struct {
 	phoneEditor                *phoneSettingsEditor
 	phoneFieldsVisible         bool
 	pairing                    pairingView
+	copiedUntil                time.Time
 	qr                         [][]bool
 	lastRevision               uint64
 	statusTone                 int
@@ -987,11 +988,12 @@ func (u *desktopWindow) tick() {
 	uiReadOnly(idLogRetention, !editable || !uiChecked(idSaveLogs))
 	uiEnabled(idStop, !stopped && state.Phase != "stopping" && !u.closing)
 	uiEnabled(idStartup, !u.closing)
-	for _, id := range []int{idPair, idRemove, idPhoneList} {
-		uiEnabled(id, ready && !u.closing)
-	}
-	view := pairingView{link: state.Link, pending: state.Pending}
-	canDecide := ready && state.Pending.ID != "" && !u.closing
+	canPair := ready && !state.pairingBusy() && !u.closing
+	uiEnabled(idPair, canPair)
+	uiEnabled(idRemove, canPair && len(state.Phones) != 0)
+	uiEnabled(idPhoneList, ready && !u.closing)
+	view := state.pairingCard(canPair, editable)
+	canDecide := ready && view.canDecide(state) && !u.closing
 	uiEnabled(idApprove, canDecide && !state.needsPairingSlot())
 	uiEnabled(idReject, canDecide)
 	uiEnabled(idCopy, view.offersLink() && !u.closing)
@@ -1039,7 +1041,7 @@ func (u *desktopWindow) tick() {
 		}
 	}
 
-	pending := state.pendingText("\n")
+	pending := u.pairingDetails(state, "\n", time.Now())
 	if uiTextAt(idPending) != pending {
 		uiSetText(idPending, pending)
 	}
@@ -1220,7 +1222,7 @@ func (u *desktopWindow) action(id int) {
 			uiCheck(idStartup, actual)
 		}
 	case idPair:
-		u.showErr(u.controller.Command(Command{Action: "pair"}))
+		u.showErr(u.pairPhone(state))
 	case idApprove, idReject:
 		if !u.pairing.canDecide(state) {
 			break // Refresh the displayed request before accepting a new click.
@@ -1239,23 +1241,17 @@ func (u *desktopWindow) action(id int) {
 		u.showErr(u.controller.Command(Command{Action: action, Value: pending.ID}))
 	case idRemove:
 		idx := uiListSelected(idPhoneList)
-		if idx < 0 || idx >= len(u.phoneKeys) {
-			u.showErr(errors.New("select a paired phone first"))
-			return
-		}
-		key := u.phoneKeys[idx]
-		if u.askConfirm("Remove this phone and stop its active stream?\n\nPhone key: " + key) {
-			u.showErr(u.queuePhoneRemoval(key))
-		}
+		u.showErr(u.removePhone(state, idx, "\n"))
 	case idCopy:
-		if u.pairing.canCopy(state) {
-			cs := C.CString(state.Link)
+		u.showErr(u.copyPairingLink(state, func(link string) error {
+			cs := C.CString(link)
 			ok := C.md_ui_copy_clipboard(cs)
 			C.free(unsafe.Pointer(cs))
 			if ok == 0 {
-				u.showErr(errors.New("cannot copy pairing link"))
+				return errors.New("cannot copy pairing link")
 			}
-		}
+			return nil
+		}))
 	case idLogs:
 		directory := filepath.Join(u.directory, "logs")
 		if err := os.MkdirAll(directory, 0700); err != nil {

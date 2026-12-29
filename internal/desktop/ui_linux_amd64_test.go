@@ -110,6 +110,39 @@ func TestLinuxDesktopMissingDisplayFailsCleanly(t *testing.T) {
 // previewSettle outlasts the CSS transitions of the GTK themes the previews use.
 const previewSettle = 300 * time.Millisecond
 
+func TestPhoneRemovalConfirmation(t *testing.T) {
+	c, emit, commands := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: "saved"}, {Key: "other"}}})
+	u := desktopWindow{controller: c, headlessTest: true, phoneKeys: []string{"saved", "other"}}
+	confirm := false
+	calls := 0
+	u.modalRunner = func(kind, title, message string) (bool, string) {
+		calls++
+		if kind != "confirm" || !strings.Contains(message, "active stream") || !strings.Contains(message, "QR code") ||
+			!strings.Contains(message, "copied pairing link") || !strings.Contains(message, "waiting request") ||
+			!strings.HasSuffix(message, "Phone key: saved") {
+			t.Fatalf("missing consequences of phone removal: %q", message)
+		}
+		if confirm {
+			u.phoneKeys = []string{"other", "saved"} // redraw during the prompt
+		}
+		return confirm, ""
+	}
+	if err := u.removePhone(c.Snapshot(), 0, "\n"); err != nil || len(commands) != 0 {
+		t.Fatal("cancel queued a removal", err)
+	}
+	confirm = true
+	if err := u.removePhone(c.Snapshot(), 0, "\n"); err != nil || len(commands) != 1 {
+		t.Fatal("confirmed removal missing", err)
+	}
+	if cmd := <-commands; cmd.Action != "revoke" || cmd.Value != "saved" {
+		t.Fatal("redraw changed the selected phone", cmd)
+	}
+	if err := u.removePhone(c.Snapshot(), 0, "\n"); err != nil || calls != 2 || len(commands) != 0 {
+		t.Fatal("stale click opened another confirmation", err)
+	}
+}
+
 func TestLinuxDesktopControls(t *testing.T) {
 	if !hasLinuxDisplay() {
 		if strings.TrimSpace(os.Getenv("MICDROP_DESKTOP_PREVIEW_DIR")) != "" {
@@ -247,6 +280,9 @@ func TestLinuxDesktopControls(t *testing.T) {
 	}
 
 	wait(func() bool { return uiRead(idStatus) == "Ready for a paired phone" })
+	if hint := uiRead(idQR); !uiEnabledAt(idPair) || hint != qrPlaceholder {
+		t.Fatalf("ready pairing card = %q", hint)
+	}
 	wait(func() bool {
 		var count int
 		uiDo(func() { count = popupCountForTest(idCapture) })
@@ -274,6 +310,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 	}
 
 	checkFirstPhoneHints(t, emit, wait, uiRead, uiClick)
+	checkRemovalDuringDecision(emit, wait, uiRead, uiEnabledAt, uiClick)
 
 	phoneKey := strings.Repeat("1", 64)
 	otherKey := strings.Repeat("2", 64)
@@ -623,6 +660,9 @@ func TestLinuxDesktopControls(t *testing.T) {
 		t.Fatal("Stop did not cancel host")
 	}
 	wait(func() bool { return uiRead(idStatus) == "Stopped" })
+	if hint := uiRead(idQR); uiEnabledAt(idPair) || !uiEnabledAt(idStart) || !strings.Contains(hint, "Start host") {
+		t.Fatalf("stopped pairing card = %q", hint)
+	}
 	if uiRead(idLogWarning) == "" {
 		t.Fatal("Stop hid the log warning")
 	}
@@ -1114,6 +1154,109 @@ func TestLinuxPairingActionsWaitForDisplayedRequest(t *testing.T) {
 			}
 			if action == "approve" && (len(prompts) != 1 || !strings.Contains(prompts[0], "key-second")) {
 				t.Fatalf("approval dialogs: %v", prompts)
+			}
+			// The host can take time to save. Ignore queued native clicks
+			// until the first decision returns, without a second dialog.
+			shown := len(prompts)
+			u.action(idApprove)
+			u.action(idReject)
+			u.action(idPair)
+			if len(prompts) != shown || len(commands) != 0 {
+				t.Fatalf("while waiting for %s: %d extra dialogs, %d extra commands", action, len(prompts)-shown, len(commands))
+			}
+		})
+	}
+}
+
+func TestLinuxPairButtonConfirmsOnlyTheDisplayedReplacement(t *testing.T) {
+	for _, tc := range []struct {
+		name                      string
+		initial, during           string
+		confirm, wantDialog, send bool
+	}{
+		{"first use", "", "", false, false, true},
+		{"expired code", "expired", "", false, false, true},
+		{"keep current code", "code", "", false, true, false},
+		{"replace current code", "code", "", true, true, true},
+		{"keep current request", "request", "", false, true, false},
+		{"replace current request", "request", "", true, true, true},
+		{"unseen request", "unseen", "", true, false, false},
+		{"request arrives during confirmation", "code", "request", true, true, false},
+		{"code changes during confirmation", "request", "code", true, true, false},
+		{"request closes during confirmation", "request", "closed", true, true, false},
+		{"request expires before the next redraw", "request", "expired", true, true, false},
+		{"approved list refresh", "request", "phones", true, true, true},
+		{"unrelated update", "request", "message", true, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, emit, commands := testController(t, nil)
+			u := &desktopWindow{controller: c, headlessTest: true, directory: t.TempDir()}
+			const link = "private-test-link"
+			request := Event{Kind: "pending", Pending: Pending{ID: "123abc456def", Name: "Test phone", Key: "phone-key"}}
+			if tc.initial != "" {
+				expires := time.Now().Add(time.Minute)
+				if tc.initial == "expired" {
+					expires = time.Now().Add(-time.Second)
+				}
+				emit(Event{Kind: "invitation", Link: link, Expires: expires, WindowID: 7})
+			}
+			if tc.initial == "request" {
+				emit(request)
+			}
+			u.tick()
+			if tc.initial == "unseen" {
+				emit(request)
+			}
+			dialogs := 0
+			u.modalRunner = func(kind, title, message string) (bool, string) {
+				dialogs++
+				if kind != "confirm" || !strings.Contains(message, "Replace") || strings.Contains(message, link) ||
+					strings.Contains(message, request.Pending.Name) || strings.Contains(message, request.Pending.Key) {
+					t.Errorf("unexpected replacement dialog")
+				}
+				if (tc.initial == "request") != strings.Contains(message, request.Pending.ID) {
+					t.Error("replacement dialog did not identify the displayed request")
+				}
+				switch tc.during {
+				case "request":
+					emit(request)
+				case "code":
+					emit(Event{Kind: "invitation", Link: "second-test-link", Expires: time.Now().Add(time.Minute)})
+				case "closed":
+					emit(Event{Kind: "pairing_closed"})
+				case "expired":
+					c.mu.Lock()
+					c.state.Expires = time.Now().Add(-time.Second)
+					c.mu.Unlock()
+					return tc.confirm, "" // No tick to retire the code before dispatch.
+				case "phones":
+					emit(Event{Kind: "phones", Phones: []Phone{{Name: "Existing", Key: "existing-phone"}}})
+				case "message":
+					emit(Event{Kind: "message", Message: "Unrelated update"})
+				}
+				u.tick() // The UI timer can refresh the displayed request while the dialog is open.
+				return tc.confirm, ""
+			}
+			u.action(idPair)
+			if (dialogs == 1) != tc.wantDialog || dialogs > 1 {
+				t.Errorf("got %d dialogs, want confirmation: %v", dialogs, tc.wantDialog)
+			}
+			select {
+			case cmd := <-commands:
+				if !tc.send || cmd.Action != "pair" || len(commands) != 0 {
+					t.Error("unexpected pairing command")
+				}
+				var wantWindow uint64
+				if tc.initial == "request" || tc.initial == "code" {
+					wantWindow = 7
+				}
+				if cmd.WindowID != wantWindow || cmd.Value != u.pairing.pending.ID {
+					t.Error("command was not bound to the confirmed invitation and request")
+				}
+			default:
+				if tc.send {
+					t.Error("missing pairing command")
+				}
 			}
 		})
 	}

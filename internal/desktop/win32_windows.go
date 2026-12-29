@@ -46,6 +46,7 @@ var (
 	deferWindowPos     = user32.NewProc("DeferWindowPos")
 	endDeferPos        = user32.NewProc("EndDeferWindowPos")
 	enableWindow       = user32.NewProc("EnableWindow")
+	getFocus           = user32.NewProc("GetFocus")
 	setFocus           = user32.NewProc("SetFocus")
 	invalidateRect     = user32.NewProc("InvalidateRect")
 	redrawWindow       = user32.NewProc("RedrawWindow")

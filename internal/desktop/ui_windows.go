@@ -241,6 +241,7 @@ type desktopWindow struct {
 	phoneEditor                         *phoneSettingsEditor
 	phoneFieldsVisible                  bool
 	pairing                             pairingView
+	copiedUntil                         time.Time
 	qr                                  [][]bool
 	qrHint                              string
 	lastRevision                        uint64
@@ -1075,6 +1076,33 @@ func (u *desktopWindow) pickConfig() (string, error) {
 	defer func() { u.modal = false }()
 	return chooseConfig(u.hwnd)
 }
+
+// Disabling the focused button clears keyboard focus. Keep the user on
+// the updated request text, never on a decision they could trigger by mistake.
+func (u *desktopWindow) enablePairingAction(id int, yes bool) {
+	hwnd := u.controls[id].handle
+	if !yes && u.page == 2 && !u.closing && !u.modal {
+		if focus, _, _ := getFocus.Call(); focus == hwnd && focus != 0 {
+			setFocus.Call(u.controls[idPending].handle)
+		}
+	}
+	enabled(hwnd, yes)
+}
+
+// Windows can leave focus on the frame after either answer to a prompt.
+// Return to the request details only if no other control took focus.
+func (u *desktopWindow) recoverPairingFocus() {
+	if u.closing || u.destroyed || u.modal || u.page != 2 {
+		return
+	}
+	details := u.controls[idPending].handle
+	if focus, _, _ := getFocus.Call(); focus == u.hwnd {
+		if visible, _, _ := user32.NewProc("IsWindowVisible").Call(details); visible != 0 {
+			setFocus.Call(details)
+		}
+	}
+}
+
 func (u *desktopWindow) tick() {
 	if u.hwnd == 0 || u.destroyed || len(u.controls) == 0 {
 		return
@@ -1121,14 +1149,19 @@ func (u *desktopWindow) tick() {
 	readOnly(u.controls[idLogRetention].handle, !editable || !checked(u.controls[idSaveLogs].handle))
 	enabled(u.controls[idStop].handle, !stopped && state.Phase != "stopping" && !u.closing)
 	enabled(u.controls[idStartup].handle, !u.closing)
-	for _, id := range []int{idPair, idRemove, idPhoneList} {
-		enabled(u.controls[id].handle, ready && !u.closing)
+	pending := u.pairingDetails(state, "\r\n", time.Now())
+	if textAt(u.controls[idPending].handle) != pending {
+		setText(u.controls[idPending].handle, pending)
 	}
-	view := pairingView{link: state.Link, pending: state.Pending}
-	canDecide := ready && state.Pending.ID != "" && !u.closing
-	enabled(u.controls[idApprove].handle, canDecide && !state.needsPairingSlot())
-	enabled(u.controls[idReject].handle, canDecide)
-	enabled(u.controls[idCopy].handle, view.offersLink() && !u.closing)
+	canPair := ready && !state.pairingBusy() && !u.closing
+	u.enablePairingAction(idPair, canPair)
+	u.enablePairingAction(idRemove, canPair && len(state.Phones) != 0)
+	enabled(u.controls[idPhoneList].handle, ready && !u.closing)
+	view := state.pairingCard(canPair, editable)
+	canDecide := ready && view.canDecide(state) && !u.closing
+	u.enablePairingAction(idApprove, canDecide && !state.needsPairingSlot())
+	u.enablePairingAction(idReject, canDecide)
+	u.enablePairingAction(idCopy, view.offersLink() && !u.closing)
 	if textAt(u.controls[idStatus].handle) != state.Status {
 		setText(u.controls[idStatus].handle, state.Status)
 	}
@@ -1169,10 +1202,6 @@ func (u *desktopWindow) tick() {
 				}
 			}
 		}
-	}
-	pending := state.pendingText("\r\n")
-	if textAt(u.controls[idPending].handle) != pending {
-		setText(u.controls[idPending].handle, pending)
 	}
 	if view != u.pairing {
 		u.pairing = view
@@ -1309,6 +1338,11 @@ func (u *desktopWindow) action(id int) {
 	if u.closing || u.destroyed || (u.modal && id != idStop && id != idExit) {
 		return
 	}
+	if u.page == 2 && (id == idPair || id == idRemove || id == idApprove) {
+		if focus, _, _ := getFocus.Call(); focus != 0 && focus == u.controls[id].handle {
+			defer u.recoverPairingFocus()
+		}
+	}
 	u.syncConfirmedDeviceAudio(state)
 	switch id {
 	case idAudio:
@@ -1410,7 +1444,7 @@ func (u *desktopWindow) action(id int) {
 			check(u.controls[idStartup].handle, actual)
 		}
 	case idPair:
-		u.showErr(u.controller.Command(Command{Action: "pair"}))
+		u.showErr(u.pairPhone(state))
 	case idApprove, idReject:
 		if !u.pairing.canDecide(state) {
 			break // Refresh the displayed request before accepting a new click.
@@ -1426,18 +1460,11 @@ func (u *desktopWindow) action(id int) {
 		u.showErr(u.controller.Command(Command{Action: action, Value: pending.ID}))
 	case idRemove:
 		idx := int(int32(send(u.controls[idPhoneList].handle, 0x188, 0, 0)))
-		if idx < 0 || idx >= len(u.phoneKeys) {
-			u.showErr(errors.New("select a paired phone first"))
-			return
-		}
-		key := u.phoneKeys[idx]
-		if u.askConfirm("Remove this phone and stop its active stream?\r\n\r\nPhone key: " + key) {
-			u.showErr(u.queuePhoneRemoval(key))
-		}
+		u.showErr(u.removePhone(state, idx, "\r\n"))
 	case idCopy:
-		if u.pairing.canCopy(state) {
-			u.showErr(copyText(u.hwnd, state.Link))
-		}
+		u.showErr(u.copyPairingLink(state, func(link string) error {
+			return copyText(u.hwnd, link)
+		}))
 	case idLogs:
 		directory := filepath.Join(u.directory, "logs")
 		if err := os.MkdirAll(directory, 0700); err != nil {

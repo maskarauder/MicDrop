@@ -155,6 +155,9 @@ func (u *desktopWindow) deviceMetrics(state Snapshot, device DeviceConnection, f
 		if state.Link == "" || !time.Now().Before(state.Expires) {
 			return "Phones → Pair a phone\r\nIn the app, turn on Play desktop audio."
 		}
+		if state.Pending.deciding {
+			return "Updating pairing…"
+		}
 		if state.Pending.ID != "" {
 			return "Approve only if request IDs match.\r\nOtherwise choose Reject in Phones."
 		}

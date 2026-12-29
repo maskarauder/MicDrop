@@ -184,6 +184,8 @@ func TestWindowsDesktopControls(t *testing.T) {
 	}
 	checkFirstPhoneHints(t, emit, wait, func(id int) string { return textAt(child(id)) },
 		func(id int) { send(hwnd, 0x111, uintptr(id), 0) })
+	checkRemovalDuringDecision(emit, wait, func(id int) string { return textAt(child(id)) },
+		func(id int) bool { return themeEnabled(child(id)) }, func(id int) { send(hwnd, 0x111, uintptr(id), 0) })
 	phoneKey := strings.Repeat("1", 64)
 	otherKey := strings.Repeat("2", 64)
 	checkFullPhoneListControls(emit, wait, func(id int) string { return textAt(child(id)) },
@@ -1334,8 +1336,42 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 	drainPaint := func() {
 		redrawWindow.Call(hwnd, 0, 0, 0x0100|rdwAllChildren) // RDW_UPDATENOW | RDW_ALLCHILDREN
 	}
+	// Windows can deliver WM_PAINT before the assertion. Observe the actual
+	// dirty rectangle before BeginPaint consumes it. A WM_PAINT without a
+	// dirty region (or one from a previous layout) proves nothing.
+	painted := make(map[uintptr]rect)
+	observe := windows.NewCallback(func(h uintptr, msg uint32, wp, lp, id, data uintptr) uintptr {
+		if msg == 0xF { // WM_PAINT
+			var update rect
+			if dirty, _, _ := getUpdateRect.Call(h, uintptr(unsafe.Pointer(&update)), 0); dirty != 0 {
+				painted[h] = update
+			}
+		}
+		r, _, _ := themeDefSubclass.Call(h, uintptr(msg), wp, lp)
+		return r
+	})
+	watch := func(h uintptr) {
+		t.Helper()
+		if ok, _, _ := themeSetSubclass.Call(h, observe, 1, 0); ok == 0 {
+			t.Fatal("could not observe layout paints")
+		}
+	}
+	defer func() {
+		for _, c := range u.controls {
+			themeRemoveSubclass.Call(c.handle, observe, 1)
+		}
+		themeRemoveSubclass.Call(hwnd, observe, 1)
+		painted = nil
+	}()
+	watch(hwnd)
+	for _, c := range u.controls {
+		watch(c.handle)
+	}
 	assertClean := func(stage string) {
 		t.Helper()
+		if dirty, _, _ := getUpdateRect.Call(hwnd, 0, 0); dirty != 0 {
+			t.Fatalf("%s: parent still had a pending update after paint drain", stage)
+		}
 		for id, c := range u.controls {
 			visible, _, _ := isWindowVisible.Call(c.handle)
 			if visible == 0 {
@@ -1346,11 +1382,12 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 				t.Fatalf("%s: visible control %d (%s) still had pending update rect %+v after paint drain", stage, id, c.class, upd)
 			}
 		}
+		clear(painted)
 	}
 	assertVisibleChildrenInvalidated := func(stage string) {
 		t.Helper()
 		var parentUpd rect
-		if dirty, _, _ := getUpdateRect.Call(hwnd, uintptr(unsafe.Pointer(&parentUpd)), 0); dirty == 0 {
+		if dirty, _, _ := getUpdateRect.Call(hwnd, uintptr(unsafe.Pointer(&parentUpd)), 0); dirty == 0 && painted[hwnd] == (rect{}) {
 			t.Fatalf("%s: parent window was not invalidated", stage)
 		}
 		visibleCount := 0
@@ -1365,7 +1402,10 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 				t.Fatalf("%s: visible control %d (%s) had empty client rect %+v", stage, id, c.class, client)
 			}
 			dirty, _, _ := getUpdateRect.Call(c.handle, uintptr(unsafe.Pointer(&upd)), 0)
-			if dirty == 0 || upd != client {
+			if dirty == 0 {
+				upd = painted[c.handle]
+			}
+			if upd != client {
 				t.Fatalf("%s: visible control %d (%s) was not fully invalidated: dirty=%d upd=%+v want=%+v", stage, id, c.class, dirty, upd, client)
 			}
 			visibleCount++
@@ -1391,6 +1431,8 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 	assertVisibleChildrenInvalidated("show update banner")
 
 	drainPaint()
+	// The same invalidation must still be observable after a synchronous paint.
+	assertVisibleChildrenInvalidated("show update banner after paint")
 	assertClean("after show update banner")
 
 	// Hide the update banner and verify the upward shift also invalidates every
@@ -1410,6 +1452,7 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 	// invalidates all visible children.
 	setWindowPos.Call(hwnd, 0, 0, 0, uintptr(u.scale(minWindowWidth)), uintptr(u.scale(minWindowHeight)), 0x16)
 	assertVisibleChildrenInvalidated("resize to compact layout")
+	checkWindowsPairingFocus(t, u)
 	checkWindowsAccessKeys(t, u)
 }
 
@@ -1466,4 +1509,105 @@ func checkWindowsAccessKeys(t *testing.T, u *desktopWindow) {
 	if got := u.updates.Snapshot().StatusText; u.page != 3 || got == before {
 		t.Errorf("visible Check for updates lost its shortcut, page=%d status=%s", u.page, got)
 	}
+}
+
+func checkWindowsPairingFocus(t *testing.T, u *desktopWindow) {
+	t.Helper()
+	previous, notifications := u.controller, u.settings.Notifications
+	seen, restart := u.deviceListSeen, u.restartDeviceKey
+	defer func() {
+		// A saved phone consumes the window's first automatic list selection.
+		// Restore the empty layout fixture before other keyboard checks.
+		u.controller, u.settings.Notifications = previous, notifications
+		u.tick()
+		u.deviceListSeen, u.restartDeviceKey = seen, restart
+	}()
+	c, emit, commands := testController(t, nil)
+	u.controller, u.settings.Notifications = c, false
+	u.selectPage(2)
+	child := func(id int) uintptr { return u.controls[id].handle }
+	wantFocus := func(stage string, id int) {
+		t.Helper()
+		if got, _, _ := getFocus.Call(); got != child(id) {
+			t.Errorf("%s: focus on %d, want %d", stage, u.controlByHandle[got], id)
+		}
+	}
+	tab := func(from, to int) {
+		t.Helper()
+		setFocus.Call(child(from))
+		wantFocus("before Tab", from)
+		msg := windowMessage{Window: child(from), Message: 0x100, WParam: 9, LParam: 1} // WM_KEYDOWN, VK_TAB
+		isDialogMessage.Call(u.hwnd, uintptr(unsafe.Pointer(&msg)))
+		wantFocus("after Tab", to)
+	}
+	for _, action := range []int{idApprove, idReject} {
+		emit(Event{Kind: "invitation", Link: "fixture", Expires: time.Now().Add(time.Minute)})
+		u.tick()
+		setFocus.Call(child(idCopy)) // Don't click or use the clipboard.
+		wantFocus("before request", idCopy)
+		emit(Event{Kind: "pending", Pending: Pending{ID: "request123", Name: "Example", Key: strings.Repeat("a", 64)}})
+		u.tick()
+		wantFocus("request arrived", idPending)
+		if !strings.Contains(textAt(child(idPending)), "request123") || themeEnabled(child(idCopy)) {
+			t.Fatal("request did not replace the invitation")
+		}
+		tab(idPair, idPending)
+		tab(idPending, idApprove)
+		tab(idApprove, idReject)
+		if action == idReject {
+			contrast := u.highContrast
+			u.highContrast = true
+			tab(idPending, idApprove)
+			u.highContrast = contrast
+		}
+		setFocus.Call(child(action))
+		u.tick()
+		wantFocus("same request", action)
+		emit(Event{Kind: "pairing_closed"})
+		u.tick()
+		wantFocus("request closed", idPending)
+	}
+
+	// A native confirmation can leave focus on the frame even when the
+	// action stays enabled. Canceling must leave this request available.
+	const no = 7 // IDNO
+	emit(Event{Kind: "invitation", Link: "fixture", Expires: time.Now().Add(time.Minute)})
+	emit(Event{Kind: "pending", Pending: Pending{ID: "request456", Name: "Example", Key: strings.Repeat("b", 64)}})
+	u.tick()
+	for _, id := range []int{idPair, idApprove} {
+		setFocus.Call(child(id))
+		answerWindowsPairingPrompt(t, u, id, "request456", no)
+		wantFocus("canceled prompt", idPending)
+		if len(commands) != 0 || !strings.Contains(textAt(child(idPending)), "request456") {
+			t.Fatal("canceling a prompt changed the pending request")
+		}
+		tab(idPending, idApprove)
+	}
+	answerWindowsPairingPrompt(t, u, idApprove, "request456", boxYes)
+	wantFocus("approved request", idPending)
+	select {
+	case cmd := <-commands:
+		if cmd.Action != "approve" || cmd.Value != "request456" || len(commands) != 0 {
+			t.Fatal("unexpected approval command")
+		}
+	default:
+		t.Fatal("approval missing")
+	}
+	emit(Event{Kind: "pairing_closed"})
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: "saved", Name: "Phone"}}})
+	u.tick()
+	send(child(idPhoneList), 0x186, 0, 0) // LB_SETCURSEL
+	setFocus.Call(child(idRemove))
+	answerWindowsPairingPrompt(t, u, idRemove, "Phone key: saved", no)
+	wantFocus("canceled removal", idPending)
+	if len(commands) != 0 {
+		t.Fatal("canceling issued a removal")
+	}
+	setFocus.Call(child(idRemove))
+	wantFocus("before removal", idRemove)
+	if err := c.Command(Command{Action: "revoke", Value: "saved"}); err != nil {
+		t.Fatal(err)
+	}
+	u.tick()
+	wantFocus("removal queued", idPending)
 }

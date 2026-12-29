@@ -54,7 +54,9 @@ If a request is waiting, compare the request IDs on both screens before approvin
    becomes unavailable. This does not erase a link you already copied. Compare
    the IDs on both screens. The phone name is unverified. Click **Approve**
    and confirm only if the IDs match. Otherwise choose **Reject**. If you need
-   another code, **Pair a phone** replaces the current invitation and request.
+   another code, choose **Pair a phone** again and confirm the replacement.
+   This cancels the waiting request and invalidates the old QR code and link.
+   Choose **No** to keep comparing IDs with the current phone.
 
 To [listen on two to four phones at once](SHARE_PC_AUDIO.md), leave the
 first phone connected and open a fresh invitation for each additional phone.
