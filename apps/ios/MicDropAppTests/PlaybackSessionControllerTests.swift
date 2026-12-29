@@ -57,6 +57,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
         var duringLookup: (@MainActor () -> Void)?
         var duringActivation: (@MainActor () -> Void)?
         var expireLease: (@MainActor () -> Void)?
+        var unavailableOutput: OutputSelection?
         let clock = Clock()
         /// The provider refresh accepts the iPhone speaker pin only while this is true (the playback plan's
         /// `speakerPinnable`); every other output always refreshes.
@@ -126,7 +127,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
                 made.configurations.append(configuration)
                 return receiver
             },
-            outputAvailable: { _ in true },
+            outputAvailable: { $0 != made.unavailableOutput },
             outputRefresh: { selection in made.speakerPinnable || selection.kind != .phone ? selection : nil },
             loadSavedLink: {
                 made.duringLookup?()
@@ -271,6 +272,74 @@ final class PlaybackSessionControllerTests: XCTestCase {
         XCTAssertEqual(made.configurations.last?.outputSelection, Self.pin)
         XCTAssertEqual(made.configurations.last?.protectedDefaultSpeaker, false)
         controller.stop()
+    }
+
+    @MainActor
+    func testRouteChangeDuringPauseOrFocusResumeKeepsTheSelectedOutput() throws {
+        enum Loss: CaseIterable { case pausing, interrupting, interrupted, activating }
+        for loss in Loss.allCases {
+            for output in [Self.pin, .default, .fallbackSpeaker()] {
+                let made = Made()
+                let controller = try connectedController(made)
+                defer { controller.stop() }
+                let worker = try playing(made)
+                XCTAssertTrue(controller.setOutputSelection(output))
+                let ticket = try XCTUnwrap(made.tickets?.ticket())
+                if loss == .pausing {
+                    controller.pause()
+                    controller.outputDeviceUnavailable()
+                    XCTAssertEqual(made.tickets?.ticket()?.id, ticket.id)
+                    controller.playFromMediaControls()
+                    worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
+                } else {
+                    controller.interruptionBegan()
+                    if loss == .interrupting { controller.outputDeviceUnavailable() }
+                    worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                    if loss == .interrupted { controller.outputDeviceUnavailable() }
+                    if loss == .activating {
+                        made.duringActivation = { [weak controller] in controller?.outputDeviceUnavailable() }
+                    }
+                    XCTAssertEqual(made.tickets?.ticket()?.id, ticket.id, "\(loss)")
+                    controller.interruptionEnded(shouldResume: true)
+                }
+                XCTAssertEqual(made.configurations.count, 2, "\(loss)")
+                let next = try XCTUnwrap(made.configurations.last)
+                XCTAssertEqual(next.resume, loss == .pausing ? .manual : .focusRegain, "\(loss)")
+                XCTAssertEqual(next.outputSelection, output, "\(loss)")
+                XCTAssertEqual(next.protectedDefaultSpeaker, !output.explicit, "\(loss)")
+            }
+        }
+    }
+
+    @MainActor
+    func testUnhandledRouteLossStillStopsTheLivePinnedWorker() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        let worker = try playing(made)
+        XCTAssertTrue(controller.setOutputSelection(Self.pin))
+        controller.outputDeviceUnavailable()
+        XCTAssertEqual(worker.closes, [.output])
+        XCTAssertEqual(controller.view.phase, .stopping)
+        XCTAssertNil(made.tickets?.ticket())
+        worker.callbacks.onEnded(StreamEnd(reason: .output, message: StopReason.output.message))
+        XCTAssertEqual(controller.view.phase, .ended)
+    }
+
+    @MainActor
+    func testMissingSelectedOutputStillBlocksFocusResume() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        let worker = try playing(made)
+        XCTAssertTrue(controller.setOutputSelection(Self.pin))
+        controller.interruptionBegan()
+        worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+        made.unavailableOutput = Self.pin
+        controller.outputDeviceUnavailable()
+        controller.interruptionEnded(shouldResume: true)
+        XCTAssertEqual(made.configurations.count, 1)
+        XCTAssertEqual(controller.view.phase, .ended)
+        XCTAssertEqual(controller.view.message, SessionLifecycle.Messages.outputReselect)
+        XCTAssertNil(made.tickets?.ticket())
     }
 
     @MainActor
