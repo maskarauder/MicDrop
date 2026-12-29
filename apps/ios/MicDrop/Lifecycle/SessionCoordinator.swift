@@ -136,18 +136,21 @@ final class SessionCoordinator {
 
     // MARK: - Remote commands
 
-    /// Play: microphone owner → `resume()` when `canResume` (`.success`), else `.commandFailed`;
-    /// playback → `.noActionableNowPlayingItem` without a token, else `playFromMediaControls()`.
+    /// A resume can fail synchronously during route, permission or ticket checks. A queued Play
+    /// (pausing) or pending ticket lookup (connecting in commandView) is still accepted.
     func playCommand() -> MPRemoteCommandHandlerStatus {
         expireDeadlines()
+        let result: SessionView
         if microphoneOwnsSession {
             guard microphone.view.canResume else { return .commandFailed }
             microphone.resume()
-            return .success
+            result = microphone.view.session
+        } else {
+            guard playback.token != nil else { return .noActionableNowPlayingItem }
+            playback.playFromMediaControls()
+            result = playback.commandView
         }
-        guard playback.token != nil else { return .noActionableNowPlayingItem }
-        playback.playFromMediaControls()
-        return .success
+        return result.active && result.phase != .stopping ? .success : .commandFailed
     }
 
     /// Pause: microphone owner → `.commandFailed` (duplex has no media Pause); playback → `pause()`.
@@ -166,8 +169,10 @@ final class SessionCoordinator {
         guard playback.token != nil else { return .noActionableNowPlayingItem }
         // The interrupted card showed Pause. If this click woke the app after the deadline,
         // expiry already paused it. Only a subsequent click on the paused card should play.
-        if !playbackExpired { playback.toggleFromMediaControls() }
-        return .success
+        if playbackExpired { return .success }
+        let wasPlaying = playback.presentation.playWhenReady
+        playback.toggleFromMediaControls()
+        return playback.presentation.playWhenReady != wasPlaying ? .success : .commandFailed
     }
 
     /// Stop (accessories/Siri; no lock-screen Stop): microphone owner → `stop()`; playback → `stop()`.
