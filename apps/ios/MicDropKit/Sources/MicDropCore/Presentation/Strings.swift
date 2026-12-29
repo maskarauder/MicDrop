@@ -35,6 +35,7 @@ public enum Strings {
     // (16)
     public static let inputChangeUnavailable =
         "The microphone could not be changed. Check its connection and permissions, and choose a media output before changing to a phone, wired or USB microphone."
+    public static let inputChoiceUnavailable = "Microphone not changed. Check its connection and choose again."
     public static let microphone = "Microphone"  // (17)
     public static let advanced = "Advanced"  // strings.xml:20
     /// `advanced_help` (`strings.xml:21`).

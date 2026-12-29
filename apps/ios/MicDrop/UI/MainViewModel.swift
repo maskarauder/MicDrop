@@ -131,8 +131,8 @@ final class MainViewModel {
     /// `settings.selectionGeneration` whose saved selections the idle rows already show (Windows edits, D046).
     @ObservationIgnored private var adoptedSelectionGeneration: UInt64 = 0
     @ObservationIgnored private var idleMessage: String?
-    /// A failed pick can show the same text even when the current selection works.
-    @ObservationIgnored private var outputBlockedConnect = false
+    /// A failed pick or a live switch can show the same text as a failed Connect check.
+    @ObservationIgnored private var routeBlockedConnect = false
     /// The last failure shown needs the iOS `Open Settings` link (denied permission).
     @ObservationIgnored private var failureNeedsSettings = false
     @ObservationIgnored private var latestDiagnostics: String?
@@ -860,15 +860,26 @@ final class MainViewModel {
         if !micView.ownsSession, let refreshed = inputs.refresh(selectedMicrophone) {
             selectedMicrophone = refreshed
         }
+        let selection = micView.ownsSession ? micView.input : selectedMicrophone
         let outputAvailable = outputs.available(selectedOutput)
-        if outputBlockedConnect, idleMessage == Strings.outputReselect,
+        let inputChoices = try? inputs.choices()
+        let inputAvailable = inputs.available(selection)
+        if routeBlockedConnect, idleMessage == Strings.outputReselect,
             !prefs.connectionMode.usesMediaOutput(selectedMicrophone)
                 || (outputAvailable && !prefs.needsOutputSelection(selectedOutput))
         {
             idleMessage = nil
-            outputBlockedConnect = false
+            routeBlockedConnect = false
         }
-        let selection = micView.ownsSession ? micView.input : selectedMicrophone
+        if routeBlockedConnect, idleMessage == MicrophoneRouteProblem.unavailable.detail, !micView.ownsSession {
+            // A hidden Bluetooth input counts as available for preflight. Only a visible,
+            // matching port proves the selected microphone actually returned.
+            let listed = inputChoices?.contains { $0.selection.sameDevice(selection) } == true
+            if !prefs.microphoneEnabled || (listed && inputAvailable && !prefs.needsInputSelection(selection)) {
+                idleMessage = nil
+                routeBlockedConnect = false
+            }
+        }
         let current = (micView.ownsSession || showingMicrophone) ? micView.session : sessionView
         let localNetworkBlocked =
             !savedView.pairing && (idleMessage ?? current.message).contains(Self.localNetworkMarker)
@@ -897,9 +908,9 @@ final class MainViewModel {
             latestDiagnostics: latestDiagnostics,
             idleMessage: idleMessage,
             outputChoices: try? outputs.choices(),
-            inputChoices: try? inputs.choices(),
+            inputChoices: inputChoices,
             outputAvailable: outputAvailable,
-            inputAvailable: inputs.available(selection),
+            inputAvailable: inputAvailable,
             discovery: discoveryView,
             revision: revision,
             versionName: versionName,
@@ -1033,7 +1044,7 @@ final class MainViewModel {
         showConnectionFailure(Strings.outputReselect)
         // Keep the immediate failure (including Siri's reply). Later route or mode changes
         // may resolve a Connect check, never a rejected switch during a live mic session.
-        outputBlockedConnect = !micView.ownsSession
+        routeBlockedConnect = !micView.ownsSession
         return false
     }
 
@@ -1161,6 +1172,7 @@ final class MainViewModel {
         if mode.hasPlayback && !selectedMicrophone.kind.isBluetooth && !checkOutputChoice() { return }
         guard let refreshed = inputs.refresh(selectedMicrophone) else {
             showConnectionFailure(MicrophoneRouteProblem.unavailable.detail)
+            routeBlockedConnect = true
             return
         }
         selectedMicrophone = refreshed
@@ -1224,6 +1236,13 @@ final class MainViewModel {
     private func chooseMicrophone(selection: MicrophoneSelection) {
         guard screenResumed, render.inputButtonEnabled else { return }
         if !micView.ownsSession {
+            // A menu can outlive a port. Keep the previous pin if an external input
+            // disappeared. The built-in choice is always offered, even with an empty list.
+            guard selection.kind == .builtIn || inputs.refresh(selection) != nil else {
+                derive()
+                toasts.show(Strings.inputChoiceUnavailable, length: .long)
+                return
+            }
             selectedMicrophone = selection
             settings.rememberInput(selection)
             idleMessage = nil
@@ -1313,7 +1332,7 @@ final class MainViewModel {
     ) {
         idleMessage = detail
         failureNeedsSettings = settingsLink
-        outputBlockedConnect = false
+        routeBlockedConnect = false
         derive()
         showConnectionNotice(notice)
     }
