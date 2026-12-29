@@ -206,6 +206,103 @@ class VoiceCommandTest {
     }
 
     @Test
+    fun enablingAudioDoesNotPromiseToResumeAHeldSession() {
+        for (phase in listOf(SessionPhase.PAUSING, SessionPhase.PAUSED, SessionPhase.INTERRUPTED,
+            SessionPhase.CONNECTING, SessionPhase.SWITCHING, SessionPhase.RECOVERING,
+            SessionPhase.ROUTE_RECOVERING)) {
+            for (enabled in listOf(true, false)) {
+                val state = VoiceCommandState(session = SessionView(phase = phase, outputEnabled = enabled))
+                val plan = VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, state)
+                assertEquals(if (enabled) null else VoiceCommandEffect.SetOutputEnabled(true), plan.effect)
+                assertTrue(plan.outcome.performed)
+                assertTrue(plan.outcome.message, plan.outcome.message.contains(phase.label, ignoreCase = true))
+                assertFalse(plan.outcome.message.contains("active"))
+            }
+        }
+    }
+
+    @Test
+    fun pausedDuplexReportsThePauseForBothCommandsAndPartialChanges() {
+        for (muted in listOf(true, false)) {
+            val state = VoiceCommandState(microphone = liveDuplex(SessionPhase.PAUSED, muted, outputEnabled = !muted))
+            val unmute = VoiceCommandPlanner.plan(VoiceCommandAction.UNMUTE, state)
+            val undeafen = VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, state)
+            assertEquals(if (muted) VoiceCommandEffect.SetMicrophoneMuted(false) else null, unmute.effect)
+            assertEquals(if (muted) VoiceCommandEffect.SetDeafened(true, false) else null, undeafen.effect)
+            for (plan in listOf(unmute, undeafen)) {
+                assertTrue(plan.outcome.performed)
+                assertTrue(plan.outcome.message.contains("paused", ignoreCase = true))
+                assertFalse(plan.outcome.message.contains("active"))
+            }
+        }
+        val changing = VoiceCommandState(microphone = liveDuplex(SessionPhase.PAUSING, true, true, false))
+        val partial = VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, changing)
+        assertEquals(VoiceCommandEffect.SetDeafened(true, null), partial.effect)
+        assertFalse(partial.outcome.performed)
+        assertTrue(partial.outcome.message.contains("pausing", ignoreCase = true))
+        assertTrue(partial.outcome.message.contains("Try Unmute"))
+        assertFalse(partial.outcome.message.contains("Restored"))
+    }
+
+    @Test
+    fun undeafenDistinguishesUserSilenceFromAReceiverHold() {
+        val gate = AudioOutputGate()
+        gate.request(false)
+        fun plan(hostMuted: Boolean = false, hostDeafened: Boolean = false,
+            shared: Boolean = false, changing: Boolean = false): VoiceCommandPlan {
+            val holds = AudioHolds.from(sharedHold = shared, desiredMuted = true,
+                appliedMuted = true, playback = gate)
+            val session = playingPlayback(gate.enabled).copy(audioHolds = holds,
+                hostMuted = hostMuted, hostDeafened = hostDeafened)
+            val mic = liveDuplex(muted = true, changing = changing).copy(session = session)
+            return VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, VoiceCommandState(microphone = mic))
+        }
+
+        val enabled = "Enabled desktop audio and microphone on this phone."
+        assertEquals(enabled, plan().outcome.message)
+        assertEquals(VoiceCommandEffect.SetDeafened(true, false), plan().effect)
+        assertEquals("$enabled Muted by computer.", plan(hostMuted = true).outcome.message)
+        assertEquals("$enabled Deafened by computer.", plan(hostDeafened = true).outcome.message)
+        assertEquals("$enabled Muted and deafened by computer.", plan(true, true).outcome.message)
+        val partial = plan(hostMuted = true, hostDeafened = true, changing = true)
+        assertFalse(partial.outcome.performed)
+        assertEquals(VoiceCommandEffect.SetDeafened(true, null), partial.effect)
+        assertTrue(partial.outcome.message.endsWith("Deafened by computer."))
+        assertTrue(plan(shared = true).outcome.message.contains("Playback and microphone are paused"))
+        gate.hold()
+        assertTrue(plan().outcome.message.contains("Playback is paused"))
+        gate.verified()
+        assertTrue(gate.muted)
+        assertEquals(enabled, plan().outcome.message)
+        gate.stop()
+        gate.verified()
+        assertTrue(plan().outcome.message.contains("Playback is paused"))
+    }
+
+    @Test
+    fun audioRepliesAccountForOnlyTheRelevantRouteAndHostControls() {
+        val route = playingPlayback(false).copy(outputPause = OutputPause.BLUETOOTH)
+        val output = VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, VoiceCommandState(session = route))
+        assertTrue(output.outcome.message.contains("Playback is paused"))
+        val host = playingPlayback(false).copy(hostMuted = true, hostDeafened = true)
+        val duplex = VoiceCommandState(microphone = liveDuplex(muted = true).copy(session = host))
+        val unmute = VoiceCommandPlanner.plan(VoiceCommandAction.UNMUTE, duplex)
+        assertTrue(unmute.outcome.message.contains("Muted by computer"))
+        val both = VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, duplex)
+        assertTrue(both.outcome.message.contains("Muted and deafened by computer"))
+        val playback = VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, VoiceCommandState(session = host))
+        assertTrue(playback.outcome.message.contains("Deafened by computer"))
+        val micHold = playingPlayback().copy(audioHolds = AudioHolds(microphone = true, output = false))
+        val mic = VoiceCommandState(microphone = liveDuplex().copy(session = micHold))
+        val held = VoiceCommandPlanner.plan(VoiceCommandAction.UNMUTE, mic)
+        assertTrue(held.outcome.message.contains("Microphone is paused"))
+        val sharedHold = playingPlayback().copy(audioHolds = AudioHolds(microphone = true, output = true))
+        val headset = VoiceCommandState(microphone = liveDuplex().copy(session = sharedHold))
+        val shared = VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, headset)
+        assertTrue(shared.outcome.message.contains("Playback and microphone are paused"))
+    }
+
+    @Test
     fun discordStyleDeafenAndUndeafenAffectBothDesktopAudioAndMic() {
         val activeDuplex = VoiceCommandState(microphone = liveDuplex(muted = false, outputEnabled = true))
         val deafen = VoiceCommandPlanner.plan(VoiceCommandAction.DEAFEN, activeDuplex)

@@ -216,6 +216,66 @@ final class VoiceCommandPlannerTests: XCTestCase {
 
     // MARK: - Discord-style Deafen & Undeafen
 
+    func testEnablingAudioDoesNotPromiseToResumeAHeldSession() {
+        for phase in [
+            SessionPhase.pausing, .paused, .interrupted, .connecting, .switching, .recovering, .routeRecovering,
+        ] {
+            for enabled in [true, false] {
+                let state = VoiceCommandState(session: SessionView(phase: phase, outputEnabled: enabled))
+                let plan = VoiceCommandPlanner.plan(.undeafen, state: state)
+                XCTAssertEqual(plan.effect, enabled ? nil : .setOutputEnabled(true))
+                XCTAssertTrue(plan.outcome.performed)
+                XCTAssertTrue(
+                    plan.outcome.message.lowercased().contains(phase.label.lowercased()), plan.outcome.message)
+                XCTAssertFalse(plan.outcome.message.contains("active"))
+            }
+        }
+    }
+
+    func testPausedDuplexReportsThePauseForBothCommandsAndPartialChanges() {
+        for muted in [true, false] {
+            let state = VoiceCommandState(microphone: liveDuplex(phase: .paused, muted: muted, outputEnabled: !muted))
+            let unmute = VoiceCommandPlanner.plan(.unmute, state: state)
+            let undeafen = VoiceCommandPlanner.plan(.undeafen, state: state)
+            XCTAssertEqual(unmute.effect, muted ? .setMicrophoneMuted(false) : nil)
+            XCTAssertEqual(undeafen.effect, muted ? .setDeafened(outputEnabled: true, microphoneMuted: false) : nil)
+            for plan in [unmute, undeafen] {
+                XCTAssertTrue(plan.outcome.performed)
+                XCTAssertTrue(plan.outcome.message.lowercased().contains("paused"))
+                XCTAssertFalse(plan.outcome.message.contains("active"))
+            }
+        }
+        let changing = VoiceCommandState(
+            microphone: liveDuplex(phase: .pausing, muted: true, changing: true, outputEnabled: false))
+        let partial = VoiceCommandPlanner.plan(.undeafen, state: changing)
+        XCTAssertEqual(partial.effect, .setDeafened(outputEnabled: true, microphoneMuted: nil))
+        XCTAssertFalse(partial.outcome.performed)
+        XCTAssertTrue(partial.outcome.message.lowercased().contains("pausing"))
+        XCTAssertTrue(partial.outcome.message.contains("Try Unmute"))
+        XCTAssertFalse(partial.outcome.message.contains("Restored"))
+    }
+
+    func testAudioRepliesAccountForOnlyTheRelevantRouteAndHostControls() {
+        let route = SessionView(phase: .playing, outputEnabled: false, outputPause: .bluetooth)
+        let output = VoiceCommandPlanner.plan(.undeafen, state: VoiceCommandState(session: route))
+        XCTAssertTrue(output.outcome.message.contains("Playback is paused"))
+        let host = SessionView(phase: .playing, outputEnabled: false, hostMuted: true, hostDeafened: true)
+        let duplex = VoiceCommandState(microphone: MicrophoneView(session: host, muted: true, mode: .duplex))
+        let unmute = VoiceCommandPlanner.plan(.unmute, state: duplex)
+        XCTAssertTrue(unmute.outcome.message.contains("Muted by computer"))
+        let both = VoiceCommandPlanner.plan(.undeafen, state: duplex)
+        XCTAssertTrue(both.outcome.message.contains("Muted and deafened by computer"))
+        let playback = VoiceCommandPlanner.plan(.undeafen, state: VoiceCommandState(session: host))
+        XCTAssertTrue(playback.outcome.message.contains("Deafened by computer"))
+        var mic = liveDuplex()
+        mic.microphoneRecoveryPending = true
+        let held = VoiceCommandPlanner.plan(.unmute, state: VoiceCommandState(microphone: mic))
+        XCTAssertTrue(held.outcome.message.contains("Microphone is paused"))
+        mic.input = MicrophoneSelection(kind: .sco)
+        let shared = VoiceCommandPlanner.plan(.undeafen, state: VoiceCommandState(microphone: mic))
+        XCTAssertTrue(shared.outcome.message.contains("Playback and microphone are paused"))
+    }
+
     func testDeafenAndUndeafenLiveDuplexAffectBothAudioAndMic() {
         let activeDuplex = VoiceCommandState(microphone: liveDuplex(muted: false, outputEnabled: true))
         let deafenPlan = VoiceCommandPlanner.plan(.deafen, state: activeDuplex)
@@ -236,7 +296,8 @@ final class VoiceCommandPlannerTests: XCTestCase {
         let plan = VoiceCommandPlanner.plan(.undeafen, state: changingDuplex)
         XCTAssertEqual(plan.effect, .setDeafened(outputEnabled: true, microphoneMuted: nil))
         XCTAssertFalse(plan.outcome.performed)
-        XCTAssertTrue(plan.outcome.message.contains("Restored desktop audio"))
+        XCTAssertTrue(plan.outcome.message.contains("Enabled desktop audio"))
+        XCTAssertTrue(plan.outcome.message.contains("Try Unmute"))
     }
 
     func testDeafenAndUndeafenPlaybackOnlyToggleOutput() {

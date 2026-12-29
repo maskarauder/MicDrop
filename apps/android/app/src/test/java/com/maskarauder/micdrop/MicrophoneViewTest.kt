@@ -87,8 +87,9 @@ class MicrophoneViewTest {
             for (muted in listOf(false, true)) for (headset in listOf(false, true)) {
                 // suspendNetworkAudio stopped capture. The healthy status poll
                 // can finish before the next worker pass applies the request.
+                val gate = AudioOutputGate(held = headset)
                 val holds = AudioHolds.from(sharedHold = false, desiredMuted = muted,
-                    appliedMuted = true, playbackHeld = headset)
+                    appliedMuted = true, playback = gate)
                 val view = MicrophoneView(SessionView(phase, audioHolds = holds), muted,
                     mode = StreamMode.DUPLEX)
                 assertEquals(!muted, view.microphonePaused)
@@ -100,8 +101,9 @@ class MicrophoneViewTest {
                 assertTrue(text.contains(if (muted) "microphone muted" else "microphone paused"))
                 assertFalse(text.contains("sending"))
 
+                gate.verified()
                 val verified = AudioHolds.from(sharedHold = false, desiredMuted = muted,
-                    appliedMuted = muted, playbackHeld = false)
+                    appliedMuted = muted, playback = gate)
                 val resumed = view.copy(session = view.session.copy(audioHolds = verified))
                 assertFalse(resumed.microphonePaused)
                 assertFalse(resumed.session.outputPaused)

@@ -7,7 +7,10 @@ internal class AudioOutputGate(enabled: Boolean = true, held: Boolean = false) {
         private set
     private var held = held
     private var stopped = false
-    val muted get() = stopped || held || !enabled
+    // A user can restore playback while this gate is muted by choice.
+    // Only a hold or Stop still blocks output after that request.
+    val playbackHeld get() = stopped || held
+    val muted get() = playbackHeld || !enabled
 
     fun request(value: Boolean) { if (!stopped) enabled = value }
     fun hold() { held = true }

@@ -83,7 +83,7 @@ public enum VoiceCommandEffect: Equatable, Sendable {
     case stop
     /// Updates the live microphone mute state (`true` = muted, `false` = unmuted).
     case setMicrophoneMuted(Bool)
-    /// Updates the live desktop audio output state (`true` = audible, `false` = silenced).
+    /// Updates the desktop audio output setting. An enabled output may still be paused.
     case setOutputEnabled(Bool)
     /// Updates desktop audio output and optionally microphone mute on a live duplex session.
     case setDeafened(outputEnabled: Bool, microphoneMuted: Bool?)
@@ -257,17 +257,44 @@ public enum VoiceCommandPlanner {
             outcome: VoiceCommandOutcome(performed: true, message: "Muted MicDrop microphone for the next connection."))
     }
 
+    // A phone setting can change without starting audio. Check the requested directions
+    // after enabling output, since outputPaused hides holds while output is off.
+    private static func audioReply(
+        _ state: VoiceCommandState, _ mode: StreamMode, _ message: String, performed: Bool = true
+    ) -> VoiceCommandOutcome {
+        var view = state.microphone.ownsSession ? state.microphone.session : state.session
+        view.outputEnabled = true
+        let playbackHeld =
+            mode.hasPlayback && (view.outputPaused || (state.microphone.ownsSession && state.microphone.playbackHeld))
+        let micHeld = mode.hasMicrophone && state.microphone.microphoneHeld
+        let notice: String?
+        if view.phase != .playing {
+            notice = "MicDrop is \(view.phase.label.lowercased())"
+        } else if playbackHeld && micHeld {
+            notice = "Playback and microphone are paused"
+        } else if playbackHeld {
+            notice = "Playback is paused"
+        } else if micHeld {
+            notice = "Microphone is paused"
+        } else {
+            notice = ControlsDeriver.hostAudioNotice(
+                hostMuted: view.hostMuted, hostDeafened: view.hostDeafened,
+                playbackActive: mode.hasPlayback, microphoneActive: mode.hasMicrophone)
+        }
+        return VoiceCommandOutcome(performed: performed, message: message + (notice.map { " \($0)." } ?? ""))
+    }
+
     private static func planUnmute(_ state: VoiceCommandState) -> VoiceCommandPlan {
         if state.microphone.ownsSession {
             if !state.microphone.muted {
                 return VoiceCommandPlan(
                     effect: nil,
-                    outcome: VoiceCommandOutcome(performed: true, message: "MicDrop microphone is already unmuted."))
+                    outcome: audioReply(state, .microphone, "Microphone is already unmuted on this phone."))
             }
             if state.microphone.canSetMuted(false) {
                 return VoiceCommandPlan(
                     effect: .setMicrophoneMuted(false),
-                    outcome: VoiceCommandOutcome(performed: true, message: "Unmuted MicDrop microphone."))
+                    outcome: audioReply(state, .microphone, "Unmuted the microphone on this phone."))
             }
             return VoiceCommandPlan(
                 effect: nil,
@@ -380,25 +407,26 @@ public enum VoiceCommandPlanner {
                 if !needsOutputOn && !needsMicUnmute {
                     return VoiceCommandPlan(
                         effect: nil,
-                        outcome: VoiceCommandOutcome(performed: true, message: "MicDrop is already undeafened."))
+                        outcome: audioReply(state, .duplex, "MicDrop is already undeafened on this phone."))
                 }
                 let muteArg: Bool? = needsMicUnmute && state.microphone.canSetMuted(false) ? false : nil
                 if canOutput && (needsOutputOn || muteArg != nil) {
                     let partial = needsMicUnmute && muteArg == nil
-                    let message =
+                    let outcome =
                         partial
-                        ? "Restored desktop audio, but microphone is still updating. Try Unmute in a moment."
-                        : "Undeafened MicDrop. Desktop audio and your microphone are active."
+                        ? audioReply(
+                            state, .playback,
+                            "Enabled desktop audio. Microphone is still updating. Try Unmute in a moment.",
+                            performed: false)
+                        : audioReply(state, .duplex, "Enabled desktop audio and microphone on this phone.")
                     return VoiceCommandPlan(
                         effect: .setDeafened(outputEnabled: true, microphoneMuted: muteArg),
-                        outcome: VoiceCommandOutcome(performed: !partial, message: message))
+                        outcome: outcome)
                 }
                 if let muteArg {
                     return VoiceCommandPlan(
                         effect: .setMicrophoneMuted(muteArg),
-                        outcome: VoiceCommandOutcome(
-                            performed: true,
-                            message: "Undeafened MicDrop. Desktop audio and your microphone are active."))
+                        outcome: audioReply(state, .microphone, "Unmuted the microphone on this phone."))
                 }
                 return VoiceCommandPlan(
                     effect: nil,
@@ -407,19 +435,17 @@ public enum VoiceCommandPlanner {
             if !state.microphone.muted {
                 return VoiceCommandPlan(
                     effect: nil,
-                    outcome: VoiceCommandOutcome(
-                        performed: true,
-                        message:
-                            "MicDrop microphone is already unmuted. "
+                    outcome: audioReply(
+                        state, .microphone,
+                        "Microphone is already unmuted on this phone. "
                             + "Reconnect with Play desktop audio enabled to hear computer audio."))
             }
             if state.microphone.canSetMuted(false) {
                 return VoiceCommandPlan(
                     effect: .setMicrophoneMuted(false),
-                    outcome: VoiceCommandOutcome(
-                        performed: true,
-                        message:
-                            "Unmuted MicDrop microphone. "
+                    outcome: audioReply(
+                        state, .microphone,
+                        "Unmuted the microphone on this phone. "
                             + "Reconnect with Play desktop audio enabled to hear computer audio."))
             }
             return VoiceCommandPlan(
@@ -431,13 +457,12 @@ public enum VoiceCommandPlanner {
             if state.session.outputEnabled {
                 return VoiceCommandPlan(
                     effect: nil,
-                    outcome: VoiceCommandOutcome(performed: true, message: "MicDrop desktop audio is already active."))
+                    outcome: audioReply(state, .playback, "Desktop audio is already enabled on this phone."))
             }
             if state.session.canSetOutput {
                 return VoiceCommandPlan(
                     effect: .setOutputEnabled(true),
-                    outcome: VoiceCommandOutcome(
-                        performed: true, message: "Undeafened MicDrop. Desktop audio is active."))
+                    outcome: audioReply(state, .playback, "Enabled desktop audio on this phone."))
             }
             return VoiceCommandPlan(
                 effect: nil,

@@ -205,6 +205,10 @@ can add substantial delay outside MicDrop's network path.
 - Test voice commands and shortcuts where available:
   - **iPhone (Siri & Apple Shortcuts):** Try `"Connect MicDrop"`, `"Mute MicDrop"`, `"Deafen MicDrop"`, `"Undeafen MicDrop"`, `"Pause MicDrop"` (listen-only), `"Resume MicDrop"`, and `"Stop MicDrop"`. Verify that `Stop`/`Pause`/`Mute`/`Deafen` run in the background without opening MicDrop, while `Connect`/`Resume`/`Unmute`/`Undeafen` require unlocking the iPhone and open MicDrop in the foreground.
   - **Android (launcher shortcuts & Android 16+ AppFunctions):** Long-press the MicDrop app icon to test **Connect** (verifying the in-app confirmation prompt before starting audio/mic), **Stop**, **Mute**, and **Deafen**. On Android 16+, optionally verify registered AppFunctions via `adb shell cmd app_function list-app-functions` and confirm locked-screen requests block audio-enabling commands while active-session Stop/Mute/Deafen still work.
+  - Pause a listen-only session, unlock the phone and ask to **Undeafen**.
+    Verify the reply mentions the pause and playback stays silent until **Resume**.
+    With the computer muted or deafened, check that **Unmute** or **Undeafen**
+    identifies the remaining computer control for the affected direction.
 - Test remote access only after configuring a self-hosted rendezvous/TURN
   service. See the [remote access guide](https://github.com/maskarauder/MicDrop/blob/main/docs/REMOTE_ACCESS.md).
   Local-network playback does not need it.
