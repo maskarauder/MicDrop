@@ -219,6 +219,42 @@ class AudioSettingsStoreTest {
         assertEquals(-1, prefs.restart().output().deviceId)
     }
 
+    @Test fun cleanupRedrawsCannotReplaceTheGrantedHeadsetOnTheWayToTheService() {
+        for (type in listOf(sco, AudioDeviceInfo.TYPE_BLE_HEADSET)) {
+            val prefs = Preferences()
+            val masked = headsetSink.copy(type = type, address = "XX:XX:XX:XX:90:AB")
+            val visible = masked.copy(address = address)
+            prefs.store.selectInput(chosen(masked).copy(headsetEndpoint = HeadsetEndpoint(masked)))
+            val shown = prefs.input(listOf(masked))
+            val granted = checkNotNull(shown.refreshBluetooth(listOf(visible), revealAddress = true))
+            val devices = MicrophoneDevices(granted, OutputSelection())
+            // Clearing discovery, local playback and the invitation redraws
+            // the settings after permission handling but before service startup.
+            repeat(3) {
+                val redraw = prefs.input(listOf(visible))
+                assertNull(redraw.refreshBluetooth(listOf(visible)))
+            }
+            // The service rechecks the route without revealing a new address.
+            assertNotNull(devices.input.refreshBluetooth(listOf(visible)))
+            assertNull(devices.input.refreshBluetooth(emptyList()))
+            assertNull(devices.input.refreshBluetooth(listOf(visible.copy(address = other))))
+            assertFalse(prefs.fields.containsKey("inputBluetoothAddress"))
+        }
+    }
+
+    @Test fun duplexWithThePhoneMicKeepsTheGrantedMediaDeviceThroughCleanup() {
+        val prefs = Preferences()
+        val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
+        prefs.store.selectOutput(chosen(masked))
+        val granted = checkNotNull(prefs.output(listOf(masked)).refresh(listOf(headset), revealAddress = true))
+        val devices = MicrophoneDevices(MicrophoneSelection(), granted)
+        assertNull(prefs.output().refresh(outputs))
+        assertNotNull(devices.output.refresh(outputs))
+        assertNull(devices.output.refresh(outputs - headset))
+        assertNull(devices.output.refresh(outputs - headset + headset.copy(address = other)))
+        assertFalse(prefs.fields.containsKey("outputBluetoothAddress"))
+    }
+
     @Test fun maskedPortsAreForgottenOnRemovalAmbiguityOrReplacement() {
         val masked = headsetSink.copy(address = "XX:XX:XX:XX:90:AB")
         val mic = chosen(masked).copy(headsetEndpoint = HeadsetEndpoint(masked))

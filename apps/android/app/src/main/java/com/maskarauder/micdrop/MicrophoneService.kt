@@ -149,10 +149,8 @@ class MicrophoneService : Service() {
         !destroyed && state.view.retained && state.view.phase != SessionPhase.STOPPING
     }
 
-    internal fun connectFromActivity(text: String, requestedMode: StreamMode = StreamMode.MICROPHONE,
-        requestedInput: MicrophoneSelection = MicrophoneSelection(), enabledOutput: Boolean = requestedMode.playback,
-        fast: Boolean = true, selectedOutput: OutputSelection = outputSelection,
-        adaptiveJitterHold: Boolean = false) {
+    internal fun connectFromActivity(text: String, requestedMode: StreamMode, devices: MicrophoneDevices,
+        enabledOutput: Boolean, fast: Boolean, adaptiveJitterHold: Boolean) {
         if (state.view.retained) return
         inputSwitchActionOrigin = null
         phoneEnabledCapture = false
@@ -160,9 +158,9 @@ class MicrophoneService : Service() {
         outputEnabled = enabledOutput && requestedMode.playback
         fastRecovery = fast
         this.adaptiveJitterHold = adaptiveJitterHold
-        outputSelection = selectedOutput
+        outputSelection = devices.output
         outputPause = null; mediaFocus.granted(); protectedDefaultSpeaker = false
-        beginConnection(text, requestedMode, requestedInput, false, false)
+        beginConnection(text, requestedMode, devices.input, false, false)
     }
     private fun beginConnection(text: String, requestedMode: StreamMode, requestedInput: MicrophoneSelection,
         initiallyMuted: Boolean, keepFocus: Boolean, resume: SessionResume.Reason? = null) {

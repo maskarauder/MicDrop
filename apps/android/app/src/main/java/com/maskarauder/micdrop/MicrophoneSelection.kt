@@ -22,6 +22,10 @@ internal enum class MicrophoneKind(val label: String, val bluetooth: Boolean = f
 // labels, never these descriptors or a device product name.
 internal data class MicrophoneDevice(val id: Int, val type: Int, val source: Boolean, val address: String = "")
 
+// One explicit Connect. Cleanup redraws the idle settings, which can still
+// hold masked ports. The service must recheck the pair resolved after consent.
+internal class MicrophoneDevices(val input: MicrophoneSelection, val output: OutputSelection)
+
 internal data class MicrophoneSelection(val kind: MicrophoneKind = MicrophoneKind.BUILT_IN,
     val deviceId: Int = 0, val deviceType: Int = AudioDeviceInfo.TYPE_BUILTIN_MIC,
     val leStereo: Boolean = true,

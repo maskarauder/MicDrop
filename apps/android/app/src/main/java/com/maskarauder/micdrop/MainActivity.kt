@@ -1942,8 +1942,9 @@ open class MainActivity : ComponentActivity() {
         // Re-enumerate after permission grant while this explicit action is
         // still foreground. The selected exact port can now reveal its address;
         // a different port cannot initialize an addressless identity.
-        selectedMicrophone = MicrophoneRouting.refresh(this, selectedMicrophone, revealAddress = true)
+        val input = MicrophoneRouting.refresh(this, selectedMicrophone, revealAddress = true)
             ?: run { showConnectionFailure(MicrophoneRouteProblem.UNAVAILABLE.detail); updateControls(); return }
+        val devices = MicrophoneDevices(input, selectedOutput)
         try {
             clearDiscovery(); stopLocalPlayback()
             if (sessionView.retained) playback?.stopFromActivity()
@@ -1951,8 +1952,8 @@ open class MainActivity : ComponentActivity() {
             reportCopy.reset()
             latestDiagnostics = null; copyButton.isEnabled = false
             invitationInput.text.clear()
-            rememberedInput = selectedMicrophone
-            microphone?.connectFromActivity(text, mode, selectedMicrophone, preferences.outputEnabled, preferences.fastRecovery, selectedOutput, preferences.adaptiveJitterHold)
+            microphone?.connectFromActivity(text, mode, devices, preferences.outputEnabled,
+                preferences.fastRecovery, preferences.adaptiveJitterHold)
         } catch (error: MicrophoneRouteException) {
             showConnectionFailure(error.problem.detail)
         } catch (_: Exception) {
