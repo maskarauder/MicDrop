@@ -227,6 +227,41 @@ func checkPhoneDraftDuringReportGap(t *testing.T, uiDo func(func()), wait func(f
 	// The following Apply must still send the unsaved "false" value.
 }
 
+// The header fits only two rows. Start three other phones so the selected
+// offline phone moves to the bottom, then stop them to move it back.
+func checkSelectedPhoneInView(t *testing.T, uiDo func(func()), emit func(Event), wait func(func() bool), key string) {
+	t.Helper()
+	phones := []Phone{
+		{Name: "Alpha", Key: key},
+		{Name: "Bravo", Key: strings.Repeat("3", 64)},
+		{Name: "Charlie", Key: strings.Repeat("4", 64)},
+		{Name: "Delta", Key: strings.Repeat("5", 64)},
+	}
+	emit(Event{Kind: "phones", Phones: phones})
+	check := func(index int) {
+		t.Helper()
+		wait(func() bool {
+			var visible bool
+			uiDo(func() {
+				u := activeWindow
+				u.renderConnections(u.controller.Snapshot())
+				visible = u.selectedDeviceKey() == key && uiListSelected(idDeviceList) == index &&
+					selectedRowVisibleForTest(idDeviceList) && uiIsEnabled(idDeviceMute) && uiIsEnabled(idDeviceDeafen)
+			})
+			return visible
+		})
+	}
+	check(0)
+	for i, p := range phones[1:] {
+		emit(Event{Kind: "session_begin", Session: uint64(10 + i), PhoneKey: p.Key})
+	}
+	check(3)
+	for i := range phones[1:] {
+		emit(Event{Kind: "session_end", Session: uint64(10 + i), Message: "receiver_stop"})
+	}
+	check(0)
+}
+
 // A removal can finish after the user has returned to the device editor.
 func checkOpenPhoneRemoved(t *testing.T, uiDo func(func()), emit func(Event), otherKey string) {
 	t.Helper()
