@@ -51,15 +51,17 @@ developer certificate on the phone.
      Windows user (`%LOCALAPPDATA%\Programs\MicDrop`), or extract
      `MicDrop-<version>-windows-x64-portable.zip` into a fresh folder and open
      `MicDrop.exe`.
-   - **macOS (Apple Silicon, 14.2+, experimental)**: Extract
-     `MicDrop-<version>-macos-arm64-app.zip` (for example with Finder or
-     `ditto -x -k`) and open `MicDrop.app`, or extract
-     `MicDrop-<version>-macos-arm64-host.tar.gz` for `./micdrop-host`.
-   - **Linux (x64, experimental)**: Extract
-     `MicDrop-<version>-linux-x64-host.tar.gz` (`tar -xzf`) and run
-     `./micdrop-host desktop` (use `./micdrop-host desktop --install-launcher`
-     for an application-menu entry).
-2. Open **MicDrop**. Under **Audio**, choose the desktop playback device whose
+   - **macOS (Apple Silicon, 14.2+, experimental)** · Extract
+     `MicDrop-<version>-macos-arm64-app.zip` with Finder and open `MicDrop.app`.
+     For the terminal option, extract `MicDrop-<version>-macos-arm64-host.tar.gz`
+     into an empty folder. Open Terminal there and run
+     `cd MicDrop-macos-arm64-host && ./micdrop-host desktop`.
+   - **Linux (x64, experimental)** · Extract
+     `MicDrop-<version>-linux-x64-host.tar.gz` into an empty folder. Open a
+     terminal there and run `cd MicDrop-linux-x64-host && ./micdrop-host desktop`.
+     To add a menu entry, run `./micdrop-host desktop --install-launcher` from
+     inside `MicDrop-linux-x64-host` in its permanent location.
+2. In **MicDrop**, under **Audio**, choose the desktop playback device whose
    audio you want to send. Leave microphone return disabled.
 3. Under **Connection**, select your physical home-network adapter and address,
    save, and choose **Start host**. Leave your firewall on.

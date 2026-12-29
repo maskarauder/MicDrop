@@ -100,11 +100,15 @@ On iPhone, the unsigned IPA needs signing and periodic renewal.
      don't reopen the old window. Extract the entire [portable ZIP][windows-zip]
      to a fresh folder. Open `MicDrop.exe` in the new folder. Check
      that the title bar shows the version in the ZIP filename.
-   - **macOS 14.2+ (Apple Silicon):** Open **MicDrop.app** (or run
-     `./micdrop-host desktop` from the CLI; [macOS guide](docs/MACOS_DESKTOP.md)).
-   - **Linux (x64):** Run `./micdrop-host desktop` (or
-     `./micdrop-host desktop --install-launcher` to add an application menu
-     entry; [Linux guide](docs/LINUX_DESKTOP.md)).
+   - **macOS 14.2+ (Apple Silicon)** · Extract the app ZIP and open
+     **MicDrop.app**. If you chose the host archive instead, extract it into
+     an empty folder, open Terminal there and run
+     `cd MicDrop-macos-arm64-host && ./micdrop-host desktop`.
+     See the [macOS guide](docs/MACOS_DESKTOP.md) for audio permissions.
+   - **Linux x64** · Extract the host archive into an empty folder. Open a
+     terminal there and run `cd MicDrop-linux-x64-host && ./micdrop-host desktop`.
+     Keep the library beside the executable. The [Linux guide](docs/LINUX_DESKTOP.md)
+     covers required packages and the optional application menu entry.
 2. **Install on your phone:** Install MicDrop on Android from
    **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)**
    ([Android streaming guide](https://maskarauder.com/guides/stream-pc-audio-to-android/)),

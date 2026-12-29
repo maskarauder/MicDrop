@@ -214,6 +214,17 @@ class DraftReleaseTests(unittest.TestCase):
                 "LICENSE", "NOTICE", "WEBRTC-NOTICE.txt", "WEBRTC-VERSIONS.txt",
                 "QR-CODE-NOTICE.txt", "DISCOVERY-NOTICES.txt", "WEBSOCKET-NOTICE.txt"})
 
+    def test_quick_start_runs_the_host_from_each_extracted_folder(self):
+        # Release filenames include the version, but the folders inside
+        # the tarballs do not. A bare micdrop-host only prints usage.
+        for doc in ("README.md", "docs/BETA_TESTING.md"):
+            text = (release.ROOT / doc).read_text(encoding="utf-8")
+            for platform in ("linux-x64", "macos-arm64"):
+                with self.subTest(document=doc, platform=platform):
+                    folder = package_unix_host.PLATFORMS[platform]["top_dir"]
+                    command = f"cd {folder} && ./micdrop-host desktop"
+                    self.assertIn(command, re.findall(r"`([^`\n]+)`", text))
+
     def test_windows_help_does_not_link_to_unbundled_guides(self):
         # Both Windows packages flatten docs/ into the application directory.
         # Relative links in the shipped help must work without a source checkout.
