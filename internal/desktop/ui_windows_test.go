@@ -214,6 +214,7 @@ func TestWindowsDesktopControls(t *testing.T) {
 	phoneSettings := &phonecontrol.Snapshot{Version: 1, Revision: strings.Repeat("a", 64), Enabled: true, Fields: []phonecontrol.Field{
 		{Key: "live.audio_enabled", Label: "Play desktop audio", Group: "Live", Kind: "bool", Value: json.RawMessage("true"), Effect: "live"},
 		{Key: "audio.fast_recovery", Label: "Fast buffer recovery", Group: "Audio", Kind: "bool", Value: json.RawMessage("true"), Effect: "next_connection"},
+		{Key: "audio.echo_cancellation", Label: "Echo reduction (phone & wired)", Group: "Audio", Kind: "bool", Value: json.RawMessage("false"), Effect: "next_connection"},
 		{Key: "connection.recovery_ms", Label: "Recovery window (ms)", Group: "Advanced", Kind: "int", Value: json.RawMessage("90000"), Minimum: &minimum, Maximum: &maximum, Effect: "next_connection"},
 	}}
 	rtt, jitter, buffer, outputQueue := 8.0, 2.0, 60.0, 310.0
@@ -320,8 +321,44 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if !checked(child(idPhoneFieldBool)) || !themeEnabled(child(idPhoneSettingsApply)) {
 		t.Fatal("live phone setting did not load")
 	}
+	checkWindowsPhoneListLabels(t, child, true)
+	checkWindowsPhoneCheckbox(t, child, "Play desktop audio", true)
+	// A second switch reuses the same HWND. Its label must not register
+	// an unintended keyboard shortcut, even on a hidden page.
+	send(child(idPhoneSettingsGroup), 0x14E, 1, 0)            // CB_SETCURSEL -> Audio
+	send(hwnd, 0x111, uintptr(idPhoneSettingsGroup)|1<<16, 0) // CBN_SELCHANGE
+	send(child(idPhoneSettingsList), 0x186, 1, 0)             // LB_SETCURSEL
+	send(hwnd, 0x111, uintptr(idPhoneSettingsList)|1<<16, 0)  // LBN_SELCHANGE
+	checkWindowsPhoneCheckbox(t, child, "Echo reduction (phone && wired)", false)
+	send(child(idPhoneSettingsGroup), 0x14E, 0, 0)
+	send(hwnd, 0x111, uintptr(idPhoneSettingsGroup)|1<<16, 0)
+	checkWindowsPhoneCheckbox(t, child, "Play desktop audio", true)
 	if status := textAt(child(idPhoneSettingsStatus)); !strings.Contains(status, "phone permissions stay on the phone") || strings.Contains(status, "Android") {
 		t.Fatal("platform-specific editor guidance", status)
+	}
+	// Clear the header selection with an unsent edit, then select another
+	// phone and return. A delayed click must not target the previous row.
+	selectDevice := func(index uintptr) {
+		send(child(idDeviceList), 0x186, index, 0)        // LB_SETCURSEL
+		send(hwnd, 0x111, uintptr(idDeviceList)|1<<16, 0) // LBN_SELCHANGE
+	}
+	check(child(idPhoneFieldBool), false)
+	selectDevice(^uintptr(0))
+	send(hwnd, 0x113, 1, 0)
+	if themeEnabled(child(idPhoneSettingsApply)) || themeEnabled(child(idPhoneSettingsReload)) ||
+		textAt(child(idPhoneSettingsTitle)) != "Phone settings" || !strings.Contains(textAt(child(idPhoneSettingsStatus)), "Select a phone") {
+		t.Fatal("clearing the selected phone kept its settings available")
+	}
+	send(hwnd, 0x111, uintptr(idPhoneSettingsApply), 0)
+	selectDevice(1)
+	if !strings.Contains(textAt(child(idPhoneSettingsTitle)), "Second phone") || themeEnabled(child(idPhoneSettingsApply)) {
+		t.Fatal("selecting the offline phone did not show its own editor")
+	}
+	checkWindowsPhoneListLabels(t, child, false)
+	selectDevice(0)
+	checkWindowsPhoneListLabels(t, child, true)
+	if !themeEnabled(child(idPhoneSettingsApply)) || !checked(child(idPhoneFieldBool)) {
+		t.Fatal("reselecting the first phone retained or sent the abandoned draft")
 	}
 	// Applying an unchanged value or out-of-range integer must keep the validation
 	// message visible after action's synchronous tick and subsequent timer polls,
@@ -333,6 +370,9 @@ func TestWindowsDesktopControls(t *testing.T) {
 	}
 	send(child(idPhoneSettingsGroup), 0x14E, 2, 0)            // CB_SETCURSEL -> Advanced
 	send(hwnd, 0x111, uintptr(idPhoneSettingsGroup)|1<<16, 0) // CBN_SELCHANGE
+	if got := textAt(child(idPhoneFieldLabel)); got != "Recovery window (ms)" {
+		t.Fatalf("number field lost its label: %q", got)
+	}
 	if got := textAt(child(idPhoneSettingsStatus)); strings.Contains(got, "already has that value") {
 		t.Fatalf("changing group did not clear validation message: %q", got)
 	}
@@ -521,6 +561,8 @@ func TestWindowsDesktopControls(t *testing.T) {
 	wait(func() bool {
 		return strings.Contains(textAt(child(idPhoneSettingsStatus)), "Allow computer") && !themeEnabled(child(idPhoneSettingsApply))
 	})
+	checkReadOnlyPhoneChange(t, emit, phoneState, func() { send(hwnd, 0x113, 1, 0) },
+		func(id int) bool { return checked(child(id)) }, func(id int) bool { return themeEnabled(child(id)) })
 	phoneSettings = phonecontrol.CloneSnapshot(phoneSettings)
 	phoneSettings.Enabled = true
 	phoneSettings.Revision = strings.Repeat("f", 64)
@@ -770,6 +812,40 @@ func TestWindowsDesktopControls(t *testing.T) {
 	}
 }
 
+// Windows takes the accessible name of each picker from the preceding static
+// control in sibling order. A hidden editor must hide its labels as well.
+func checkWindowsPhoneListLabels(t *testing.T, child func(int) uintptr, visible bool) {
+	t.Helper()
+	for id, want := range map[int]string{idPhoneSettingsGroup: "Group", idPhoneSettingsList: "Settings"} {
+		label, _, _ := user32.NewProc("GetWindow").Call(child(id), 3) // GW_HWNDPREV
+		if label == 0 || textAt(label) != want {
+			t.Errorf("phone control %d has no preceding %q label", id, want)
+			continue
+		}
+		style, _, _ := user32.NewProc("GetWindowLongPtrW").Call(label, ^uintptr(15))
+		if (style&0x10000000 != 0) != visible || style&0x10000 != 0 { // WS_VISIBLE, WS_TABSTOP
+			t.Errorf("phone label %q should be visible=%t and skipped by Tab, got style %#x", want, visible, style)
+		}
+	}
+}
+
+// Windows exposes a checkbox's caption as its accessible name. The title
+// labels the other field types, but cannot distinguish two checkboxes.
+func checkWindowsPhoneCheckbox(t *testing.T, child func(int) uintptr, caption string, wantChecked bool) {
+	t.Helper()
+	box := child(idPhoneFieldBool)
+	if got := textAt(box); got != caption || checked(box) != wantChecked {
+		t.Errorf("phone checkbox = %q (%t), want %q (%t)", got, checked(box), caption, wantChecked)
+	}
+	if got := textAt(child(idPhoneFieldLabel)); got != "Selected setting" {
+		t.Errorf("checkbox heading = %q", got)
+	}
+	style, _, _ := user32.NewProc("GetWindowLongPtrW").Call(box, ^uintptr(15))
+	if style&0x2000 == 0 { // BS_MULTILINE, including native high-contrast painting.
+		t.Error("phone checkbox cannot wrap a long setting name")
+	}
+}
+
 func TestWindowsUpdateBannerAndCheck(t *testing.T) {
 	prevDelay := updateAutoCheckDelay
 	updateAutoCheckDelay = 0
@@ -971,6 +1047,11 @@ func TestWindowsUpdateBannerAndCheck(t *testing.T) {
 			if b := boundsOf(id); b.Top <= card.Top {
 				t.Errorf("%s: control %d starts at %d, above the content card at %d", state, id, b.Top, card.Top)
 			}
+		}
+		settings, group, picker := boundsOf(idPhoneSettingsListLabel), boundsOf(idPhoneSettingsGroupLabel), boundsOf(idPhoneSettingsGroup)
+		if settings.Right > group.Left || group.Right > picker.Left || picker.Right > boundsOf(idPhoneFieldLabel).Left ||
+			max(settings.Bottom, group.Bottom, picker.Bottom) > boundsOf(idPhoneSettingsList).Top {
+			t.Errorf("%s: overlapping phone settings controls: %+v %+v %+v", state, settings, group, picker)
 		}
 		for _, id := range lowest {
 			if b := boundsOf(id); b.Bottom > card.Bottom {
@@ -1454,6 +1535,71 @@ func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
 	assertVisibleChildrenInvalidated("resize to compact layout")
 	checkWindowsPairingFocus(t, u)
 	checkWindowsAccessKeys(t, u)
+	checkWindowsPhoneFocus(t, u)
+}
+
+// Use the fixture's UI thread. Focus is local to its input queue.
+func checkWindowsPhoneFocus(t *testing.T, u *desktopWindow) {
+	t.Helper()
+	c, emit, _ := testController(t, nil)
+	u.controller = c
+	u.settings.Notifications = false
+	row := DeviceConnection{Key: "phone", UpdatedAt: time.Now(), SettingsSupported: true, Settings: controlSnapshot()}
+	row.Settings.Fields = []phonecontrol.Field{{
+		Key: "audio.output", Label: "Media output", Group: "Audio", Kind: "choice", Effect: "live",
+		Value: json.RawMessage(`"auto"`), Choices: []phonecontrol.Choice{{Value: "auto", Label: "Automatic"}, {Value: "speaker", Label: "Speaker"}},
+	}}
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: row.Key, Name: "Phone"}}})
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: row.Key})
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+	report := func() {
+		emit(Event{Kind: "phone_state", Session: 1, Connection: &row})
+		u.renderConnections(c.Snapshot())
+	}
+	child := func(id int) uintptr { return u.controls[id].handle }
+	wantFocus := func(stage string, id int) {
+		t.Helper()
+		if focus, _, _ := getFocus.Call(); focus != child(id) {
+			t.Errorf("%s: focus on %d, want %d", stage, u.controlByHandle[focus], id)
+		}
+	}
+	report()
+	u.openPhoneSettings()
+	send(child(idPhoneSettingsGroup), 0x14E, 1, 0) // CB_SETCURSEL: Audio
+	u.phoneSettingsGroupChanged()
+	send(child(idPhoneFieldChoice), 0x14E, 1, 0) // Speaker
+	setFocus.Call(child(idPhoneSettingsApply))
+	wantFocus("before Apply", idPhoneSettingsApply)
+	u.applyPhoneSetting()
+	if !u.phoneEditor.awaiting || themeEnabled(child(idPhoneSettingsApply)) {
+		t.Fatal("output change was not queued")
+	}
+	wantFocus("waiting for phone", idPhoneSettingsList)
+
+	row.SettingsCommandID = strings.Repeat("c", 32)
+	emit(Event{Kind: "phone_settings_queued", Session: 1, PhoneKey: row.Key, SettingsCommandID: row.SettingsCommandID})
+	row.Settings.Ack = &phonecontrol.Ack{ID: row.SettingsCommandID, Status: "applied"}
+	row.Settings.Fields[0].Value = json.RawMessage(`"speaker"`)
+	row.Settings.Revision = strings.Repeat("d", 64)
+	report()
+	wantFocus("after confirmation", idPhoneSettingsList)
+	tab := windowMessage{Window: child(idPhoneSettingsList), Message: 0x100, WParam: 9, LParam: 1} // WM_KEYDOWN, VK_TAB
+	isDialogMessage.Call(u.hwnd, uintptr(unsafe.Pointer(&tab)))
+	wantFocus("editing output", idPhoneFieldChoice)
+	row.Settings.Enabled = false
+	row.Settings.Revision = strings.Repeat("e", 64)
+	row.Settings.Fields[0].Value = json.RawMessage(`"auto"`)
+	report()
+	if themeEnabled(child(idPhoneFieldChoice)) || textAt(child(idPhoneFieldChoice)) != "Automatic" {
+		t.Error("read-only output did not follow the phone")
+	}
+	wantFocus("phone disabled editing", idPhoneSettingsList)
+	row.Settings = nil
+	report()
+	wantFocus("settings unavailable", idPhoneSettingsBack)
+	setFocus.Call(child(idDeviceList))
+	report()
+	wantFocus("browsing other phones", idDeviceList)
 }
 
 // Use the layout fixture's UI thread and our own HWNDs. No system key events.

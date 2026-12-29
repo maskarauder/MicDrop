@@ -33,7 +33,7 @@ func (s *State) Receive(snapshot *Snapshot, now time.Time) {
 		s.message = s.lastAck.Message
 	} else if s.pending != nil && !snapshot.Enabled {
 		s.pending = nil
-		s.message = "‘Allow computer to change phone settings’ was disabled on the phone."
+		s.message = "‘Allow computer to change phone settings’ was disabled on the phone. Reload before trying again."
 	}
 	// The desktop needs the newest fields and the result of its own last
 	// edit, even if this report omits the reply or repeats an older one.
@@ -110,3 +110,12 @@ func (s *State) SnapshotDeadline() time.Time {
 // LastCommandID identifies the update described by View, including after a
 // timeout or opt-out when the phone may still report an older acknowledgment.
 func (s *State) LastCommandID() string { return s.lastID }
+
+// LastAckID distinguishes a timely reply whose fields expired from a timeout.
+// Queue clears the result before the next command can be delivered.
+func (s *State) LastAckID() string {
+	if s.lastAck == nil {
+		return ""
+	}
+	return s.lastAck.ID
+}

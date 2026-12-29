@@ -85,6 +85,8 @@ const (
 	idUpdateBannerDismiss
 	idInvitationTitle
 	idLogWarning
+	idPhoneSettingsGroupLabel
+	idPhoneSettingsListLabel
 	idCaptureLabel
 	idMicrophoneLabel
 	idNetworkLabel
@@ -662,11 +664,18 @@ func (u *desktopWindow) build() error {
 	add(idPhoneSettingsTitle, "STATIC", "Phone settings", 0, 4, 34, 208, -162, 26)
 	u.setLabelRole(idPhoneSettingsTitle, labelRoleSection)
 	button(idPhoneSettingsBack, "Back", buttonRoleDefault, 4, -146, 206, 112)
-	combo(idPhoneSettingsGroup, 4, 34, 246, 332)
+	// Share one row above the list. Windows uses the static immediately
+	// before each picker in creation order as its accessible name.
+	add(idPhoneSettingsGroupLabel, "STATIC", "Group", 0, 4, 144, 251, 52, 22)
+	combo(idPhoneSettingsGroup, 4, 204, 246, 162)
+	add(idPhoneSettingsListLabel, "STATIC", "Settings", 0, 4, 34, 249, 102, 24)
+	u.setLabelRole(idPhoneSettingsListLabel, labelRoleSection)
 	add(idPhoneSettingsList, "LISTBOX", "", 0x10000|0x800000|0x200000|1|0x10|0x40, 4, 34, 284, 332, 266)
 	add(idPhoneFieldLabel, "STATIC", "Select a setting.", 0, 4, 388, 246, -34, 44)
 	u.setLabelRole(idPhoneFieldLabel, labelRoleSection)
-	add(idPhoneFieldBool, "BUTTON", "Enabled", 0x10000|3, 4, 388, 298, -34, 28)
+	// BS_AUTOCHECKBOX | BS_MULTILINE. Keep the center aligned with the
+	// other fields and allow two lines at the minimum window width.
+	add(idPhoneFieldBool, "BUTTON", "", 0x10000|3|0x2000, 4, 388, 290, -34, 44)
 	add(idPhoneFieldInt, "EDIT", "", 0x10000|0x800000, 4, 388, 298, 140, 28)
 	combo(idPhoneFieldChoice, 4, 388, 298, -34)
 	add(idPhoneFieldEffect, "STATIC", "", 0, 4, 388, 336, -34, 44)
@@ -1707,10 +1716,7 @@ func desktopProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uint
 		id := int(wparam & 0xffff)
 		notification := uint32(wparam >> 16)
 		if notification == 1 && id == idDeviceList {
-			u.renderConnections(u.controller.Snapshot())
-			if u.page == 4 {
-				u.openPhoneSettings()
-			}
+			u.deviceSelectionChanged()
 		} else if notification == 2 && id == idDeviceList {
 			u.openPhoneSettings()
 		} else if notification == 1 && id == idPhoneSettingsGroup {

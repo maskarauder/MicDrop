@@ -275,8 +275,8 @@ func TestFirstTimelyReplySurvivesLaterReports(t *testing.T) {
 		got.Ack.Message = "Caller changed the view."
 	}
 	now = now.Add(CommandTimeout)
-	if view, _, _ := state.View(now); view != nil {
-		t.Fatal("retaining the result kept stale fields visible")
+	if view, _, _ := state.View(now); view != nil || state.LastAckID() != want.ID {
+		t.Fatal("expiry should keep only the result, including its ID")
 	}
 	snapshot.Ack = nil
 	state.Receive(snapshot, now)
@@ -284,7 +284,7 @@ func TestFirstTimelyReplySurvivesLaterReports(t *testing.T) {
 		t.Fatal("fresh fields lost the last edit's result after snapshot expiry")
 	}
 	queue()
-	if view, pending, _ := state.View(now); !pending || view.Ack != nil {
+	if view, pending, _ := state.View(now); !pending || view.Ack != nil || state.LastAckID() != "" {
 		t.Fatal("a new edit inherited a previous result")
 	}
 }
@@ -420,8 +420,8 @@ func TestTimeoutRequiresNewSnapshotAndOptOutCancels(t *testing.T) {
 	if state.Command(later.Add(time.Second)) != nil {
 		t.Fatal("opt-out did not cancel delivery")
 	}
-	if _, _, message := state.View(later.Add(time.Second)); !strings.Contains(message, "‘Allow computer to change phone settings’") {
-		t.Fatal("opt-out not explained by naming the phone opt-in", message)
+	if _, _, message := state.View(later.Add(time.Second)); !strings.Contains(message, "‘Allow computer to change phone settings’") || !strings.Contains(message, "Reload") {
+		t.Fatal("opt-out must name the phone preference and how to recover", message)
 	}
 	if _, err := state.Queue(testEdit(snapshot), later.Add(time.Second)); err == nil {
 		t.Fatal("opt-out still accepted edits")

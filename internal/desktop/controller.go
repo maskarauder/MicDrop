@@ -750,7 +750,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 		if sess.settingsQueued || previous.settingsQueueFailed {
 			// A local queue error has no host command ID. Keep it visible even
 			// when a report arrives before the editor next renders.
-			row.SettingsCommandID = ""
+			row.SettingsCommandID, row.SettingsAckID = "", ""
 			row.SettingsPending, row.SettingsMessage = previous.SettingsPending, previous.SettingsMessage
 			row.settingsQueueFailed = previous.settingsQueueFailed
 		}

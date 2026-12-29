@@ -57,6 +57,26 @@ func (u *desktopWindow) closeRemovedPhoneEditor(state Snapshot) {
 	}
 }
 
+const selectPhoneForSettings = "Select a phone to view its settings."
+
+// A user can explicitly clear the selection. Drop the old target before
+// rendering so restart recovery cannot restore it during a list refresh.
+func (u *desktopWindow) deviceSelectionChanged() {
+	key := u.selectedDeviceKey()
+	u.restartDeviceKey = ""
+	if u.page == 4 && u.phoneEditor != nil && u.phoneEditor.key != key {
+		u.phoneEditor = nil
+		u.updatePhoneFieldVisibility(false)
+	}
+	u.renderConnections(u.controller.Snapshot())
+	if u.page == 4 {
+		u.openPhoneSettings()
+		if u.phoneEditor == nil {
+			u.showNoPhoneSelected()
+		}
+	}
+}
+
 func (u *desktopWindow) openPhoneSettings() {
 	key := u.selectedDeviceKey()
 	if key == "" {
@@ -75,8 +95,13 @@ func (u *desktopWindow) openPhoneSettings() {
 	u.selectPage(4)
 }
 
+// A queued action can arrive after the list changes but before its notification.
+func (u *desktopWindow) editingSelectedPhone() bool {
+	return u.page == 4 && u.phoneEditor != nil && u.phoneEditor.key == u.selectedDeviceKey()
+}
+
 func (u *desktopWindow) reloadPhoneSettings() {
-	if u.phoneEditor == nil || u.phoneEditor.awaiting {
+	if !u.editingSelectedPhone() || u.phoneEditor.awaiting {
 		return
 	}
 	if device, ok := u.controller.reloadPhoneSettings(u.phoneEditor.key); ok {

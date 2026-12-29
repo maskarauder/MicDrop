@@ -179,10 +179,7 @@ func goMicDropEvent(id C.int, kind C.int) {
 	ctrlID := int(id)
 	evKind := int(kind)
 	if evKind == C.MD_EVENT_CHANGE && ctrlID == idDeviceList {
-		u.renderConnections(u.controller.Snapshot())
-		if u.page == 4 {
-			u.openPhoneSettings()
-		}
+		u.deviceSelectionChanged()
 		return
 	}
 	if evKind == C.MD_EVENT_DBLCLK && ctrlID == idDeviceList {
@@ -368,6 +365,18 @@ func uiTextAt(id int) string {
 	return C.GoString(ptr)
 }
 
+func accessibleTextForTest(id int) (name, description string) {
+	n := C.md_ui_copy_accessible_text_for_test(C.int(id), 0)
+	d := C.md_ui_copy_accessible_text_for_test(C.int(id), 1)
+	defer C.free(unsafe.Pointer(n))
+	defer C.free(unsafe.Pointer(d))
+	return C.GoString(n), C.GoString(d)
+}
+
+func focusedForTest(id int) bool {
+	return C.md_ui_is_focus_for_test(C.int(id)) != 0
+}
+
 func uiEnabled(id int, yes bool) {
 	v := C.int(0)
 	if yes {
@@ -408,6 +417,11 @@ func uiSetVisible(id int, yes bool) {
 	v := C.int(0)
 	if yes {
 		v = 1
+		if id == idPhoneFieldBool || id == idPhoneFieldInt || id == idPhoneFieldChoice {
+			// The same GTK widget can edit many settings. Refresh its label
+			// even when moving directly between two switches.
+			C.md_ui_set_field_accessibility(C.int(id), C.int(idPhoneFieldLabel), C.int(idPhoneFieldEffect))
+		}
 	}
 	C.md_ui_set_visible(C.int(id), v)
 }
@@ -620,8 +634,8 @@ func (u *desktopWindow) build() error {
 	// Page 4: Phone settings editor.
 	add(idPhoneSettingsTitle, C.MD_KIND_SECTION, "Phone settings", 4, 34, 208, -162, 26)
 	button(idPhoneSettingsBack, "Back", C.MD_STYLE_DEFAULT, 4, -146, 206, 112)
-	combo(idPhoneSettingsGroup, 4, 34, 246, 332)
-	add(idPhoneSettingsList, C.MD_KIND_LIST, "", 4, 34, 284, 332, 266)
+	add(idPhoneSettingsGroup, C.MD_KIND_POPUP, "Settings group", 4, 34, 246, 332, 28)
+	add(idPhoneSettingsList, C.MD_KIND_LIST, "Phone settings", 4, 34, 284, 332, 266)
 	add(idPhoneFieldLabel, C.MD_KIND_SECTION, "Select a setting.", 4, 388, 246, -34, 44)
 	add(idPhoneFieldBool, C.MD_KIND_CHECKBOX, "Enabled", 4, 388, 298, -34, 28)
 	add(idPhoneFieldInt, C.MD_KIND_EDIT, "", 4, 388, 298, 140, 26)
@@ -634,6 +648,7 @@ func (u *desktopWindow) build() error {
 	if first != nil {
 		return first
 	}
+	C.md_ui_finish_phone_editor(idPhoneSettingsList, idPhoneSettingsBack)
 
 	uiCheck(idRemote, u.settings.Remote)
 	uiCheck(idNotifications, u.settings.Notifications)

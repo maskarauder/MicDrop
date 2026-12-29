@@ -15,8 +15,13 @@ type phoneSettingsEditor struct {
 // A fresh snapshot can still carry an older acknowledgment. Only the
 // current command's reply should remain visible after an explicit Reload.
 func (device DeviceConnection) settingsAcknowledged() bool {
-	return device.SettingsCommandID != "" && device.Settings != nil && device.Settings.Ack != nil &&
-		device.Settings.Ack.ID == device.SettingsCommandID
+	if device.SettingsCommandID == "" {
+		return false
+	}
+	if device.Settings == nil {
+		return device.SettingsAckID == device.SettingsCommandID
+	}
+	return device.Settings.Ack != nil && device.Settings.Ack.ID == device.SettingsCommandID
 }
 
 func (device DeviceConnection) needsSettingsReload() bool {
@@ -48,6 +53,22 @@ func (e *phoneSettingsEditor) canLoadFirstReport(device DeviceConnection) bool {
 		!device.SettingsPending && !device.needsSettingsReload()
 }
 
+// The opt-in hint replaces the stale warning, so read-only controls must
+// show the phone's latest values, even when an unsent draft was on screen.
+// A row reopened during a timeout can have no cached fields at all.
+// Refreshing the fields keeps pending edits and any required Reload intact.
+func (e *phoneSettingsEditor) refreshReadOnly(device DeviceConnection) bool {
+	if device.Settings == nil || device.Settings.Enabled ||
+		device.Session == 0 || e.session != device.Session || e.key != device.Key {
+		return false
+	}
+	if e.snapshot != nil && !e.snapshot.Enabled && e.snapshot.Revision == device.Settings.Revision {
+		return false
+	}
+	e.snapshot = phonecontrol.CloneSnapshot(device.Settings)
+	return true
+}
+
 // finishEdit returns true when the editor can load the phone's response.
 func (e *phoneSettingsEditor) finishEdit(device DeviceConnection) bool {
 	if !e.awaiting {
@@ -61,8 +82,15 @@ func (e *phoneSettingsEditor) finishEdit(device DeviceConnection) bool {
 	if device.SettingsPending {
 		return false
 	}
+	// Cached phone fields can expire after the phone already acknowledged the
+	// command. Keep awaiting until a fresh report arrives instead of marking
+	// the edit failed with the phone's success message.
+	acknowledged := device.settingsAcknowledged()
+	if device.Settings == nil && acknowledged {
+		return false
+	}
 	e.awaiting = false
-	if device.settingsAcknowledged() {
+	if acknowledged {
 		return true
 	}
 	e.stale = true

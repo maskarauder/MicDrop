@@ -197,6 +197,13 @@ func (u *desktopWindow) showPhoneControl(id int, visible bool) {
 	uiSetVisible(id, visible)
 }
 
+func (u *desktopWindow) showNoPhoneSelected() {
+	uiSetText(idPhoneSettingsTitle, "Phone settings")
+	uiSetText(idPhoneSettingsStatus, selectPhoneForSettings)
+	uiEnabled(idPhoneSettingsApply, false)
+	uiEnabled(idPhoneSettingsReload, false)
+}
+
 func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 	e := u.phoneEditor
 	if e == nil {
@@ -214,6 +221,10 @@ func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 		u.loadPhoneSettings(device)
 		return
 	}
+	if available && e.refreshReadOnly(device) {
+		u.phoneSettingsGroupChanged()
+		return
+	}
 	message, stale := e.statusMessage(device, available, unavailable)
 	uiSetText(idPhoneSettingsStatus, message)
 	editable := available && device.Settings.Enabled && !stale && !e.awaiting && !device.SettingsPending && !u.closing
@@ -227,7 +238,7 @@ func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 func (u *desktopWindow) applyPhoneSetting() {
 	e := u.phoneEditor
 	field := u.selectedPhoneField()
-	if e == nil || e.snapshot == nil || field == nil || !uiIsEnabled(idPhoneSettingsApply) {
+	if !u.editingSelectedPhone() || e.snapshot == nil || field == nil || !uiIsEnabled(idPhoneSettingsApply) {
 		return
 	}
 	state := u.controller.Snapshot()

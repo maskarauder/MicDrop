@@ -166,7 +166,19 @@ func (u *desktopWindow) phoneSettingSelected() {
 		setText(u.controls[idPhoneFieldEffect].handle, "")
 	} else {
 		u.phoneEditor.field = field.Key
-		setText(u.controls[idPhoneFieldLabel].handle, field.Label)
+		// Windows names edit boxes and pickers from the preceding label,
+		// but reads a checkbox's own caption. Keep ampersands literal.
+		heading := field.Label
+		if field.Kind == "bool" {
+			heading = "Selected setting"
+			box := u.controls[idPhoneFieldBool].handle
+			if caption := strings.ReplaceAll(field.Label, "&", "&&"); textAt(box) != caption {
+				setText(box, caption)
+			}
+		}
+		if label := u.controls[idPhoneFieldLabel].handle; textAt(label) != heading {
+			setText(label, heading)
+		}
 		effect := "Saved for the next connection."
 		if field.Effect == "live" {
 			effect = "Applies to the current connection."
@@ -204,14 +216,54 @@ func (u *desktopWindow) phoneSettingSelected() {
 	u.updatePhoneEditor(u.controller.Snapshot())
 }
 
+// Disabling the focused Apply button or picker leaves Windows without a
+// keyboard target. Move focus before it is lost, only within this editor.
+func (u *desktopWindow) movePhoneFocusFrom(hwnd uintptr) {
+	if hwnd == 0 || u.page != 4 || u.closing {
+		return
+	}
+	if focus, _, _ := getFocus.Call(); focus != hwnd {
+		return
+	}
+	target := idPhoneSettingsBack
+	if u.phoneFieldsVisible {
+		target = idPhoneSettingsList
+	}
+	setFocus.Call(u.controls[target].handle)
+}
+
+func (u *desktopWindow) enablePhoneControl(id int, yes bool) {
+	hwnd := u.controls[id].handle
+	if !yes {
+		u.movePhoneFocusFrom(hwnd)
+	}
+	enabled(hwnd, yes)
+}
+
 func (u *desktopWindow) showPhoneControl(id int, visible bool) {
 	mode := uintptr(0)
 	if visible {
 		mode = 5
 	}
 	if hwnd := u.controls[id].handle; hwnd != 0 {
+		if !visible {
+			u.movePhoneFocusFrom(hwnd)
+		}
 		showWindow.Call(hwnd, mode)
 	}
+	switch id {
+	case idPhoneSettingsGroup:
+		showWindow.Call(u.controls[idPhoneSettingsGroupLabel].handle, mode)
+	case idPhoneSettingsList:
+		showWindow.Call(u.controls[idPhoneSettingsListLabel].handle, mode)
+	}
+}
+
+func (u *desktopWindow) showNoPhoneSelected() {
+	setText(u.controls[idPhoneSettingsTitle].handle, "Phone settings")
+	setText(u.controls[idPhoneSettingsStatus].handle, selectPhoneForSettings)
+	u.enablePhoneControl(idPhoneSettingsApply, false)
+	u.enablePhoneControl(idPhoneSettingsReload, false)
 }
 
 func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
@@ -231,20 +283,24 @@ func (u *desktopWindow) updatePhoneEditor(state Snapshot) {
 		u.loadPhoneSettings(device) // The first snapshot after the waiting message; no fields were shown.
 		return
 	}
+	if available && e.refreshReadOnly(device) {
+		u.phoneSettingsGroupChanged()
+		return
+	}
 	message, stale := e.statusMessage(device, available, unavailable)
 	setText(u.controls[idPhoneSettingsStatus].handle, message)
 	editable := available && device.Settings.Enabled && !stale && !e.awaiting && !device.SettingsPending && !u.closing
-	enabled(u.controls[idPhoneFieldBool].handle, editable)
-	enabled(u.controls[idPhoneFieldChoice].handle, editable)
+	u.enablePhoneControl(idPhoneFieldBool, editable)
+	u.enablePhoneControl(idPhoneFieldChoice, editable)
 	readOnly(u.controls[idPhoneFieldInt].handle, !editable)
-	enabled(u.controls[idPhoneSettingsApply].handle, editable && u.selectedPhoneField() != nil)
-	enabled(u.controls[idPhoneSettingsReload].handle, available && !e.awaiting && !device.SettingsPending)
+	u.enablePhoneControl(idPhoneSettingsApply, editable && u.selectedPhoneField() != nil)
+	u.enablePhoneControl(idPhoneSettingsReload, available && !e.awaiting && !device.SettingsPending)
 }
 
 func (u *desktopWindow) applyPhoneSetting() {
 	e := u.phoneEditor
 	field := u.selectedPhoneField()
-	if e == nil || e.snapshot == nil || field == nil || !themeEnabled(u.controls[idPhoneSettingsApply].handle) {
+	if !u.editingSelectedPhone() || e.snapshot == nil || field == nil || !themeEnabled(u.controls[idPhoneSettingsApply].handle) {
 		return
 	}
 	state := u.controller.Snapshot()

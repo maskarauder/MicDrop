@@ -250,8 +250,40 @@ func TestDesktopExpiresCachedSettingsBetweenHostChecks(t *testing.T) {
 			t.Fatal("fresh fields rejected", err)
 		}
 		synctest.Wait()
-		if update := poll(); update == nil || update.BaseRevision != settings.Revision {
+		update := poll()
+		if update == nil || update.BaseRevision != settings.Revision {
 			t.Fatal("fresh edit did not reach the phone")
+		}
+
+		// The next watchdog poll can miss every copy of the timely reply
+		// before the host drops the fields. Only the result should survive.
+		settings.Ack = &phonecontrol.Ack{ID: update.ID, Status: "applied", Message: "Saved."}
+		settings.Revision = strings.Repeat("b", 64)
+		settings.Fields[0].Value = json.RawMessage("false")
+		poll()
+		time.Sleep(phonecontrol.CommandTimeout)
+		publish()
+		expired, ok := h.row(h.keyA)
+		if !ok || expired.Settings != nil || expired.SettingsPending || expired.SettingsCommandID != update.ID ||
+			expired.SettingsAckID != update.ID || expired.SettingsMessage != settings.Ack.Message {
+			t.Fatal("host poll lost the reply or exposed expired fields", expired)
+		}
+		settings.Ack = nil
+		poll()
+		publish()
+		fresh, _ := h.row(h.keyA)
+		if fresh.Settings == nil || fresh.Settings.Ack == nil || fresh.Settings.Ack.ID != update.ID || fresh.Settings.Revision != settings.Revision {
+			t.Fatal("current settings lost the earlier reply", fresh)
+		}
+		command.Settings.BaseRevision = settings.Revision
+		command.Settings.Changes["audio.fast_recovery"] = json.RawMessage("true")
+		if err := h.controller.Command(command); err != nil {
+			t.Fatal("the previous result blocked the next change", err)
+		}
+		synctest.Wait()
+		publish()
+		if next, _ := h.row(h.keyA); !next.SettingsPending || next.SettingsAckID != "" || next.SettingsCommandID == update.ID {
+			t.Fatal("the next edit inherited the previous reply", next)
 		}
 	})
 }
