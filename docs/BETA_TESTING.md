@@ -8,10 +8,9 @@ MicDrop is publicly released on Windows 11 (GitHub Releases), Android
 ([Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)),
 and iPhone ([App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)
 as **MicDrop Audio**), with experimental Linux x64 and Apple Silicon macOS
-14.2+ hosts. Official Windows packages are Authenticode-signed and macOS
-packages are Developer ID signed and Apple-notarized (check the **Package
-signing** note in the release notes and `MicDrop-*-build.json` for your build's
-verified status; Linux packages are unsigned). The Google Play and Apple App
+14.2+ hosts. Check **Package signing** in the release notes and the matching
+`MicDrop-*-build.json` for Windows and Mac signing and Apple notarization.
+Status can vary by build. Linux packages are unsigned. The Google Play and Apple App
 Store builds are one-time paid convenience builds with signed automatic updates;
 the GitHub Releases Android development APK (`com.maskarauder.micdrop.dev`) and
 TestFlight / optional unsigned iPhone IPA remain free options for development
@@ -61,6 +60,13 @@ developer certificate on the phone.
      terminal there and run `cd MicDrop-linux-x64-host && ./micdrop-host desktop`.
      To add a menu entry, run `./micdrop-host desktop --install-launcher` from
      inside `MicDrop-linux-x64-host` in its permanent location.
+
+   On Mac and Linux, choose **Quit** in the old copy before opening an update.
+   Closing its window can leave it running. Check the version in the window
+   title. If you launched MicDrop from a terminal, keep that terminal open
+   while listening. Closing it can stop the host. If you moved the app and
+   use login startup, enable it again in the new copy before starting the host.
+
 2. In **MicDrop**, under **Audio**, choose the desktop playback device whose
    audio you want to send. Leave microphone return disabled.
 3. Under **Connection**, select your physical home-network adapter and address,

@@ -88,7 +88,7 @@ On iPhone, the unsigned IPA needs signing and periodic renewal.
 | **Windows 11 (x64)** | [Setup installer (.exe)][windows-setup] or [portable ZIP][windows-zip] | [Install for your Windows account](docs/WINDOWS_INSTALLER.md) or extract the entire ZIP. Check signing details in the release notes. |
 | **Android 12+ (arm64)** | [Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop) *(or `MicDrop-*-android-arm64-dev.apk`)* | Paid convenience build on Google Play (`com.maskarauder.micdrop`, automatic updates); free development APK on GitHub Releases (`com.maskarauder.micdrop.dev`, [guide](docs/ANDROID.md)) |
 | **iPhone (iOS 17+ arm64)** | [App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593) *(or `MicDrop-*-ios-arm64-unsigned.ipa`)* | Paid convenience build on the App Store (`MicDrop Audio`, automatic updates); free unsigned IPA on GitHub Releases for Apple ID self-signing ([guide](docs/DEVELOPMENT.md#install-on-iphone)) |
-| **macOS 14.2+ (Apple Silicon arm64)** | `MicDrop-*-macos-arm64-app.zip` or `MicDrop-*-macos-arm64-host.tar.gz` | **Experimental** AppKit `MicDrop.app` & CLI host ([guide](docs/MACOS_DESKTOP.md); Developer ID signed & Apple-notarized); Apple Silicon hardware feedback welcome |
+| **macOS 14.2+ (Apple Silicon arm64)** | `MicDrop-*-macos-arm64-app.zip` or `MicDrop-*-macos-arm64-host.tar.gz` | **Experimental** [Mac app and command-line host](docs/MACOS_DESKTOP.md). See **Package signing** in the release notes for this build's notarization status. |
 | **Linux (x64)** | `MicDrop-*-linux-x64-host.tar.gz` | **Experimental** GTK3 desktop GUI & PipeWire/PulseAudio CLI host ([desktop guide](docs/LINUX_DESKTOP.md), [audio guide](docs/PLATFORM_AUDIO.md#linux-host)) and optional rendezvous service ([guide](docs/SERVICE_DEPLOYMENT.md)) |
 
 ### Setup in 4 Steps
@@ -109,6 +109,12 @@ On iPhone, the unsigned IPA needs signing and periodic renewal.
      terminal there and run `cd MicDrop-linux-x64-host && ./micdrop-host desktop`.
      Keep the library beside the executable. The [Linux guide](docs/LINUX_DESKTOP.md)
      covers required packages and the optional application menu entry.
+
+   **On Mac or Linux**, leave the terminal open if you started MicDrop there.
+   Closing it can stop the stream. When upgrading, choose **Quit** in the old
+   copy first. Otherwise it can reopen instead. Check the version in the new
+   window's title.
+
 2. **Install on your phone:** Install MicDrop on Android from
    **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)**
    ([Android streaming guide](https://maskarauder.com/guides/stream-pc-audio-to-android/)),
@@ -199,15 +205,12 @@ macOS AppKit (`MicDrop.app`):
 
 ## Things to Know
 
-- **Package signing & platform prompts:** Official Windows x64 packages are
-  **Authenticode-signed and timestamped** (newly issued certificates may still
-  show a Windows SmartScreen download-reputation prompt on first run—*More info
-  → Run anyway*—until download reputation builds), Apple Silicon macOS packages
-  (`MicDrop.app` and `micdrop-host`) are **Developer ID signed and
-  Apple-notarized**, and Linux x64 archives are unsigned. Check each release's
-  **Package signing** note and `MicDrop-*-build.json` manifests for exact
-  verified status (see [docs/RELEASING.md](docs/RELEASING.md) for CI signing
-  details). On mobile, the **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)**
+- **Package signing:** Check **Package signing** in the release notes and the
+  matching `MicDrop-*-build.json` manifests for Windows Authenticode signing,
+  Mac Developer ID signing and Apple notarization. These can vary by build.
+  Linux x64 archives are unsigned. See [release details](docs/RELEASING.md)
+  and [Windows download prompts](docs/WINDOWS_SECURITY.md).
+  On mobile, the **[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)**
   (`com.maskarauder.micdrop`) and **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)**
   (`MicDrop Audio`, `com.maskarauder.micdrop`) builds receive signed automatic
   updates; the free GitHub Releases Android APK uses a separate

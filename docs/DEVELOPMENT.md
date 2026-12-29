@@ -314,11 +314,14 @@ do not need GUI packages installed to run CLI subcommands.
 ```sh
 # Launch the Linux desktop UI (requires an active Wayland or X11 session + libgtk-3-0 / libgtk-3-0t64):
 ./build/host/micdrop-host desktop
+```
 
-# Optional: register or remove a per-user XDG application launcher (~/.local/share/applications/micdrop.desktop):
-./build/host/micdrop-host desktop --install-launcher
-./build/host/micdrop-host desktop --uninstall-launcher
+To add a per-user menu entry for this build, run
+`./build/host/micdrop-host desktop --install-launcher`. This points to the
+executable in your checkout. To remove the entry later, run
+`./build/host/micdrop-host desktop --uninstall-launcher`.
 
+```sh
 # Run the automated GTK3 desktop UI contract checks on a headless machine using Xvfb:
 xvfb-run -a -s "-screen 0 1280x960x24" go test -count=1 -v ./internal/desktop
 ```

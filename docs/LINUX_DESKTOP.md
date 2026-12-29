@@ -43,14 +43,28 @@ Runtime requirements for the desktop UI on Ubuntu/Debian-based distributions:
 - Optional panel tray indicator: `libayatana-appindicator3-1` (plus AppIndicator/KStatusNotifierItem support in your desktop shell)
 
 ```sh
-# Launch the Linux desktop UI directly from an extracted tarball or local build:
 ./micdrop-host desktop
+```
 
-# Optional: symlink as MicDrop or micdrop-desktop to default into GUI mode with no subcommand:
-ln -s "$PWD/micdrop-host" ~/.local/bin/micdrop-desktop
+Keep this terminal open while listening. Closing it can stop the host.
+When upgrading, choose **Quit** in the old copy first. Check the version in
+the new window's title. Closing the window can leave the old copy in the tray.
 
-# Optional: register or remove a per-user XDG application launcher (~/.local/share/applications/micdrop.desktop):
+For a shell shortcut, you can link the executable as `MicDrop` or
+`micdrop-desktop` to open the desktop UI by default. If `~/.local/bin`
+is on your path, use `ln -s "$PWD/micdrop-host" ~/.local/bin/micdrop-desktop`.
+
+**Add MicDrop to the application menu** if you want to start it without a
+terminal. Run this once from the folder where you plan to keep the extracted
+files. Run it again from the new location if you move them.
+
+```sh
 ./micdrop-host desktop --install-launcher
+```
+
+**Remove the menu entry** when you no longer want it.
+
+```sh
 ./micdrop-host desktop --uninstall-launcher
 ```
 
