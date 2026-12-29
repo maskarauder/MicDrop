@@ -131,6 +131,8 @@ final class MainViewModel {
     /// `settings.selectionGeneration` whose saved selections the idle rows already show (Windows edits, D046).
     @ObservationIgnored private var adoptedSelectionGeneration: UInt64 = 0
     @ObservationIgnored private var idleMessage: String?
+    /// A failed pick can show the same text even when the current selection works.
+    @ObservationIgnored private var outputBlockedConnect = false
     /// The last failure shown needs the iOS `Open Settings` link (denied permission).
     @ObservationIgnored private var failureNeedsSettings = false
     @ObservationIgnored private var latestDiagnostics: String?
@@ -858,6 +860,14 @@ final class MainViewModel {
         if !micView.ownsSession, let refreshed = inputs.refresh(selectedMicrophone) {
             selectedMicrophone = refreshed
         }
+        let outputAvailable = outputs.available(selectedOutput)
+        if outputBlockedConnect, idleMessage == Strings.outputReselect,
+            !prefs.connectionMode.usesMediaOutput(selectedMicrophone)
+                || (outputAvailable && !prefs.needsOutputSelection(selectedOutput))
+        {
+            idleMessage = nil
+            outputBlockedConnect = false
+        }
         let selection = micView.ownsSession ? micView.input : selectedMicrophone
         let current = (micView.ownsSession || showingMicrophone) ? micView.session : sessionView
         let localNetworkBlocked =
@@ -888,7 +898,7 @@ final class MainViewModel {
             idleMessage: idleMessage,
             outputChoices: try? outputs.choices(),
             inputChoices: try? inputs.choices(),
-            outputAvailable: outputs.available(selectedOutput),
+            outputAvailable: outputAvailable,
             inputAvailable: inputs.available(selection),
             discovery: discoveryView,
             revision: revision,
@@ -1021,6 +1031,9 @@ final class MainViewModel {
         }
         expand(.output)
         showConnectionFailure(Strings.outputReselect)
+        // Keep the immediate failure (including Siri's reply). Later route or mode changes
+        // may resolve a Connect check, never a rejected switch during a live mic session.
+        outputBlockedConnect = !micView.ownsSession
         return false
     }
 
@@ -1300,6 +1313,7 @@ final class MainViewModel {
     ) {
         idleMessage = detail
         failureNeedsSettings = settingsLink
+        outputBlockedConnect = false
         derive()
         showConnectionNotice(notice)
     }
