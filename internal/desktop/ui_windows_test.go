@@ -1409,6 +1409,7 @@ func checkWindowsAccessKeys(t *testing.T, u *desktopWindow) {
 	if focus, _, _ := user32.NewProc("GetFocus").Call(); focus != u.controls[idMicrophone].handle {
 		t.Error("Alt+M failed to focus the available microphone list")
 	}
+	checkWindowsStoreTabOrder(t, u)
 
 	u.selectPage(2)
 	before := u.updates.Snapshot().StatusText
