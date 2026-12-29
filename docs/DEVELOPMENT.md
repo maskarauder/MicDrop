@@ -639,12 +639,21 @@ use the real framework. Portable Swift tests continue to run on Linux.
 
 ### Install on iPhone
 
-Install the public **MicDrop Audio** release directly from the
-[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593) (a one-time
-paid convenience build with signed automatic updates that supports development,
-or via Apple **TestFlight** for invited test builds) without a PC or 7-day
-re-signing. To self-sign and sideload the free unsigned `MicDrop.ipa` from CI
-or GitHub Releases instead, use the steps below.
+For everyday use, get **MicDrop Audio** from the
+[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593).
+It's a one-time purchase with store updates. You can install it directly
+on your iPhone. You still need the free desktop app to send PC audio.
+
+- **Invited to a beta?** [TestFlight](https://testflight.apple.com/) replaces
+  the App Store copy on that iPhone. Each beta build expires within 90 days
+  of upload. When testing ends, download or purchase the App Store version.
+- **Downloaded the free IPA?** The unsigned file needs your own signature.
+  With a [free Apple developer account](https://developer.apple.com/help/account/basics/about-your-developer-account/),
+  the provisioning profile expires after seven days. Follow the steps below
+  to install or renew it.
+
+If you change builds and the saved PC is missing, open **Phones → Pair a phone**
+on the PC. Use a fresh invitation and approve only when the request IDs match.
 
 One-time Windows setup: install Sideloadly from <https://sideloadly.io/> and the **web**
 (non-Microsoft Store) versions of iTunes and iCloud from apple.com; uninstall Store versions first

@@ -17,7 +17,7 @@ implementations as well as the experimental Linux x64 and Apple Silicon macOS
 | [Linux desktop](LINUX_DESKTOP.md) | Experimental GTK3 `micdrop-host desktop` UI, XDG launcher/autostart, tray, and virtual mic setup |
 | [macOS desktop](MACOS_DESKTOP.md) | Experimental Apple Silicon `MicDrop.app`, permissions, startup, and hardware feedback |
 | [Android](ANDROID.md) | Modes, routes, permissions, diagnostics and updates |
-| [iPhone app](DEVELOPMENT.md#iphone-app) | App Store install, building, sideloading, platform differences, and device scope |
+| [iPhone app](DEVELOPMENT.md#install-on-iphone) | Choose between the App Store, an invited TestFlight build and a self-signed IPA |
 | [Virtual audio cable](VIRTUAL_AUDIO_CABLE.md) | Phone microphone return and duplex setup |
 | [Advanced settings](ADVANCED_SETTINGS.md) | Connection policy, timeouts and microphone options |
 | [Remote access](REMOTE_ACCESS.md) | Optional rendezvous/TURN configuration and trust |
