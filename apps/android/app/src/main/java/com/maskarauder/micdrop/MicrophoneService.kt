@@ -29,12 +29,32 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
     val ownsSession: Boolean get() = session.retained
     val canChooseInput: Boolean get() = mode.microphone && session.phase in listOf(SessionPhase.PLAYING,
         SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.PAUSED, SessionPhase.INTERRUPTED)
-    val canResume: Boolean get() = mode == StreamMode.DUPLEX &&
+    val duplexPaused: Boolean get() = mode == StreamMode.DUPLEX &&
         session.phase in listOf(SessionPhase.PAUSING, SessionPhase.PAUSED, SessionPhase.INTERRUPTED)
+    // An input switch also verifies its media route. If a USB headset
+    // supplied both devices, make that output available first.
+    val needsResumeOutput: Boolean get() = duplexPaused && mode.usesMediaOutput(input.kind) &&
+        session.outputSelection.requiresReselection
+    val resumeIssue: String? get() = when {
+        !duplexPaused -> null
+        needsResumeOutput -> "Listen & talk paused. Choose an audio output in MicDrop before resuming."
+        input.requiresReselection -> "Listen & talk paused. Choose a microphone input in MicDrop before resuming."
+        else -> null
+    }
+    val canResume: Boolean get() = duplexPaused && resumeIssue == null
+    fun pendingResumeOutput(selected: OutputSelection, granted: (String) -> Boolean,
+        refresh: (OutputSelection) -> OutputSelection?): OutputSelection? {
+        if (!canResume || session.phase == SessionPhase.PAUSING || !mode.usesMediaOutput(input.kind)) return null
+        return MicrophoneDevices(input, selected).outputForInputSwitch(mode, session.outputSelection, granted, refresh)
+    }
+    fun withResumeNotice(): MicrophoneView {
+        val issue = resumeIssue ?: return this
+        return copy(session = session.copy(message = session.message.withStopHeadline(issue)))
+    }
     // A local Mute can cancel Unmute even while a network hold or host reply
     // delays capture. Unmute must still wait for a pending Mute to finish.
     fun canSetMuted(value: Boolean): Boolean = mode.microphone && value != muted && (!changing || value) &&
-        (canResume || session.phase in listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING) ||
+        (duplexPaused || session.phase in listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING) ||
             (value && session.phase in listOf(SessionPhase.CONNECTING, SessionPhase.SWITCHING)))
     // Windows may unmute only capture this phone enabled in the session, while
     // permission is granted. It never grants permission or starts first capture.
@@ -42,9 +62,10 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
         !changing && canSetMuted(!muted) && (!muted || (permissionGranted && phoneEnabledCapture))
 
     // A temporary hold changes the readout, never the mute preference or Resume action.
-    val microphonePaused: Boolean get() = mode.microphone && !muted && (canResume || session.microphoneHeld)
+    val microphonePaused: Boolean get() = mode.microphone && !muted && (duplexPaused || session.microphoneHeld)
 
     fun notificationText(): String {
+        resumeIssue?.let { return it }
         val listening = mode.playback && session.outputEnabled
         return when {
             session.phase == SessionPhase.STOPPING -> if (mode.playback) "Stopping playback and microphone" else "Stopping microphone return"
@@ -68,6 +89,12 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
             else -> if (listening) "Listening · sending ${input.kind.label}" else "Sending ${input.kind.label} to computer"
         }
     }
+}
+
+internal fun SessionLifecycle.cancelInvalidResume(current: MicrophoneView): Boolean {
+    val id = token ?: return false
+    if (current.resumeIssue == null || current.session.phase != view.phase) return false
+    return pause(id, automatic = false, duplex = true)
 }
 
 // A separate, nonexported microphone foreground service. Media resumption never
@@ -132,9 +159,39 @@ class MicrophoneService : Service() {
             internal set
     }
     private val localBinder = LocalBinder(this)
+    private val audioDevices: (List<RemovedAudioPort>) -> Unit = ::devicesRemoved
     override fun onCreate() {
         super.onCreate()
         VoiceSessionBridge.registerMicrophone(this)
+        AudioPortWatch.observe(this, audioDevices)
+    }
+
+    private fun devicesRemoved(removed: List<RemovedAudioPort>) {
+        if (destroyed || !state.view.retained || state.view.phase == SessionPhase.STOPPING) return
+        val lostInput = input.lostPort(removed)
+        val lostOutput = mode.playback && outputSelection.lostPort(removed)
+        if (!lostInput && !lostOutput) return
+        if (lostInput) input = input.afterRemoval(removed)
+        if (lostOutput) outputSelection = outputSelection.afterRemoval(removed)
+        // Stop also cancels an input switch waiting for the old worker to
+        // finish. A Bluetooth microphone owns both directions, so losing an
+        // unused media pin must only invalidate a future switch to that pin.
+        when {
+            !state.view.runningWithDevices -> {
+                // A direct port cannot return by ID alone. Drop any queued
+                // Play or focus return but retain the original pause deadline.
+                if (state.cancelInvalidResume(currentView())) releasePlaybackFocus()
+                publish()
+            }
+            lostInput -> {
+                // An active worker supplies its own failure headline. The
+                // service also cancels any replacement already in teardown.
+                receiver?.stopForInputRouteChange("The selected microphone was disconnected.")
+                stop(StopReason.FAILURE, MicrophoneRouteProblem.UNAVAILABLE.detail)
+            }
+            usesMediaOutput -> stop(StopReason.OUTPUT)
+            else -> publish()
+        }
     }
     override fun onBind(intent: Intent?): IBinder = localBinder
     internal fun currentViewForVoice(): MicrophoneView {
@@ -149,10 +206,8 @@ class MicrophoneService : Service() {
         !destroyed && state.view.retained && state.view.phase != SessionPhase.STOPPING
     }
 
-    internal fun connectFromActivity(text: String, requestedMode: StreamMode = StreamMode.MICROPHONE,
-        requestedInput: MicrophoneSelection = MicrophoneSelection(), enabledOutput: Boolean = requestedMode.playback,
-        fast: Boolean = true, selectedOutput: OutputSelection = outputSelection,
-        adaptiveJitterHold: Boolean = false) {
+    internal fun connectFromActivity(text: String, requestedMode: StreamMode, devices: MicrophoneDevices,
+        enabledOutput: Boolean, fast: Boolean, adaptiveJitterHold: Boolean) {
         if (state.view.retained) return
         inputSwitchActionOrigin = null
         phoneEnabledCapture = false
@@ -160,9 +215,9 @@ class MicrophoneService : Service() {
         outputEnabled = enabledOutput && requestedMode.playback
         fastRecovery = fast
         this.adaptiveJitterHold = adaptiveJitterHold
-        outputSelection = selectedOutput
+        outputSelection = devices.output
         outputPause = null; mediaFocus.granted(); protectedDefaultSpeaker = false
-        beginConnection(text, requestedMode, requestedInput, false, false)
+        beginConnection(text, requestedMode, devices.input, false, false)
     }
     private fun beginConnection(text: String, requestedMode: StreamMode, requestedInput: MicrophoneSelection,
         initiallyMuted: Boolean, keepFocus: Boolean, resume: SessionResume.Reason? = null) {
@@ -174,12 +229,14 @@ class MicrophoneService : Service() {
             throw MicrophoneRouteException(MicrophoneRouteProblem.BLUETOOTH_PERMISSION)
         if (!MicrophoneRouting.available(this, requestedInput))
             throw MicrophoneRouteException(MicrophoneRouteProblem.UNAVAILABLE)
-        if (requestedMode.playback && !requestedInput.kind.bluetooth &&
-            (AppAudioSettings.load(this).needsOutputSelection(outputSelection) || !OutputDevices.available(this, outputSelection)))
-            throw IllegalStateException("Output selection unavailable")
-        val selectedOutput = if (requestedMode.playback && !requestedInput.kind.bluetooth)
-            OutputDevices.refresh(this, outputSelection) ?: throw IllegalStateException("Output selection unavailable")
-        else outputSelection
+        val selectedOutput = if (requestedMode.usesMediaOutput(requestedInput.kind)) {
+            if (AppAudioSettings.load(this).needsOutputSelection(outputSelection))
+                throw IllegalStateException("Output selection unavailable")
+            // A live input change may spend several seconds closing the old peer.
+            OutputPermissions.whileGranted(outputSelection.kind, { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
+                OutputDevices.refresh(this, outputSelection)
+            } ?: throw IllegalStateException("Output selection unavailable")
+        } else outputSelection
         val id = UUID.randomUUID().toString()
         val destination = "Computer: ${invitation.host}:${invitation.port}"
         if (resume == SessionResume.Reason.MANUAL || resume == SessionResume.Reason.FOCUS_REGAIN) {
@@ -288,8 +345,7 @@ class MicrophoneService : Service() {
                     if (acceptReceiverUpdate(id) && state.token == id && state.view.active &&
                         state.view.phase !in listOf(SessionPhase.STOPPING, SessionPhase.PAUSING) &&
                         outputSelection.acceptsUpdate(selected) && receiver?.matchesOutputSelection(selected) == true) {
-                        val savedOutput = AppAudioSettings.output(this)
-                        val updateSavedOutput = savedOutput.sameEndpoint(outputSelection) || savedOutput.sameEndpoint(selected)
+                        val updateSavedOutput = AppAudioSettings.acceptsOutputReport(this, outputSelection, selected)
                         outputSelection = selected
                         // Do not overwrite a newer Windows choice saved for the next connection.
                         if (updateSavedOutput) AppAudioSettings.selectOutput(this, selected)
@@ -308,11 +364,12 @@ class MicrophoneService : Service() {
                 microphoneProcessing = AppAudioSettings.load(this).let { MicrophoneProcessing(it.echoCancellation, it.noiseReduction) },
                 keepMicrophoneActive = sessionOptions.keepMicrophoneActive,
                 onMicrophoneSelection = { selected -> handler.post {
-                    if (acceptReceiverUpdate(id) && state.token == id && state.view.retained && state.view.phase != SessionPhase.STOPPING) {
+                    if (acceptReceiverUpdate(id) && state.token == id && state.view.active &&
+                        state.view.phase != SessionPhase.STOPPING && !input.requiresReselection) {
                         // Keep a verified replacement port for this service's
                         // retained duplex consent, including a queued focus pause.
                         val savedInput = AppAudioSettings.input(this)
-                        val updateSavedInput = savedInput.sameDevice(input) || savedInput.sameDevice(selected)
+                        val updateSavedInput = savedInput.acceptsInputReport(input, selected)
                         input = selected
                         if (updateSavedInput) AppAudioSettings.selectInput(this, selected.copy(leStereo = AppAudioSettings.load(this).leStereo))
                         publish()
@@ -353,20 +410,22 @@ class MicrophoneService : Service() {
     internal fun inputActionToken(): String? = state.token.takeIf {
         !destroyed && !expirePauseIfNeeded() && MicrophoneView(state.view, muted, changing, mode).canChooseInput
     }
-    internal fun switchInputFromActivity(selected: MicrophoneSelection, expected: String): Boolean {
+    internal fun switchInputFromActivity(devices: MicrophoneDevices, expected: String): Boolean {
+        val selected = devices.input
         if (inputActionToken() != expected || !MicrophoneRouting.available(this, selected) ||
             MicrophonePermissions.denial(selected.kind) { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED } != null) return false
-        if (mode.playback && !selected.kind.bluetooth &&
-            (AppAudioSettings.load(this).needsOutputSelection(outputSelection) || !OutputDevices.available(this, outputSelection))) return false
+        if (mode.usesMediaOutput(selected.kind) && AppAudioSettings.load(this).needsOutputSelection(outputSelection)) return false
+        val mediaOutput = devices.outputForInputSwitch(mode, outputSelection,
+            { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) { OutputDevices.refresh(this, it) } ?: return false
         if (selected == input) return true
         val previous = input.kind
         if (state.view.phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED)) {
-            input = selected
+            input = selected; outputSelection = mediaOutput
         } else {
             if (!inputChange.begin(expected, selected, android.os.SystemClock.elapsedRealtime())) return false
             if (!state.switchRoute(expected)) { inputChange.cancel(); return false }
             supersededReceiver = expected; inputSwitchActionOrigin = expected
-            input = selected; changing = true
+            input = selected; outputSelection = mediaOutput; changing = true
             receiver?.close(StopReason.PAUSE)
             handler.postDelayed(inputChangeTimeout, 20000)
         }
@@ -473,19 +532,34 @@ class MicrophoneService : Service() {
         if (!state.resumeOnFocus) releasePlaybackFocus()
         publish()
     }
+    // Nearby consent completes Resume. Keep the original preference
+    // until the resumed receiver verifies the route.
+    internal fun resumeAfterOutputPermission(selected: OutputSelection): Boolean {
+        if (destroyed || expirePauseIfNeeded()) return false
+        val refreshed = currentView().pendingResumeOutput(selected,
+            { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) { OutputDevices.refresh(this, it) } ?: return false
+        outputSelection = refreshed
+        resumeFromActivity()
+        return true
+    }
     internal fun resumeFromActivity() {
         if (expirePauseIfNeeded()) return
         val id = state.token ?: return
-        if (!MicrophoneView(state.view, muted, changing, mode).canResume) return
+        if (!currentView().canResume) return
         if (state.queuePlay(id)) { publish(); return }
         resumeConnection(true)
     }
     private fun resumeConnection(userRequested: Boolean) {
         if (expirePauseIfNeeded()) return
         if (state.view.phase !in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED)) return
+        if (!currentView().canResume) return
         val text = retainedLink ?: return
-        try { beginConnection(text, mode, input, muted, !userRequested, resume = SessionResume.resumed(userRequested)) }
-        catch (_: Exception) {
+        try {
+            val held = focus?.audioAttributes
+            val needed = MicrophoneRouting.attributes(input)
+            val keepFocus = keepDuplexFocus(userRequested, held?.usage, held?.contentType, needed.usage, needed.contentType)
+            beginConnection(text, mode, input, muted, keepFocus, resume = SessionResume.resumed(userRequested))
+        } catch (_: Exception) {
             stop(StopReason.FAILURE, "Listen & talk could not resume. Check microphone permission and the selected input, then tap Connect again.")
         }
     }
@@ -588,7 +662,7 @@ class MicrophoneService : Service() {
             SessionPhase.SWITCHING -> if (supersededReceiver == null) receiver?.audioHolds() else null
             else -> null
         }),
-        muted, changing, mode, input)
+        muted, changing, mode, input).withResumeNotice()
     private fun publish() {
         lastView = currentView()
         observers.toList().forEach { it(lastView) }
@@ -633,6 +707,7 @@ class MicrophoneService : Service() {
         noisyRegistered = false
     }
     override fun onDestroy() {
+        AudioPortWatch.remove(audioDevices)
         VoiceSessionBridge.unregisterMicrophone(this)
         destroyed = true; localBinder.service = null; foregroundActive = false; receiver?.close(StopReason.SERVICE); receiver = null
         retainedLink = null; resumable = false

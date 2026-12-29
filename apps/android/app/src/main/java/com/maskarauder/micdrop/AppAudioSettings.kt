@@ -1,8 +1,14 @@
 package com.maskarauder.micdrop
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 
-// One store per process, so its in-memory wired/USB port (see AudioSettingsStore)
+// One store per process, so an in-memory port (see AudioSettingsStore)
 // is shared by the activity, both services and Windows phone control.
 internal object AppAudioSettings {
     @Volatile private var opened: AudioSettingsStore? = null
@@ -33,10 +39,72 @@ internal object AppAudioSettings {
     fun selectInput(context: Context, selection: MicrophoneSelection): AudioPreferences =
         store(context).selectInput(selection)
 
+    fun devicesRemoved(context: Context, removed: List<RemovedAudioPort>) =
+        store(context).devicesRemoved(removed)
+
     fun selectOutput(context: Context, selection: OutputSelection): AudioPreferences =
         store(context).selectOutput(selection)
 
-    fun input(context: Context): MicrophoneSelection = store(context).input { MicrophoneRouting.lookup(context, it) }
+    fun acceptsOutputReport(context: Context, previous: OutputSelection, verified: OutputSelection) =
+        output(context).acceptsOutputReport(previous, verified,
+            { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
+            OutputDevices.refresh(context, verified) == verified
+        }
 
-    fun output(context: Context): OutputSelection = store(context).output { OutputDevices.lookup(context, it) }
+    fun input(context: Context): MicrophoneSelection = store(context).input { choice ->
+        if (choice.maskedPort) {
+            val sinks = context.getSystemService(AudioManager::class.java).availableCommunicationDevices
+            choice.checkMaskedPort(sinks.filter { it.isSink && it.id == choice.deviceId }
+                .map { MicrophoneDevice(it.id, it.type, false, it.address) })
+        } else MicrophoneRouting.lookup(context, choice)
+    }
+
+    fun output(context: Context): OutputSelection = store(context).output { choice ->
+        if (choice.maskedPort) {
+            val sinks = context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            choice.checkMaskedPort(sinks.map(OutputDevices::describe))
+        } else OutputDevices.lookup(context, choice)
+    }
+}
+
+// One main-thread observer for the foreground screen and both services.
+// A paused session can outlive the screen and the worker that used its port.
+// An empty event is an inventory refresh, never evidence of removal.
+internal object AudioPortWatch {
+    private val observers = mutableListOf<(List<RemovedAudioPort>) -> Unit>()
+    private var manager: AudioManager? = null
+    private var callback: AudioDeviceCallback? = null
+
+    fun observe(context: Context, listener: (List<RemovedAudioPort>) -> Unit, screen: Boolean = false) {
+        // Invalidate pending UI actions before a service publishes its new
+        // state. A synchronous screen observer may consume a permission result.
+        if (listener !in observers) observers.add(if (screen) 0 else observers.size, listener)
+        if (callback != null) return
+        val app = context.applicationContext
+        val audio = app.getSystemService(AudioManager::class.java)
+        val next = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(devices: Array<out AudioDeviceInfo>) = changed(emptyList())
+            override fun onAudioDevicesRemoved(devices: Array<out AudioDeviceInfo>) =
+                changed(devices.map { RemovedAudioPort(it.id, it.type, it.isSource, it.isSink) })
+            private fun changed(removed: List<RemovedAudioPort>) {
+                if (callback !== this) return
+                if (removed.isNotEmpty()) AppAudioSettings.devicesRemoved(app, removed)
+                observers.toList().forEach { if (it in observers) it(removed) }
+            }
+        }
+        try {
+            audio.registerAudioDeviceCallback(next, Handler(Looper.getMainLooper()))
+            manager = audio
+            callback = next
+        } catch (_: RuntimeException) { /* Route checks on start still apply. */ }
+    }
+
+    fun remove(listener: (List<RemovedAudioPort>) -> Unit) {
+        observers.remove(listener)
+        if (observers.isNotEmpty()) return
+        val previous = callback ?: return
+        callback = null
+        runCatching { manager?.unregisterAudioDeviceCallback(previous) }
+        manager = null
+    }
 }

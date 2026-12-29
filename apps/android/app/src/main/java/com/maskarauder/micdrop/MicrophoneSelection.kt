@@ -22,6 +22,22 @@ internal enum class MicrophoneKind(val label: String, val bluetooth: Boolean = f
 // labels, never these descriptors or a device product name.
 internal data class MicrophoneDevice(val id: Int, val type: Int, val source: Boolean, val address: String = "")
 
+// One explicit Connect or input change. Redraws and callbacks can still
+// hold masked ports. The service must recheck the pair resolved after consent.
+internal class MicrophoneDevices(val input: MicrophoneSelection, val output: OutputSelection) {
+    fun outputForInputSwitch(mode: StreamMode, current: OutputSelection, granted: (String) -> Boolean,
+        refresh: (OutputSelection) -> OutputSelection?): OutputSelection? {
+        if (!mode.usesMediaOutput(input.kind)) return current
+        // Only the exact held media port may be revealed when leaving a
+        // headset microphone. A newer choice or port must be tried again.
+        if (current.maskedPort) {
+            if (output !== current && !output.revealedBy(current)) return null
+        } else if (!current.sameEndpoint(output) || current.temporarySpeaker != output.temporarySpeaker) return null
+        return OutputPermissions.whileGranted(output.kind, granted) { refresh(output) }
+            ?.takeIf { !current.maskedPort || it == output }
+    }
+}
+
 internal data class MicrophoneSelection(val kind: MicrophoneKind = MicrophoneKind.BUILT_IN,
     val deviceId: Int = 0, val deviceType: Int = AudioDeviceInfo.TYPE_BUILTIN_MIC,
     val leStereo: Boolean = true,
@@ -69,4 +85,18 @@ internal data class MicrophoneSelection(val kind: MicrophoneKind = MicrophoneKin
     fun matchesInput(actual: MicrophoneDevice?, expected: MicrophoneDevice?): Boolean =
         actual != null && expected != null && actual.source && MicrophoneKind.forType(actual.type) == kind &&
             (kind == MicrophoneKind.BUILT_IN || (actual.id == expected.id && actual.type == expected.type))
+}
+
+// A forgotten port retains only its kind. A restored, verified headset still
+// has a real profile even before permission allows a fresh port lookup.
+internal val MicrophoneSelection.requiresReselection: Boolean get() =
+    kind != MicrophoneKind.BUILT_IN && deviceId < 0 && deviceType == 0
+
+// A menu can outlive an audio port. Names, list position and LE stereo settings
+// do not identify a microphone. Reject a reused Bluetooth port or an ambiguous row.
+internal fun MicrophoneSelection.listedChoice(choices: List<MicrophoneChoice>?): MicrophoneChoice? {
+    val row = choices?.singleOrNull { sameDevice(it.selection) } ?: return null
+    if (!kind.bluetooth) return row
+    val current = row.selection.headsetEndpoint ?: return null
+    return row.takeIf { headsetEndpoint?.matchesPickerPort(current) == true }
 }

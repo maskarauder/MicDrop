@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 package com.maskarauder.micdrop
 
+import android.media.AudioAttributes
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -11,6 +12,20 @@ class PauseWindowTest {
         pause("live", automatic = true)
     }
     private val window = PauseWindow().apply { retain(1_000) }
+
+    @Test fun focusReturnAfterAnInputSwitchRequiresMatchingUsageAndContent() {
+        val voice = AudioAttributes.USAGE_VOICE_COMMUNICATION
+        val media = AudioAttributes.USAGE_MEDIA
+        val speech = AudioAttributes.CONTENT_TYPE_SPEECH
+        val music = AudioAttributes.CONTENT_TYPE_MUSIC
+        assertTrue(keepDuplexFocus(false, voice, speech, voice, speech))
+        assertTrue(keepDuplexFocus(false, voice, music, voice, music))
+        assertFalse(keepDuplexFocus(false, voice, speech, voice, music)) // SCO to stereo LE
+        assertFalse(keepDuplexFocus(false, voice, music, media, music)) // stereo LE to phone
+        assertFalse(keepDuplexFocus(false, voice, speech, media, music))
+        assertFalse(keepDuplexFocus(false, null, null, media, music))
+        assertFalse(keepDuplexFocus(true, voice, speech, voice, speech))
+    }
 
     @Test fun focusAfterSleepNeedsManualPlayEvenIfTheTimerHasNotRun() {
         session.finish("live", "interrupted")

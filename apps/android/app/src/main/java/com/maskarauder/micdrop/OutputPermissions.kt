@@ -3,12 +3,24 @@ package com.maskarauder.micdrop
 import android.Manifest
 
 internal object OutputPermissions {
+    private const val DENIED = "Allow Nearby devices permission to identify and restore your selected Bluetooth output. Android media output still works without it."
+
     fun required(kind: OutputKind): List<String> =
         if (kind.bluetooth) listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN) else emptyList()
     fun missing(kind: OutputKind, granted: (String) -> Boolean): List<String> = required(kind).filterNot(granted)
     fun denial(kind: OutputKind, granted: (String) -> Boolean): String? =
-        if (missing(kind, granted).isEmpty()) null else
-            "Allow Nearby devices permission to identify and restore your selected Bluetooth output. Android media output still works without it."
+        if (missing(kind, granted).isEmpty()) null else DENIED
+
+    // A port or paired-device lookup can outlast Nearby devices permission.
+    fun <T : Any> whileGranted(kind: OutputKind, granted: (String) -> Boolean, lookup: () -> T?): T? {
+        if (denial(kind, granted) != null) return null
+        return lookup()?.takeIf { denial(kind, granted) == null }
+    }
+
+    // A rejected picker choice might not be the selected output. All Bluetooth
+    // media profiles require both permissions, including after a Settings visit.
+    fun denialResolved(message: String?, granted: (String) -> Boolean): Boolean =
+        message == DENIED && missing(OutputKind.BLUETOOTH, granted).isEmpty()
 }
 
 // A visible output choice/Connect may wait for consent, but cannot apply to a

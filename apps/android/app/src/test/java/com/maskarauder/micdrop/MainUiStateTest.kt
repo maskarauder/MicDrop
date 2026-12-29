@@ -5,6 +5,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MainUiStateTest {
+    @Test fun aConnectWarningForTheMicrophoneNeedsItsReturnOrAChangeToListening() {
+        for (mode in StreamMode.entries) {
+            assertFalse(inputWarningResolved(false, mode, inputReady = true))
+            assertFalse(inputWarningResolved(false, mode, inputReady = false))
+            assertTrue(inputWarningResolved(true, mode, inputReady = true))
+            assertEquals(mode == StreamMode.PLAYBACK, inputWarningResolved(true, mode, inputReady = false))
+        }
+    }
+
+    @Test fun onlyTheOutputBlockingConnectCanRecoverOnRefresh() {
+        val input = MicrophoneKind.BUILT_IN
+        val listening = AudioPreferences()
+        val silent = listening.copy(outputEnabled = false)
+        val micOnly = silent.copy(microphoneEnabled = true)
+        val duplex = listening.copy(microphoneEnabled = true)
+        assertFalse(outputWarningResolved(true, listening.connectionMode, input, outputReady = false))
+        assertTrue(outputWarningResolved(true, listening.connectionMode, input, outputReady = true))
+        assertFalse(outputWarningResolved(true, silent.connectionMode, input, outputReady = false))
+        assertTrue(outputWarningResolved(true, micOnly.connectionMode, input, outputReady = false))
+        assertFalse(outputWarningResolved(true, duplex.connectionMode, input, outputReady = false))
+        assertTrue(outputWarningResolved(true, duplex.connectionMode, MicrophoneKind.SCO, outputReady = false))
+        for (mode in StreamMode.entries) {
+            assertFalse(outputWarningResolved(false, mode, input, outputReady = true))
+        }
+    }
+
     @Test fun connectionSummaryHidesWhileExpandedAndOtherSectionsKeepTheirs() {
         assertFalse(shouldShowSectionSummary("No saved connection. Scan a QR code or paste a pairing link.", expanded = true, hideWhenExpanded = true))
         assertTrue(shouldShowSectionSummary("No saved connection. Scan a QR code or paste a pairing link.", expanded = false, hideWhenExpanded = true))

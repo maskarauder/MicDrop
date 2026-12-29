@@ -7,8 +7,8 @@ import org.junit.Test
 // These tests drive AudioSettingsStore, the Context-free core that every
 // AppAudioSettings call delegates to, over an in-memory map with the same write
 // rule as its SharedPreferences editor (a null value removes its key). The port
-// lookups stand in for OutputDevices.lookup and MicrophoneRouting.lookup: the
-// exact port for a direct device, the saved identity for Bluetooth. MainActivity's
+// lookups stand in for Android inventories. A masked Bluetooth choice must
+// match the exact port until a stable identity is verified. MainActivity's
 // idle redraw assigns AppAudioSettings.input/output directly. That call site and
 // the real Android port lists still need the device reproduction.
 class AudioSettingsStoreTest {
@@ -37,9 +37,10 @@ class AudioSettingsStoreTest {
     }
 
     private fun Preferences.output(devices: List<OutputDevice> = outputs): OutputSelection =
-        store.output { it.refresh(devices) }
+        store.output { if (it.maskedPort) it.checkMaskedPort(devices) else it.refresh(devices) }
     private fun Preferences.input(devices: List<MicrophoneDevice> = inputs): MicrophoneSelection = store.input { selection ->
-        if (selection.kind.bluetooth) selection.refreshBluetooth(devices)
+        if (selection.maskedPort) selection.checkMaskedPort(devices)
+        else if (selection.kind.bluetooth) selection.refreshBluetooth(devices)
         else selection.takeIf { it.resolveInput(devices) != null }
     }
 
@@ -48,6 +49,33 @@ class AudioSettingsStoreTest {
     private fun chosen(device: MicrophoneDevice, leStereo: Boolean = true) =
         MicrophoneSelection(requireNotNull(MicrophoneKind.forType(device.type)), device.id, device.type, leStereo)
     private fun headsetMic() = MicrophoneSelection(MicrophoneKind.SCO, 30, sco, headsetEndpoint = HeadsetEndpoint(headsetSink))
+
+    @Test fun nextConnectionPickersOfferOnlyRecoverableBluetoothChoices() {
+        for (value in listOf("", "group:1", "02:00:00:00:00:00", "00:00:00:00:00:00",
+                "XX:XX:XX:XX:90:AB", address)) {
+            val canSave = value == address || value == "XX:XX:XX:XX:90:AB"
+            for (type in listOf(sco, AudioDeviceInfo.TYPE_BLE_HEADSET)) {
+                val sink = headsetSink.copy(address = value, type = type)
+                val mic = chosen(sink).copy(headsetEndpoint = HeadsetEndpoint(sink))
+                assertEquals(canSave, mic.canSaveChoice)
+                val prefs = Preferences()
+                prefs.store.selectInput(mic)
+                assertEquals(canSave, prefs.input(listOf(sink)).deviceId == sink.id)
+            }
+            for (type in listOf(a2dp, AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_HEARING_AID)) {
+                val sink = headset.copy(address = value, type = type)
+                val output = chosen(sink)
+                assertEquals(canSave, output.canSaveChoice)
+                val prefs = Preferences()
+                prefs.store.selectOutput(output)
+                assertEquals(canSave, prefs.output(listOf(sink)).deviceId == sink.id)
+            }
+        }
+        assertTrue(MicrophoneSelection().canSaveChoice)
+        assertTrue(chosen(usbMic).canSaveChoice)
+        assertTrue(OutputSelection().canSaveChoice)
+        assertTrue(chosen(wired).canSaveChoice)
+    }
 
     @Test fun aWiredOutputChosenWhileIdleStaysBoundThroughConnect() {
         val prefs = Preferences()
@@ -158,7 +186,7 @@ class AudioSettingsStoreTest {
         mic.store.selectInput(headsetMic())
         assertEquals(30, mic.input().deviceId)
         assertEquals(31, mic.input(inputs - headsetSink + MicrophoneDevice(31, sco, false, address)).deviceId)
-        // Without a stable address nothing is saved, so the port is not held either.
+        // Bare IDs and empty addresses do not identify a Bluetooth choice.
         val unstable = OutputDevice(20, a2dp, true)
         prefs.store.selectOutput(OutputSelection(OutputKind.BLUETOOTH, 20, a2dp))
         assertEquals(OutputSelection(OutputKind.BLUETOOTH, -1), prefs.output(outputs - headset + unstable))
@@ -174,6 +202,285 @@ class AudioSettingsStoreTest {
         assertEquals(OutputSelection(), prefs.output())
         prefs.store.selectInput(chosen(phoneMic))
         assertEquals(MicrophoneSelection(), prefs.input())
+    }
+
+    @Test fun firstNearbyGrantCanVerifyTheSameHeadsetChosenBeforePermission() {
+        for (type in listOf(sco, AudioDeviceInfo.TYPE_BLE_HEADSET)) {
+            val prefs = Preferences()
+            val masked = headsetSink.copy(type = type, address = "XX:XX:XX:XX:90:AB")
+            val selected = chosen(masked).copy(headsetEndpoint = HeadsetEndpoint(masked))
+            prefs.store.selectInput(selected)
+            assertEquals(setOf("preferredInputKind", "leStereo"), prefs.fields.keys)
+            prefs.store.update { it.copy(microphoneEnabled = true, leStereo = false) }
+            val visible = masked.copy(address = address)
+            // Idle redraws occur before Connect can ask for Nearby devices.
+            val redraw = prefs.input(listOf(masked))
+            assertFalse(prefs.store.load().needsInputSelection(redraw))
+            val granted = redraw.refreshBluetooth(listOf(visible), revealAddress = true)
+            assertEquals(masked.id, granted?.deviceId)
+            assertFalse(checkNotNull(granted).leStereo)
+            assertEquals(address, granted.headsetEndpoint?.addressForStorage(type))
+            // A redraw after returning from Settings or the service's sameDevice
+            // check can still see the choice, without learning an identity.
+            val shown = prefs.input(listOf(visible))
+            assertTrue(shown.sameDevice(granted))
+            assertFalse(checkNotNull(shown.headsetEndpoint).hasStableAddress)
+            assertFalse(prefs.fields.containsKey("inputBluetoothAddress"))
+            assertEquals(-1, prefs.restart().input(listOf(visible)).deviceId)
+            prefs.store.selectInput(granted)
+            assertEquals(address, prefs.fields["inputBluetoothAddress"])
+            assertEquals(31, prefs.restart().input(listOf(visible.copy(id = 31))).deviceId)
+        }
+    }
+
+    @Test fun aSavedNextConnectionMediaChoiceCanWaitForNearbyPermission() {
+        val prefs = Preferences()
+        val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
+        val selection = chosen(masked)
+        assertEquals(OutputRoute.SAVE, PhoneOutputControl.route(PhoneLiveSettings(3), selection))
+        prefs.store.selectOutput(selection)
+        assertEquals(setOf("preferredOutputKind"), prefs.fields.keys)
+        val redraw = prefs.output(listOf(masked))
+        assertEquals(address, redraw.refresh(listOf(headset), revealAddress = true)?.address)
+        assertEquals(selection, prefs.output(listOf(headset)))
+        assertEquals(-1, prefs.restart().output().deviceId)
+    }
+
+    @Test fun verifiedMediaOutputSurvivesTheFirstPermissionGrantAndANewProcess() {
+        for (type in listOf(a2dp, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,
+                AudioDeviceInfo.TYPE_HEARING_AID)) {
+            val prefs = Preferences()
+            val visible = headset.copy(type = type)
+            val masked = visible.copy(address = "XX:XX:XX:XX:90:AB")
+            prefs.store.selectOutput(chosen(masked))
+            val original = prefs.output(listOf(masked))
+            val granted = checkNotNull(original.refresh(listOf(visible), revealAddress = true))
+            // Activity preflight, service startup and worker verification each refresh the selection.
+            val started = checkNotNull(granted.refresh(listOf(visible), revealAddress = true))
+            val verified = checkNotNull(started.refresh(listOf(visible)))
+            val saved = prefs.output(listOf(visible))
+            assertEquals(setOf("preferredOutputKind"), prefs.fields.keys)
+            assertEquals(chosen(visible), verified)
+            assertEquals(chosen(visible).toString(), verified.toString())
+            assertTrue(started.acceptsUpdate(verified))
+            assertTrue(saved.acceptsOutputReport(started, verified, { true }) { true })
+            prefs.store.selectOutput(verified)
+            assertEquals(setOf("preferredOutputKind", "outputBluetoothType", "outputBluetoothAddress"), prefs.fields.keys)
+            assertEquals(address, prefs.fields["outputBluetoothAddress"])
+            assertEquals(73, prefs.restart().output(listOf(visible.copy(id = 73))).deviceId)
+        }
+    }
+
+    @Test fun aLateMediaReportCannotUpgradeARevokedRemovedOrSupersededChoice() {
+        val prefs = Preferences()
+        val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
+        prefs.store.selectOutput(chosen(masked))
+        val original = prefs.output(listOf(masked))
+        val granted = checkNotNull(original.refresh(outputs, revealAddress = true))
+        for (permission in OutputPermissions.required(granted.kind)) {
+            assertFalse(original.acceptsOutputReport(granted, granted, { it != permission }) { true })
+            val permissions = OutputPermissions.required(granted.kind).toMutableSet()
+            assertFalse(original.acceptsOutputReport(granted, granted, permissions::contains) {
+                permissions.remove(permission)
+                true
+            })
+        }
+        assertFalse(original.acceptsOutputReport(granted, granted, { true }) { false })
+        assertFalse(original.acceptsOutputReport(chosen(headset), chosen(headset), { true }) { true })
+        assertFalse(original.acceptsOutputReport(granted, granted.copy(address = other), { true }) { true })
+        assertFalse(original.acceptsOutputReport(granted, granted.copy(deviceId = 73), { true }) { true })
+        prefs.store.devicesRemoved(listOf(RemovedAudioPort(masked.id, masked.type, false, true)))
+        assertFalse(prefs.output().acceptsOutputReport(granted, granted, { true }) { true })
+        for (newer in listOf(original, chosen(masked), chosen(masked.copy(id = 40)), chosen(headset.copy(address = other)),
+                chosen(usb), OutputSelection(), OutputSelection.restored(OutputKind.PHONE))) {
+            prefs.store.selectOutput(newer)
+            val saved = prefs.output(listOf(masked.copy(id = newer.deviceId), usb, speaker))
+            assertFalse(saved.acceptsOutputReport(granted, granted, { true }) { true })
+        }
+    }
+
+    @Test fun cleanupRedrawsCannotReplaceTheGrantedHeadsetOnTheWayToTheService() {
+        for (type in listOf(sco, AudioDeviceInfo.TYPE_BLE_HEADSET)) {
+            val prefs = Preferences()
+            val masked = headsetSink.copy(type = type, address = "XX:XX:XX:XX:90:AB")
+            val visible = masked.copy(address = address)
+            prefs.store.selectInput(chosen(masked).copy(headsetEndpoint = HeadsetEndpoint(masked)))
+            val shown = prefs.input(listOf(masked))
+            val granted = checkNotNull(shown.refreshBluetooth(listOf(visible), revealAddress = true))
+            val devices = MicrophoneDevices(granted, OutputSelection())
+            // Clearing discovery, local playback and the invitation redraws
+            // the settings after permission handling but before service startup.
+            repeat(3) {
+                val redraw = prefs.input(listOf(visible))
+                assertNull(redraw.refreshBluetooth(listOf(visible)))
+            }
+            // The service rechecks the route without revealing a new address.
+            assertNotNull(devices.input.refreshBluetooth(listOf(visible)))
+            assertNull(devices.input.refreshBluetooth(emptyList()))
+            assertNull(devices.input.refreshBluetooth(listOf(visible.copy(address = other))))
+            assertFalse(prefs.fields.containsKey("inputBluetoothAddress"))
+        }
+    }
+
+    @Test fun duplexWithThePhoneMicKeepsTheGrantedMediaDeviceThroughCleanup() {
+        val prefs = Preferences()
+        val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
+        prefs.store.selectOutput(chosen(masked))
+        val granted = checkNotNull(prefs.output(listOf(masked)).refresh(listOf(headset), revealAddress = true))
+        val devices = MicrophoneDevices(MicrophoneSelection(), granted)
+        assertNull(prefs.output().refresh(outputs))
+        assertNotNull(devices.output.refresh(outputs))
+        assertNull(devices.output.refresh(outputs - headset))
+        assertNull(devices.output.refresh(outputs - headset + headset.copy(address = other)))
+        assertFalse(prefs.fields.containsKey("outputBluetoothAddress"))
+    }
+
+    @Test fun switchingOffTheHeadsetMicrophoneUsesTheMediaChoiceRevealedOnThePhone() {
+        val prefs = Preferences()
+        val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
+        prefs.store.selectOutput(chosen(masked))
+        // Duplex with a headset microphone leaves the media choice dormant.
+        val current = prefs.output(listOf(masked))
+        assertNull(current.refresh(outputs))
+        val revealed = checkNotNull(current.refresh(outputs, revealAddress = true))
+        for (input in listOf(phoneMic, wiredMic, usbMic)) {
+            val devices = MicrophoneDevices(chosen(input), revealed)
+            val switched = devices.outputForInputSwitch(StreamMode.DUPLEX, current, { true }) { it.refresh(outputs) }
+            assertSame(revealed, switched)
+            assertTrue(current.acceptsOutputReport(revealed, checkNotNull(switched), { true }) { true })
+        }
+        assertFalse(prefs.fields.containsKey("outputBluetoothAddress"))
+    }
+
+    @Test fun aLateInputSwitchCannotReviveAnotherMediaChoiceOrOutliveNearbyPermission() {
+        val current = chosen(headset.copy(address = "XX:XX:XX:XX:90:AB"))
+        val revealed = checkNotNull(current.refresh(outputs, revealAddress = true))
+        val devices = MicrophoneDevices(MicrophoneSelection(), revealed)
+        for (otherChoice in listOf(current.copy(), chosen(usb), OutputSelection(), chosen(headset.copy(address = other))))
+            assertNull(devices.outputForInputSwitch(StreamMode.DUPLEX, otherChoice, { true }) { it.refresh(outputs) })
+        for (available in listOf(outputs - headset, outputs - headset + headset.copy(id = 71),
+                outputs - headset + headset.copy(address = other)))
+            assertNull(devices.outputForInputSwitch(StreamMode.DUPLEX, current, { true }) { it.refresh(available) })
+        for (permission in OutputPermissions.required(current.kind)) {
+            assertNull(devices.outputForInputSwitch(StreamMode.DUPLEX, current, { it != permission }) { it.refresh(outputs) })
+            val granted = OutputPermissions.required(current.kind).toMutableSet()
+            assertNull(devices.outputForInputSwitch(StreamMode.DUPLEX, current, granted::contains) {
+                granted.remove(permission)
+                it.refresh(outputs)
+            })
+        }
+    }
+
+    @Test fun switchingWhenMediaIsUnusedDoesNotResolveOrPromptForMedia() {
+        val current = chosen(headset.copy(address = "XX:XX:XX:XX:90:AB"))
+        for ((mode, input) in listOf(StreamMode.MICROPHONE to MicrophoneSelection(), StreamMode.DUPLEX to headsetMic())) {
+            val devices = MicrophoneDevices(input, OutputSelection())
+            assertSame(current, devices.outputForInputSwitch(mode, current, { error("permission") }) { error("lookup") })
+        }
+        val wiredOutput = chosen(wired)
+        val devices = MicrophoneDevices(MicrophoneSelection(), wiredOutput)
+        assertSame(wiredOutput, devices.outputForInputSwitch(StreamMode.DUPLEX, wiredOutput,
+            { error("permission") }) { it.refresh(outputs) })
+    }
+
+    @Test fun duplexResumeUsesTheGrantedOutputOnlyForItsOwnHeldChoiceAndVerifiedReport() {
+        val prefs = Preferences()
+        val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
+        prefs.store.selectOutput(chosen(masked))
+        val current = prefs.output(listOf(masked))
+        val granted = checkNotNull(current.refresh(outputs, revealAddress = true))
+        val paused = MicrophoneView(SessionView(SessionPhase.PAUSED, outputSelection = current), mode = StreamMode.DUPLEX)
+        val resolved = checkNotNull(paused.pendingResumeOutput(granted, { true }) { it.refresh(outputs) })
+        assertSame(granted, resolved)
+        assertFalse(prefs.fields.containsKey("outputBluetoothAddress"))
+        for (replacement in listOf(current.copy(), chosen(usb), chosen(headset.copy(address = other)), OutputSelection())) {
+            val changed = paused.copy(session = paused.session.copy(outputSelection = replacement))
+            assertNull(changed.pendingResumeOutput(granted, { true }) { it.refresh(outputs) })
+        }
+        assertNull(paused.pendingResumeOutput(granted, { true }) { it.refresh(outputs - headset) })
+        assertNull(paused.pendingResumeOutput(granted, { true }) { it.refresh(outputs - headset + headset.copy(id = 71)) })
+        assertTrue(prefs.output().acceptsOutputReport(resolved, resolved, { true }) { true })
+        prefs.store.selectOutput(resolved)
+        val moved = listOf(headset.copy(id = 71))
+        val stable = paused.copy(session = paused.session.copy(outputSelection = resolved))
+        assertEquals(71, stable.pendingResumeOutput(granted, { true }) { it.refresh(moved) }?.deviceId)
+        assertEquals(71, prefs.restart().output(moved).deviceId)
+    }
+
+    @Test fun resumePermissionCannotOutliveEitherRequiredPortOrTheLatestPermissionCheck() {
+        val current = chosen(headset)
+        val paused = MicrophoneView(SessionView(SessionPhase.INTERRUPTED, outputSelection = current), mode = StreamMode.DUPLEX)
+        for (view in listOf(paused.copy(input = MicrophoneSelection(MicrophoneKind.WIRED, -1, 0)),
+                paused.copy(input = headsetMic()), paused.copy(session = paused.session.copy(phase = SessionPhase.PAUSING)),
+                paused.copy(session = paused.session.copy(phase = SessionPhase.STOPPING))))
+            assertNull(view.pendingResumeOutput(current, { true }) { it.refresh(outputs) })
+        val granted = OutputPermissions.required(current.kind).toMutableSet()
+        assertNull(paused.pendingResumeOutput(current, granted::contains) {
+            granted.clear()
+            it.refresh(outputs)
+        })
+    }
+
+    @Test fun maskedPortsAreForgottenOnRemovalAmbiguityOrReplacement() {
+        val masked = headsetSink.copy(address = "XX:XX:XX:XX:90:AB")
+        val mic = chosen(masked).copy(headsetEndpoint = HeadsetEndpoint(masked))
+        for (devices in listOf(emptyList(), listOf(masked, masked), listOf(masked.copy(id = 31)),
+            listOf(masked.copy(type = AudioDeviceInfo.TYPE_BLE_HEADSET)), listOf(masked.copy(source = true)),
+            listOf(masked.copy(address = other)), listOf(masked.copy(address = "XX:XX:XX:XX:11:22")))) {
+            val prefs = Preferences()
+            prefs.store.selectInput(mic)
+            assertEquals(-1, prefs.input(devices).deviceId)
+            assertEquals(-1, prefs.input(listOf(masked)).deviceId)
+        }
+        val media = headset.copy(address = masked.address)
+        for (devices in listOf(emptyList(), listOf(media, media), listOf(media.copy(id = 21)),
+            listOf(media.copy(type = AudioDeviceInfo.TYPE_BLE_HEADSET)), listOf(media.copy(sink = false)),
+            listOf(media.copy(address = other)), listOf(media.copy(address = "XX:XX:XX:XX:11:22")))) {
+            val prefs = Preferences()
+            prefs.store.selectOutput(chosen(media))
+            assertEquals(-1, prefs.output(devices).deviceId)
+            assertEquals(-1, prefs.output(listOf(media)).deviceId)
+        }
+    }
+
+    @Test fun aDelayedSessionReportCannotReplaceANewerMaskedChoiceOnTheSamePort() {
+        val prefs = Preferences()
+        val masked = headsetSink.copy(address = "XX:XX:XX:XX:90:AB")
+        val choice = chosen(masked).copy(headsetEndpoint = HeadsetEndpoint(masked))
+        prefs.store.selectInput(choice)
+        val saved = prefs.input(listOf(masked))
+        val verified = checkNotNull(saved.refreshBluetooth(listOf(headsetSink), revealAddress = true))
+        assertTrue(saved.acceptsInputReport(verified, verified))
+        for (newChoice in listOf(masked, masked.copy(address = "XX:XX:XX:XX:11:22"))) {
+            prefs.store.selectInput(chosen(newChoice).copy(headsetEndpoint = HeadsetEndpoint(newChoice)))
+            val newer = prefs.input(listOf(newChoice))
+            assertTrue(newer.sameDevice(verified))
+            assertFalse(newer.acceptsInputReport(verified, verified))
+        }
+        val replacement = headsetSink.copy(address = other)
+        prefs.store.selectInput(chosen(replacement).copy(headsetEndpoint = HeadsetEndpoint(replacement)))
+        assertFalse(prefs.input(listOf(replacement)).acceptsInputReport(verified, verified))
+        prefs.store.selectInput(verified)
+        assertTrue(prefs.input().acceptsInputReport(verified, verified))
+        prefs.store.selectInput(MicrophoneSelection())
+        assertFalse(prefs.input().acceptsInputReport(verified, verified))
+    }
+
+    @Test fun aFailedInventoryReadIsNotAnUnplugOrPermissionToUseAnUnverifiedDevice() {
+        val prefs = Preferences()
+        val masked = headsetSink.copy(address = "XX:XX:XX:XX:90:AB")
+        val choice = chosen(masked).copy(headsetEndpoint = HeadsetEndpoint(masked))
+        val media = headset.copy(address = masked.address)
+        prefs.store.selectInput(choice)
+        prefs.store.selectOutput(chosen(media))
+        assertEquals(-1, prefs.store.input { throw SecurityException() }.deviceId)
+        assertEquals(-1, prefs.store.output { throw SecurityException() }.deviceId)
+        assertEquals(choice, prefs.input(listOf(masked)))
+        assertEquals(chosen(media), prefs.output(listOf(media)))
+        prefs.store.update { it.copy(preferredInputKind = MicrophoneKind.BUILT_IN, preferredOutputKind = OutputKind.DEFAULT) }
+        prefs.store.update { it.copy(preferredInputKind = choice.kind, preferredOutputKind = chosen(media).kind) }
+        assertEquals(-1, prefs.input(listOf(masked)).deviceId)
+        assertEquals(-1, prefs.output(listOf(media)).deviceId)
     }
 
     @Test fun anUnpluggedPortIsForgottenAndAReplugIsNeverBoundSilently() {
@@ -194,6 +501,130 @@ class AudioSettingsStoreTest {
         mic.store.selectInput(chosen(wiredMic))
         assertEquals(MicrophoneSelection(MicrophoneKind.WIRED, -1, 0), mic.input(inputs - wiredMic))
         assertEquals(MicrophoneSelection(MicrophoneKind.WIRED, -1, 0), mic.input())
+    }
+
+    @Test fun aRemovalWhileWaitingForPermissionOrPairingBreaksPortContinuityEvenWithoutAnIdleRead() {
+        val masked = headsetSink.copy(address = "XX:XX:XX:XX:90:AB")
+        for (device in listOf(wiredMic, usbMic, masked, masked.copy(type = AudioDeviceInfo.TYPE_BLE_HEADSET))) {
+            val prefs = Preferences()
+            val selected = chosen(device, leStereo = false).copy(
+                headsetEndpoint = if (device.source) null else HeadsetEndpoint(device))
+            prefs.store.selectInput(selected)
+            val saved = prefs.fields
+            // The next enumeration already has a replacement at the same ID.
+            // Even a matching Bluetooth suffix no longer proves continuity.
+            val replacement = if (device.source) device else device.copy(address = address)
+            val current = listOf(phoneMic, replacement)
+            val removed = listOf(RemovedAudioPort(device.id, device.type, device.source, !device.source))
+            prefs.store.devicesRemoved(removed)
+            val pending = selected.afterRemoval(removed)
+            assertEquals(MicrophoneSelection(selected.kind, -1, 0, leStereo = false), pending)
+            assertNull(pending.resolveInput(current))
+            assertNull(pending.refreshBluetooth(current, revealAddress = true))
+            assertEquals(pending, prefs.input(current))
+            assertEquals(saved, prefs.fields)
+            prefs.store.selectInput(selected)
+            assertEquals(selected, prefs.input(current))
+        }
+    }
+
+    @Test fun unrelatedRemovalsKeepTheOriginalChoiceAcrossPermissionChangesAndVerifiedReconnections() {
+        val masked = headsetSink.copy(address = "XX:XX:XX:XX:90:AB")
+        for (device in listOf(usbMic, masked)) {
+            val prefs = Preferences()
+            val selected = chosen(device).copy(headsetEndpoint = if (device.source) null else HeadsetEndpoint(device))
+            prefs.store.selectInput(selected)
+            val port = RemovedAudioPort(device.id, device.type, device.source, !device.source)
+            val unrelated = listOf(port.copy(id = 77), port.copy(type = wiredMic.type),
+                port.copy(source = !device.source, sink = device.source))
+            prefs.store.devicesRemoved(unrelated)
+            assertSame(selected, selected.afterRemoval(unrelated))
+            assertEquals(selected, prefs.input(listOf(usbMic, headsetSink)))
+        }
+        val stable = headsetMic()
+        val prefs = Preferences()
+        prefs.store.selectInput(stable)
+        val removed = inputs.map { RemovedAudioPort(it.id, it.type, it.source, !it.source) }
+        prefs.store.devicesRemoved(removed)
+        assertSame(stable, stable.afterRemoval(removed))
+        assertEquals(83, prefs.input(listOf(headsetSink.copy(id = 83))).deviceId)
+        assertEquals(MicrophoneSelection(), MicrophoneSelection().afterRemoval(removed))
+    }
+
+    @Test fun aRemovedTransientSinkCannotReturnThroughASettingsReadPermissionOrAnOpenMenu() {
+        val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
+        for (device in listOf(usb, wired, hdmi, masked, masked.copy(type = AudioDeviceInfo.TYPE_BLE_HEADSET),
+                masked.copy(type = AudioDeviceInfo.TYPE_HEARING_AID))) {
+            val prefs = Preferences()
+            val choice = chosen(device)
+            val other = choice.copy(deviceId = 45)
+            val port = RemovedAudioPort(device.id, device.type, source = false, sink = true)
+            val current = listOf(speaker, if (choice.kind.bluetooth) device.copy(address = address) else device)
+            val rows = listOf(choice, other, OutputSelection(), chosen(speaker), OutputSelection.fallbackSpeaker())
+            val menu = AudioDeviceMenu(rows, OutputSelection::lostPort)
+            prefs.store.selectOutput(choice)
+            val saved = prefs.fields
+            val unrelated = listOf(port.copy(source = true, sink = false), port.copy(type = speaker.type),
+                port.copy(id = 77), RemovedAudioPort(speaker.id, speaker.type, false, true))
+            menu.devicesRemoved(unrelated)
+            prefs.store.devicesRemoved(unrelated)
+            rows.forEachIndexed { index, row -> assertSame(row, menu.selection(index)) }
+            assertEquals(choice, prefs.output(current))
+
+            val removed = listOf(port)
+            menu.devicesRemoved(removed)
+            prefs.store.devicesRemoved(removed)
+            assertNull(menu.selection(0))
+            for (index in 1..rows.lastIndex) assertSame(rows[index], menu.selection(index))
+            val pending = choice.afterRemoval(removed)
+            assertTrue(pending.requiresReselection)
+            assertNull(pending.refresh(current, revealAddress = true))
+            assertEquals(pending, prefs.output(current))
+            assertEquals(saved, prefs.fields)
+            val reopened = AudioDeviceMenu(rows, OutputSelection::lostPort)
+            prefs.store.selectOutput(checkNotNull(reopened.selection(0)))
+            assertEquals(choice, prefs.output(current))
+        }
+    }
+
+    @Test fun removingOneSinkDoesNotResetALaterSaveOrAStableBluetoothChoice() {
+        val prefs = Preferences()
+        val removed = listOf(RemovedAudioPort(usb.id, usb.type, false, true),
+            RemovedAudioPort(headset.id, headset.type, false, true))
+        prefs.store.selectOutput(chosen(usb))
+        prefs.store.selectOutput(chosen(usbOther))
+        prefs.store.devicesRemoved(removed)
+        assertEquals(chosen(usbOther), prefs.output())
+        val stable = chosen(headset)
+        prefs.store.selectOutput(stable)
+        prefs.store.devicesRemoved(removed)
+        assertSame(stable, stable.afterRemoval(removed))
+        assertEquals(74, prefs.output(listOf(headset.copy(id = 74))).deviceId)
+        assertFalse(stable.copy(deviceId = -1).requiresReselection)
+        assertTrue(stable.copy(address = "").afterRemoval(removed).requiresReselection)
+    }
+
+    @Test fun aRestoredPlaybackCardCannotRebindAForgottenOrSupersededPort() {
+        val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
+        for (device in listOf(usb, wired, hdmi, masked, masked.copy(type = AudioDeviceInfo.TYPE_BLE_HEADSET))) {
+            val prefs = Preferences()
+            val prior = chosen(device)
+            val devices = listOf(device, speaker)
+            prefs.store.selectOutput(prior)
+            assertSame(prior, prior.afterServiceRestart(prefs.output(devices)))
+            prefs.store.devicesRemoved(listOf(RemovedAudioPort(device.id, device.type, false, true)))
+            // The stale process snapshot still names the ID now used by a replacement.
+            val restored = prior.afterServiceRestart(prefs.output(devices))
+            assertEquals(OutputSelection(prior.kind, -1), restored)
+            assertNull(restored.refresh(devices, revealAddress = true))
+            assertEquals(restored, prior.afterServiceRestart(prior.copy(deviceId = 74)))
+            assertEquals(restored, prior.afterServiceRestart(OutputSelection()))
+            assertEquals(restored, restored.afterServiceRestart(prior))
+        }
+        for (prior in listOf(chosen(headset), chosen(speaker), OutputSelection.fallbackSpeaker())) {
+            assertSame(prior, prior.afterServiceRestart(chosen(wired)))
+        }
+        assertEquals(chosen(usb), OutputSelection().afterServiceRestart(chosen(usb)))
     }
 
     @Test fun aKindChangeThroughUpdateClearsTheHeldPort() {

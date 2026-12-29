@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 package com.maskarauder.micdrop
 
+// A duplex interruption can outlive the user's choice of microphone.
+// Manual Resume always requests focus again, even on the same route.
+internal fun keepDuplexFocus(userRequested: Boolean, heldUsage: Int?, heldContent: Int?,
+    usage: Int, content: Int): Boolean =
+    !userRequested && heldUsage == usage && heldContent == content
+
 // Each service keeps its own deadline. Handler uptime stops in deep sleep, so
 // controls and callbacks also check elapsedRealtime before resuming.
 internal class PauseWindow(val limitMs: Long = 5 * 60 * 1000L) {

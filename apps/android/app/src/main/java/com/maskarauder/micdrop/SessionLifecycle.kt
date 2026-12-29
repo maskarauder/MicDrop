@@ -31,7 +31,7 @@ internal enum class StopReason(val wire: String, val message: String) {
 }
 
 // StreamReceiver appends any Windows confirmation after the first line.
-private fun String.withStopHeadline(headline: String): String {
+internal fun String.withStopHeadline(headline: String): String {
     val feedback = substringAfter('\n', "")
     return if (feedback.isEmpty()) headline else "$headline\n$feedback"
 }
@@ -67,6 +67,9 @@ internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val busy: Boolean get() = active || phase == SessionPhase.INTERRUPTED
     val retained: Boolean get() = busy || phase == SessionPhase.PAUSED
     val canSetOutput: Boolean get() = retained && phase != SessionPhase.STOPPING
+    // Pausing already closed the worker's gates. Keep the card available
+    // for a fresh choice, but disallow reuse during setup and replacement.
+    val runningWithDevices: Boolean get() = active && phase != SessionPhase.PAUSING && phase != SessionPhase.STOPPING
     // The worker can open either gate before or after the queued phase update.
     // Without a live snapshot, keep the recovery phase's conservative readout.
     private val recovering get() = phase == SessionPhase.RECOVERING || phase == SessionPhase.ROUTE_RECOVERING

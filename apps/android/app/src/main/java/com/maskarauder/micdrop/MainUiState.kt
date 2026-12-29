@@ -26,6 +26,21 @@ internal enum class StatusTone {
     ATTENTION,
 }
 
+// Only a failed Connect describes the saved output. A picker can reject a
+// different device even while the current output is still available.
+internal fun outputWarningResolved(
+    blockedConnect: Boolean,
+    mode: StreamMode,
+    input: MicrophoneKind,
+    outputReady: Boolean,
+): Boolean = blockedConnect && (outputReady || !mode.usesMediaOutput(input))
+
+internal fun inputWarningResolved(
+    blockedConnect: Boolean,
+    mode: StreamMode,
+    inputReady: Boolean,
+): Boolean = blockedConnect && (inputReady || !mode.microphone)
+
 // Only advise raising the phone's media volume when nothing else is holding playback.
 internal fun mediaVolumeHint(
     current: SessionView,
