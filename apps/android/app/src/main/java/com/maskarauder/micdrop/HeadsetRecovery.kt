@@ -60,9 +60,14 @@ internal class HeadsetRecovery(private val limitMs: Long = WINDOW_MS) {
     @Synchronized fun remaining(nowMs: Long): Long =
         startedAt?.let { (limitMs - (nowMs - it)).coerceAtLeast(0) } ?: 0
 
+    // The worker may need to stop a running probe first. Charge the attempt
+    // only after checking the endpoint and communication mode again.
+    @Synchronized fun canReselect(nowMs: Long): Boolean =
+        pending() && remaining(nowMs) > 0L && episodeSelections < 3 &&
+            (lastSelectionAt?.let { nowMs - it >= 500 } ?: true)
+
     @Synchronized fun reselectionDue(nowMs: Long, endpointAvailable: Boolean = true): Boolean {
-        if (!endpointAvailable || !pending() || remaining(nowMs) == 0L || episodeSelections >= 3 ||
-            lastSelectionAt?.let { nowMs - it < 500 } == true) return false
+        if (!endpointAvailable || !canReselect(nowMs)) return false
         lastSelectionAt = nowMs; episodeSelections++
         totalSelections = minOf(totalSelections + 1, 9007199254740991L)
         return true

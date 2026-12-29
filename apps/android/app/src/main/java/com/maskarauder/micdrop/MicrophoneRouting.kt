@@ -12,6 +12,40 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class MicrophoneChoice(val selection: MicrophoneSelection, val title: String)
 
+// Worker-owned record of this session's requests. Android reports a global
+// mode, which by itself cannot identify the app that requested it.
+internal class HeadsetModeRequest {
+    private enum class State { IDLE, REQUESTED, RELEASED }
+    private var state = State.IDLE
+    val owned get() = state == State.REQUESTED
+    fun claim() { state = State.REQUESTED }
+    fun reset() { state = State.IDLE }
+
+    fun releaseForRecovery(mode: Int, release: () -> Unit) {
+        if (state == State.RELEASED) return
+        if (!owned || !canRequest(mode)) throw MicrophoneRouteException(MicrophoneRouteProblem.IN_USE)
+        release()
+        state = State.RELEASED
+    }
+
+    fun canRequest(mode: Int) = state != State.IDLE &&
+        (mode == AudioManager.MODE_NORMAL || (owned && mode == AudioManager.MODE_IN_COMMUNICATION))
+
+    fun restore(mode: Int, reselect: Boolean, recovery: HeadsetRecovery, now: Long, requestMode: () -> Unit): Boolean {
+        // A release can be asynchronous, or another app may now be using
+        // communication mode. Wait inside the original window in either case.
+        if (state == State.RELEASED && mode == AudioManager.MODE_IN_COMMUNICATION) return false
+        if (!canRequest(mode)) throw MicrophoneRouteException(MicrophoneRouteProblem.IN_USE)
+        if (!owned && !reselect) return false // A released route needs a new device request too.
+        if (recovery.remaining(now) == 0L || (reselect && !recovery.reselectionDue(now))) return false
+        if (mode == AudioManager.MODE_NORMAL) {
+            claim() // Teardown must release even if the following IPC fails.
+            requestMode()
+        }
+        return true
+    }
+}
+
 // Owned by the session worker under AudioSessionOwner, not by the activity.
 // Stop releases the route after WebRTC audio teardown and before another owner
 // can start. Physical input removal is watched even while capture is muted.
@@ -25,7 +59,7 @@ internal class MicrophoneRouting(private val context: Context, private val selec
     @Volatile private var boundSink: MicrophoneDevice? = null
     @Volatile private var headsetEndpoint: HeadsetEndpoint? = selection.headsetEndpoint
     @Volatile private var lastRecoveryCheck = "not checked"
-    private var ownsCommunication = false
+    private val modeRequest = HeadsetModeRequest()
     private var devicesRegistered = false
     private var communicationRegistered = false
     private var scoProfile: BluetoothHeadsetRoute? = null
@@ -91,12 +125,11 @@ internal class MicrophoneRouting(private val context: Context, private val selec
     // closed. Relinquish only this app's request, retaining the pinned identity.
     // This does not expose an inactive headset by force; re-enumerate afterward.
     fun releaseCommunicationForRecovery() {
-        if (!selection.kind.bluetooth || !ownsCommunication ||
-            manager.mode !in listOf(AudioManager.MODE_NORMAL, AudioManager.MODE_IN_COMMUNICATION))
-            throw MicrophoneRouteException(MicrophoneRouteProblem.IN_USE)
-        monitorCommunication = false; input = null
-        manager.clearCommunicationDevice()
-        manager.mode = AudioManager.MODE_NORMAL
+        modeRequest.releaseForRecovery(manager.mode) {
+            monitorCommunication = false; input = null
+            manager.clearCommunicationDevice()
+            manager.mode = AudioManager.MODE_NORMAL
+        }
     }
 
     fun validateDuplexOutput() {
@@ -137,10 +170,10 @@ internal class MicrophoneRouting(private val context: Context, private val selec
             if (headsetEndpoint == null) headsetEndpoint = HeadsetEndpoint(requireNotNull(describe(sink)))
             boundSink = describe(sink)
             activateBluetoothRoute(
-                ownsCommunication = ownsCommunication,
+                ownsCommunication = modeRequest.owned,
                 routeMatches = communicationMatches(),
                 currentMode = manager.mode,
-                claimOwnership = { ownsCommunication = true },
+                claimOwnership = modeRequest::claim,
                 setMode = { manager.mode = it },
                 selectDevice = { manager.setCommunicationDevice(sink) },
             )
@@ -171,8 +204,7 @@ internal class MicrophoneRouting(private val context: Context, private val selec
         if (selection.kind != MicrophoneKind.SCO) return
         val restore = scoRecovery ?: return
         lastRecoveryCheck = restore.request(scoProfile?.connection(), recovery, SystemClock::elapsedRealtime) {
-            !cancelled() && ownsCommunication && BluetoothAudioIdentity.permitted(context) &&
-                manager.mode in listOf(AudioManager.MODE_NORMAL, AudioManager.MODE_IN_COMMUNICATION)
+            !cancelled() && BluetoothAudioIdentity.permitted(context) && modeRequest.canRequest(manager.mode)
         }.text
     }
 
@@ -181,17 +213,19 @@ internal class MicrophoneRouting(private val context: Context, private val selec
     // worker's existing deadline; another audio mode still fails closed.
     // Both directions are silenced; capture is stopped before reselection and
     // may be running as a silenced verification probe between requests.
-    fun restoreInput(reselect: Boolean): AudioDeviceInfo? {
-        if (!selection.kind.bluetooth || !ownsCommunication ||
-            manager.mode !in listOf(AudioManager.MODE_NORMAL, AudioManager.MODE_IN_COMMUNICATION))
-            throw MicrophoneRouteException(MicrophoneRouteProblem.IN_USE)
+    fun restoreInput(reselect: Boolean, recovery: HeadsetRecovery): AudioDeviceInfo? {
         val sink = selectedSink() ?: return null
         boundSink = describe(sink)
-        // Android can idle our mode when a microphone-only probe is stopped.
-        // Reassert our existing request; never replace MODE_IN_CALL or another
-        // special mode. The service independently stops on audio-focus loss.
-        if (manager.mode == AudioManager.MODE_NORMAL) manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        // Check after the potentially slow device lookup, before spending a
+        // retry or reasserting an idled or previously released request.
+        val ready = modeRequest.restore(manager.mode, reselect, recovery, SystemClock.elapsedRealtime()) {
+            manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        }
+        if (!ready) { lastRecoveryCheck = "waiting for communication mode"; return null }
         if (reselect) {
+            // Stop or a call can arrive during the mode request.
+            if (recovery.remaining(SystemClock.elapsedRealtime()) == 0L) return null
+            if (!modeRequest.canRequest(manager.mode)) throw MicrophoneRouteException(MicrophoneRouteProblem.IN_USE)
             // The public device list can change between query and selection.
             val accepted = try { manager.setCommunicationDevice(sink) }
                 catch (_: IllegalArgumentException) { false }
@@ -214,13 +248,13 @@ internal class MicrophoneRouting(private val context: Context, private val selec
         release { scoRecovery?.close() }
         release { scoProfile?.close() }
         scoRecovery = null; scoProfile = null
-        if (ownsCommunication) {
+        if (modeRequest.owned) {
             release { manager.clearCommunicationDevice() }
             // Relinquish this app's mode request; do not restore another app's
             // observed MODE_IN_CALL or communication request as our own.
             release { manager.mode = AudioManager.MODE_NORMAL }
         }
-        devicesRegistered = false; communicationRegistered = false; ownsCommunication = false
+        devicesRegistered = false; communicationRegistered = false; modeRequest.reset()
         if (failed) throw IllegalStateException("Audio route cleanup failed")
     }
 

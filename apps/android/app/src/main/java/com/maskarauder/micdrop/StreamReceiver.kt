@@ -1586,7 +1586,6 @@ internal class StreamReceiver(
             ?.let { onMicrophoneState(it, false) }
         val endpointAvailable = microphoneRouting.recoveryEndpointAvailable()
         headsetRecovery.observe(microphoneRouting.recoveryCheck())
-        val reselect = headsetRecovery.reselectionDue(android.os.SystemClock.elapsedRealtime(), endpointAvailable)
         fun stopProbe() {
             microphoneInput.clear(); outputDiagnostics.clearRouteWatch(); microphoneRouting.monitor(false)
             microphoneTrack?.setEnabled(false)
@@ -1615,17 +1614,19 @@ internal class StreamReceiver(
             }
             return
         }
+        val reselect = headsetRecovery.canReselect(android.os.SystemClock.elapsedRealtime())
         if (reselect && restorationRecording) {
             microphoneInput.clear(); outputDiagnostics.clearRouteWatch(); microphoneRouting.monitor(false)
             microphoneTrack?.setEnabled(false); connection.setAudioRecording(false)
             restorationRecording = false; restorationInputId = null
         }
-        val chosen = try { microphoneRouting.restoreInput(reselect) }
+        val chosen = try { microphoneRouting.restoreInput(reselect, headsetRecovery) }
         catch (_: MicrophoneRouteException) {
             stopForInputRouteChange("Android could not reselect the original headset.")
             return
         } ?: run { headsetRecovery.observe(microphoneRouting.recoveryCheck()); stopProbe(); return }
         headsetRecovery.observe(microphoneRouting.recoveryCheck())
+        if (closed.get() || remaining() == 0L) return
         if (chosen.id != restorationInputId) {
             if (restorationRecording) {
                 microphoneTrack?.setEnabled(false); connection.setAudioRecording(false); restorationRecording = false
