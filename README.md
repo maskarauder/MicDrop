@@ -54,10 +54,16 @@ Feedback from [Apple Silicon Mac testers](docs/MACOS_DESKTOP.md#hardware-testing
 - **Built for daily use:** Choose audio outputs and inputs from the phone, mute,
   pause/resume, keep streaming with the screen off, and recover automatically
   from brief Wi-Fi or headset interruptions.
-- **Voice commands & shortcuts:** Control sessions hands-free via Siri & Apple
-  Shortcuts on iPhone (`Connect`, `Stop`, `Pause`, `Resume`, `Mute`, `Unmute`,
-  `Deafen`, `Undeafen`) and via app-icon launcher shortcuts, Google Assistant
-  Routines (`shortcuts.xml`), and Android 16+ AppFunctions on Android.
+- **Voice commands & shortcuts:**
+  - On **iPhone**, try “Pause MicDrop” with Siri during a listen-only session.
+    Siri and Apple Shortcuts can also stop, mute or deafen an active session
+    without opening MicDrop.
+    **Connect**, **Resume**, **Unmute** and **Undeafen** require authentication
+    and open the app.
+  - On **Android**, long-press the app icon for **Connect**, **Stop**, **Mute**
+    or **Deafen**. If you choose **Connect**, confirm the prompt in MicDrop.
+    [Voice controls](docs/ANDROID.md#voice-commands-and-shortcuts) depend on
+    your assistant. AppFunctions require Android 16+.
 - **Optional remote access:** [Connect away from home](docs/REMOTE_ACCESS.md)
   with a self-hosted rendezvous service. A TURN relay carries audio when
   a direct path fails or relay-only mode is enabled.
