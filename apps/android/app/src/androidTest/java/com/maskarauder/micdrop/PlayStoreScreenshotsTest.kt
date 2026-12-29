@@ -240,6 +240,11 @@ class PlayStoreScreenshotsTest {
                 assertTrue("$id microphone guide omits $control", guide.mic.contains(control))
             }
             assertTrue("$id mixes up the two controls", "Unmute" !in guide.listen && "Undeafen" !in guide.mic)
+            val fallback = guide.listen.split("\n\n").single { "Copy pairing link" in it }
+            val paste = context.getString(R.string.invitation_hint)
+            assertTrue("$id needs a manual pairing path", paste in fallback &&
+                "Copy pairing link" in fallback.substringBefore(paste) &&
+                context.getString(R.string.connect) in fallback.substringAfter(paste))
             val start = guide.listen.indexOf("Start host")
             val app = guide.listen.indexOf("MicDrop.exe")
             val firewall = guide.listen.indexOf("Connection → Windows Firewall…")

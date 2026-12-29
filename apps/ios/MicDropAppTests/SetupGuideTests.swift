@@ -159,6 +159,10 @@ final class SetupGuideTests: XCTestCase {
             }
             XCTAssertFalse(listen.contains("Unmute"))
             XCTAssertFalse(mic.contains("Undeafen"))
+            let fallback = try XCTUnwrap(entry.listen.first { $0.contains("Copy pairing link") }, code)
+            let paste = try XCTUnwrap(fallback.range(of: Strings.invitationHint), code)
+            XCTAssertTrue(fallback[..<paste.lowerBound].contains("Copy pairing link"), code)
+            XCTAssertTrue(fallback[paste.upperBound...].contains(Strings.connect), code)
             let start = try XCTUnwrap(listen.range(of: "Start host"))
             let app = try XCTUnwrap(listen.range(of: "MicDrop.exe"))
             let firewall = try XCTUnwrap(listen.range(of: "Connection → Windows Firewall…"))
