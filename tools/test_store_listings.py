@@ -8,12 +8,95 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import store_listings as listings  # noqa: E402
 
 
 class StoreListingsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        setup = listings.LISTINGS.parents[1] / "apps/shared/setup/micdrop-setup.json"
+        cls.guides = json.loads(setup.read_text(encoding="utf-8"))
+
+    def test_export_against_the_guide_set_in_each_store_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for store, suffix, member in (
+                ("play", "apk", "assets/micdrop-setup.json"),
+                ("play", "aab", "base/assets/micdrop-setup.json"),
+                ("apple", "ipa", "Payload/MicDrop.app/micdrop-setup.json"),
+            ):
+                package = Path(tmp) / f"candidate.{suffix}"
+                with ZipFile(package, "w") as archive:
+                    archive.writestr(member, json.dumps(self.guides))
+                out = Path(tmp) / suffix
+                locales = [locale for locale, (apple, _) in listings.LOCALES.items()
+                           if store == "play" or apple is not None]
+                count = listings.export(out, locales, store=store, descriptions_only=True, package=package)
+                self.assertEqual(count, len(locales))
+                self.assertEqual(len(list(out.rglob("*.txt"))), count)
+                self.assertFalse((out / "play/es-AR").exists())
+
+    def test_older_build_keeps_its_original_guides_but_cannot_advertise_new_ones(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / "older.apk"
+            first = {"en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja"}
+            with ZipFile(package, "w") as archive:
+                archive.writestr("assets/micdrop-setup.json", json.dumps(
+                    [g for g in self.guides if g["id"] in first]))
+            out = Path(tmp) / "preview"
+            with self.assertRaisesRegex(ValueError, "ko-KR"):
+                listings.export(out, ["en-US", "ko-KR"], store="play", package=package)
+            self.assertFalse(out.exists())
+            self.assertEqual(listings.export(out, ["en-US", "es-MX", "ja-JP"], store="play", package=package), 9)
+
+    def test_package_must_match_store_and_contain_valid_complete_guide_options(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "preview"
+            package = Path(tmp) / "phone.ipa"
+            package.write_bytes(b"bad zip")
+            with self.assertRaises(ValueError):
+                listings.export(out, ["es-MX"], store="apple", package=package)
+            latam = next(g for g in self.guides if g["id"] == "es-419")
+            argentina = next(g for g in self.guides if g["id"] == "es-AR")
+            for entries in ([], [latam], [argentina], [latam, argentina, latam],
+                            [latam, argentina, {"id": "other"}], [dict(latam, mic=[]), argentina],
+                            [dict(latam, name="Unknown language"), argentina]):
+                with ZipFile(package, "w") as archive:
+                    archive.writestr("Payload/MicDrop.app/micdrop-setup.json", json.dumps(entries))
+                with self.assertRaises(ValueError):
+                    listings.export(out, ["es-MX"], store="apple", package=package)
+                self.assertFalse(out.exists())
+            with ZipFile(package, "w") as archive:
+                archive.writestr("Payload/MicDrop.app/micdrop-setup.json", json.dumps(self.guides))
+            for store in ("both", "play"):
+                with self.assertRaises(ValueError):
+                    listings.export(out, ["es-MX"], store=store, package=package)
+            self.assertFalse(out.exists())
+
+    def test_check_reads_only_the_app_asset_and_preserves_an_existing_export(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / "app.aab"
+            out = Path(tmp) / "preview"
+            member = "base/assets/micdrop-setup.json"
+            for data in (None, b"{", b"\xff", b"{}"):
+                with ZipFile(package, "w") as archive:
+                    archive.writestr("feature/assets/micdrop-setup.json", json.dumps(self.guides))
+                    if data is not None:
+                        archive.writestr(member, data)
+                with self.assertRaises(ValueError):
+                    listings.export(out, ["ja-JP"], store="play", package=package)
+                self.assertFalse(out.exists())
+            with ZipFile(package, "w") as archive:
+                archive.writestr(member, json.dumps(self.guides))
+            out.mkdir()
+            (out / "keep.txt").write_text("original", encoding="utf-8")
+            with self.assertRaises(FileExistsError):
+                listings.export(out, ["ja-JP"], store="play", package=package)
+            self.assertEqual((out / "keep.txt").read_text(encoding="utf-8"), "original")
+            self.assertFalse((out / "play").exists())
+
     def test_copy_blocks_fit_both_stores(self):
         index = (listings.LISTINGS / "README.md").read_text(encoding="utf-8")
         linked = re.findall(r"\]\(([a-z]{2}-[A-Z]{2}\.md)\)", index)
@@ -222,8 +305,7 @@ class StoreListingsTests(unittest.TestCase):
             listings.parse_listing(text.replace(fields["Description for both stores"], "字" * 4001), play_only=True)
 
     def test_listings_point_to_real_guide_options_and_pair_in_order(self):
-        setup = listings.LISTINGS.parents[1] / "apps/shared/setup/micdrop-setup.json"
-        guides = {guide["id"]: guide["name"] for guide in json.loads(setup.read_text(encoding="utf-8"))}
+        guides = {guide["id"]: guide["name"] for guide in self.guides}
         options = {"en-US": "en", "es-ES": "es-ES", "es-MX": "es-419", "pt-BR": "pt-BR",
                    "de-DE": "de", "ja-JP": "ja", "es-AR": "es-AR"}
         # Listing drafts can precede a release. Pin the exact picker names
@@ -257,6 +339,7 @@ class StoreListingsTests(unittest.TestCase):
                 if locale == "es-AR":
                     copy = (listings.LISTINGS / "argentina/play/full_description.txt").read_text(encoding="utf-8")
                 else:
+                    self.assertEqual(guides[listings.guide_ids(locale)[0]], option)
                     text = (listings.LISTINGS / f"{locale}.md").read_text(encoding="utf-8")
                     fields = listings.parse_listing(text, play_only=locale == "zh-HK")
                     copy = fields["Description for both stores"]

@@ -2,9 +2,11 @@
 """Export MicDrop listing text to separate Fastlane deliver and supply directories."""
 
 import argparse
+import json
 from pathlib import Path
 import re
 import unicodedata
+from zipfile import BadZipFile, ZipFile
 
 
 LISTINGS = Path(__file__).resolve().parents[1] / "docs" / "store"
@@ -112,11 +114,66 @@ def parse_listing(text, *, play_only=False):
     return fields
 
 
-def export(output, locales, *, store="both", descriptions_only=False):
+def guide_ids(locale):
+    # English names the original seven choices. The Latin American listing
+    # also tells readers how to switch to the separate Argentine option.
+    overrides = {
+        "en-US": ("en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja"),
+        "es-MX": ("es-419", "es-AR"), "es-ES": ("es-ES",),
+        "pt-BR": ("pt-BR",), "pt-PT": ("pt-PT",),
+        "zh-CN": ("zh-Hans",), "zh-TW": ("zh-Hant",), "zh-HK": ("zh-Hant-HK",),
+    }
+    return overrides.get(locale, (locale.split("-")[0],))
+
+
+def check_package(package, store, locales):
+    members = {
+        ("play", ".apk"): "assets/micdrop-setup.json",
+        ("play", ".aab"): "base/assets/micdrop-setup.json",
+        ("apple", ".ipa"): "Payload/MicDrop.app/micdrop-setup.json",
+    }
+    member = members.get((store, package.suffix.lower()))
+    if member is None:
+        raise ValueError("Choose --store apple for an IPA or --store play for an AAB or APK")
+    try:
+        with ZipFile(package) as archive:
+            if archive.namelist().count(member) != 1:
+                raise ValueError(f"Expected one copy of {member} in {package.name}")
+            guides = json.loads(archive.read(member).decode("utf-8"))
+    except (BadZipFile, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"Cannot read setup guides in {package.name}") from error
+    if not isinstance(guides, list):
+        raise ValueError("Expected a list of setup guides")
+    # One malformed entry can prevent the entire picker from loading.
+    names = {}
+    labels = ("id", "name", "languages", "automatic", "listenTitle", "micTitle")
+    for guide in guides:
+        if not isinstance(guide, dict) or not all(
+                isinstance(guide.get(k), str) and guide[k].strip() for k in labels):
+            raise ValueError("Incomplete guide labels")
+        for key in ("listen", "mic"):
+            lines = guide.get(key)
+            if not isinstance(lines, list) or not lines or not all(isinstance(s, str) and s.strip() for s in lines):
+                raise ValueError(f"Missing {key} instructions for {guide['id']}")
+        if guide["id"] in names:
+            raise ValueError(f"Duplicate setup guide {guide['id']}")
+        names[guide["id"]] = guide["name"]
+    source = LISTINGS.parents[1] / "apps/shared/setup/micdrop-setup.json"
+    expected = {g["id"]: g["name"] for g in json.loads(source.read_text(encoding="utf-8"))}
+    for locale in locales:
+        for key in guide_ids(locale):
+            if key not in names or names[key] != expected.get(key):
+                raise ValueError(f"{locale} needs the {key} guide and its matching picker name in {package.name}")
+
+
+def export(output, locales, *, store="both", descriptions_only=False, package=None):
     # A Play rollout and App Review can finish on different days. Build a
     # separate set of files for the store and fields ready to change.
     if store not in ("both", "apple", "play"):
         raise ValueError("Choose apple, play or both")
+    if package is not None:
+        locales = list(locales)
+        check_package(Path(package), store, locales)
     files = {}
     for locale in locales:
         apple, play = LOCALES[locale]
@@ -152,9 +209,12 @@ def main():
                         help="Export only for the selected storefront. Defaults to both.")
     parser.add_argument("--descriptions-only", action="store_true",
                         help="Write only full descriptions. Leave titles, short text and keywords out.")
+    parser.add_argument("--package", type=Path,
+                        help="Check the selected guide languages against a local IPA, AAB or APK before exporting.")
     args = parser.parse_args()
     try:
-        count = export(args.output, args.locales, store=args.store, descriptions_only=args.descriptions_only)
+        count = export(args.output, args.locales, store=args.store, descriptions_only=args.descriptions_only,
+                       package=args.package)
     except (ValueError, OSError) as error:
         parser.error(str(error))
     print(f"Exported {count} text files to {args.output}. Nothing uploaded.")
