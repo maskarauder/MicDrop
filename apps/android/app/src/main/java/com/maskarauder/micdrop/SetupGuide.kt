@@ -6,6 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.AssetManager
 import android.os.LocaleList
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.LocaleSpan
+import android.widget.ArrayAdapter
 import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONException
@@ -29,9 +34,23 @@ internal data class SetupGuide(
     // Show where Automatic leads even when the current guide is in a
     // different script. Keep the native name first on narrow phones.
     fun automaticLabel(preferred: List<Locale>, available: Map<String, SetupGuide>,
-        label: (String, String) -> String): String {
+        label: (SetupGuide, String) -> CharSequence): CharSequence {
         val phone = available[selectedLanguage(null, preferred, available.keys)] ?: return automatic
-        return label(phone.name, automatic)
+        return label(phone, automatic)
+    }
+
+    private fun spoken(text: String) = SpannableString(text).apply {
+        setSpan(LocaleSpan(Locale.forLanguageTag(id)), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    fun pickerAdapter(context: Context, preferred: List<Locale>, guides: List<SetupGuide>): ArrayAdapter<CharSequence> {
+        // Separate paragraphs let the name and action have different reading
+        // directions. Both remain part of one checkable list item.
+        val first = automaticLabel(preferred, guides.associateBy { it.id }) { phone, action ->
+            TextUtils.concat(phone.spoken(phone.name), "\n", spoken(action))
+        }
+        val rows = listOf(first) + guides.map { it.spoken(it.name) }
+        return ArrayAdapter(context, R.layout.setup_guide_language, rows)
     }
 
     companion object {
@@ -123,14 +142,12 @@ internal class SetupGuideSelection(private val context: Context) {
 
     fun picker(): AlertDialog {
         val guide = checkNotNull(current())
-        val automatic = guide.automaticLabel(preferred(), byId) { name, action ->
-            context.getString(R.string.setup_guide_label, name, action)
-        }
-        val names = listOf(automatic) + guides.map { it.name }
+        val builder = AlertDialog.Builder(context)
+        val adapter = guide.pickerAdapter(builder.context, preferred(), guides)
         val choice = selected()
-        return AlertDialog.Builder(context)
+        return builder
             .setTitle(guide.languages)
-            .setSingleChoiceItems(names.toTypedArray(), guides.indexOfFirst { it.id == choice } + 1) { dialog, index ->
+            .setSingleChoiceItems(adapter, guides.indexOfFirst { it.id == choice } + 1) { dialog, index ->
                 prefs.edit { putString("language", guides.getOrNull(index - 1)?.id.orEmpty()) }
                 current()?.let { next -> listeners.forEach { it(next) } }
                 dialog.dismiss()

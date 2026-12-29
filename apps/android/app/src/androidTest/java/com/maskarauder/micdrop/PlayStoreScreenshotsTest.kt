@@ -5,6 +5,8 @@ import android.Manifest
 import android.content.Intent
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.text.Spanned
+import android.text.style.LocaleSpan
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -18,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.Locale
 
 @RunWith(AndroidJUnit4::class)
 class PlayStoreScreenshotsTest {
@@ -209,6 +212,39 @@ class PlayStoreScreenshotsTest {
         assertEquals(setOf(Intent.EXTRA_TEXT), intent.extras?.keySet())
         assertEquals("https://maskarauder.com/micdrop/", intent.getStringExtra(Intent.EXTRA_TEXT))
         assertTrue(intent.data == null && intent.clipData == null && intent.component == null)
+    }
+
+    @Test
+    fun setupGuidePickerKeepsBothLanguagesOnNarrowRows() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val guides = SetupGuide.load(instrumentation.targetContext.assets)
+        val current = guides.single { it.id == "ar" }
+        val phone = guides.single { it.id == "es-419" }
+        // Measure an unattached row without changing device settings, preferences or screenshots.
+        instrumentation.runOnMainSync {
+            val context = android.app.AlertDialog.Builder(instrumentation.targetContext).context
+            val adapter = current.pickerAdapter(context, listOf(Locale.forLanguageTag("es-MX")), guides)
+            assertEquals(guides.size + 1, adapter.count)
+            val row = adapter.getView(0, null, android.widget.ListView(context)) as android.widget.CheckedTextView
+            assertTrue(row.checkMarkDrawable != null)
+            val text = row.text as Spanned
+            assertEquals(phone.name + "\n" + current.automatic, text.toString())
+            val spans = text.getSpans(0, text.length, LocaleSpan::class.java)
+            assertEquals(setOf(phone.id, current.id), spans.map { it.locales[0]?.toLanguageTag() }.toSet())
+
+            val width = (220 * context.resources.displayMetrics.density).toInt()
+            row.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 32f)
+            row.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            row.layout(0, 0, width, row.measuredHeight)
+            val lines = checkNotNull(row.layout)
+            assertTrue(lines.lineCount >= 3)
+            assertTrue(lines.height <= row.height - row.compoundPaddingTop - row.compoundPaddingBottom)
+            assertEquals(1, lines.getParagraphDirection(0))
+            assertEquals(-1, lines.getParagraphDirection(lines.lineCount - 1))
+            assertEquals(text.length, lines.getLineEnd(lines.lineCount - 1))
+            assertTrue((0 until lines.lineCount).all { lines.getEllipsisCount(it) == 0 })
+        }
     }
 
     @Test

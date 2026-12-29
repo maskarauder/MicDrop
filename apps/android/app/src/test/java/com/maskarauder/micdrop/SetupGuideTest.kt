@@ -40,12 +40,12 @@ class SetupGuideTest {
         val arabic = guide("ar", "العربية", "استخدام لغة الهاتف")
         val guides = listOf(english, argentina, arabic).associateBy { it.id }
         fun label(current: SetupGuide, vararg tags: String) =
-            current.automaticLabel(tags.map { Locale.forLanguageTag(it) }, guides) { name, action -> "$name · $action" }
+            current.automaticLabel(tags.map { Locale.forLanguageTag(it) }, guides) { phone, action -> "${phone.name}\n$action" }
 
-        assertEquals("Español (Argentina) · Use phone language", label(english, "fi-FI", "es-AR", "en-US"))
-        assertEquals("العربية · Usar el idioma del celu", label(argentina, "ar-EG"))
-        assertEquals("English · استخدام لغة الهاتف", label(arabic, "en-GB", "es-AR"))
-        assertEquals("English · Usar el idioma del celu", label(argentina, "fi-FI"))
+        assertEquals("Español (Argentina)\nUse phone language", label(english, "fi-FI", "es-AR", "en-US"))
+        assertEquals("العربية\nUsar el idioma del celu", label(argentina, "ar-EG"))
+        assertEquals("English\nاستخدام لغة الهاتف", label(arabic, "en-GB", "es-AR"))
+        assertEquals("English\nUsar el idioma del celu", label(argentina, "fi-FI"))
     }
 
     @Test
