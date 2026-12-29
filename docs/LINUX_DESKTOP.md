@@ -13,6 +13,7 @@
   - **Connection:** Explicit private IPv4 LAN adapter picker, control port (`9844` default), opt-in remote connections toggle, `Import remote config…` (portal-aware `GtkFileChooserNative`), `Forget remote config`, and `Linux Firewall…` (`ufw` / `firewalld` port guidance).
   - **Phones:** Approved phone list (up to 16 paired phones, with clear guidance when the list is full before approving a new device) with revocation, private one-time QR code invitation (rendered with nearest-neighbor Cairo scaling), `Copy pairing link`, and request-ID verification (`Approve` / `Reject`).
   - **Options:** Opt-in per-user XDG login startup (`~/.config/autostart/micdrop.desktop` running `micdrop-host desktop --background`), freedesktop D-Bus desktop notifications (`org.freedesktop.Notifications`), connection log retention controls (with a **Log incomplete** footer warning beside **Open logs** if a session log could not finish cleanly), and default-on automatic update checks (once every 24 hours against GitHub Releases `release-manifest.json`, with a manual **Check for updates** button, dismissible top update banner opening the verified release page, and one-time notification per version).
+  - **Get phone app** shows the Google Play and App Store links. Scan with your phone camera to see the one-time price in your store. To pair, scan the private code from **Phones** inside MicDrop.
   - **Phone Settings Editor:** Live/Audio/Advanced remote phone settings editing with revision locking and explicit `Reload` protection on concurrent phone-side changes.
 - **Zero Hard GUI Dependencies on the Binary:**
   - `micdrop-host` loads GTK3, GDK3, Cairo, GIO, GObject, and GLib at runtime via `dlopen` (`-ldl` only). Headless Linux servers and containers can run every CLI subcommand (`stream`, `doctor`, `rtc-check`, `devices`, `capture`, etc.) without GTK3, Wayland, or X11 libraries installed.
@@ -22,7 +23,7 @@
     - **With AppIndicator and an active tray host:** Closing the window hides MicDrop to the panel tray (`Open MicDrop`, `Start host`, `Stop host`, `Quit MicDrop`), and `--background` starts hidden in the tray. If the tray host disappears while hidden, MicDrop automatically surfaces as a minimized window.
     - **Without an active tray host (including GNOME with the library installed but the indicator extension disabled):** Closing the window performs a clean host shutdown and exits rather than leaving an unreachable background process, and `--background` starts minimized in the window list/overview.
   - Respects Linux `HighContrast` / `HighContrastInverse` accessibility themes automatically.
-  - Tells screen readers which page is open: **Audio**, **Connection**, **Phones** and **Options** are toggle buttons, and the one for the open page is reported as pressed.
+  - Tells screen readers which page is open: **Audio**, **Connection**, **Phones**, **Options** and **Get phone app** are toggle buttons, and the one for the open page is reported as pressed.
   - Launching a second desktop instance signals the active instance (`desktop.lock` + `SIGUSR1`) to raise and focus the existing window.
 
 ## Files and State Locations

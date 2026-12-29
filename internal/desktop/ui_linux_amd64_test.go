@@ -333,11 +333,35 @@ func TestLinuxDesktopControls(t *testing.T) {
 	}
 	checkDuplexMic(t, emit, wait, uiRead, phoneState, "\n")
 
+	// Traverse GTK's real focus chain. A negative ID denotes the slot
+	// around a control, which should only take focus for scrolling.
+	checkTab := func(from, want int) {
+		t.Helper()
+		var got int
+		uiDo(func() { got = tabFromForTest(from) })
+		if got != want {
+			t.Errorf("Tab from %d reached %d, want %d", from, got, want)
+		}
+	}
+	uiClick(idAudio)
+	checkTab(idGetApp, idCableHelp) // host running, both pickers and Refresh disabled
+	uiClick(idPhones)
+	checkTab(idGetApp, idPhoneList)
+	checkTab(idPhoneList, idPair)
+	uiClick(idGetApp)
+	checkTab(idOptions, idGetApp)
+	checkTab(idGetApp, idPlayStore)
+	checkTab(idPlayStore, idAppleStore)
+	uiDo(func() { uiSetText(idStoreGuide, "One\nTwo\nThree\nFour") })
+	checkTab(idGetApp, -idStoreGuide)
+	uiDo(func() { uiSetText(idStoreGuide, storeGuide) })
+	checkTab(idGetApp, idPlayStore)
+
 	// Verify all primary controls lie strictly inside root bounds and do not overlap per page.
 	headerFooterIDs := []int{
 		idTitle, idStatus, idDeviceMicStatus, idDeviceCount, idDeviceList, idDeviceMetrics,
 		idStart, idStop, idDeviceSettings, idDeviceMute, idDeviceDeafen,
-		idAudio, idConnection, idPhones, idOptions,
+		idAudio, idConnection, idPhones, idOptions, idGetApp,
 		idMessage, idSave, idLogs, idExit,
 	}
 	previewDir := os.Getenv("MICDROP_DESKTOP_PREVIEW_DIR")
@@ -350,13 +374,14 @@ func TestLinuxDesktopControls(t *testing.T) {
 		{idConnection, "connection", []int{idNetwork, idRefreshNetwork, idPort, idRemote, idRemoteStatus, idImport, idForget, idFirewall}},
 		{idPhones, "phones", []int{idPhoneList, idRemove, idPair, idPending, idApprove, idReject, idQR, idCopy, idExpiry}},
 		{idOptions, "options", []int{idStartup, idNotifications, idSaveLogs, idLogRetention, idCheckUpdates, idCheckUpdatesNow, idUpdateStatus}},
+		{idGetApp, "get-phone-app", []int{idStoreGuide, idPlayQR, idPlayStore, idAppleQR, idAppleStore, idStoreNext}},
 		{idDeviceSettings, "device-settings", []int{idPhoneSettingsTitle, idPhoneSettingsGroup, idPhoneSettingsBack, idPhoneSettingsList, idPhoneFieldLabel, idPhoneFieldBool, idPhoneFieldEffect, idPhoneSettingsApply, idPhoneSettingsReload, idPhoneSettingsStatus}},
 	} {
 		uiClick(page.id)
 		// The tab of the open page is the pressed one: that is how a screen reader learns where it is.
 		// The phone settings editor is reached from Phones and has no tab, so there none is pressed.
 		for repeat := 0; repeat < 2; repeat++ {
-			for _, tab := range []int{idAudio, idConnection, idPhones, idOptions} {
+			for _, tab := range []int{idAudio, idConnection, idPhones, idOptions, idGetApp} {
 				if pressed := uiCheckedAt(tab); pressed != (tab == page.id) {
 					t.Fatalf("tab %d pressed=%v on page %s (click %d)", tab, pressed, page.name, repeat+1)
 				}
@@ -409,6 +434,15 @@ func TestLinuxDesktopControls(t *testing.T) {
 			_ = f.Close()
 			if err != nil || img.Bounds().Dx() < 860 || img.Bounds().Dy() < 700 {
 				t.Fatalf("invalid preview PNG %s: %v", pngPath, err)
+			}
+		}
+		if page.id == idGetApp {
+			// The headless sender reports the URL without opening a browser.
+			for _, card := range storeCards {
+				uiClick(card.button)
+				if got := uiRead(idMessage); got != card.url {
+					t.Fatalf("%s opened %q, want %q", card.action, got, card.url)
+				}
 			}
 		}
 	}
@@ -598,6 +632,8 @@ func TestLinuxDesktopControls(t *testing.T) {
 	if !uiEnabledAt(idCapture) {
 		t.Fatal("settings still disabled after cleanup")
 	}
+	uiClick(idAudio)
+	checkTab(idGetApp, idCapture)
 	if uiReadOnlyAt(idPort) {
 		t.Fatal("port remains read-only after cleanup")
 	}
@@ -854,7 +890,7 @@ func TestLinuxUpdateBannerAndCheck(t *testing.T) {
 		idUpdateBannerText, idUpdateBannerAction, idUpdateBannerDismiss,
 		idTitle, idStatus, idDeviceMicStatus, idDeviceCount, idDeviceList, idDeviceMetrics,
 		idStart, idStop, idDeviceSettings, idDeviceMute, idDeviceDeafen,
-		idAudio, idConnection, idPhones, idOptions,
+		idAudio, idConnection, idPhones, idOptions, idGetApp,
 		idStartup, idNotifications, idSaveLogs, idLogRetention,
 		idCheckUpdates, idCheckUpdatesNow, idUpdateStatus,
 		idMessage, idSave, idLogs, idExit,

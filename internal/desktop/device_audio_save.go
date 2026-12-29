@@ -158,7 +158,7 @@ func (u *desktopWindow) deviceMetrics(state Snapshot, device DeviceConnection, f
 		if state.Pending.ID != "" {
 			return "Approve only if request IDs match.\r\nOtherwise choose Reject in Phones."
 		}
-		return "Scan the QR or paste the link.\r\nTap Connect on your phone."
+		return "Scan the QR on the Phones tab\r\nor paste its link. Tap Connect."
 	}
 	return ""
 }
