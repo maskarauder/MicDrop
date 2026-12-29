@@ -70,6 +70,46 @@ class SpeakerFallbackReturnTest {
         }
     }
 
+    @Test fun pauseBeforeTheBluetoothReturnCallbackCannotRestoreAnOldSpeakerOverride() {
+        val selected = requireNotNull(temporary.refresh(listOf(phone)))
+        val route = OutputRouteChange(selected)
+        val policy = DefaultOutputPolicy(selected)
+        assertTrue(route.verified(route.ticket))
+        assertTrue(route.returnToDefault(route.ticket, bluetoothReturned = true))
+        policy.select(route.selection, protectSpeakerOnReturn = true)
+        policy.observe(listOf(OutputKind.BLUETOOTH))
+        assertFalse(policy.held)
+
+        // Pause wins the race with the worker's posted onOutputSelection.
+        // The Bluetooth port disappears again before Play can see it.
+        route.stop(); policy.stop()
+        val protection = policy.protectSpeakerOnResume
+        val retained = selected.forPlaybackResume(protection)
+        assertEquals(OutputSelection(), retained)
+        val resumed = DefaultOutputPolicy(requireNotNull(retained.refresh(listOf(phone))), protection)
+        resumed.observe(listOf(OutputKind.PHONE))
+        assertTrue(resumed.held)
+        resumed.observe(listOf(OutputKind.BLUETOOTH))
+        assertFalse(resumed.held)
+
+        // A restored card and same-link Reconnect must honor the same hold.
+        val ticket = ResumeTicket("paused", ResumeTicket.fingerprint("link"), true,
+            protectDefaultSpeaker = protection && !retained.explicit)
+        val restored = SessionLifecycle()
+        assertTrue(ticket.restorePause(restored, OutputSelection()))
+        assertTrue(ticket.keepsSpeakerProtection(restored, "link", true, retained))
+    }
+
+    @Test fun playbackResumeKeepsCurrentChoicesUnlessTheTemporarySpeakerReturnedToDefault() {
+        val selected = requireNotNull(temporary.refresh(listOf(phone, bluetooth)))
+        assertSame(selected, selected.forPlaybackResume(protectDefaultSpeaker = false))
+        for (choice in listOf(OutputSelection(), OutputSelection.restored(OutputKind.PHONE),
+                OutputSelection(OutputKind.BLUETOOTH, bluetooth.id, bluetooth.type, bluetooth.address))) {
+            assertSame(choice, choice.forPlaybackResume(protectDefaultSpeaker = true))
+            assertSame(choice, choice.forPlaybackResume(protectDefaultSpeaker = false))
+        }
+    }
+
     @Test fun retainedFallbackIgnoresUnchangedPortsAndPreservesLaterReturnDetection() {
         val before = listOf(phone, bluetooth, bluetooth.copy(id = 42))
         val retained = requireNotNull(temporary.refresh(before))

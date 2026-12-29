@@ -9,6 +9,13 @@ internal enum class OutputPause(val detail: String) {
     FOCUS_MANUAL("Playback paused after another app took audio focus. Toggle Play desktop audio off and on to resume.")
 }
 
+// A duplex Bluetooth mic owns both directions. Its worker has no media route
+// to snapshot, even when the headset was the last place the user heard audio.
+internal fun OutputSelection.protectSpeakerOnInputChange(mode: StreamMode, previous: MicrophoneKind,
+    next: MicrophoneKind, workerProtected: Boolean): Boolean =
+    mode == StreamMode.DUPLEX && (!explicit || temporarySpeaker) &&
+        (workerProtected || (previous.bluetooth && !next.bluetooth))
+
 // Worker and route callbacks serialize this with the receiver's audio lock.
 // This hold never changes user silence, microphone consent/mute, or the peer.
 internal class DefaultOutputPolicy(initial: OutputSelection, protectedSpeaker: Boolean = false) {

@@ -83,4 +83,44 @@ class OutputSelectionTest {
         assertFalse(route.invalid)
         assertTrue(route.pending)
     }
+
+    @Test fun aTrackRestartCannotReviveALostWiredOrUsbSelection() {
+        for (chosen in listOf(
+            OutputSelection(OutputKind.WIRED, 3, AudioDeviceInfo.TYPE_WIRED_HEADPHONES),
+            OutputSelection(OutputKind.USB, 4, AudioDeviceInfo.TYPE_USB_HEADSET)
+        )) {
+            val route = OutputRouteChange(chosen)
+            assertTrue(route.verified(route.ticket))
+            val previous = route.ticket
+            assertTrue(route.lost(previous))
+            // The native track restarts before the worker handles the loss.
+            route.trackStarted()
+            assertTrue(route.invalid)
+            assertFalse(route.verified(previous))
+            assertFalse(route.verified(route.ticket))
+            assertTrue(route.request(chosen))
+            assertFalse(route.invalid)
+            assertTrue(route.verified(route.ticket))
+        }
+    }
+
+    @Test fun replacementTracksCannotExtendAnUnverifiedDeviceChoice() {
+        for (chosen in listOf(selection, OutputSelection.restored(OutputKind.PHONE),
+            OutputSelection(OutputKind.WIRED, 3, AudioDeviceInfo.TYPE_WIRED_HEADPHONES))) {
+            val route = OutputRouteChange(chosen)
+            assertTrue(route.beginCheck(route.ticket, 1000))
+            for (now in listOf(3000L, 5999L)) {
+                val previous = route.ticket
+                route.trackStarted()
+                assertFalse(route.verified(previous))
+                assertTrue(route.beginCheck(route.ticket, now))
+                assertFalse(route.expired(now))
+            }
+            assertTrue(route.expired(6000))
+            assertTrue(route.request(chosen))
+            assertTrue(route.beginCheck(route.ticket, 6100))
+            assertFalse(route.expired(11099))
+            assertTrue(route.expired(11100))
+        }
+    }
 }

@@ -175,6 +175,68 @@ class DefaultOutputPolicyTest {
         }
     }
 
+    @Test fun leavingAHeadsetWithoutAMediaSnapshotCannotReleaseTheSpeaker() {
+        for (headset in listOf(MicrophoneKind.SCO, MicrophoneKind.LE)) {
+            for (target in listOf(MicrophoneKind.BUILT_IN, MicrophoneKind.WIRED, MicrophoneKind.USB)) {
+                for (prior in listOf(OutputSelection(), OutputSelection.fallbackSpeaker())) {
+                    val protect = prior.protectSpeakerOnInputChange(StreamMode.DUPLEX, headset, target, false)
+                    val retained = prior.forPlaybackResume(protect)
+                    assertEquals(OutputSelection(), retained)
+                    val policy = DefaultOutputPolicy(retained, protect)
+                    policy.observe(listOf(OutputKind.PHONE))
+                    assertEquals(OutputPause.BLUETOOTH, policy.pause)
+                    policy.observe(listOf(OutputKind.WIRED))
+                    assertFalse(policy.held)
+                    policy.observe(listOf(OutputKind.PHONE))
+                    assertTrue(policy.held)
+                    policy.select(OutputSelection.restored(OutputKind.PHONE))
+                    assertFalse(policy.held)
+                }
+            }
+        }
+    }
+
+    @Test fun onlyAHeadsetHandoffOrWorkerSnapshotAddsProtectionToTheDefault() {
+        val sco = MicrophoneKind.SCO
+        val phone = MicrophoneKind.BUILT_IN
+        val media = OutputSelection()
+        assertFalse(media.protectSpeakerOnInputChange(StreamMode.MICROPHONE, sco, phone, false))
+        assertFalse(media.protectSpeakerOnInputChange(StreamMode.DUPLEX, sco, MicrophoneKind.LE, false))
+        assertFalse(media.protectSpeakerOnInputChange(StreamMode.DUPLEX, phone, MicrophoneKind.USB, false))
+        assertTrue(media.protectSpeakerOnInputChange(StreamMode.DUPLEX, phone, MicrophoneKind.USB, true))
+        for (kind in listOf(OutputKind.PHONE, OutputKind.WIRED, OutputKind.USB, OutputKind.BLUETOOTH, OutputKind.LE)) {
+            val pin = OutputSelection(kind)
+            for (snapshot in listOf(false, true)) {
+                assertFalse(pin.protectSpeakerOnInputChange(StreamMode.DUPLEX, sco, phone, snapshot))
+            }
+        }
+    }
+
+    @Test fun switchingDuplexInputsKeepsTheWorkersLastSpeakerChoiceAcrossTeardown() {
+        for (selected in listOf(OutputSelection.fallbackSpeaker(), OutputSelection.restored(OutputKind.PHONE))) {
+            val route = OutputRouteChange(selected)
+            val policy = DefaultOutputPolicy(selected)
+            assertTrue(route.verified(route.ticket))
+            if (route.returnToDefault(route.ticket, bluetoothReturned = true)) {
+                policy.select(route.selection, protectSpeakerOnReturn = true)
+                policy.observe(listOf(OutputKind.BLUETOOTH))
+            }
+            // The input change supersedes the worker before its posted selection runs.
+            route.stop(); policy.stop()
+            val protect = policy.protectSpeakerOnResume
+            val retained = selected.forPlaybackResume(protect)
+            assertEquals(selected.temporarySpeaker, protect)
+            assertEquals(route.selection, retained)
+            assertSame(retained, retained.forPlaybackResume(protect))
+
+            val replacement = DefaultOutputPolicy(retained, protect)
+            replacement.observe(listOf(OutputKind.BLUETOOTH))
+            assertFalse(replacement.held)
+            replacement.observe(listOf(OutputKind.PHONE))
+            assertEquals(selected.temporarySpeaker, replacement.held)
+        }
+    }
+
     @Test fun outputPauseLeavesDuplexMicrophoneControlsUsableForBothMuteChoices() {
         for (muted in listOf(false, true)) for (enabled in listOf(false, true)) {
             val view = MicrophoneView(SessionView(SessionPhase.PLAYING, outputEnabled = enabled,
