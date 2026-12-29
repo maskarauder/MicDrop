@@ -110,3 +110,12 @@ func (s *State) SnapshotDeadline() time.Time {
 // LastCommandID identifies the update described by View, including after a
 // timeout or opt-out when the phone may still report an older acknowledgment.
 func (s *State) LastCommandID() string { return s.lastID }
+
+// LastAckID distinguishes a timely reply whose fields expired from a timeout.
+// Queue clears the result before the next command can be delivered.
+func (s *State) LastAckID() string {
+	if s.lastAck == nil {
+		return ""
+	}
+	return s.lastAck.ID
+}

@@ -28,11 +28,11 @@ type DeviceConnection struct {
 	SettingsExpiresAt      time.Time // Host deadline for fields cached across heartbeats.
 	SettingsSupported      bool
 	SettingsCommandID      string
+	SettingsAckID          string // A timely reply can outlive the fields it accompanied.
 	SettingsPending        bool
 	SettingsMessage        string
 	settingsQueueFailed    bool
 	settingsReloaded       bool
-	settingsAcked          bool
 }
 
 func copyNumber(value *float64) *float64 {
@@ -144,6 +144,7 @@ func (c *Controller) connectionState(key, state string) {
 
 func (row *DeviceConnection) clearSettingsCommand() {
 	row.SettingsCommandID = ""
+	row.SettingsAckID = ""
 	row.SettingsPending = false
 	row.SettingsMessage = ""
 	row.settingsQueueFailed = false
@@ -280,7 +281,11 @@ func (c *Controller) connectionSnapshot() []DeviceConnection {
 	now := time.Now()
 	result := make([]DeviceConnection, 0, len(c.connections))
 	for _, value := range c.connections {
-		value.settingsAcked = value.settingsAcknowledged()
+		// Fields may expire here between watchdog polls or at the host
+		// before the next poll. Preserve the same result in either case.
+		if value.Settings != nil && value.settingsAcknowledged() {
+			value.SettingsAckID = value.SettingsCommandID
+		}
 		value.Settings = value.settingsAt(now)
 		result = append(result, copyConnection(value))
 	}

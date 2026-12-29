@@ -147,6 +147,16 @@ func TestExpiredAcknowledgedSettingsDoNotLockPhoneSettingsEditor(t *testing.T) {
 	if editor.finishEdit(expired) {
 		t.Fatal("finishEdit must wait for fresh snapshot fields before reloading")
 	}
+	// The watchdog can replace that cached row before the editor runs.
+	// Its next poll has the same reply, but the host already hid the fields.
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &DeviceConnection{
+		Key: "one", UpdatedAt: now, SettingsSupported: true, SettingsCommandID: cmdID,
+		SettingsAckID: cmdID, SettingsMessage: rev2.Ack.Message,
+	}})
+	expired = c.Snapshot().Connections[0]
+	if expired.needsSettingsReload() || editor.finishEdit(expired) {
+		t.Fatal("host expiry discarded the reply or reloaded the empty fields")
+	}
 	if !editor.awaiting || editor.stale || editor.errorMessage != "" {
 		t.Fatalf("expired acknowledged snapshot corrupted editor state: awaiting=%v stale=%v err=%q",
 			editor.awaiting, editor.stale, editor.errorMessage)
@@ -206,6 +216,7 @@ func TestExpiredAcknowledgedSettingsDoNotLockPhoneSettingsEditor(t *testing.T) {
 			Settings:          nil,
 			SettingsSupported: true,
 			SettingsCommandID: cmd2,
+			SettingsAckID:     cmdID, // A previous reply cannot settle this timeout.
 			SettingsPending:   false,
 			SettingsMessage:   "The phone did not confirm the settings change.",
 		},

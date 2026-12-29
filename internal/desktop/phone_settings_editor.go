@@ -15,13 +15,18 @@ type phoneSettingsEditor struct {
 // A fresh snapshot can still carry an older acknowledgment. Only the
 // current command's reply should remain visible after an explicit Reload.
 func (device DeviceConnection) settingsAcknowledged() bool {
-	return device.SettingsCommandID != "" && device.Settings != nil && device.Settings.Ack != nil &&
-		device.Settings.Ack.ID == device.SettingsCommandID
+	if device.SettingsCommandID == "" {
+		return false
+	}
+	if device.Settings == nil {
+		return device.SettingsAckID == device.SettingsCommandID
+	}
+	return device.Settings.Ack != nil && device.Settings.Ack.ID == device.SettingsCommandID
 }
 
 func (device DeviceConnection) needsSettingsReload() bool {
 	return !device.SettingsPending && !device.settingsReloaded &&
-		device.SettingsCommandID != "" && !device.settingsAcknowledged() && !device.settingsAcked
+		device.SettingsCommandID != "" && !device.settingsAcknowledged()
 }
 
 // An unsent edit has no command ID to match. Keep the error in the
@@ -79,11 +84,12 @@ func (e *phoneSettingsEditor) finishEdit(device DeviceConnection) bool {
 	// Cached phone fields can expire after the phone already acknowledged the
 	// command. Keep awaiting until a fresh report arrives instead of marking
 	// the edit failed with the phone's success message.
-	if device.Settings == nil && device.settingsAcked {
+	acknowledged := device.settingsAcknowledged()
+	if device.Settings == nil && acknowledged {
 		return false
 	}
 	e.awaiting = false
-	if device.settingsAcknowledged() {
+	if acknowledged {
 		return true
 	}
 	e.stale = true
