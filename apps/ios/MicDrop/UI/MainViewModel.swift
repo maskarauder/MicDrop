@@ -372,6 +372,17 @@ final class MainViewModel {
             text.count > ConnectionLink.maxLinkLength ? String(text.prefix(ConnectionLink.maxLinkLength)) : text
         if limited != invitationText {
             resetScan()
+            // Only these immediate errors describe the previous paste. A reported
+            // pairing failure, permission denial or device warning can still apply.
+            if !invitationText.isEmpty, let message = idleMessage {
+                let expired =
+                    message == Strings.pairingInvitationExpired || message == Strings.connectionLinkExpiredDetail
+                if expired || message == Strings.pairingInvitationInvalid || message == Strings.invalidInvitation {
+                    idleMessage = nil
+                    let notice = expired ? Strings.connectionLinkExpired : Strings.defaultFailureNotice
+                    if toasts.current?.text == notice { toasts.cancel() }
+                }
+            }
             invitationText = limited
             if !invitationPrompt.isEmpty, !ConnectionLink.trimmed(limited).isEmpty {
                 invitationPrompt = ""

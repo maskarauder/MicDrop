@@ -7,16 +7,17 @@
     @testable import MicDrop
 
     final class ScannedInvitationFlowTests: XCTestCase {
-        private func invitation(expires: Int64 = 4_102_444_800) throws -> String {
+        private func invitation(expires: Int64 = 4_102_444_800, legacy: Bool = false) throws -> String {
             let fields: [String: Any] = [
-                "host": "192.168.1.50", "port": 9844, "host_key": String(repeating: "a", count: 64),
-                "secret": String(repeating: "b", count: 43), "expires_at": expires,
+                "host": "192.168.1.50", "port": 9844, "expires_at": expires,
+                (legacy ? "fingerprint" : "host_key"): String(repeating: "a", count: 64),
+                (legacy ? "token" : "secret"): String(repeating: "b", count: 43),
             ]
             let payload = try JSONSerialization.data(withJSONObject: fields).base64EncodedString()
                 .replacingOccurrences(of: "+", with: "-")
                 .replacingOccurrences(of: "/", with: "_")
                 .replacingOccurrences(of: "=", with: "")
-            return PairingInvitation.prefix + payload
+            return (legacy ? ConnectionLink.v2Prefix : PairingInvitation.prefix) + payload
         }
 
         @MainActor
@@ -209,6 +210,84 @@
             func dismissPairingFailure() {}
             func forget() {}
             func updateAddress(host: String, port: Int) throws {}
+        }
+
+        @MainActor
+        private final class ManualPermissions: PermissionGateway {
+            let protectedDataAvailable = true
+            let recordPermission = MicrophonePermissions.Status.undetermined
+            let cameraAvailable: Bool
+            let cameraAuthorization = CameraAuthorization.denied
+
+            init(cameraAvailable: Bool) { self.cameraAvailable = cameraAvailable }
+
+            func requestRecordPermission(_ completion: @escaping (Bool) -> Void) { XCTFail("Unexpected microphone") }
+            func requestCameraAccess(_ completion: @escaping (Bool) -> Void) { XCTFail("Unexpected camera") }
+            func openSettings() { XCTFail("Unexpected Settings launch") }
+        }
+
+        @MainActor
+        func testReplacingARejectedPasteWithoutACameraClearsOnlyTheOldWarning() throws {
+            let fresh = try invitation()
+            for (rejected, warning, cameraAvailable) in [
+                ("incomplete", Strings.invalidInvitation, false),
+                (PairingInvitation.prefix + "incomplete", Strings.pairingInvitationInvalid, true),
+                (try invitation(expires: 1), Strings.pairingInvitationExpired, false),
+                (try invitation(expires: 1, legacy: true), Strings.connectionLinkExpiredDetail, true),
+            ] {
+                let saved = PendingStore()
+                var deps = ScreenshotEnvironment(
+                    launch: ScreenshotLaunch(scene: .connection, readyFileName: nil)
+                ).dependencies
+                deps.permissions = ManualPermissions(cameraAvailable: cameraAvailable)
+                deps.saved = saved
+                let screen = MainViewModel(dependencies: deps)
+                screen.scenePhaseChanged(.active)
+                screen.scanTapped()
+                XCTAssertEqual(
+                    screen.scanStatus, cameraAvailable ? Strings.scanCameraDenied : Strings.scanCameraUnavailable)
+                XCTAssertEqual(screen.scanSettingsVisible, cameraAvailable)
+                screen.invitationChanged(rejected)
+                screen.connectTapped()
+                XCTAssertEqual(screen.render.statusText, warning)
+                screen.invitationChanged(rejected)
+                XCTAssertEqual(screen.render.statusText, warning)
+
+                screen.invitationChanged(fresh)
+                XCTAssertFalse(screen.render.diagnosticsText.contains(warning))
+                XCTAssertNotEqual(screen.render.statusText, warning)
+                XCTAssertNotEqual(screen.render.statusTitle, Strings.connectionNeedsAttention)
+                XCTAssertNil(screen.toasts.current)
+                XCTAssertTrue(screen.render.connectEnabled)
+                XCTAssertFalse(screen.isConnectPending)
+                XCTAssertFalse(saved.view.pairing)
+                screen.connectTapped()
+                XCTAssertTrue(saved.view.pairing)
+            }
+        }
+
+        @MainActor
+        func testClearingAPasteRestoresReconnectButEditingKeepsANewNetworkFailure() throws {
+            let paired = model(.microphone)
+            paired.invitationChanged("incomplete")
+            paired.connectTapped()
+            XCTAssertEqual(paired.render.statusText, Strings.invalidInvitation)
+            paired.toasts.show(Strings.scanCameraUnavailable, length: .short)
+            paired.invitationChanged("")
+            XCTAssertNotEqual(paired.render.statusText, Strings.invalidInvitation)
+            XCTAssertEqual(paired.toasts.current?.text, Strings.scanCameraUnavailable)
+            XCTAssertEqual(paired.render.connectLabel, Strings.reconnect)
+            XCTAssertTrue(paired.render.connectEnabled)
+            XCTAssertFalse(paired.isConnectPending)
+
+            let saved = PendingStore()
+            let screen = model(saved: saved)
+            let reason = PairingFailureText.describe(ControlIOError(.localNetworkDenied))
+            saved.view.failedPairing(id: 7, reason: reason)
+            screen.invitationChanged(try invitation())
+            XCTAssertTrue(screen.render.openSettingsVisible)
+            XCTAssertEqual(screen.render.statusText, reason)
+            XCTAssertFalse(screen.isConnectPending)
         }
 
         @MainActor
