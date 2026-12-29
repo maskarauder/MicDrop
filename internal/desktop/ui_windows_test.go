@@ -291,6 +291,7 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if !checked(child(idPhoneFieldBool)) || !themeEnabled(child(idPhoneSettingsApply)) {
 		t.Fatal("live phone setting did not load")
 	}
+	checkWindowsPhoneListLabels(t, child, true)
 	checkWindowsPhoneCheckbox(t, child, "Play desktop audio", true)
 	// A second switch reuses the same HWND. Its label must not register
 	// an unintended keyboard shortcut, even on a hidden page.
@@ -323,7 +324,9 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if !strings.Contains(textAt(child(idPhoneSettingsTitle)), "Second phone") || themeEnabled(child(idPhoneSettingsApply)) {
 		t.Fatal("selecting the offline phone did not show its own editor")
 	}
+	checkWindowsPhoneListLabels(t, child, false)
 	selectDevice(0)
+	checkWindowsPhoneListLabels(t, child, true)
 	if !themeEnabled(child(idPhoneSettingsApply)) || !checked(child(idPhoneFieldBool)) {
 		t.Fatal("reselecting the first phone retained or sent the abandoned draft")
 	}
@@ -779,6 +782,23 @@ func TestWindowsDesktopControls(t *testing.T) {
 	}
 }
 
+// Windows takes the accessible name of each picker from the preceding static
+// control in sibling order. A hidden editor must hide its labels as well.
+func checkWindowsPhoneListLabels(t *testing.T, child func(int) uintptr, visible bool) {
+	t.Helper()
+	for id, want := range map[int]string{idPhoneSettingsGroup: "Group", idPhoneSettingsList: "Settings"} {
+		label, _, _ := user32.NewProc("GetWindow").Call(child(id), 3) // GW_HWNDPREV
+		if label == 0 || textAt(label) != want {
+			t.Errorf("phone control %d has no preceding %q label", id, want)
+			continue
+		}
+		style, _, _ := user32.NewProc("GetWindowLongPtrW").Call(label, ^uintptr(15))
+		if (style&0x10000000 != 0) != visible || style&0x10000 != 0 { // WS_VISIBLE, WS_TABSTOP
+			t.Errorf("phone label %q should be visible=%t and skipped by Tab, got style %#x", want, visible, style)
+		}
+	}
+}
+
 // Windows exposes a checkbox's caption as its accessible name. The title
 // labels the other field types, but cannot distinguish two checkboxes.
 func checkWindowsPhoneCheckbox(t *testing.T, child func(int) uintptr, caption string, wantChecked bool) {
@@ -986,6 +1006,11 @@ func TestWindowsUpdateBannerAndCheck(t *testing.T) {
 			if b := boundsOf(id); b.Top <= card.Top {
 				t.Errorf("%s: control %d starts at %d, above the content card at %d", state, id, b.Top, card.Top)
 			}
+		}
+		settings, group, picker := boundsOf(idPhoneSettingsListLabel), boundsOf(idPhoneSettingsGroupLabel), boundsOf(idPhoneSettingsGroup)
+		if settings.Right > group.Left || group.Right > picker.Left || picker.Right > boundsOf(idPhoneFieldLabel).Left ||
+			max(settings.Bottom, group.Bottom, picker.Bottom) > boundsOf(idPhoneSettingsList).Top {
+			t.Errorf("%s: overlapping phone settings controls: %+v %+v %+v", state, settings, group, picker)
 		}
 		for _, id := range lowest {
 			if b := boundsOf(id); b.Bottom > card.Bottom {

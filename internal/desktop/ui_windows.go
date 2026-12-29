@@ -85,6 +85,8 @@ const (
 	idUpdateBannerDismiss
 	idInvitationTitle
 	idLogWarning
+	idPhoneSettingsGroupLabel
+	idPhoneSettingsListLabel
 	idCaptureLabel
 	idMicrophoneLabel
 	idNetworkLabel
@@ -653,7 +655,12 @@ func (u *desktopWindow) build() error {
 	add(idPhoneSettingsTitle, "STATIC", "Phone settings", 0, 4, 34, 208, -162, 26)
 	u.setLabelRole(idPhoneSettingsTitle, labelRoleSection)
 	button(idPhoneSettingsBack, "Back", buttonRoleDefault, 4, -146, 206, 112)
-	combo(idPhoneSettingsGroup, 4, 34, 246, 332)
+	// Share one row above the list. Windows uses the static immediately
+	// before each picker in creation order as its accessible name.
+	add(idPhoneSettingsGroupLabel, "STATIC", "Group", 0, 4, 144, 251, 52, 22)
+	combo(idPhoneSettingsGroup, 4, 204, 246, 162)
+	add(idPhoneSettingsListLabel, "STATIC", "Settings", 0, 4, 34, 249, 102, 24)
+	u.setLabelRole(idPhoneSettingsListLabel, labelRoleSection)
 	add(idPhoneSettingsList, "LISTBOX", "", 0x10000|0x800000|0x200000|1|0x10|0x40, 4, 34, 284, 332, 266)
 	add(idPhoneFieldLabel, "STATIC", "Select a setting.", 0, 4, 388, 246, -34, 44)
 	u.setLabelRole(idPhoneFieldLabel, labelRoleSection)

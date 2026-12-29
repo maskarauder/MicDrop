@@ -218,6 +218,12 @@ func (u *desktopWindow) showPhoneControl(id int, visible bool) {
 	if hwnd := u.controls[id].handle; hwnd != 0 {
 		showWindow.Call(hwnd, mode)
 	}
+	switch id {
+	case idPhoneSettingsGroup:
+		showWindow.Call(u.controls[idPhoneSettingsGroupLabel].handle, mode)
+	case idPhoneSettingsList:
+		showWindow.Call(u.controls[idPhoneSettingsListLabel].handle, mode)
+	}
 }
 
 func (u *desktopWindow) showNoPhoneSelected() {
