@@ -1,11 +1,13 @@
 ¿Querés seguir escuchando la compu mientras te preparás unos mates? Conectá los auriculares al celu y llevate el audio con vos, incluso con la pantalla bloqueada.
 
-¿Van a ver una peli juntos? Hasta cuatro personas pueden escuchar la misma PC por Wi-Fi. Cada una usa sus auriculares y elige el volumen en su celular. El sonido puede llegar con distinta demora a cada equipo, sobre todo si usás Bluetooth. Para escuchar en grupo, conviene usar auriculares.
+¿Van a ver una peli juntos? La imagen queda en la compu y pueden escuchar el sonido en hasta cuatro celulares por Wi-Fi. Cada uno usa sus auriculares y elige el volumen en su celu. El sonido puede llegar con distinta demora a cada equipo, sobre todo si usás Bluetooth.
 
 Las guías para escuchar la compu y usar el micrófono están en español rioplatense y funcionan sin internet. Los botones están en inglés. En Connection setup, abrí la guía que está debajo de Scan pairing QR y elegí Español (Argentina).
 
 Qué necesitás
 Instalá la aplicación de escritorio gratuita de MicDrop en una compu con Windows 11 x64. La encontrás en maskarauder.com/micdrop/. Conectá el celu a la misma red local. La compu puede estar conectada por cable de red. Para escuchar no necesitás instalar ningún controlador de audio adicional. El micrófono arranca apagado.
+
+MicDrop no apaga los parlantes de la compu. También se escuchan las otras aplicaciones que usan la misma salida de audio. Si vas a compartir el sonido, silenciá las notificaciones. Algunos contenidos protegidos pueden quedar sin audio.
 
 Cómo vincular el celu
 En la compu, elegí la salida de sonido en Audio y tu red de casa en Connection. Guardá los cambios, hacé clic en Start host y abrí Phones → Pair a phone. En el celu, escaneá el código con MicDrop y tocá Connect. Hacé clic en Approve en la compu solo si los identificadores de la solicitud coinciden. La próxima vez, tocá Reconnect. Para sumar otro celu, generá un código nuevo.

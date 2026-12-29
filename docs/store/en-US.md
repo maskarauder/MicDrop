@@ -39,12 +39,14 @@ headphones,headset,wireless,listen,stream,desktop,laptop,sound,earbuds,share,voi
 ## Description for both stores
 
 ```text
-Listen to your PC through the headphones you already use with your phone. Keep listening with the screen locked, or share a video with someone wearing their own headphones. Up to four phones can listen to one computer over Wi-Fi.
+Listen to your PC through the headphones you already use with your phone. Keep listening with the screen locked. Watching a movie together? The picture stays on your PC. Up to four phones can play the sound over Wi-Fi.
 
 Setup help is built in. Under Connection setup, open the guide below Scan pairing QR. The offline guides are available in English, German, Japanese, Brazilian Portuguese and three varieties of Spanish, including one for Argentina. The controls are in English.
 
 What you need
 On a Windows 11 x64 PC, get the free MicDrop desktop app at maskarauder.com/micdrop/ and open it. Connect your phone to the same local network. Your PC can use Ethernet. Listening needs no extra audio driver and the mic is off by default.
+
+Your PC speakers can still play. Listeners can hear other apps on the same Windows output, so silence notifications before sharing. Some protected audio may be unavailable.
 
 Pair once per phone
 On the PC, choose the output you hear in Audio and your home network in Connection. Save, click Start host, then open Phones and choose Pair a phone. Scan the code in MicDrop and tap Connect. Click Approve on the PC only if the request IDs match. Next time, tap Reconnect.

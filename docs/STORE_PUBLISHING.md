@@ -70,16 +70,18 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are configured in `release-signing`:
   ```text
   MicDrop: PC Audio & Phone Mic
   ```
-- **Short Description (80 / 80 chars):**
+- **Short Description (78 / 80 chars):**
   ```text
-  Stream PC audio over Wi-Fi & send your mic back. Up to 4 phones, private, local.
+  Hear your Windows 11 PC on your phone over Wi-Fi, even with the screen locked.
   ```
-- **Full Description (2,607 / 4,000 chars):**
+- **Full Description (2,781 / 4,000 chars):**
   ```text
   Step away from your desk while a tutorial plays. MicDrop sends the sound from your PC to your Android phone over Wi-Fi. Connect your headphones to your phone and keep listening with the screen locked. If your editing app plays a sound when an export finishes, you can hear it in the next room.
 
   LISTEN TOGETHER
-  Watching a movie on one PC? Up to four phones can listen at once. Each person can use their own headphones and set their own volume. The phones can play slightly out of sync, and Bluetooth can add delay. Use headphones for shared listening.
+  Watching a movie together? The picture stays on your PC. Up to four people can listen over Wi-Fi, each with their own phone, headphones and volume setting. Sound can arrive at slightly different times on each phone. Bluetooth can add delay.
+
+  Your PC speakers can still play. Listeners can hear other apps on the same Windows output, so silence notifications before sharing. Some protected audio may be unavailable.
 
   CONNECT YOUR PHONE
   • Get the free Windows 11 x64 desktop app at maskarauder.com/micdrop/. Keep the PC awake and connect both devices to the same local network. The PC can use Ethernet.
@@ -232,12 +234,14 @@ no pairing code or personal information appears.
 - **Marketing URL:** `https://maskarauder.com/micdrop/`
 - **Privacy Policy URL:** `https://maskarauder.com/micdrop/privacy/`
 - **Copyright:** `2026 Maskarauder`
-- **Description (2,666 / 4,000 chars):**
+- **Description (2,840 / 4,000 chars):**
   ```text
   Step away from your desk while a tutorial plays. MicDrop sends the sound from your PC to your iPhone over Wi-Fi. Connect your headphones to your phone and keep listening with the screen locked. If your editing app plays a sound when an export finishes, you can hear it in the next room.
 
   LISTEN TOGETHER
-  Watching a movie on one PC? Up to four phones can listen at once. Each person can use their own headphones and set their own volume. The phones can play slightly out of sync, and Bluetooth can add delay. Use headphones for shared listening.
+  Watching a movie together? The picture stays on your PC. Up to four people can listen over Wi-Fi, each with their own phone, headphones and volume setting. Sound can arrive at slightly different times on each phone. Bluetooth can add delay.
+
+  Your PC speakers can still play. Listeners can hear other apps on the same Windows output, so silence notifications before sharing. Some protected audio may be unavailable.
 
   CONNECT YOUR IPHONE
   • Get the free Windows 11 x64 desktop app at maskarauder.com/micdrop/. Keep the PC awake and connect both devices to the same local network. The PC can use Ethernet.
