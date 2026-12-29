@@ -283,14 +283,24 @@ private struct AddressEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(Strings.addressHostHint, text: field(\.host))
-                        .keyboardType(.numbersAndPunctuation)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityHint("Enter a private IPv4 address, for example 192.168.1.2.")
-                    TextField(Strings.addressPortHint, text: field(\.port))
-                        .keyboardType(.numberPad)
-                        .accessibilityHint("Enter a port from 1 to 65535.")
+                    // Both fields start filled. Keep their labels visible and let
+                    // VoiceOver read each label once, with the editable value.
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(Strings.addressHostHint).font(.subheadline).accessibilityHidden(true)
+                        TextField(Strings.addressHostHint, text: field(\.host))
+                            .keyboardType(.numbersAndPunctuation)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .accessibilityLabel(Text(Strings.addressHostHint))
+                            .accessibilityHint("Enter a private IPv4 address, for example 192.168.1.2.")
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(Strings.addressPortHint).font(.subheadline).accessibilityHidden(true)
+                        TextField(Strings.addressPortHint, text: field(\.port))
+                            .keyboardType(.asciiCapableNumberPad)
+                            .accessibilityLabel(Text(Strings.addressPortHint))
+                            .accessibilityHint("Enter a port from 1 to 65535.")
+                    }
                 } footer: {
                     if let form = model.addressForm {
                         if saving {
