@@ -22,9 +22,21 @@ internal enum class MicrophoneKind(val label: String, val bluetooth: Boolean = f
 // labels, never these descriptors or a device product name.
 internal data class MicrophoneDevice(val id: Int, val type: Int, val source: Boolean, val address: String = "")
 
-// One explicit Connect. Cleanup redraws the idle settings, which can still
+// One explicit Connect or input change. Redraws and callbacks can still
 // hold masked ports. The service must recheck the pair resolved after consent.
-internal class MicrophoneDevices(val input: MicrophoneSelection, val output: OutputSelection)
+internal class MicrophoneDevices(val input: MicrophoneSelection, val output: OutputSelection) {
+    fun outputForInputSwitch(mode: StreamMode, current: OutputSelection, granted: (String) -> Boolean,
+        refresh: (OutputSelection) -> OutputSelection?): OutputSelection? {
+        if (!mode.usesMediaOutput(input.kind)) return current
+        // Only the exact held media port may be revealed when leaving a
+        // headset microphone. A newer choice or port must be tried again.
+        if (current.maskedPort) {
+            if (output !== current && !output.revealedBy(current)) return null
+        } else if (!current.sameEndpoint(output) || current.temporarySpeaker != output.temporarySpeaker) return null
+        return OutputPermissions.whileGranted(output.kind, granted) { refresh(output) }
+            ?.takeIf { !current.maskedPort || it == output }
+    }
+}
 
 internal data class MicrophoneSelection(val kind: MicrophoneKind = MicrophoneKind.BUILT_IN,
     val deviceId: Int = 0, val deviceType: Int = AudioDeviceInfo.TYPE_BUILTIN_MIC,

@@ -11,6 +11,12 @@ internal object OutputPermissions {
     fun denial(kind: OutputKind, granted: (String) -> Boolean): String? =
         if (missing(kind, granted).isEmpty()) null else DENIED
 
+    // A port or paired-device lookup can outlast Nearby devices permission.
+    fun <T : Any> whileGranted(kind: OutputKind, granted: (String) -> Boolean, lookup: () -> T?): T? {
+        if (denial(kind, granted) != null) return null
+        return lookup()?.takeIf { denial(kind, granted) == null }
+    }
+
     // A rejected picker choice might not be the selected output. All Bluetooth
     // media profiles require both permissions, including after a Settings visit.
     fun denialResolved(message: String?, granted: (String) -> Boolean): Boolean =

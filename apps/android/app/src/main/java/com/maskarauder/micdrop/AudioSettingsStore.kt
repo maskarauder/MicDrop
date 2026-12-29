@@ -167,7 +167,7 @@ internal fun OutputSelection.acceptsOutputReport(previous: OutputSelection, veri
     granted: (String) -> Boolean, stillAttached: () -> Boolean): Boolean {
     if (!maskedPort) return sameEndpoint(previous) || sameEndpoint(verified)
     if (!verified.revealedBy(this) || !previous.sameEndpoint(verified)) return false
-    return OutputPermissions.denial(kind, granted) == null && stillAttached()
+    return OutputPermissions.whileGranted(kind, granted, stillAttached) == true
 }
 
 internal fun MicrophoneSelection.acceptsInputReport(previous: MicrophoneSelection, verified: MicrophoneSelection): Boolean {

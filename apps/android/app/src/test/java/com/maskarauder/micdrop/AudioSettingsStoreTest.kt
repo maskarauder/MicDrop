@@ -277,8 +277,14 @@ class AudioSettingsStoreTest {
         prefs.store.selectOutput(chosen(masked))
         val original = prefs.output(listOf(masked))
         val granted = checkNotNull(original.refresh(outputs, revealAddress = true))
-        for (permission in OutputPermissions.required(granted.kind))
+        for (permission in OutputPermissions.required(granted.kind)) {
             assertFalse(original.acceptsOutputReport(granted, granted, { it != permission }) { true })
+            val permissions = OutputPermissions.required(granted.kind).toMutableSet()
+            assertFalse(original.acceptsOutputReport(granted, granted, permissions::contains) {
+                permissions.remove(permission)
+                true
+            })
+        }
         assertFalse(original.acceptsOutputReport(granted, granted, { true }) { false })
         assertFalse(original.acceptsOutputReport(chosen(headset), chosen(headset), { true }) { true })
         assertFalse(original.acceptsOutputReport(granted, granted.copy(address = other), { true }) { true })
@@ -327,6 +333,54 @@ class AudioSettingsStoreTest {
         assertNull(devices.output.refresh(outputs - headset))
         assertNull(devices.output.refresh(outputs - headset + headset.copy(address = other)))
         assertFalse(prefs.fields.containsKey("outputBluetoothAddress"))
+    }
+
+    @Test fun switchingOffTheHeadsetMicrophoneUsesTheMediaChoiceRevealedOnThePhone() {
+        val prefs = Preferences()
+        val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
+        prefs.store.selectOutput(chosen(masked))
+        // Duplex with a headset microphone leaves the media choice dormant.
+        val current = prefs.output(listOf(masked))
+        assertNull(current.refresh(outputs))
+        val revealed = checkNotNull(current.refresh(outputs, revealAddress = true))
+        for (input in listOf(phoneMic, wiredMic, usbMic)) {
+            val devices = MicrophoneDevices(chosen(input), revealed)
+            val switched = devices.outputForInputSwitch(StreamMode.DUPLEX, current, { true }) { it.refresh(outputs) }
+            assertSame(revealed, switched)
+            assertTrue(current.acceptsOutputReport(revealed, checkNotNull(switched), { true }) { true })
+        }
+        assertFalse(prefs.fields.containsKey("outputBluetoothAddress"))
+    }
+
+    @Test fun aLateInputSwitchCannotReviveAnotherMediaChoiceOrOutliveNearbyPermission() {
+        val current = chosen(headset.copy(address = "XX:XX:XX:XX:90:AB"))
+        val revealed = checkNotNull(current.refresh(outputs, revealAddress = true))
+        val devices = MicrophoneDevices(MicrophoneSelection(), revealed)
+        for (otherChoice in listOf(current.copy(), chosen(usb), OutputSelection(), chosen(headset.copy(address = other))))
+            assertNull(devices.outputForInputSwitch(StreamMode.DUPLEX, otherChoice, { true }) { it.refresh(outputs) })
+        for (available in listOf(outputs - headset, outputs - headset + headset.copy(id = 71),
+                outputs - headset + headset.copy(address = other)))
+            assertNull(devices.outputForInputSwitch(StreamMode.DUPLEX, current, { true }) { it.refresh(available) })
+        for (permission in OutputPermissions.required(current.kind)) {
+            assertNull(devices.outputForInputSwitch(StreamMode.DUPLEX, current, { it != permission }) { it.refresh(outputs) })
+            val granted = OutputPermissions.required(current.kind).toMutableSet()
+            assertNull(devices.outputForInputSwitch(StreamMode.DUPLEX, current, granted::contains) {
+                granted.remove(permission)
+                it.refresh(outputs)
+            })
+        }
+    }
+
+    @Test fun switchingWhenMediaIsUnusedDoesNotResolveOrPromptForMedia() {
+        val current = chosen(headset.copy(address = "XX:XX:XX:XX:90:AB"))
+        for ((mode, input) in listOf(StreamMode.MICROPHONE to MicrophoneSelection(), StreamMode.DUPLEX to headsetMic())) {
+            val devices = MicrophoneDevices(input, OutputSelection())
+            assertSame(current, devices.outputForInputSwitch(mode, current, { error("permission") }) { error("lookup") })
+        }
+        val wiredOutput = chosen(wired)
+        val devices = MicrophoneDevices(MicrophoneSelection(), wiredOutput)
+        assertSame(wiredOutput, devices.outputForInputSwitch(StreamMode.DUPLEX, wiredOutput,
+            { error("permission") }) { it.refresh(outputs) })
     }
 
     @Test fun maskedPortsAreForgottenOnRemovalAmbiguityOrReplacement() {

@@ -207,7 +207,7 @@ open class MainActivity : ComponentActivity() {
     private var pendingVoiceStart: VoiceStart? = null
     private var microphonePermissionReady = false
     private data class PendingInputChoice(val generation: String, val selection: MicrophoneSelection,
-        val outputRemoved: Boolean = false)
+        val originalOutput: OutputSelection, val outputRemoved: Boolean = false)
     private var pendingInputChoice: PendingInputChoice? = null
     private var inputChoiceReady = false
     private enum class OutputPermissionAction { SELECT, CONNECT, RESUME_DUPLEX }
@@ -1745,7 +1745,7 @@ open class MainActivity : ComponentActivity() {
             return
         }
         val token = microphone?.inputActionToken() ?: return
-        pendingInputChoice = PendingInputChoice(token, selection)
+        pendingInputChoice = PendingInputChoice(token, selection, selectedOutput)
         idleMessage = null
         val missing = MicrophonePermissions.missing(selection.kind, ::permissionGranted) +
             (if (microphoneView.mode.playback && !selection.kind.bluetooth)
@@ -1764,25 +1764,29 @@ open class MainActivity : ComponentActivity() {
         }
         val selected = MicrophoneRouting.refresh(this, pending.selection, revealAddress = true)
             ?: run { showConnectionFailure(MicrophoneRouteProblem.UNAVAILABLE.detail); updateControls(); return }
-        if (microphoneView.mode.playback && !selected.kind.bluetooth && !checkOutputChoice(pending.outputRemoved)) {
-            updateControls(); return
-        }
-        if (microphone?.switchInputFromActivity(selected, pending.generation) != true)
+        val output = if (microphoneView.mode.usesMediaOutput(selected.kind)) {
+            resolveOutputChoice(pending.outputRemoved || pending.originalOutput !== selectedOutput)
+                ?: run { updateControls(); return }
+        } else selectedOutput
+        if (microphone?.switchInputFromActivity(MicrophoneDevices(selected, output), pending.generation) != true)
             showConnectionFailure(getString(R.string.input_change_unavailable))
         updateControls()
     }
 
-    private fun checkOutputChoice(removed: Boolean = false): Boolean {
-        OutputPermissions.denial(selectedOutput.kind, ::permissionGranted)?.let { showConnectionFailure(it); return false }
+    private fun checkOutputChoice(): Boolean {
+        selectedOutput = resolveOutputChoice() ?: return false
+        rememberedOutput = selectedOutput
+        return true
+    }
+
+    private fun resolveOutputChoice(removed: Boolean = false): OutputSelection? {
+        OutputPermissions.denial(selectedOutput.kind, ::permissionGranted)?.let { showConnectionFailure(it); return null }
         val refreshed = if (removed) null else OutputDevices.refresh(this, selectedOutput, revealAddress = true)
-        if (!preferences.needsOutputSelection(selectedOutput) && refreshed != null) {
-            selectedOutput = refreshed; rememberedOutput = refreshed
-            return true
-        }
+        if (!preferences.needsOutputSelection(selectedOutput) && refreshed != null) return refreshed
         outputSection.expand(true)
         showConnectionFailure(getString(R.string.output_reselect),
             routeBlocked = !microphoneView.ownsSession && !sessionView.retained)
-        return false
+        return null
     }
 
     private fun selectOutput() {

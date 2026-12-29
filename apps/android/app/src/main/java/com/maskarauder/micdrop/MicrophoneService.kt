@@ -197,12 +197,14 @@ class MicrophoneService : Service() {
             throw MicrophoneRouteException(MicrophoneRouteProblem.BLUETOOTH_PERMISSION)
         if (!MicrophoneRouting.available(this, requestedInput))
             throw MicrophoneRouteException(MicrophoneRouteProblem.UNAVAILABLE)
-        if (requestedMode.playback && !requestedInput.kind.bluetooth &&
-            (AppAudioSettings.load(this).needsOutputSelection(outputSelection) || !OutputDevices.available(this, outputSelection)))
-            throw IllegalStateException("Output selection unavailable")
-        val selectedOutput = if (requestedMode.playback && !requestedInput.kind.bluetooth)
-            OutputDevices.refresh(this, outputSelection) ?: throw IllegalStateException("Output selection unavailable")
-        else outputSelection
+        val selectedOutput = if (requestedMode.usesMediaOutput(requestedInput.kind)) {
+            if (AppAudioSettings.load(this).needsOutputSelection(outputSelection))
+                throw IllegalStateException("Output selection unavailable")
+            // A live input change may spend several seconds closing the old peer.
+            OutputPermissions.whileGranted(outputSelection.kind, { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
+                OutputDevices.refresh(this, outputSelection)
+            } ?: throw IllegalStateException("Output selection unavailable")
+        } else outputSelection
         val id = UUID.randomUUID().toString()
         val destination = "Computer: ${invitation.host}:${invitation.port}"
         if (resume == SessionResume.Reason.MANUAL || resume == SessionResume.Reason.FOCUS_REGAIN) {
@@ -372,19 +374,21 @@ class MicrophoneService : Service() {
     internal fun inputActionToken(): String? = state.token.takeIf {
         !destroyed && !expirePauseIfNeeded() && MicrophoneView(state.view, muted, changing, mode).canChooseInput
     }
-    internal fun switchInputFromActivity(selected: MicrophoneSelection, expected: String): Boolean {
+    internal fun switchInputFromActivity(devices: MicrophoneDevices, expected: String): Boolean {
+        val selected = devices.input
         if (inputActionToken() != expected || !MicrophoneRouting.available(this, selected) ||
             MicrophonePermissions.denial(selected.kind) { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED } != null) return false
-        if (mode.playback && !selected.kind.bluetooth &&
-            (AppAudioSettings.load(this).needsOutputSelection(outputSelection) || !OutputDevices.available(this, outputSelection))) return false
+        if (mode.usesMediaOutput(selected.kind) && AppAudioSettings.load(this).needsOutputSelection(outputSelection)) return false
+        val mediaOutput = devices.outputForInputSwitch(mode, outputSelection,
+            { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) { OutputDevices.refresh(this, it) } ?: return false
         if (selected == input) return true
         if (state.view.phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED)) {
-            input = selected
+            input = selected; outputSelection = mediaOutput
         } else {
             if (!inputChange.begin(expected, selected, android.os.SystemClock.elapsedRealtime())) return false
             if (!state.switchRoute(expected)) { inputChange.cancel(); return false }
             supersededReceiver = expected; inputSwitchActionOrigin = expected
-            input = selected; changing = true
+            input = selected; outputSelection = mediaOutput; changing = true
             receiver?.close(StopReason.PAUSE)
             // The old worker owns the actual output route. Its last callback
             // may still be queued, and a device can disappear before the
