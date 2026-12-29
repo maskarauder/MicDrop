@@ -117,3 +117,28 @@ func TestWindowsHostButtonFocus(t *testing.T) {
 		t.Error("moved focus during a modal prompt")
 	}
 }
+
+func TestWindowsRefreshFocus(t *testing.T) {
+	u := newWindowsTestWindow(t)
+	child := func(id int) uintptr { return u.controls[id].handle }
+	for _, tc := range []struct{ page, refresh, tab int }{
+		{0, idRefreshAudio, idAudio},
+		{1, idRefreshNetwork, idConnection},
+	} {
+		u.selectPage(tc.page)
+		setFocus.Call(child(tc.refresh))
+		if focus, _, _ := getFocus.Call(); focus != child(tc.refresh) {
+			t.Fatalf("could not focus Refresh on page %d", tc.page)
+		}
+		u.busy = true
+		u.tick()
+		if focus, _, _ := getFocus.Call(); focus != child(tc.tab) || u.page != tc.page {
+			t.Errorf("refreshing page %d left focus on %d", tc.page, u.controlByHandle[focus])
+		}
+		u.busy = false
+		u.tick()
+		if focus, _, _ := getFocus.Call(); focus != child(tc.tab) || u.page != tc.page {
+			t.Errorf("finished refresh of page %d left focus on %d", tc.page, u.controlByHandle[focus])
+		}
+	}
+}
