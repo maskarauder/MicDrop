@@ -2,11 +2,45 @@ package com.maskarauder.micdrop
 
 import android.Manifest
 
+// Keep only the next step, never the link or a grant. Discovery does not update
+// the saved address until a successful connection. Voice Connect uses the saved computer.
+internal enum class MicrophoneRetry(val instruction: String) {
+    REDISCOVER("In Connection setup, tap Find computer on Wi-Fi and select your computer again."),
+    CLEAR_PASTE("To use your saved computer, clear the pasted link, then tap Reconnect.");
+
+    companion object {
+        fun forTarget(requested: String, entered: String, saved: String?): MicrophoneRetry? = when {
+            requested == entered.trim() || saved == null -> null
+            requested != saved -> REDISCOVER
+            entered.isNotBlank() -> CLEAR_PASTE
+            else -> null
+        }
+    }
+
+    // Never overwrite a newer warning merely because it ends with the same next step.
+    fun owns(message: String?) = message == instruction || message == withReason(MicrophonePermissions.DENIED) ||
+        message == withReason(MicrophonePermissions.HEADSET_DENIED) || message == withReason(MicrophonePermissions.LISTENING_STEP)
+
+    private fun withReason(reason: String) = "${MicrophonePermissions.guidance(reason)} $instruction"
+
+    fun guidance(options: AudioPreferences, granted: (String) -> Boolean): String {
+        val reason = MicrophonePermissions.idleMessage(MicrophonePermissions.DENIED, options, granted = granted)
+        return reason?.let(::withReason) ?: instruction
+    }
+}
+
 internal object MicrophonePermissions {
     const val DENIED = "Microphone permission was denied."
     const val HEADSET_DENIED = "Nearby devices access is needed for the selected headset microphone."
     const val LISTENING_STEP = "Both audio options are off. To listen, turn on Play desktop audio."
     private const val INPUT_DENIED = "$DENIED Allow microphone access for MicDrop in Settings to change input."
+
+    fun guidance(message: String): String = when (message) {
+        LISTENING_STEP -> message
+        HEADSET_DENIED -> "$message Allow it for MicDrop in Settings or choose the phone microphone."
+        else -> "$message To listen only, turn on Play desktop audio, then turn off Send microphone. " +
+            "To talk, allow microphone access for MicDrop in Settings."
+    }
 
     fun required(kind: MicrophoneKind): List<String> = listOf(Manifest.permission.RECORD_AUDIO) +
         if (kind.bluetooth) listOf(Manifest.permission.BLUETOOTH_CONNECT) else emptyList()

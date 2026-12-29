@@ -8,6 +8,39 @@ class MicrophonePermissionsTest {
     private val microphone = Manifest.permission.RECORD_AUDIO
     private val nearby = Manifest.permission.BLUETOOTH_CONNECT
 
+    @Test fun microphoneRetryFollowsTheAttemptInsteadOfAnUnrelatedOrExpiredPaste() {
+        for (draft in listOf("", "other", "expired", "saved")) {
+            assertEquals(MicrophoneRetry.REDISCOVER, MicrophoneRetry.forTarget("found", draft, "saved"))
+        }
+        assertEquals(MicrophoneRetry.CLEAR_PASTE, MicrophoneRetry.forTarget("saved", "expired", "saved"))
+        assertNull(MicrophoneRetry.forTarget("saved", "  ", "saved"))
+        assertNull(MicrophoneRetry.forTarget("saved", " saved ", "saved"))
+        assertNull(MicrophoneRetry.forTarget("manual", " manual ", "saved"))
+        assertNull(MicrophoneRetry.forTarget("manual", "manual", null))
+    }
+
+    @Test fun retryStepsSurviveSettingsAndListenOnlyWithoutStartingOrNamingAnotherTarget() {
+        val talk = AudioPreferences(microphoneEnabled = true, preferredInputKind = MicrophoneKind.LE)
+        for (retry in MicrophoneRetry.entries) {
+            val denied = retry.guidance(talk) { false }
+            val nearbyNeeded = retry.guidance(talk) { it == microphone }
+            val silent = retry.guidance(AudioPreferences(outputEnabled = false)) { false }
+            assertTrue(denied.contains("Settings"))
+            assertTrue(nearbyNeeded.contains("Nearby devices"))
+            assertTrue(silent.contains("turn on Play desktop audio"))
+            assertEquals(retry.instruction, retry.guidance(talk) { true })
+            assertEquals(retry.instruction, retry.guidance(AudioPreferences()) { false })
+            for (message in listOf(denied, nearbyNeeded, silent, retry.instruction)) {
+                assertTrue(retry.owns(message))
+                assertFalse(message.contains("tap Connect"))
+                assertEquals(retry == MicrophoneRetry.REDISCOVER, message.contains("Find computer on Wi-Fi"))
+                assertEquals(retry == MicrophoneRetry.CLEAR_PASTE, message.contains("clear the pasted link, then tap Reconnect"))
+            }
+            assertFalse(retry.owns(PLAYBACK_START_FAILED))
+            assertFalse(retry.owns("New failure. ${retry.instruction}"))
+        }
+    }
+
     @Test fun declinedMicrophoneShowsHowToListenOrAllowAccessAndNamesTheAvailableAction() {
         val denied = checkNotNull(MicrophonePermissions.denial(MicrophoneKind.BUILT_IN) { false })
         val fresh = idleStatus(denied, reconnectOffered = false)

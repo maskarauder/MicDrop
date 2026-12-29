@@ -91,13 +91,7 @@ internal fun idleStatus(message: String, reconnectOffered: Boolean): String = wh
     message == MicrophonePermissions.DENIED || message == MicrophonePermissions.HEADSET_DENIED ||
         message == MicrophonePermissions.LISTENING_STEP -> {
         val action = if (reconnectOffered) RECONNECT_LABEL else "Connect"
-        val steps = when (message) {
-            MicrophonePermissions.LISTENING_STEP -> message
-            MicrophonePermissions.HEADSET_DENIED -> "$message Allow it for MicDrop in Settings or choose the phone microphone."
-            else -> "$message To listen only, turn on Play desktop audio, then turn off Send microphone. " +
-                "To talk, allow microphone access for MicDrop in Settings."
-        }
-        "$steps Then tap $action."
+        "${MicrophonePermissions.guidance(message)} Then tap $action."
     }
     reconnectOffered && message == PLAYBACK_START_FAILED -> message.replace(" Connect ", " $RECONNECT_LABEL ")
     else -> message

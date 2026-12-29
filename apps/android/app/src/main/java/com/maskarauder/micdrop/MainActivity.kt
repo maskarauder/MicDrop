@@ -198,6 +198,7 @@ open class MainActivity : ComponentActivity() {
     private var pendingMicrophoneText: String? = null
     private var pendingMicrophoneMode = StreamMode.MICROPHONE
     private var pendingMicrophoneConsent: ConnectionConsent? = null
+    private var microphoneRetry: MicrophoneRetry? = null
     private var microphonePermissionReady = false
     private data class PendingInputChoice(val generation: String, val selection: MicrophoneSelection)
     private var pendingInputChoice: PendingInputChoice? = null
@@ -227,15 +228,14 @@ open class MainActivity : ComponentActivity() {
         } else { inputChoiceReady = true; consumeInputChoice() }
     }
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (pendingMicrophoneText == null) return@registerForActivityResult
+        val text = pendingMicrophoneText ?: return@registerForActivityResult
         // A headset may need only Nearby Devices after microphone consent was
         // granted earlier. The result map contains only permissions requested
         // this time; check the complete current requirements instead.
         val denial = MicrophonePermissions.startDenial(selectedMicrophone.kind, ::permissionGranted)
         if (denial != null) {
             clearPendingMicrophone()
-            showConnectionFailure(denial)
-            updateControls()
+            showMicrophoneDenial(text, denial)
         } else { microphonePermissionReady = true; consumeMicrophonePermission() }
     }
     private var localProbe: LocalOutputProbe? = null
@@ -526,6 +526,7 @@ open class MainActivity : ComponentActivity() {
         clearScanButton = linkButton(R.string.scan_clear) { clearScan() }
             .apply { visibility = View.GONE; minHeight = dp(48) }
         discoveryButton = button(R.string.find_windows) {
+            clearMicrophoneRetry()
             if (discoveryView.searching) lanDiscovery.stop() else lanDiscovery.start(::renderDiscovery)
         }
         discoveryStatusView = help().apply { visibility = View.GONE }
@@ -552,6 +553,13 @@ open class MainActivity : ComponentActivity() {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                     // Manual edits supersede a scan, even if the user then deletes the edit.
+                    if (before != 0 || count != 0) {
+                        // onStop also clears this field. Keep a discovery reminder through
+                        // a Settings visit, but never tell someone to clear an empty field.
+                        if (microphoneRetry == MicrophoneRetry.CLEAR_PASTE && s.isNullOrBlank()) {
+                            clearMicrophoneRetry(keepDenial = true)
+                        } else if (screenVisible) clearMicrophoneRetry()
+                    }
                     clearScan()
                     if (error != null && !s.isNullOrBlank()) error = null
                     if (::fastRecovery.isInitialized && !renderingControls) updateControls()
@@ -1711,7 +1719,8 @@ open class MainActivity : ComponentActivity() {
         if (!microphoneView.ownsSession) {
             selectedMicrophone = selection; rememberedInput = selection
             preferences = AppAudioSettings.selectInput(this, selection)
-            idleMessage = null; updateControls()
+            if (microphoneRetry == null) idleMessage = null
+            updateControls()
             return
         }
         val token = microphone?.inputActionToken() ?: return
@@ -1866,7 +1875,10 @@ open class MainActivity : ComponentActivity() {
             sessionView.retained -> playback?.setOutputSelection(selected) == true
             else -> { preferences = AppAudioSettings.selectOutput(this, selected); true }
         }
-        if (accepted) { selectedOutput = selected; rememberedOutput = selected; idleMessage = null }
+        if (accepted) {
+            selectedOutput = selected; rememberedOutput = selected
+            if (microphoneRetry == null) idleMessage = null
+        }
         else showConnectionFailure(getString(R.string.output_change_unavailable))
         updateControls()
     }
@@ -1933,6 +1945,18 @@ open class MainActivity : ComponentActivity() {
         pendingMicrophoneConsent = null
     }
 
+    private fun showMicrophoneDenial(text: String, denial: String) {
+        microphoneRetry = MicrophoneRetry.forTarget(text, invitationInput.text.toString(), savedConnections.connection())
+        showConnectionFailure(microphoneRetry?.guidance(preferences, ::permissionGranted) ?: denial)
+        updateControls()
+    }
+
+    private fun clearMicrophoneRetry(keepDenial: Boolean = false) {
+        val retry = microphoneRetry ?: return
+        microphoneRetry = null
+        if (retry.owns(idleMessage)) idleMessage = if (keepDenial) MicrophonePermissions.DENIED else null
+    }
+
     private fun consumeMicrophonePermission() {
         val text = pendingMicrophoneText ?: return
         if (!microphonePermissionReady || !screenResumed || !screenVisible || microphone == null) return
@@ -1945,7 +1969,7 @@ open class MainActivity : ComponentActivity() {
             updateControls(); return
         }
         MicrophonePermissions.startDenial(selectedMicrophone.kind, ::permissionGranted)?.let {
-            showConnectionFailure(it); updateControls(); return
+            showMicrophoneDenial(text, it); return
         }
         if (mode.playback && !selectedMicrophone.kind.bluetooth && !checkOutputChoice()) { updateControls(); return }
         // Re-enumerate after permission grant while this explicit action is
@@ -2305,7 +2329,12 @@ open class MainActivity : ComponentActivity() {
             val scan = scannedInvitation
             // A cleared link or expired scan must not leave a retry instruction for an unavailable target.
             val hasTarget = hasConnectionTarget(entered, savedState.available, scan)
-            idleMessage = MicrophonePermissions.idleMessage(idleMessage, preferences, hasTarget, ::permissionGranted)
+            microphoneRetry?.let { retry ->
+                if (!retry.owns(idleMessage) || scan != null || !savedState.available || savedState.working ||
+                    sessionView.busy || microphoneView.ownsSession) clearMicrophoneRetry()
+            }
+            idleMessage = microphoneRetry?.guidance(preferences, ::permissionGranted)
+                ?: MicrophonePermissions.idleMessage(idleMessage, preferences, hasTarget, ::permissionGranted)
             clearScanButton.isGone = scan == null
             clearScanButton.isEnabled = idle
             connectButton.isEnabled = resume || canConnectFromIdle(
