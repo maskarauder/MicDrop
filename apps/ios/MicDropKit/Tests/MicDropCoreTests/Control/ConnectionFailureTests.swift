@@ -128,4 +128,20 @@ final class ConnectionFailureTests: XCTestCase {
                 hostMuted: true, hostDeafened: true, playbackActive: true, microphoneActive: true),
             "Muted and deafened by computer")
     }
+
+    func testSignalingNetworkChangedAndOfferFallbackClassifyAsNetworkIO() {
+        let errors: [Error] = [
+            SignalingNetworkChanged(),
+            OfferFallbackRequired(),
+            SignalingRequestNotSent(SignalingNetworkChanged()),
+        ]
+        for error in errors {
+            XCTAssertTrue(ConnectionFailure.isIOClass(error))
+            XCTAssertEqual(SessionFailure.from(error), .networkIO)
+            XCTAssertEqual(ConnectionFailure.code(stage: .playback, error: error), "NETWORK_IO")
+            XCTAssertEqual(
+                ConnectionFailure.describe(stage: .playback, error: error),
+                "Receiving audio failed [NETWORK_IO].\n" + ConnectionFailure.networkIODetail)
+        }
+    }
 }
