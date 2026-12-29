@@ -1022,7 +1022,24 @@ final class MainViewModel {
     }
 
     /// `checkOutputChoice` (`MainActivity.kt:782-792`).
-    private func checkOutputChoice() -> Bool {
+    private func checkOutputChoice(switchingTo input: MicrophoneSelection? = nil) -> Bool {
+        if let input, micView.input.isBluetooth {
+            if selectedOutput.temporarySpeaker {
+                expand(.output)
+                showConnectionFailure(
+                    "The earlier speaker choice was temporary. In Audio output, choose iPhone media output "
+                        + "or another output, then change the microphone again.",
+                    notice: "Choose an audio output before changing microphones.")
+                return false
+            }
+            // The current headset route cannot offer the speaker. For a saved speaker pin, let
+            // switchInput check the new built-in microphone's route before closing the headset.
+            if input.kind == .builtIn, selectedOutput == .restored(.phone),
+                micView.session.outputSelection == selectedOutput, !prefs.needsOutputSelection(selectedOutput)
+            {
+                return true
+            }
+        }
         let refreshed = outputs.refresh(selectedOutput)
         if !prefs.needsOutputSelection(selectedOutput), let refreshed {
             selectedOutput = refreshed
@@ -1264,7 +1281,9 @@ final class MainViewModel {
             showConnectionFailure(MicrophoneRouteProblem.unavailable.detail)
             return
         }
-        if micView.mode.hasPlayback && !selected.kind.isBluetooth && !checkOutputChoice() { return }
+        if micView.mode.hasPlayback && !selected.kind.isBluetooth && !checkOutputChoice(switchingTo: selected) {
+            return
+        }
         guard microphone.switchInput(selected, expectedToken: pending.token) else {
             showConnectionFailure(Strings.inputChangeUnavailable)
             return

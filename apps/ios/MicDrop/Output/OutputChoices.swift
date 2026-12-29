@@ -21,14 +21,14 @@ protocol OutputRouteProviding {
 /// pins). The system route picker is a separate UI element (`SystemRoutePickerView`), never a choice.
 ///
 /// `speakerPinnable` comes from the audio-session plan that applies — the live session's plan from
-/// `AudioSessionArbiter`, or the plan the next Connect would use when idle — and the selected input, supplied by the
+/// `AudioSessionArbiter`, or the plan for Resume or the next Connect — and the selected input, supplied by the
 /// composition root through `pinContext`.
 @MainActor
 final class OutputChoices: OutputRouteProviding {
 
     /// Inputs of the `speakerPinnable` rule.
     struct PinContext: Equatable, Sendable {
-        /// The plan of the live session (arbiter) or of the next Connect (`AudioSessionPlan.make`);
+        /// The plan of the live session (arbiter) or of Resume or the next Connect (`AudioSessionPlan.make`);
         /// nil when unknown (then the speaker is pinnable only while it already is the route).
         var plan: AudioSessionPlan?
         /// The session's / next session's microphone kind; ignored for playback-only plans.
@@ -61,6 +61,19 @@ final class OutputChoices: OutputRouteProviding {
     }
 
     // MARK: - Pure rules (testable without a session)
+
+    /// Pausing releases the arbiter. Muting changes the next Connect's mode, but Resume stays duplex.
+    static func inactivePinContext(
+        input: MicrophoneSelection?, microphone: MicrophoneView?, preferences: AudioPreferences
+    ) -> PinContext {
+        let duplex = microphone?.ownsSession == true && microphone?.mode == .duplex
+        let kind = input?.kind ?? (duplex ? microphone?.input.kind : nil) ?? preferences.preferredInputKind ?? .builtIn
+        let processing = MicrophoneProcessing(
+            echoCancellation: preferences.echoCancellation, noiseReduction: preferences.noiseReduction)
+        let plan = AudioSessionPlan.make(
+            mode: duplex ? .duplex : preferences.connectionMode, input: kind, processing: processing)
+        return PinContext(plan: plan, input: kind)
+    }
 
     /// `speakerPinnable`: the plan's category allows `overrideOutputAudioPort(.speaker)` (`.playAndRecord`) and, for
     /// plans that capture, the input is the built-in microphone (iOS forces the built-in microphone with the speaker
