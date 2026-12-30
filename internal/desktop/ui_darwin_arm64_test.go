@@ -756,6 +756,10 @@ func TestDarwinUpdateBannerAndCheck(t *testing.T) {
 	beforeManual := checks.Load()
 	uiClick(idCheckUpdatesNow)
 	wait(func() bool { return checks.Load() > beforeManual && bannerVisible() })
+	uiDo(func() {
+		click := func(id int) { triggerControlForTest(id, 0) }
+		checkLaterBeforeRedraw(t, activeWindow, click, uiTextAt, controlVisibleForTest)
+	})
 }
 
 func TestDarwinApplicationShouldTerminateDefersUntilStopped(t *testing.T) {
