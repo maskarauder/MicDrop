@@ -69,11 +69,6 @@ Bluetooth microphone use may reduce playback
 quality. Remote access requires separate rendezvous/TURN setup; it is optional
 and is not needed for LAN playback.
 
-MicDrop checks GitHub Releases for a newer version at most once every 24 hours;
-**Options → Check for updates automatically** turns that off. When one is
-available, an installed copy can download, verify and start the new setup from
-its update banner, and a portable copy opens the download page instead.
-
 Windows **Device settings…** requires the phone's **Advanced → Allow computer to
 change phone settings** opt-in. Controls cannot grant phone OS permissions or
 start an unauthorized microphone session, and iOS does not expose remote
@@ -81,6 +76,22 @@ system-volume control. For settings marked for the next connection, tap
 **Stop** on the phone, then **Reconnect** to the saved PC. Use **Connect**
 for a new link. RTT/jitter/buffer figures are diagnostics, not physical
 speaker-to-microphone latency measurements.
+
+## Check for updates
+
+By default, MicDrop checks GitHub Releases at most once every 24 hours.
+To turn off automatic checks, finish any phone sessions and click **Stop host**
+if it's running. With the host stopped, clear
+**Options → Check for updates automatically** and click **Save settings**.
+You can still choose **Options → Check for updates** to check manually.
+
+- **Install update** can appear on signed Windows installations. Tap **Stop**
+  on each phone still connecting or streaming, then click **Install update**
+  and confirm. If a phone reconnects during confirmation, stop its session
+  and try again.
+- **Download update** opens the release page. Choose the setup file for an
+  installed copy or the ZIP for a portable copy. Choose **Exit** in the old
+  copy before following **Install or run portable** above.
 
 ## Settings, logs, upgrades, and removal
 
