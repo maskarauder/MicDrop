@@ -469,6 +469,10 @@
                         committed.destinationCommitted = true
                         saved.view = committed
                         XCTAssertEqual(screen.render.statusText, Strings.statusPausedReconnect + receipt)
+                        // Media Play resumes the saved computer while Connect belongs to the draft.
+                        screen.invitationChanged("replacement")
+                        XCTAssertEqual(screen.render.statusText, paused)
+                        playback.view = SessionView(phase: .connecting)
                     } else {
                         saved.view.saveFailed()
                         let retry = "Paused. Tap \(Strings.findWindows) to listen again." + receipt
@@ -484,6 +488,15 @@
                     }
                 }
                 playback.view = SessionView(phase: .ended, message: report, failureId: "first")
+                if route == .saved {
+                    XCTAssertEqual(screen.invitationText, "replacement")
+                    XCTAssertEqual(screen.render.connectLabel, Strings.connect)
+                    XCTAssertTrue(screen.render.statusText.contains("4-phone limit"))
+                    XCTAssertFalse(screen.render.statusText.contains("tap "))
+                    XCTAssertTrue(screen.render.diagnosticsText.contains(report))
+                    screen.invitationChanged("")
+                    XCTAssertEqual(screen.render.statusText, report)
+                }
                 let needsSearch = route == .moved || route == .remote || route == .saveFailed
                 XCTAssertTrue(screen.render.statusText.contains("4-phone limit"))
                 XCTAssertEqual(screen.render.statusText.contains(Strings.findWindows), needsSearch, "\(route)")

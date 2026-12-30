@@ -174,6 +174,37 @@ final class EndedStatusTests: XCTestCase {
         }
     }
 
+    func testDraftHidesOnlyTheUnavailablePlaybackRetryUntilCleared() throws {
+        for message in [
+            ConnectionFailure.describe(.pairing, HTTPFailure(410)),
+            ConnectionFailure.describe(.pairing, HTTPFailure(423)),
+            SessionLifecycle.Messages.startTimeout,
+            "Studio Reconnect disappeared. Tap Reconnect after Windows finishes the session.",
+        ] {
+            var input = PresentationFixtures.idle {
+                $0.saved = PresentationFixtures.pairedSaved
+                $0.session = end(message + receipt)
+                $0.entered = "replacement"
+            }
+            let screen = ControlsDeriver.derive(input)
+            XCTAssertEqual(screen.connectLabel, Strings.connect)
+            XCTAssertTrue(screen.connectEnabled)
+            let cause = try XCTUnwrap(message.components(separatedBy: ". ").first)
+            XCTAssertEqual(screen.statusText, cause + ".")
+            XCTAssertEqual(screen.diagnosticsText, message + receipt)
+            input.entered = ""
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
+        }
+        for message in [SessionLifecycle.Messages.outputReselect, "Output unavailable. Reconnect headphones."] {
+            let screen = PresentationFixtures.derive {
+                $0.saved = PresentationFixtures.pairedSaved
+                $0.session = end(message)
+                $0.entered = "replacement"
+            }
+            XCTAssertEqual(screen.statusText, message)
+        }
+    }
+
     func testNormalStopsAndOtherMessagesStayCompact() {
         let stopped = PresentationFixtures.derive { $0.session = end("Stopped." + receipt, failed: false) }
         XCTAssertEqual(stopped.statusText, "Stopped.")
