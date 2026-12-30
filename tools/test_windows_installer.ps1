@@ -408,6 +408,16 @@ try {
         $checks.Add("Upgrade and uninstall reject $guard activity without changing files/data/startup")
     }
 
+    # Both setups use the same build. Make the disposable installed copies differ
+    # without changing their lengths so a skipped binary replacement is observable.
+    foreach ($name in @('MicDrop.exe', 'micdrop_rtc.dll')) {
+        $installed = Join-Path $appRoot $name
+        $incoming = Join-Path $source1 $name
+        $fixture = [IO.File]::Open($installed, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        try { $fixture.WriteByte(0) } finally { $fixture.Dispose() }
+        Assert-True ((Get-Item -LiteralPath $installed).Length -eq (Get-Item -LiteralPath $incoming).Length -and
+            (Get-FileHash -LiteralPath $installed).Hash -ne (Get-FileHash -LiteralPath $incoming).Hash) "Expected a different same-size upgrade fixture for $name."
+    }
     Invoke-Installer 'upgrade-after-cleanup' $setup1 $true
     Assert-AppNotStarted
     Assert-InstalledPayload '0.1.1-dev' $revision1 $source1
