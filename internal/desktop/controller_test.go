@@ -116,6 +116,62 @@ func TestLogWarningDuringStopBelongsToOneRun(t *testing.T) {
 	}
 }
 
+func TestLogRetentionAfterReadyPreservesAudioRecovery(t *testing.T) {
+	s := Defaults()
+	s.CaptureDevice = "unplugged"
+	_, err := ResolveSessionCapture(s, []AudioDevice{{ID: "speaker", Default: true}}, true, false)
+	if err == nil {
+		t.Fatal("expected the selected output to be unavailable")
+	}
+	cause := SessionSetupMessage(err)
+	const hint = "Could not remove some old logs."
+	for _, order := range []string{"cleanup first", "cleanup last"} {
+		t.Run(order, func(t *testing.T) {
+			c, emit, _ := testController(t, nil)
+			emit(Event{Kind: "phones", Phones: []Phone{{Key: "a"}}})
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+			// Session end requests background log cleanup. Its warning can
+			// reach the window on either side of the audio setup failure.
+			warning := Event{Kind: "message", Message: LogRetentionWarning}
+			if order == "cleanup first" {
+				emit(warning)
+				if got := c.Snapshot(); got.Message != LogRetentionWarning || got.logWarning() != "" {
+					t.Errorf("expected one cleanup warning, got %q and %q", got.Message, got.logWarning())
+				}
+			}
+			emit(Event{Kind: "session_end", Session: 1, Message: "session_initialization_failed"})
+			emit(Event{Kind: "message", Message: cause})
+			if order == "cleanup last" {
+				emit(warning)
+			}
+			if got := c.Snapshot(); got.Message != cause || got.logWarning() != hint {
+				t.Errorf("after setup got %q and %q, want %q and %q", got.Message, got.logWarning(), cause, hint)
+			}
+			<-c.Stop()
+			if got := c.Snapshot(); got.Message != cause || got.logWarning() != hint {
+				t.Errorf("after Stop got %q and %q, want %q and %q", got.Message, got.logWarning(), cause, hint)
+			}
+			if err := c.Start(Defaults()); err != nil {
+				t.Fatal(err)
+			}
+			emit(warning) // Late callback from the previous host.
+			if got := c.Snapshot(); got.logWarning() != "" || got.Message == LogRetentionWarning {
+				t.Errorf("cleanup warning carried into a new host run: %q and %q", got.Message, got.logWarning())
+			}
+		})
+	}
+}
+
+func TestLogIncompleteTakesPriorityOverCleanupWarning(t *testing.T) {
+	c, emit, _ := testController(t, nil)
+	emit(Event{Kind: "log_incomplete"})
+	emit(Event{Kind: "message", Message: LogRetentionWarning})
+	emit(Event{Kind: "message", Message: "Mute failed."})
+	if got := c.Snapshot(); got.Message != "Mute failed." || got.logWarning() != "Log incomplete. Copy phone report." {
+		t.Fatalf("lost action error or incomplete log warning: %q and %q", got.Message, got.logWarning())
+	}
+}
+
 func TestReadyAfterEarlyPhoneOffers(t *testing.T) {
 	const address = "LAN control: 192.168.1.99:9844"
 	const warning = "LAN listener unavailable; remote configured. Stop and check the adapter/port."
@@ -175,6 +231,9 @@ func TestReadyAfterEarlyPhoneOffers(t *testing.T) {
 			s := c.Snapshot()
 			if s.Phase != "ready" || !s.PhonesLoaded || s.Message != tc.want {
 				t.Errorf("after ready: phase=%q loaded=%v message=%q, want %q", s.Phase, s.PhonesLoaded, s.Message, tc.want)
+			}
+			if (!tc.connecting || tc.fails) && s.logWarning() == "" {
+				t.Error("the cleanup warning disappeared behind the startup message")
 			}
 			if tc.connecting && (s.Status != "Phone connecting…" || s.SessionState != "connecting" || s.PhoneKey != "a") {
 				t.Errorf("lost connecting phone: status=%q state=%q key=%q", s.Status, s.SessionState, s.PhoneKey)
