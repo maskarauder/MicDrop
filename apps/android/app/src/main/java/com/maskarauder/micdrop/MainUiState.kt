@@ -165,6 +165,7 @@ private val retryPrompts = listOf(
     " tap Connect again.",
     " then tap Connect.",
     " try Reconnect.",
+    " then use Reconnect.",
     " Use Reconnect when ready.",
     " Use Reconnect after your computer finishes the stream.",
     " Choose an available output and Connect again.",
