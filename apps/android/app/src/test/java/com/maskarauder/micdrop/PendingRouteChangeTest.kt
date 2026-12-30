@@ -26,6 +26,32 @@ class PendingRouteChangeTest {
         assertNull(change.take("new", 3600000))
     }
 
+    @Test fun interruptionCannotTurnAnExpiredInputSwitchIntoADuplexResume() {
+        for (delay in listOf(19_999L, 20_000L, 20_001L)) for (automatic in listOf(false, true)) {
+            val session = SessionLifecycle()
+            val change = PendingRouteChange<String>()
+            assertTrue(session.begin("old", "host"))
+            assertTrue(session.update("old", SessionPhase.PLAYING))
+            assertTrue(change.begin("old", "headset", 1000))
+            assertTrue(session.switchRoute("old"))
+            val timeout = Runnable {
+                change.cancel()
+                assertTrue(session.stopping("old"))
+            }
+            assertFalse(session.pauseDuplexForFocus("stale", automatic, change, 21_001, timeout))
+            assertTrue(change.matches("old"))
+            val timely = delay < 20_000
+            assertEquals(timely, session.pauseDuplexForFocus("old", automatic, change, 1000 + delay, timeout))
+            assertFalse(change.matches("old"))
+            assertEquals(if (timely) SessionPhase.PAUSING else SessionPhase.STOPPING, session.view.phase)
+            if (automatic) assertFalse(session.focusGained())
+            else assertEquals(timely, session.queuePlay("old"))
+            assertTrue(session.finish("old", "closed", failed = !timely))
+            assertEquals(timely, session.focusReturned || session.playAfterPause)
+            assertEquals(timely, session.view.retained)
+        }
+    }
+
     @Test fun inputCleanupCommitsOnceAtTheDeadlineAndKeepsTheWorkerResult() {
         val suffix = "\nStopped locally; Windows Stop was not confirmed. Its watchdog will end the session."
         val failure = StreamEnd(StopReason.FAILURE, "USB input failed.\nChoose another microphone.$suffix", "report")

@@ -112,6 +112,12 @@ expiry, pairing approval, SDK-internal timers, initial audio verification and
 input-switch teardown remain implementation/protocol limits. They are not
 extended by these settings.
 
+When you change microphones during a session, the previous stream has
+20 seconds to close. If a call interrupts a switch that has already timed
+out, returning to MicDrop or ending the call cannot restart that microphone.
+Check the selected input and tap **Reconnect** for a saved computer or
+**Connect** for a new link.
+
 The copied stream report includes both connection orders, every selected timeout,
 the restart limit and the requested/effective Windows deadlines. Use the existing
 [ADB commands](ANDROID_ADB_TESTING.md) to install, launch, connect and retrieve that
