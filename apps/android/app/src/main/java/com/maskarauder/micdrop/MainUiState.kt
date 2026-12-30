@@ -144,7 +144,7 @@ internal fun idleStatus(message: String, reconnectOffered: Boolean): String = wh
     else -> message
 }
 
-// Single-line microphone exits can also carry a retry prompt, even when a normal stop
+// Single-line exits can also carry a retry prompt, even when a normal stop
 // has no failure ID. Only relabel the final instruction, leaving device names alone.
 private val retryPrompts = listOf(
     " Tap Connect when ready.",
@@ -153,6 +153,10 @@ private val retryPrompts = listOf(
     " Tap Reconnect after Windows finishes the session.",
     " tap Connect again.",
     " then tap Connect.",
+    " try Reconnect.",
+    " Use Reconnect when ready.",
+    " Use Reconnect after your computer finishes the stream.",
+    " Choose an available output and Connect again.",
 )
 
 private val retryAction = Regex(""" (Connect|Reconnect)(?=[ .])""")
@@ -160,13 +164,16 @@ private val retryAction = Regex(""" (Connect|Reconnect)(?=[ .])""")
 // A draft or a running search replaces the retry button. Keep the reason on the
 // card without asking the user to tap a missing button. Diagnostics stays intact.
 private fun retryLine(line: String, action: String?, headline: Boolean): String {
-    val prompt = if (headline) retryPrompts.firstOrNull { line.endsWith(it) } ?: return line else line
+    val prompt = if (headline) {
+        retryPrompts.firstOrNull { line.endsWith(it) } ?: return line
+    } else line
     if (!retryAction.containsMatchIn(prompt)) return line
     if (action == null) {
         val split = line.lastIndexOf(". ")
         return if (split >= 0) line.take(split + 1) else ""
     }
-    return line.removeSuffix(prompt) + retryAction.replace(prompt) { " $action" }
+    val instruction = prompt.replace("output and Connect again.", "output and tap Connect again.")
+    return line.removeSuffix(prompt) + retryAction.replace(instruction) { " $action" }
 }
 
 // ConnectionFailure.describe emits a fixed headline and one recovery line. Only that pair
