@@ -104,6 +104,8 @@ const bannerFitHeight = 684
 // area is about 633 high.
 const minWindowWidth, minWindowHeight = 720, 672
 
+const stopHostCaption = "S&top host"
+
 // A client area less than this high, in 96 DPI units, gets the compact chrome.
 // Every page then still ends on the content card with the update banner
 // showing, down to the smallest window. Windows of 700 and more (a client of
@@ -571,7 +573,7 @@ func (u *desktopWindow) build() error {
 	add(idDeviceMetrics, "STATIC", "Select a phone to view its connection.", 0, -1, 188, 96, -268, 38)
 	u.setLabelRole(idDeviceMetrics, labelRoleHint)
 	button(idStart, "Start &host", buttonRolePrimary, -1, -252, 20, 106)
-	button(idStop, "S&top host", buttonRoleDestructive, -1, -136, 20, 106)
+	button(idStop, stopHostCaption, buttonRoleDestructive, -1, -136, 20, 106)
 	button(idDeviceSettings, "Device settings…", buttonRoleDefault, -1, -252, 58, 222)
 	button(idDeviceMute, "Mute", buttonRoleDefault, -1, -252, 96, 106)
 	button(idDeviceDeafen, "Deafen", buttonRoleDefault, -1, -136, 96, 106)
@@ -1140,7 +1142,11 @@ func (u *desktopWindow) tick() {
 		return
 	}
 	editable := stopped && !u.busy && !u.closing
-	stopEnabled := !stopped && state.Phase != "stopping" && !u.closing
+	// Install update stopped the host but may bring it back. Keep Stop
+	// available to decline that restart without canceling the update.
+	canStop := !stopped && state.Phase != "stopping"
+	restartPending := u.resumeHost.Load() != nil
+	stopEnabled := !u.closing && (canStop || restartPending)
 	// Disabling the focused button clears keyboard focus.
 	if !u.closing && !u.modal {
 		focus, _, _ := getFocus.Call()
@@ -1164,7 +1170,15 @@ func (u *desktopWindow) tick() {
 	// during a session; a disabled native EDIT forces Windows' gray text color.
 	readOnly(u.controls[idPort].handle, !editable)
 	readOnly(u.controls[idLogRetention].handle, !editable || !checked(u.controls[idSaveLogs].handle))
-	enabled(u.controls[idStop].handle, stopEnabled)
+	stop := u.controls[idStop].handle
+	caption := stopHostCaption
+	if !canStop && restartPending {
+		caption = "S&tay off"
+	}
+	if textAt(stop) != caption {
+		setText(stop, caption)
+	}
+	enabled(stop, stopEnabled)
 	enabled(u.controls[idStartup].handle, !u.closing)
 	pending := u.pairingDetails(state, "\r\n", time.Now())
 	if textAt(u.controls[idPending].handle) != pending {

@@ -941,6 +941,43 @@ func TestWindowsFailedInstallRecovery(t *testing.T) {
 	}
 }
 
+// Exercise the native button. Sending WM_COMMAND straight to the window would
+// also reach the handler when Stop is disabled and the user cannot press it.
+func TestWindowsStayStoppedDuringUpdate(t *testing.T) {
+	w := newInstallWindow(t)
+	w.press(w.askToInstall(), boxYes)
+	w.status("Stopped")
+	start, stop := w.child(idStart), w.child(idStop)
+	w.wait("a pending update with Start available", func() bool {
+		return w.installs.Load() == 1 && themeEnabled(start)
+	})
+	if !themeEnabled(stop) {
+		t.Fatal("Stop is disabled while an update restart is pending")
+	}
+	if got := textAt(stop); got != "S&tay off" {
+		t.Fatalf("Stop caption = %q, want Stay off with Alt+T", got)
+	}
+	send(stop, 0xF5, 0, 0) // BM_CLICK
+	if themeEnabled(stop) || textAt(stop) != "S&top host" || !themeEnabled(start) {
+		t.Fatal("canceling the restart should restore the ordinary stopped controls")
+	}
+	w.failInstall()
+	w.press(w.box(w.failure.Error()), boxDismiss)
+	w.noRun("the user chose Stay off")
+	if saved, err := LoadSettings(w.directory); err != nil || !saved.Equal(w.first) {
+		t.Fatalf("Stay off changed the saved settings: %+v, %v", saved, err)
+	}
+
+	send(start, 0xF5, 0, 0)
+	w.nextRun()
+	w.status("Ready for a paired phone")
+	send(stop, 0xF5, 0, 0)
+	w.status("Stopped")
+	if themeEnabled(stop) {
+		t.Fatal("a normal Stop should leave no restart to cancel")
+	}
+}
+
 // A check can end while Install update is asking its question. If the release
 // in the question is no longer on offer by the time the answer is Yes, nothing
 // is installed, the host keeps running, and the window says why.
