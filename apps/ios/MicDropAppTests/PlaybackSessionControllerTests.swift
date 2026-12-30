@@ -456,7 +456,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
         func testBluetoothReturnAfterPauseUsesSystemOutputOnTheNextStart() throws {
             enum Action: CaseIterable {
                 case play, reconnect, focus, muted, permanentPin, noReturn, wired, queued, lostAgain, newerPin
-                case duringCleanup
+                case duringCleanup, lostDuringCleanup
             }
             for action in Action.allCases {
                 let inspector = ReturningRoute()
@@ -493,7 +493,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
                     controller.interruptionBegan()
                     worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
                     XCTAssertEqual(controller.view.phase, .interrupted)
-                } else if action == .queued || action == .duringCleanup {
+                } else if action == .queued || action == .duringCleanup || action == .lostDuringCleanup {
                     controller.pause()
                     if action == .queued { controller.playFromMediaControls() }
                 } else {
@@ -504,13 +504,18 @@ final class PlaybackSessionControllerTests: XCTestCase {
                     inspector.port =
                         action == .wired ? RouteOutput.PortType.headphones : RouteOutput.PortType.bluetoothA2DP
                     // A route notification can be delayed until after Play or focus gain.
-                    if action == .lostAgain || action == .duringCleanup {
+                    if action == .lostAgain || action == .lostDuringCleanup {
                         routeChanged?(.routeChanged(oldDeviceUnavailable: false))
+                    }
+                    if action == .lostAgain || action == .duringCleanup || action == .lostDuringCleanup {
                         if action == .duringCleanup {
                             worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
                         }
                         inspector.port = RouteOutput.PortType.builtInSpeaker
                         controller.outputDeviceUnavailable()
+                        if action == .lostDuringCleanup {
+                            worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
+                        }
                         XCTAssertEqual(made.tickets?.ticket()?.protectDefaultSpeaker, true)
                     }
                 }

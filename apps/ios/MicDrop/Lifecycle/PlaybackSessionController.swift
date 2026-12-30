@@ -419,8 +419,10 @@ final class PlaybackSessionController {
     /// actual route retires the temporary speaker. Keep protection if it leaves before activation.
     @discardableResult
     private func acceptBluetoothReturn() -> Bool {
-        guard !terminating, receiver == nil, outputSelection.temporarySpeaker,
-            lifecycle.view.phase == .paused || lifecycle.view.phase == .interrupted,
+        // A pausing worker is closed before the card publishes, even if cleanup is still running.
+        let phase = lifecycle.view.phase
+        guard !terminating, outputSelection.temporarySpeaker,
+            phase == .pausing || phase == .paused || phase == .interrupted,
             dependencies.bluetoothMediaInRoute()
         else { return false }
         rememberOutputProtection(true)
