@@ -971,6 +971,10 @@ jobs:
           python tools/check_android_page_sizes.py apps/android/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 apps/android/app/build/outputs/apk/debug/app-debug.apk
           python tools/check_android_page_sizes.py apps/android/app/build/outputs/bundle/release/app-release.aab
+      - name: Verify offline help in both Android packages
+        run: |
+          python tools/check_setup_guides.py apps/android/app/build/outputs/apk/debug/app-debug.apk
+          python tools/check_setup_guides.py apps/android/app/build/outputs/bundle/release/app-release.aab
       - name: Verify Android APK and Play AAB signing certificates
         id: android_bundle_identity
         run: |

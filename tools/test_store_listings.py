@@ -4,6 +4,7 @@
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -37,6 +38,42 @@ class StoreListingsTests(unittest.TestCase):
                 self.assertEqual(count, len(locales))
                 self.assertEqual(len(list(out.rglob("*.txt"))), count)
                 self.assertFalse((out / "play/es-AR").exists())
+
+    def test_build_checks_the_packaged_guide_against_its_own_checkout(self):
+        # An older file can have all 39 picker names but no desktop share labels.
+        # Old store copies are still valid inputs for the listing exporter.
+        root = Path(__file__).resolve().parents[1]
+        checker = root / "tools/check_setup_guides.py"
+        source = (root / "apps/shared/setup/micdrop-setup.json").read_bytes()
+        old = [{k: v for k, v in g.items() if k != "shareDesktopApp"} for g in self.guides]
+        stale = [dict(self.guides[0], listen=["Outdated step"]), *self.guides[1:]]
+        with tempfile.TemporaryDirectory() as tmp:
+            for store, suffix, member in (
+                ("play", "apk", "assets/micdrop-setup.json"),
+                ("play", "aab", "base/assets/micdrop-setup.json"),
+                ("apple", "ipa", "Payload/MicDrop.app/micdrop-setup.json"),
+            ):
+                package = Path(tmp) / f"candidate.{suffix}"
+                for label, data in (("match", source), ("missing", None), ("duplicate", source),
+                                    ("older", json.dumps(old)), ("stale", json.dumps(stale))):
+                    with self.subTest(suffix=suffix, case=label):
+                        with ZipFile(package, "w") as archive:
+                            archive.writestr("other/micdrop-setup.json", source)
+                            if data is not None:
+                                archive.writestr(member, data)
+                            if label == "duplicate":
+                                with self.assertWarnsRegex(UserWarning, "Duplicate name"):
+                                    archive.writestr(member, data)
+                        if label == "older":
+                            listings.check_package(package, store, ["en-US"])
+                        run = subprocess.run([sys.executable, str(checker), str(package)], cwd=tmp,
+                                             capture_output=True, text=True)
+                        if label == "match":
+                            self.assertEqual(run.returncode, 0, run.stderr)
+                        else:
+                            self.assertNotEqual(run.returncode, 0)
+                            self.assertIn(member, run.stderr)
+                            self.assertNotIn("Traceback", run.stderr)
 
     def test_older_build_keeps_its_original_guides_but_cannot_advertise_new_ones(self):
         with tempfile.TemporaryDirectory() as tmp:

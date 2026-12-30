@@ -216,6 +216,13 @@ older packages with no such labels. Verify the sharing action on the
 phone, the translation and the version the store is serving separately.
 Without `--package`, you can still prepare drafts ahead of a release.
 
+For a **new build**, run `python tools/check_setup_guides.py build/app-release.aab`
+from the checkout that produced the package. Supply the actual APK, AAB or
+IPA path. CI checks that the packaged help matches the source file byte for
+byte. Older builds may still have the same language names while missing
+fields the new app needs. Use the listing exporter's `--package` check for
+an older store build.
+
 For example, to prepare only the German and Japanese long descriptions for
 Google Play, run this from the repository root with a new output path.
 

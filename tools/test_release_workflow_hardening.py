@@ -334,6 +334,20 @@ class ReleaseWorkflowHardeningTests(unittest.TestCase):
                 f"build.yml:{job_id} must preserve required branch-protection check name",
             )
 
+    def test_offline_guides_are_checked_before_retaining_each_phone_build(self):
+        for workflow, job, package, retention in (
+            (BUILD_WORKFLOW, "android", "apps/android/app/build/outputs/apk/debug/app-debug.apk", "android_apk"),
+            (BUILD_WORKFLOW, "android", "apps/android/app/build/outputs/bundle/release/app-release.aab", "android_bundle_identity"),
+            (IOS_WORKFLOW, "ios", "build/ios/MicDrop.ipa", "ios_ipa"),
+            (IOS_WORKFLOW, "ios", "build/ios/MicDrop-signed.ipa", "ios_signed_ipa"),
+        ):
+            with self.subTest(package=package):
+                steps = parse_workflow(workflow.read_text(encoding="utf-8"))[job]["steps"]
+                check, = (s for s in steps if f"tools/check_setup_guides.py {package}" in step_run_body(s))
+                retain, = (s for s in steps if f"id: {retention}" in s)
+                self.assertLess(steps.index(check), steps.index(retain))
+                self.assertNotIn("continue-on-error", check)
+
 
 if __name__ == "__main__":
     unittest.main()
