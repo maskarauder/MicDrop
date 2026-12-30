@@ -367,7 +367,9 @@ int TestBridgeMixer() {
     rep.mix_channels = 2;
     status(ctx, &rep);
 
-    int seen_seq = pull_seq.load();
+    // The driver can already be waiting for a pull after the initial flush.
+    // Only skip requests the previous runner actually completed.
+    int seen_seq = pull_done.load(std::memory_order_acquire);
     std::vector<float> local(960, 0.0f);
     while (!cancelled.load(std::memory_order_acquire)) {
       const uint64_t cur = gate(ctx);
@@ -478,7 +480,7 @@ int TestBridgeMixer() {
     return 37;
   }
   registry.Detach(mc, &c);
-  if (!step_pull() || d.errors.load() != 0) return 38;
+  if (!step_pull() || d.pulls.load() != 1 || d.errors.load() != 0) return 38;
   registry.Detach(md, &d);
   return 0;
 }
