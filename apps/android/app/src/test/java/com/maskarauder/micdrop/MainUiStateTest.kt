@@ -203,6 +203,24 @@ class MainUiStateTest {
         assertEquals(upgrade, endedStatus(ended, true, 2L, find))
     }
 
+    @Test fun movedPlaybackTimeoutAndServiceExitOfferTheNewAddress() {
+        val find = "Find computer on Wi-Fi"
+        for (reason in listOf(
+            "Android did not make playback ready. Open MicDrop and try Reconnect.",
+            "Playback service ended. Use Reconnect after your computer finishes the stream.",
+            StopReason.SERVICE.message,
+            "Android could not select the requested playback device. Choose an available output and Connect again.",
+        )) {
+            val ended = SessionView(SessionPhase.ENDED, reason, discoveryRevision = 0L)
+            val shown = endedStatus(ended, true, 0L, find)
+            assertTrue(shown, shown.contains(find))
+            assertFalse(shown.contains("Reconnect"))
+            assertEquals(reason.substringBefore(". ") + ".", endedStatus(ended, true, 0L, null))
+            assertTrue(endedStatus(ended, true, 1L, find).contains("Reconnect"))
+            assertEquals(reason, ended.message)
+        }
+    }
+
     @Test fun failedDuplexNamesTheAvailableReconnectActionAndPreservesTheReport() {
         val described = ConnectionFailure.describe(ConnectionStage.OFFER, HttpFailure(423), StreamMode.DUPLEX.reconnectAction)
         val view = SessionView(SessionPhase.ENDED, described, failureId = "call")
