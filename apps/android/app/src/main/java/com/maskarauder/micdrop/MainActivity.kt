@@ -1977,9 +1977,13 @@ open class MainActivity : ComponentActivity() {
         return true
     }
     private fun showOutputDenial(pending: PendingOutputPermission, denial: String) {
-        val message = pending.scope.denialMessage(denial, pending.action == OutputPermissionAction.SELECT,
-            idleMessage, microphoneRetry)
+        val pickerOnly = pending.action == OutputPermissionAction.SELECT
+        if (pickerOnly && !pending.scope.matches(outputPermissionScope())) {
+            updateControls(); return
+        }
+        val message = pending.scope.denialMessage(denial, pickerOnly, idleMessage, microphoneRetry)
         if (message != null) showConnectionFailure(message)
+        else showConnectionNotice(R.string.bluetooth_choice_unknown)
         updateControls()
     }
     private fun consumeOutputPermission() {

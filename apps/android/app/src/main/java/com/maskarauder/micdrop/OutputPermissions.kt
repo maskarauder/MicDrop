@@ -29,8 +29,11 @@ internal object OutputPermissions {
 internal data class OutputPermissionScope(val mode: StreamMode?, val generation: String?) {
     fun matches(current: OutputPermissionScope) = this == current
 
+    // Declining an optional picker choice leaves the original output and connection
+    // target unchanged. Use a headset notice alone if the card still has a start step.
     fun denialMessage(denial: String, pickerOnly: Boolean, message: String?, retry: MicrophoneRetry?): String? =
-        denial
+        if (mode == null && pickerOnly && MicrophonePermissions.afterDeviceChoice(message, retry) != null) null
+        else denial
 }
 
 // Hold the original directions and PC revision across pairing and both
