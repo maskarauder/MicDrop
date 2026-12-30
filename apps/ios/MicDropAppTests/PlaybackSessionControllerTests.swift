@@ -456,6 +456,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
         func testBluetoothReturnAfterPauseUsesSystemOutputOnTheNextStart() throws {
             enum Action: CaseIterable {
                 case play, reconnect, focus, muted, permanentPin, noReturn, wired, queued, lostAgain, newerPin
+                case duringCleanup
             }
             for action in Action.allCases {
                 let inspector = ReturningRoute()
@@ -492,9 +493,9 @@ final class PlaybackSessionControllerTests: XCTestCase {
                     controller.interruptionBegan()
                     worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
                     XCTAssertEqual(controller.view.phase, .interrupted)
-                } else if action == .queued {
+                } else if action == .queued || action == .duringCleanup {
                     controller.pause()
-                    controller.playFromMediaControls()
+                    if action == .queued { controller.playFromMediaControls() }
                 } else {
                     pauseAndEnd(controller, worker)
                 }
@@ -503,9 +504,13 @@ final class PlaybackSessionControllerTests: XCTestCase {
                     inspector.port =
                         action == .wired ? RouteOutput.PortType.headphones : RouteOutput.PortType.bluetoothA2DP
                     // A route notification can be delayed until after Play or focus gain.
-                    if action == .lostAgain {
+                    if action == .lostAgain || action == .duringCleanup {
                         routeChanged?(.routeChanged(oldDeviceUnavailable: false))
+                        if action == .duringCleanup {
+                            worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
+                        }
                         inspector.port = RouteOutput.PortType.builtInSpeaker
+                        controller.outputDeviceUnavailable()
                         XCTAssertEqual(made.tickets?.ticket()?.protectDefaultSpeaker, true)
                     }
                 }

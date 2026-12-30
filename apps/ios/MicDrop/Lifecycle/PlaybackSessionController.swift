@@ -927,6 +927,8 @@ final class PlaybackSessionController {
     /// returned; PAUSED keeps the ticket, releases the transport and either starts the queued Play (`reconnect: true,
     /// resuming: true`, `PlaybackService.kt:409`) or publishes the retained card.
     private func completePause() {
+        // The route notification may have reached the closing worker before its final callback.
+        acceptBluetoothReturn()
         if lifecycle.view.phase == .interrupted {
             publish()
             if lifecycle.focusReturned { resumeInterrupted(userRequested: false) }
@@ -939,7 +941,6 @@ final class PlaybackSessionController {
         link = nil
         resumable = false
         if queued {
-            acceptBluetoothReturn()
             beginConnection(
                 text, fastRecovery: recovery, baseline: nil, keepFocus: false, reconnect: true, resume: .manual)
         } else {
