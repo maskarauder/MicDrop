@@ -175,9 +175,33 @@ final class EndedStatusTests: XCTestCase {
     }
 
     func testDraftHidesOnlyTheUnavailablePlaybackRetryUntilCleared() throws {
+        for status in [409, 410, 423] {
+            let advice =
+                status == 423
+                ? "Stop a session or wait for the previous setup to finish."
+                : "If the link has expired, reopen the desktop app and paste a new link."
+            for moved in [false, true] {
+                let message = ConnectionFailure.describe(
+                    .pairing, HTTPFailure(status), action: moved ? Strings.connect : Strings.reconnect)
+                var input = PresentationFixtures.idle {
+                    $0.saved = PresentationFixtures.pairedSaved
+                    $0.session = end(message + receipt)
+                    $0.rediscoverOnRetry = moved
+                    $0.entered = moved ? "" : "replacement"
+                    $0.discovery = DiscoveryView(searching: moved)
+                }
+                let screen = ControlsDeriver.derive(input)
+                let cause = try XCTUnwrap(message.components(separatedBy: ". ").first)
+                XCTAssertEqual(screen.statusText, cause + ". " + advice)
+                XCTAssertEqual(screen.diagnosticsText, message + receipt)
+                input.entered = ""
+                input.discovery = DiscoveryView()
+                let retry = moved ? Strings.findWindows : Strings.reconnect
+                let restored = ConnectionFailure.describe(.pairing, HTTPFailure(status), action: retry)
+                XCTAssertEqual(ControlsDeriver.derive(input).statusText, restored)
+            }
+        }
         for message in [
-            ConnectionFailure.describe(.pairing, HTTPFailure(410)),
-            ConnectionFailure.describe(.pairing, HTTPFailure(423)),
             SessionLifecycle.Messages.startTimeout,
             "Studio Reconnect disappeared. Tap Reconnect after Windows finishes the session.",
         ] {

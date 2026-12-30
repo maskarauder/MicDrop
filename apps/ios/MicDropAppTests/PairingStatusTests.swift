@@ -425,6 +425,7 @@
         func testDiscoveredFailureOffersTheRouteThatActuallyRetriesTheComputer() throws {
             enum Route: CaseIterable { case moved, remote, unchanged, saved, saveFailed }
             let report = ConnectionFailure.describe(stage: .pairing, error: HTTPFailure(423))
+            let advice = "Stop a session or wait for the previous setup to finish."
             for route in Route.allCases {
                 let host = DiscoveredHost(host: "192.168.1.3", port: 9844, keyHint: String(repeating: "01", count: 32))
                 let original = route == .remote || route == .unchanged ? host.host : "192.168.1.2"
@@ -493,6 +494,7 @@
                     XCTAssertEqual(screen.render.connectLabel, Strings.connect)
                     XCTAssertTrue(screen.render.statusText.contains("4-phone limit"))
                     XCTAssertFalse(screen.render.statusText.contains("tap "))
+                    XCTAssertTrue(screen.render.statusText.hasSuffix(advice))
                     XCTAssertTrue(screen.render.diagnosticsText.contains(report))
                     screen.invitationChanged("")
                     XCTAssertEqual(screen.render.statusText, report)
@@ -511,12 +513,14 @@
                     XCTAssertTrue(screen.render.statusText.contains("4-phone limit"))
                     XCTAssertFalse(screen.render.statusText.contains(Strings.findWindows))
                     XCTAssertFalse(screen.render.statusText.contains("tap Reconnect"))
+                    XCTAssertTrue(screen.render.statusText.hasSuffix(advice))
                     screen.renderDiscovery(DiscoveryView(message: Strings.Discovery.userStopped))
                     XCTAssertEqual(screen.render.statusText, original)
                     screen.invitationChanged("replacement")
                     XCTAssertEqual(screen.render.connectLabel, Strings.connect)
                     XCTAssertFalse(screen.render.statusText.contains("tap Reconnect"))
                     XCTAssertFalse(screen.render.statusText.contains("tap Connect"))
+                    XCTAssertTrue(screen.render.statusText.hasSuffix(advice))
                     XCTAssertTrue(screen.render.diagnosticsText.contains(report))
                     screen.invitationChanged("")
                     XCTAssertEqual(screen.render.statusText, original)
