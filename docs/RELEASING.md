@@ -1,9 +1,9 @@
 # Versioning and draft releases
 
-This workflow assembles **unpublished draft releases** (marked as prereleases
-when the version carries a `-alpha`/`-beta`/`-rc` suffix) from the exact
-packages that passed the main-branch build. It never publishes a release or
-replaces an existing asset. First-party source is licensed under
+This workflow assembles **unpublished draft releases** from the exact packages
+that passed the main-branch build. It marks every draft as a prerelease,
+including versions without a suffix. It never publishes a release or replaces
+an existing asset. First-party source is licensed under
 [MPL-2.0](LICENSING.md). Public delivery still requires accessible matching source
 and notices, appropriate signing/distribution preparation, and documented
 clean-system acceptance and security-review status.
@@ -110,6 +110,14 @@ verified.
 Drafts are visible only to repository collaborators with write access until
 manually published. Public publication is a separate manual decision after the
 remaining release requirements are addressed.
+
+Leave the prerelease flag in place until assembly and review are complete.
+When publishing a preview (`-alpha.N`, `-beta.N` or `-rc.N`), keep that flag and
+leave Latest on the current stable release. For an approved update that should
+reach installed desktops, use a version without a suffix, clear the prerelease
+flag and mark it as Latest when publishing. Then verify that the repository's
+`releases/latest/download/release-manifest.json` reports the intended version
+and source SHA. The desktop updater reads this path and rejects preview versions.
 
 Main-branch builds automatically upload `*-retained` artifact bundles with 14-day
 GitHub Actions retention so ephemeral GitHub-hosted runners (`ubuntu-24.04`,

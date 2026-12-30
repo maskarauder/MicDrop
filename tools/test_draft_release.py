@@ -826,6 +826,39 @@ class DraftReleaseTests(unittest.TestCase):
             release.upload(api, 7, RUN, IDENTITY, path)
         return api
 
+    def test_finish_summary_guides_manual_publication_without_changing_draft_flags(self):
+        for ver in ("0.1.8", "0.1.9-rc.1"):
+            with self.subTest(ver=ver), patch.dict(IDENTITY, version=ver):
+                api = self._draft_for_finalization()
+                summary = self.root / f"summary-{ver}.md"
+                summary.write_text("Prior checks\n", encoding="utf-8")
+                args = ["draft_release.py", "finish", "--run-id", "42", "--release-id", "7",
+                        "--output", str(self.root / f"done-{ver}")]
+                env = {"GITHUB_REPOSITORY": api.repository, "GH_TOKEN": "test-only",
+                       "GITHUB_STEP_SUMMARY": str(summary)}
+                with patch("sys.argv", args), patch.object(release, "GitHub", return_value=api), \
+                        patch.object(release, "source_run", return_value=(RUN, IDENTITY, NOTES)), \
+                        patch.dict(os.environ, env):
+                    missing = api.assets.pop()
+                    with self.assertRaisesRegex(ValueError, "missing or unexpected assets"):
+                        release.main()
+                    self.assertEqual(summary.read_text(encoding="utf-8"), "Prior checks\n")
+                    api.assets.append(missing)
+                    release.main()
+                self.assertIs(api.release["draft"], True)
+                self.assertIs(api.release["prerelease"], True)
+                self.assertEqual(api.release["make_latest"], "false")
+                review = summary.read_text(encoding="utf-8")
+                self.assertTrue(review.startswith("Prior checks\n"))
+                self.assertIn(ver, review)
+                self.assertIn("Latest", review)
+                if "-" in ver:
+                    self.assertIn("keep the prerelease", review)
+                    self.assertNotIn("clear the prerelease", review)
+                else:
+                    self.assertIn("clear the prerelease", review)
+                    self.assertIn("release-manifest.json", review)
+
     def test_finish_observes_installed_updater_size_limit_for_stable_releases(self):
         limit = 128 * 1024 * 1024
         for ver, size, valid in (("0.1.0", 0, False), ("0.1.0", limit, True), ("0.1.0", limit + 1, False),
