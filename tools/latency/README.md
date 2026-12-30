@@ -8,24 +8,25 @@ one-way delay, or a microphone return path.
 
 ## Quick diagnosis without a measurement fixture
 
-In the Android app, stream ordinary desktop audio for at least a minute. Reports
-are automatically included in the Windows **Combined session log** at the path
-printed by the host. Repeat on the phone speaker, a wired/USB route if available,
-and Bluetooth. Select the route in Android's media controls before connecting
-and use a fresh Windows invitation each time. Keep each session's log and note
-which physical output you heard and any interruptions. Listen for a few minutes
-to capture later behavior too. **Copy last stream report** remains a fallback
-after a drop or logging failure.
+With the Windows desktop host stopped, enable **Options → Save connection logs**
+and check **Maximum saved logs**. Start the host and pair the Android phone
+once. Stream ordinary desktop audio for at least a minute on the phone speaker,
+then repeat on wired/USB headphones if available and on Bluetooth. Stop the
+connection between runs, select the next route and tap **Reconnect**. Note the
+output you heard and any interruptions. Use **Open logs** to keep a copy of
+each session's log before starting the next one. After a drop or logging
+failure, use **Copy last stream report** in the phone's diagnostics.
 
 The report includes a snapshot time, build revision, phone model/API level,
 expected media route, selected-path RTT, RTP jitter, recent jitter-buffer
 actual/target/minimum means, packet counters, concealment, and time stretching.
 It excludes invitations, host/peer addresses, SDP, and device serial numbers.
 Reports go only to the connected Windows host over the authenticated session.
-The default log is `diagnostics-private/micdrop-<time>-<unique>.jsonl`; use
-`stream --log-dir <directory>` for a chosen directory or `--no-log` to disable it. Logs are
-bounded to 16 MiB per session and stay on the PC until deleted. Existing files
-are never overwritten. Copying remains explicit, and no audio is in these logs.
+The desktop app saves logs in `%LOCALAPPDATA%\MicDrop\logs`. The CLI defaults
+to `diagnostics-private`. Use `stream --log-dir <directory>` to change it,
+`--no-log` to disable logging or `--log-retention N` to limit saved sessions.
+A positive retention limit can prune older logs. Zero keeps all. Each session
+gets a separate JSONL file capped at 16 MiB. Logs contain no audio.
 
 The roughly two-second window uses differences of cumulative counters. The
 first sample, missing counters, idle sample denominators, reset counters, and
@@ -33,10 +34,11 @@ gaps over ten seconds produce `unavailable`. A net-loss change may be negative
 when late packets correct the cumulative estimate. RTT is a round trip, not
 audible delay. Buffer statistics exclude downstream phone/headset buffering.
 
-On Android 13+, the route is Android's **prediction** for media/music attributes,
-not a confirmed AudioTrack route. On Android 12 that prediction is unavailable.
-Listen to confirm the destination. Device names, Bluetooth codecs, the actual
-AudioTrack queue, and physical Bluetooth delay are not exposed by this adapter.
+On Android 13+, the expected route is Android's **prediction** for media/music
+attributes. On Android 12 that prediction is unavailable. Where supported,
+the output diagnostics separately report the AudioTrack route and an estimate
+of queued output. Listen to confirm the destination. These figures cannot
+measure physical Bluetooth delay.
 
 If RTT and recent jitter-buffer delay stay low but a large audible gap persists,
 investigate downstream output and reference-device buffering. That is a clue,
@@ -45,9 +47,8 @@ claimed end-to-end latency number.
 
 ## Installation and probe
 
-Requires Python 3.11+ and the pinned NumPy package. In a repository checkout use
-`tools/latency`; the Windows build artifact also includes this folder as
-`latency-tools`. Run from that directory:
+This source-only tool requires Python 3.11+ and the pinned NumPy package.
+Open `tools/latency` in a repository checkout and run the following commands.
 
 ```powershell
 python -m venv .venv
@@ -97,6 +98,12 @@ complete search range at either file edge are also excluded. Controls include
 `--max-lag-ms`, `--window-ms`, `--step-ms`, `--warmup-s`, `--reference-channel`, and
 `--receiver-channel`. Steps must be at least as long as the window.
 
+`--min-correlation` accepts 0.1 through 1 and defaults to 0.5. Use 1 only for
+an exact check, such as a synthetic recording. At the selected lag, the PCM
+samples must match exactly after allowing for a constant gain, polarity and
+DC offset. The usual silence, ambiguity, boundary and clipping checks still
+apply. Ordinary recordings can include noise and distortion.
+
 Supply measured `--channel-skew-ms` to subtract the fixture's channel-2 offset.
 Supply `--uncertainty-ms` only when you have established it; the default remains
 unavailable. For example, if independently measured skew is +1.2 ms and total
@@ -119,8 +126,9 @@ when rejections occur; do not lower `--min-correlation` just to obtain a number.
 Exit codes: 0 = usable/generation succeeded; 1 = report written but needs review;
 2 = invalid input or I/O failure. Output JSON is never overwritten. Inputs are
 bounded to five minutes, 2–8 channels, and 8–192 kHz. The analyzer checks the
-last declared PCM frame even when the final search window ends earlier. Missing
-audio or a partial frame is invalid. Metadata after the audio chunk is allowed.
+last declared PCM frame even when the final search window ends earlier. A data
+chunk that declares a partial frame is invalid even if all its trailing bytes
+are missing. Metadata before and after the audio chunk is allowed.
 Sample-grid resolution is reported separately from physical uncertainty.
 No user recording is uploaded.
 
