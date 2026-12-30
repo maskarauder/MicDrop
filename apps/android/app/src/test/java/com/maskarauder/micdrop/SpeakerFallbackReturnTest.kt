@@ -70,6 +70,57 @@ class SpeakerFallbackReturnTest {
         }
     }
 
+    @Test fun bluetoothReturnAndLossEntirelyBetweenWorkersRetireOnlyTheTemporarySpeaker() {
+        val chosen = requireNotNull(temporary.refresh(listOf(phone)))
+        for (phase in listOf(SessionPhase.PAUSING, SessionPhase.PAUSED, SessionPhase.INTERRUPTED)) {
+            val session = SessionLifecycle()
+            val ticket = ResumeTicket("paused", ResumeTicket.fingerprint("link"), true)
+            assertTrue(session.begin(ticket.id, "host"))
+            assertTrue(session.pause(ticket.id, automatic = phase == SessionPhase.INTERRUPTED))
+            if (phase != SessionPhase.PAUSING) assertTrue(session.finish(ticket.id, "Paused."))
+            assertEquals(phase, session.view.phase)
+
+            // Only the service gets the addition. The new worker will see a phone alone.
+            val protect = session.view.protectOnPlaybackAddition(chosen, listOf(bluetooth))
+            val returned = chosen.forPlaybackResume(protect)
+            val removed = RemovedAudioPort(bluetooth.id, bluetooth.type, source = false, sink = true)
+            val resumed = requireNotNull(returned.afterRemoval(listOf(removed)).refresh(listOf(phone)))
+            val policy = DefaultOutputPolicy(resumed, protect)
+            policy.observe(listOf(OutputKind.PHONE))
+            assertEquals(phase.name, OutputPause.BLUETOOTH, policy.pause)
+            assertEquals(OutputSelection(), resumed)
+            val saved = requireNotNull(ticket.protectionUpdate(session, protect && !resumed.explicit))
+            val restored = SessionLifecycle()
+            assertTrue(saved.restorePause(restored, resumed))
+            assertTrue(saved.keepsSpeakerProtection(restored, "link", true, resumed))
+            assertFalse(session.view.protectOnPlaybackAddition(resumed, listOf(bluetooth)))
+            policy.observe(listOf(OutputKind.BLUETOOTH))
+            assertFalse(policy.held)
+        }
+    }
+
+    @Test fun pausedAdditionRequiresANewBluetoothMediaSinkAndTheCurrentTemporaryChoice() {
+        val paused = SessionView(SessionPhase.PAUSED)
+        val selected = requireNotNull(temporary.refresh(listOf(phone, bluetooth)))
+        val added = bluetooth.copy(id = 51)
+        for (type in listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET,
+                AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_HEARING_AID)) {
+            assertTrue(paused.protectOnPlaybackAddition(selected, listOf(added.copy(type = type))))
+        }
+        for (ports in listOf(emptyList(), listOf(phone, bluetooth), listOf(added.copy(sink = false)),
+                listOf(added.copy(type = AudioDeviceInfo.TYPE_BLUETOOTH_SCO)), listOf(added.copy(id = 0)),
+                listOf(added.copy(type = AudioDeviceInfo.TYPE_USB_HEADSET)), listOf(added, added))) {
+            assertFalse(paused.protectOnPlaybackAddition(selected, ports))
+        }
+        val newer = requireNotNull(temporary.refresh(listOf(phone, added)))
+        for (selection in listOf(temporary, newer, OutputSelection(), OutputSelection.restored(OutputKind.PHONE),
+                OutputSelection(OutputKind.BLUETOOTH, bluetooth.id, bluetooth.type, bluetooth.address))) {
+            assertFalse(paused.protectOnPlaybackAddition(selection, listOf(added)))
+        }
+        for (phase in SessionPhase.entries - setOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED, SessionPhase.PAUSING))
+            assertFalse(SessionView(phase).protectOnPlaybackAddition(selected, listOf(added)))
+    }
+
     @Test fun pauseBeforeTheBluetoothReturnCallbackCannotRestoreAnOldSpeakerOverride() {
         val selected = requireNotNull(temporary.refresh(listOf(phone)))
         val route = OutputRouteChange(selected)

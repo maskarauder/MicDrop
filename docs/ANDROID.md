@@ -51,6 +51,12 @@ and while changing between a USB and built-in microphone in Listen & Talk.
 Check that audio stays off the phone speaker until you explicitly choose it.
 Reconnecting headphones should restore playback while preserving microphone mute.
 
+For playback alone, disconnect Bluetooth headphones, tap **Use phone speaker**
+and then **Pause playback**. Keep MicDrop open. Once paused, reconnect the
+headphones, wait for Android to report them connected and disconnect them
+again before tapping **Play**. If MicDrop saw the new Bluetooth output while
+paused, audio should stay off the speaker until you choose it again.
+
 In Listen & Talk with the built-in microphone, let another app take audio
 focus until the MicDrop notification offers **Resume audio**. This retries
 playback without changing your saved audio settings. Turn **Play desktop

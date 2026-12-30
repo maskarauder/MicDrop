@@ -42,6 +42,17 @@ internal inline fun SessionView.withPlaybackAudio(enabled: Boolean, selected: Ou
     copy(outputEnabled = enabled, outputSelection = selected, outputPause = pause, bluetoothRecoveryMs = recoveryMs,
         audioHolds = if (runningWithDevices) holds() else null)
 
+// The worker no longer watches the route during a pause. An initial device
+// callback may include ports that were already there at the speaker choice.
+internal fun SessionView.protectOnPlaybackAddition(selected: OutputSelection, added: List<OutputDevice>): Boolean {
+    val before = selected.fallbackPorts ?: return false
+    if (!canSetOutput || runningWithDevices || !selected.temporarySpeaker) return false
+    return added.any { port ->
+        port.sink && port.id > 0 && OutputKind.forType(port.type)?.bluetooth == true &&
+            (port.id to port.type) !in before && added.count { it.id == port.id } == 1
+    }
+}
+
 // An unplugged direct port cannot return by ID alone. Keep the pause ticket,
 // but never carry a pending Play over to the user's next output choice.
 internal fun SessionLifecycle.cancelInvalidPlaybackResume(output: OutputSelection, lookup: PlaybackLookup,
@@ -151,6 +162,13 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private val audioDevices: (List<RemovedAudioPort>) -> Unit = ::devicesRemoved
+    private fun devicesAdded(added: List<OutputDevice>) {
+        if (destroyed || sessionState.token == null || !sessionState.view.protectOnPlaybackAddition(outputSelection, added)) return
+        rememberOutputProtection(true)
+        updateTicketProtection()
+        publish()
+    }
+
     private fun devicesRemoved(removed: List<RemovedAudioPort>) {
         val id = sessionState.token ?: return
         if (destroyed || !sessionState.view.canSetOutput || !outputSelection.lostPort(removed)) return
@@ -167,7 +185,7 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         VoiceSessionBridge.registerPlayback(this)
         audio = getSystemService(AudioManager::class.java)
-        AudioPortWatch.observe(this, audioDevices)
+        AudioPortWatch.observe(this, audioDevices, added = ::devicesAdded)
         outputEnabled = AppAudioSettings.load(this).outputEnabled
         outputSelection = outputSelection.afterServiceRestart(AppAudioSettings.output(this))
         // Allow cleanup a short foreground grace period after local mute. The
