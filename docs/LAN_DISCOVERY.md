@@ -16,9 +16,18 @@ private IPv4:
 Windows prints `LAN discovery: MicDrop-…`. On the same LAN, tap **Find computer
 on Wi-Fi** in Android. Select the saved computer and confirm **Connect**.
 Android checks the saved host identity through the existing TLS connection. A
-new address is remembered only after playback connects successfully. Ordinary
-Reconnect and notification Play then use that address. Neither restarting nor
-discovery requires Forget or another approval for an existing valid pairing.
+new address becomes the target for **Reconnect** and notification **Play**
+once playback connects and the phone saves it. If the connection or save
+fails, **Reconnect** may still use the previous address. On Android and
+iPhone, use **Find computer on Wi-Fi** again to select the new address.
+You can keep the existing pairing.
+
+If you paste a link for another computer while playback is paused, **Connect**
+uses the pasted link. The headset or lock-screen **Play** button still tries
+to resume the paused session. If that attempt fails, clear the pasted link
+to see the saved computer's options. If the computer has four phones
+connected, stop one session before trying again. If the link expired,
+open the desktop app and get a new link.
 
 An unfamiliar host opens pairing instructions. Enter `pair` in that Windows
 console, scan its QR or paste the private invitation, tap Connect, then approve
