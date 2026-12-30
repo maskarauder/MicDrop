@@ -2082,7 +2082,7 @@ open class MainActivity : ComponentActivity() {
         }
         if (preferences.needsInputSelection(selectedMicrophone) || selectedMicrophone.requiresReselection) {
             microphoneSection.expand(true)
-            showConnectionFailure(getString(R.string.microphone_reselect)); return
+            showConnectionFailure(getString(R.string.microphone_reselect), routeBlocked = true); return
         }
         idleMessage = null
         showingMicrophone = true
