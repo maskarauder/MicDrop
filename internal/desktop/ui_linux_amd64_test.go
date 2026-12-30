@@ -1005,12 +1005,24 @@ func checkPhoneFieldAccessibility(t *testing.T, emit func(Event), phone DeviceCo
 			t.Errorf("Tab from settings list reached %d, want %s editor (%d)", next, field, id)
 		}
 	}
-	check("Live", "live.microphone_muted", idPhoneFieldBool, "Microphone muted", "current connection")
+	check("Live", "live.microphone_muted", idPhoneFieldBool, "Microphone muted", "current connection only")
+	if _, detail := accessibleTextForTest(idPhoneFieldBool); !strings.Contains(detail, "Mute is saved") {
+		t.Errorf("missing saved Mute explanation: %q", detail)
+	}
 	check("Live", "live.volume", idPhoneFieldInt, "Android media volume", "0–15")
 	if got := uiTextAt(idPhoneFieldInt); got != "5" {
 		t.Errorf("volume value = %q", got)
 	}
 	check("Audio", "audio.output", idPhoneFieldChoice, "Speaker", "Media output")
+	if _, detail := accessibleTextForTest(idPhoneFieldChoice); !strings.Contains(detail, "next connection") {
+		t.Errorf("missing deferred output explanation: %q", detail)
+	}
+	// Switching away from a headset mic lets the same output field switch
+	// the current route. The picker still saves the choice for next time.
+	row.Settings.Fields[len(row.Settings.Fields)-1].Effect = "live"
+	row.Settings.Revision = strings.Repeat("c", 64)
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &row})
+	check("Audio", "audio.output", idPhoneFieldChoice, "Speaker", "saves your output choice")
 	uiComboItems(idPhoneFieldChoice, []string{"Speaker", "Automatic"}, 1)
 	if name, detail := accessibleTextForTest(idPhoneFieldChoice); name != "Automatic" || !strings.Contains(detail, "Media output") {
 		t.Errorf("new choice name = %q, description = %q", name, detail)
