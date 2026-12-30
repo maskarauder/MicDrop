@@ -396,6 +396,28 @@ final class SessionSignalingRetryTests: XCTestCase {
         XCTAssertTrue(held.timeouts.value.isEmpty)
     }
 
+    func testOutputAtStopDoesNotClaimANewSpeakerRequestWasVerified() throws {
+        let fake = Transport { _ in throw ControlIOError(.transportClosed) }
+        let controller = try session(local: fake, remote: fake)
+        controller.lastDiagnostics = controller.periodicDiagnosticsText(
+            Self.healthy, snapshot: controller.metrics.update([:]),
+            routes: RouteSelectionSnapshot(local: false, remote: false, generation: 0, switches: 0),
+            connection: controller.evidence.connection(runtime: nil, uptimeMs: 1_000),
+            tlsTrust: controller.turnTLSTrust.snapshot(), capturedAt: "2026-10-25T00:00:00Z")
+        let previous = "App output selection: iPhone media output · iOS routing"
+        XCTAssertTrue(controller.lastDiagnostics.contains(previous))
+
+        controller.setOutputSelection(.restored(.phone))
+        XCTAssertTrue(controller.outputSwitchPending())
+        controller.close(.user)
+        controller.finalSnapshot = controller.refreshedFinalSnapshot()
+        let lines = controller.terminalReport().components(separatedBy: "\n")
+        XCTAssertTrue(lines.contains("At last sample: " + previous))
+        XCTAssertEqual(
+            lines.filter { $0.hasPrefix("Output requested at stop:") }, ["Output requested at stop: iPhone speaker"])
+        XCTAssertFalse(lines.contains { $0.contains("iPhone speaker · verified") })
+    }
+
     func testStopBetweenHostStatusAndNextStatsRefreshesCopyReportControls() throws {
         let fake = Transport { _ in throw ControlIOError(.transportClosed) }
         let controller = try session(local: fake, remote: fake, mode: .duplex)

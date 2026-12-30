@@ -149,7 +149,8 @@ extension SessionController {
             recoveryRemainingMs: lanRecovery.remaining(nowMs()), offerReply: offerReply,
             audioControls: .init(
                 mode: mode, outputEnabled: outputEnabled(), hostMuted: publishedHostMuted,
-                hostDeafened: publishedHostDeafened))
+                hostDeafened: publishedHostDeafened),
+            requestedOutput: usesMediaOutput ? outputController.selection.kind : nil)
     }
 
     /// Terminal copy report (`StreamReceiver.kt:864-866`): the final snapshot, then the current signaling text and

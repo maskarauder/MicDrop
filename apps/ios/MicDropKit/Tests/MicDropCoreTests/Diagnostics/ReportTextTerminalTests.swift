@@ -5,6 +5,36 @@ import XCTest
 /// Terminal copy-report refresh (`StreamReceiver.kt:839-866`): request failures, the worker's current recovery state
 /// and fresh signaling lines, with or without a periodic snapshot.
 final class ReportTextTerminalTests: XCTestCase {
+    func testOutputAtStopSeparatesTheLastSampleFromANewerRequest() {
+        let pin = OutputSelection(kind: .bluetooth, portType: RouteOutput.PortType.bluetoothA2DP, uid: "example")
+        let prior = [
+            OutputPause.selectedBluetooth.detail(bluetoothRecoveryMs: 7_500),
+            OutputRouteChange.Text.appOutputSelection(
+                usesMediaOutput: true, selection: pin, recovering: true, pending: true),
+            OutputRouteChange.Text.selectedIdentity,
+        ]
+        let old = OutputRouteChange.Text.outputRecovery(recreations: 0, selection: pin)
+        let previous = (["Playback snapshot: earlier"] + prior + [old]).joined(separator: "\n")
+        let current = OutputRouteChange.Text.outputRecovery(recreations: 1, selection: .restored(.phone))
+        func refresh(_ last: String) -> String {
+            ReportText.refreshedFinalSnapshot(
+                last, headsetLines: nil, outputRecoveryText: current, signalingFailureText: nil,
+                requestFailuresText: nil, recoveryText: "Media recovery: settled", recoveryRemainingMs: 0,
+                requestedOutput: .phone)
+        }
+        let lines = refresh(refresh(previous)).components(separatedBy: "\n")
+        XCTAssertEqual(lines.first, "Playback snapshot: earlier")
+        for line in prior {
+            XCTAssertEqual(lines.filter { $0.hasSuffix(line) }, ["At last sample: " + line])
+        }
+        XCTAssertEqual(
+            lines.filter { $0.hasPrefix("Output requested at stop:") }, ["Output requested at stop: iPhone speaker"])
+        XCTAssertFalse(refresh("").contains("At last sample:"))
+        XCTAssertFalse(lines.contains { $0.contains("iPhone speaker · verified") })
+        XCTAssertFalse(lines.contains(OutputRouteChange.Text.systemBluetoothRoute))
+        XCTAssertEqual(lines.filter { $0.hasPrefix("Output recovery:") }, [current])
+    }
+
     func testSetupFailureWithoutPeriodicSnapshotStillReportsFailuresAndRecovery() {
         var failures = SignalingRequestFailures()
         failures.record(uptimeMs: 9_000, "route=rendezvous · request=offer")

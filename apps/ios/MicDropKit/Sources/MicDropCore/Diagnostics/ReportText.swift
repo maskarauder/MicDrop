@@ -397,7 +397,8 @@ public enum ReportText {
 
     /// `finalSnapshot` (`K:StreamReceiver.kt:839-863`): replaces stale lines with fresh ones. `headsetLines` (Bluetooth
     /// microphone) replace `Selected headset recovery:`/`Selected headset identity:`; `outputRecoveryText` (media
-    /// output) replaces `Output recovery:`/`System Bluetooth route:`; `signalingFailureText` replaces `Secure signaling
+    /// output) replaces `Output recovery:`/`System Bluetooth route:`. A newer output request may not have been
+    /// verified, so label the sampled route and pause as historical. `signalingFailureText` replaces `Secure signaling
     /// failure:`. Each replacement is appended at the end. The request-failure history follows. A failed heartbeat may
     /// prevent another periodic snapshot, so `recoveryText` (`LanRecovery.text`, renamed to `Media recovery`) and
     /// `Recovery time remaining` always replace older recovery lines. The stale signaling lines are removed; `terminal`
@@ -405,7 +406,8 @@ public enum ReportText {
     public static func refreshedFinalSnapshot(
         _ last: String, headsetLines: [String]?, outputRecoveryText: String?,
         signalingFailureText: String?, requestFailuresText: String?, recoveryText: String,
-        recoveryRemainingMs: Int64, offerReply: OfferReply = .accepted, audioControls: AudioControls? = nil
+        recoveryRemainingMs: Int64, offerReply: OfferReply = .accepted, audioControls: AudioControls? = nil,
+        requestedOutput: OutputKind? = nil
     ) -> String {
         func kept(_ text: String, dropping prefixes: [String]) -> String {
             text.components(separatedBy: "\n").filter { line in
@@ -422,8 +424,14 @@ public enum ReportText {
                 with: headsetLines.joined(separator: "\n"))
         }
         if let outputRecoveryText {
+            let sampled = ["App output selection:", "Selected output identity:", "Playback paused "]
+            result = result.components(separatedBy: "\n").map { line in
+                sampled.contains(where: { line.hasPrefix($0) }) ? "At last sample: " + line : line
+            }.joined(separator: "\n")
+            let request = requestedOutput.map { "Output requested at stop: \($0.label)\n" } ?? ""
             result = replacing(
-                result, prefixes: ["Output recovery:", "System Bluetooth route:"], with: outputRecoveryText)
+                result, prefixes: ["Output requested at stop:", "Output recovery:", "System Bluetooth route:"],
+                with: request + outputRecoveryText)
         }
         if let signalingFailureText {
             result = replacing(result, prefixes: ["Secure signaling failure:"], with: signalingFailureText)
