@@ -698,7 +698,7 @@ open class MainActivity : ComponentActivity() {
         }
         processingHelp = help(R.string.microphone_processing_help)
         leStereoPlayback = CheckBox(this).apply {
-            text = getString(R.string.le_stereo); minHeight = dp(48); isSaveEnabled = false
+            minHeight = dp(48); isSaveEnabled = false
             setOnCheckedChangeListener { _, checked ->
                 if (!renderingControls && microphoneInputButton.isEnabled && selectedMicrophone.kind == MicrophoneKind.LE) {
                     chooseMicrophone(selectedMicrophone.copy(leStereo = checked))
@@ -2563,6 +2563,7 @@ open class MainActivity : ComponentActivity() {
                         !permissionGranted(Manifest.permission.BLUETOOTH_CONNECT)
                     }
             microphoneInputHelp.text = when {
+                microphoneView.leMicOnly -> getString(R.string.le_mic_only_help)
                 selection.leStereoRequested -> "LE Audio stereo playback selected. Switching mics briefly reconnects; echo reduction is off."
                 selection.kind == MicrophoneKind.LE -> "LE Audio mono playback selected. Switching mics briefly reconnects; echo reduction is off."
                 selection.kind == MicrophoneKind.SCO -> "Classic Bluetooth headset mics use mono voice audio. Choose the phone mic for stereo listening."
@@ -2573,6 +2574,7 @@ open class MainActivity : ComponentActivity() {
                 else -> ""
             }
             leStereoPlayback.visibility = if (selection.kind == MicrophoneKind.LE) View.VISIBLE else View.GONE
+            leStereoPlayback.setText(if (microphoneView.leMicOnly) R.string.le_mic_only_profile else R.string.le_stereo)
             leStereoPlayback.isEnabled = microphoneInputButton.isEnabled && selection.kind == MicrophoneKind.LE
             leStereoPlayback.isChecked = selection.leStereo
             echoCancellation.isChecked = preferences.echoCancellation

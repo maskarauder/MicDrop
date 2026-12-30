@@ -67,6 +67,8 @@
   <string name="microphone_input">Choose microphone input</string>
   <string name="selected_microphone">Microphone input: %1$s</string>
   <string name="le_stereo">LE Audio stereo playback (experimental)</string>
+  <string name="le_mic_only_profile">LE Audio stereo profile (experimental)</string>
+  <string name="le_mic_only_help">Microphone only. Both profiles use mono input. Changing the mic or profile reconnects this session and saves your choice for next time. Echo reduction is off.</string>
   <string name="build_label">Build %1$s</string>
   <string name="version_label">MicDrop %1$s · Reports and notices</string>
   <string name="connection_help">On your computer, open Phones → Pair a phone. Scan here and tap Connect. Approve only if the request IDs match.</string>

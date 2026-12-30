@@ -14,6 +14,17 @@ class MainUiStateTest {
         }
     }
 
+    @Test fun leInputProfileHelpRequiresAMicrophoneOnlySession() {
+        val active = MicrophoneView(SessionView(SessionPhase.PLAYING, outputEnabled = false),
+            muted = false, mode = StreamMode.MICROPHONE, input = MicrophoneSelection(kind = MicrophoneKind.LE))
+        assertTrue(active.leMicOnly)
+        assertTrue(active.copy(muted = true, input = active.input.copy(leStereo = false)).leMicOnly)
+        assertFalse(active.copy(mode = StreamMode.DUPLEX).leMicOnly)
+        assertFalse(active.copy(input = MicrophoneSelection(kind = MicrophoneKind.SCO)).leMicOnly)
+        assertFalse(active.copy(session = SessionView(SessionPhase.ENDED)).leMicOnly)
+        assertFalse(active.copy(session = SessionView()).leMicOnly)
+    }
+
     @Test fun onlyTheOutputBlockingConnectCanRecoverOnRefresh() {
         val input = MicrophoneKind.BUILT_IN
         val listening = AudioPreferences()

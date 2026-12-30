@@ -125,6 +125,41 @@ class AudioSettingsStoreTest {
         }
     }
 
+    @Test fun reselectingTheCurrentDirectMicIgnoresAWindowsEditToTheNextLeProfile() {
+        for (mic in listOf(MicrophoneSelection(), chosen(wiredMic), chosen(usbMic))) {
+            for (stereo in listOf(true, false)) {
+                val prefs = Preferences()
+                prefs.store.selectInput(mic.copy(leStereo = stereo))
+                val active = prefs.input()
+                prefs.store.update { it.copy(leStereo = !stereo) }
+                // The phone picker uses the latest saved flag, even on a non-LE row.
+                val picked = mic.copy(leStereo = prefs.store.load().leStereo)
+                assertNotEquals(active, picked)
+                assertTrue(picked.sameInputRoute(active))
+                assertEquals(picked, prefs.input())
+            }
+        }
+    }
+
+    @Test fun inputReselectionStillDistinguishesPortsHeadsetChoicesAndRealLeChanges() {
+        val usb = chosen(usbMic)
+        val picked = usb.copy(leStereo = false)
+        assertFalse(picked.sameInputRoute(usb.copy(deviceId = usbMicOther.id)))
+        assertFalse(picked.sameInputRoute(usb.copy(deviceType = usbMicOther.type)))
+        val removed = RemovedAudioPort(usbMic.id, usbMic.type, source = true, sink = false)
+        assertFalse(picked.sameInputRoute(usb.afterRemoval(listOf(removed))))
+
+        val classic = headsetMic()
+        assertTrue(classic.copy(leStereo = false).sameInputRoute(classic))
+        // A fresh picker choice may reuse the port. Keep its separate endpoint.
+        assertFalse(headsetMic().sameInputRoute(classic))
+        val sink = headsetSink.copy(type = AudioDeviceInfo.TYPE_BLE_HEADSET)
+        val le = chosen(sink).copy(headsetEndpoint = HeadsetEndpoint(sink))
+        assertTrue(le.copy().sameInputRoute(le))
+        assertFalse(le.copy(leStereo = false).sameInputRoute(le))
+        assertFalse(le.sameInputRoute(le.copy(leStereo = false)))
+    }
+
     @Test fun aLaterSaveOfAnotherPortOfTheSameKindIsAdopted() {
         // Windows phone control and the services save the concrete port they chose.
         val prefs = Preferences()
