@@ -61,6 +61,7 @@ internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val discoveryRevision: Long? = null,
     // Playback retry advice only. No playback destination was set for microphone or duplex.
     val savedPlayback: Boolean? = null,
+    val restoredPause: Boolean = false,
     val outputEnabled: Boolean = true, val outputSelection: OutputSelection = OutputSelection(),
     val outputPause: OutputPause? = null, val networkStatus: String = "",
     val hostMuted: Boolean = false, val hostDeafened: Boolean = false,
@@ -205,7 +206,7 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     fun restorePause(id: String) {
         if (view.busy) return
         token = id; resumeOnFocus = false; focusReturned = false; playAfterPause = false
-        view = view.copy(phase = SessionPhase.PAUSED, message = PAUSED_MESSAGE, failureId = null)
+        view = view.copy(phase = SessionPhase.PAUSED, message = PAUSED_MESSAGE, failureId = null, restoredPause = true)
     }
 
     fun queuePlay(id: String): Boolean {

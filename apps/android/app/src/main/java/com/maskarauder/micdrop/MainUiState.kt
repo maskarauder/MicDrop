@@ -124,15 +124,27 @@ internal fun idleMessageAfterInvitationEdit(message: String?, string: (Int) -> S
     else -> message
 }
 
+// A restored card and the paired computer are loaded independently. A missing
+// ticket or pending Play says nothing about which computer was saved.
+internal fun SessionLifecycle.restoredPlaybackMatch(saved: SavedConnectionView, queued: Boolean,
+    ticket: () -> ResumeTicket?, connection: () -> String?): Boolean? {
+    if (!view.restoredPause || view.phase != SessionPhase.PAUSED || queued ||
+        saved.working || !saved.available || !saved.paired) return null
+    val current = ticket()?.takeIf { it.id == token } ?: return null
+    return connection()?.let { current.matches(it) }
+}
+
 // A paused playback session says that Play reconnects. Play is a media control; in the app the action
 // that reconnects is the Reconnect button, so the status names it while that button is offered. Lines
 // after the first, such as the computer's acknowledgement, are kept.
 internal fun pausedStatus(message: String, reconnectOffered: Boolean,
-    rediscover: Boolean = false, findLabel: String? = null): String {
+    rediscover: Boolean = false, findLabel: String? = null, restoredMatch: Boolean? = true): String {
     if (!message.startsWith(PAUSED_MESSAGE)) return message
     val prompt = when {
         rediscover && reconnectOffered && findLabel != null -> "Paused. Tap $findLabel to listen again."
         rediscover -> "Paused."
+        restoredMatch == null -> "Paused."
+        !restoredMatch -> "Paused. The saved connection differs from this session."
         reconnectOffered -> PAUSED_RECONNECT_STATUS
         else -> return message
     }

@@ -150,6 +150,46 @@ class MainUiStateTest {
         assertEquals(PAUSED_MESSAGE, restored.view.message)
     }
 
+    @Test fun restoredPauseOnlyPromisesPlayForTheMatchingPairedComputer() {
+        val ticket = ResumeTicket("restore", ResumeTicket.fingerprint("B"), true)
+        val paired = SavedConnectionView(available = true, working = false, paired = true)
+        val session = SessionLifecycle()
+        ticket.restorePause(session, OutputSelection())
+        val message = session.view.message + "\nWindows acknowledged Stop."
+        fun status(link: String) = pausedStatus(message, true,
+            restoredMatch = session.restoredPlaybackMatch(paired, false, { ticket }, { link }))
+        assertEquals("Paused. The saved connection differs from this session.\nWindows acknowledged Stop.", status("A"))
+        assertEquals("$PAUSED_RECONNECT_STATUS\nWindows acknowledged Stop.", status("B"))
+        assertEquals("Paused.\nWindows acknowledged Stop.", pausedStatus(message, false, restoredMatch = null))
+        assertEquals("Paused. Tap Find to listen again.\nWindows acknowledged Stop.",
+            pausedStatus(message, true, rediscover = true, findLabel = "Find", restoredMatch = false))
+        val issue = "Paused. Choose an audio output in MicDrop before pressing Play."
+        assertEquals(issue, pausedStatus(issue, true, restoredMatch = false))
+        assertEquals(PAUSED_MESSAGE, session.view.message)
+    }
+
+    @Test fun restoredPauseSkipsPendingOrReplacedSessionsWithoutStartingALookup() {
+        val ticket = ResumeTicket("restore", ResumeTicket.fingerprint("B"), true)
+        val paired = SavedConnectionView(available = true, working = false, paired = true)
+        val session = SessionLifecycle()
+        ticket.restorePause(session, OutputSelection())
+        fun unreadable(): Nothing = error("unexpected read")
+        for (state in listOf(paired.copy(working = true), paired.copy(available = false), paired.copy(paired = false))) {
+            assertNull(session.restoredPlaybackMatch(state, false, ::unreadable, ::unreadable))
+        }
+        assertNull(session.restoredPlaybackMatch(paired, true, ::unreadable, ::unreadable))
+        assertNull(session.restoredPlaybackMatch(paired, false, { null }, ::unreadable))
+        assertNull(session.restoredPlaybackMatch(paired, false, { ticket.copy(id = "new") }, ::unreadable))
+        assertNull(session.restoredPlaybackMatch(paired, false, { ticket }, { null }))
+        assertTrue(session.stopping("restore"))
+        assertNull(session.restoredPlaybackMatch(paired, false, ::unreadable, ::unreadable))
+        assertTrue(session.finish("restore", "Stopped."))
+        assertTrue(session.begin("fresh", ""))
+        assertTrue(session.pause("fresh", false))
+        assertTrue(session.finish("fresh", "Paused."))
+        assertNull(session.restoredPlaybackMatch(paired, false, ::unreadable, ::unreadable))
+    }
+
     @Test fun failedSessionShowsTheActionWithoutTheReceiptOrDiagnostics() {
         val receipt = "\nWindows acknowledged Stop."
         val errors = listOf(HttpFailure(403), HttpFailure(423), java.net.ConnectException("private-url"))

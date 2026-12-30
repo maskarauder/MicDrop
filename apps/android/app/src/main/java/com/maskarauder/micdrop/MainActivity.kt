@@ -149,6 +149,7 @@ open class MainActivity : ComponentActivity() {
     private lateinit var savedView: TextView
     private lateinit var savedConnections: SavedConnections
     private var savedState = SavedConnectionView()
+    private var restoredMatch: Boolean? = null
     private var receivedSavedView = false
     private var hasRestoredSectionState = false
     private var userToggledConnection = false
@@ -161,6 +162,7 @@ open class MainActivity : ComponentActivity() {
         idleMessage = state.idleMessageAfter(savedState, idleMessage)
         receivedSavedView = true
         savedState = state
+        restoredMatch = playback?.restoredPlaybackMatch(savedState)
         setStatusNote(savedView, state.message)
         if (!autoCollapsedConnection && !state.working) {
             autoCollapsedConnection = true
@@ -275,6 +277,7 @@ open class MainActivity : ComponentActivity() {
         val newFailure = receivedSessionView && view.failureId != null && view.failureId != sessionView.failureId
         receivedSessionView = true
         sessionView = view; pendingConnect = false
+        restoredMatch = playback?.restoredPlaybackMatch(savedState)
         if (view.retained && !microphoneView.ownsSession) {
             selectedOutput = view.outputSelection; rememberedOutput = selectedOutput
         }
@@ -2875,10 +2878,12 @@ open class MainActivity : ComponentActivity() {
         ))
         val message = current.message.takeUnless { it.contains(" snapshot:") }
         val findLabel = if (discoveryButton.isEnabled && !discoveryView.searching) getString(R.string.find_windows) else null
+        val rediscover = current.needsDiscovery(savedConnections.committedRevision)
+        val checkRestored = current.restoredPause && (savedState.paired || !savedState.available)
         val idleNotice = idleMessage?.let { idleStatus(it, reconnectOffered) }
             ?: if (mode == StreamMode.PLAYBACK && current.phase == SessionPhase.PAUSED &&
-                current.needsDiscovery(savedConnections.committedRevision)) {
-                message?.let { pausedStatus(it, reconnectOffered, rediscover = true, findLabel = findLabel) }
+                (rediscover || checkRestored)) {
+                message?.let { pausedStatus(it, reconnectOffered, rediscover, findLabel, restoredMatch) }
             } else null
         val body = when {
             local -> getString(R.string.local_output_status)

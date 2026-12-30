@@ -81,6 +81,10 @@ class PlaybackService : MediaLibraryService() {
     internal fun outputActionToken(): String? = sessionState.token.takeIf {
         !destroyed && sessionState.view.retained && sessionState.view.phase != SessionPhase.STOPPING
     }
+    internal fun restoredPlaybackMatch(state: SavedConnectionView): Boolean? =
+        if (destroyed) null else sessionState.restoredPlaybackMatch(state, playLookup.playQueued(sessionState),
+            { PausedPlayback.ticket(this) }, { saved.connection() })
+
     internal fun currentViewForVoice(): SessionView {
         expireInterruptionIfNeeded()
         return playLookup.viewForVoice(shownView())
