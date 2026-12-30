@@ -100,7 +100,12 @@ retries cleanup. QR/manual connection stays available.
 
 While searching, both phones ask you to select a computer only when a usable
 address is listed. If one computer disappears, you can still choose another
-listed computer. On iPhone, a Local Network permission prompt takes priority.
+listed computer. On iPhone, Local Network instructions take priority even if
+a computer is still listed when the search times out. If you declined access,
+tap **Open Settings**, turn on **Local Network** for MicDrop, then try
+**Find computer on Wi-Fi** again. A pairing link still needs this access
+to connect to the computer on your network.
+
 Results remain selectable after a timeout or explicit Stop. Find refreshes them.
 Leaving the activity clears them. Only the current scan updates the UI. The app
 uses Android's NSD service, with no added library or raw multicast socket. Current

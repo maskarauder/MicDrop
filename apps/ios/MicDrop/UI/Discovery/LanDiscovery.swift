@@ -213,12 +213,12 @@ final class LanDiscovery {
         browser?.requestStop()
         cancelResolutions()
         var text = message
-        if message == Strings.Discovery.finished && index.hosts().isEmpty {
+        if message == Strings.Discovery.finished {
             if policyDenied {
-                // iOS: the 30 s window ended while Local Network access was still denied.
+                // A result found before the permission prompt can still be in the list.
                 localNetworkBlocked = true
                 text = Strings.Discovery.blocked
-            } else {
+            } else if index.hosts().isEmpty {
                 text = Strings.Discovery.noneFound
             }
         }

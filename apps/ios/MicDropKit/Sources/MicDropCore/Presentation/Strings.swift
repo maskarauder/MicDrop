@@ -391,10 +391,10 @@ public enum Strings {
             "iOS could not start local network discovery. Check network access, or use QR/paste."
         /// iOS-only `.waiting(PolicyDenied)` text; sets `localNetworkBlocked`.
         public static let localNetworkPrompt =
-            "Allow Local Network access for MicDrop to find your computer. If you declined, turn it on in Settings, or use QR/paste."
+            "Allow Local Network access for MicDrop. If you declined, tap \(Strings.openSettings) to turn it on."
         /// `BLOCKED` (ADAPTED of `LanDiscovery.kt:49`).
         public static let blocked =
-            "iOS blocked local network discovery. Turn on Local Network access for MicDrop in Settings, or use QR/paste."
+            "Tap \(Strings.openSettings) and turn on Local Network for MicDrop. Then tap \(Strings.findWindows) again."
     }
 
     // MARK: Info.plist usage descriptions ([10]; written into Info.plist by the build owner)
