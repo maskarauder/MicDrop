@@ -116,6 +116,30 @@ func TestLogWarningDuringStopBelongsToOneRun(t *testing.T) {
 	}
 }
 
+func TestLogRetentionOnEmptyFooterExpiresOnStop(t *testing.T) {
+	c, emit, _ := testController(t, nil)
+	emit(Event{Kind: "message", Message: LogRetentionWarning})
+	if got := c.Snapshot(); got.Message != LogRetentionWarning || got.logWarning() != "" {
+		t.Fatalf("expected one cleanup warning, got %q and %q", got.Message, got.logWarning())
+	}
+	<-c.Stop()
+	if got := c.Snapshot(); got.Message != "Start the host to pair or reconnect a phone." || got.logWarning() != "Could not remove some old logs." {
+		t.Fatalf("after Stop got %q and %q", got.Message, got.logWarning())
+	}
+}
+
+func TestLogRetentionPreservesPhonePauseGuidance(t *testing.T) {
+	c, emit, _ := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: "a"}}})
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+	emit(Event{Kind: "session_end", Session: 1, Message: "receiver_pause"})
+	emit(Event{Kind: "message", Message: LogRetentionWarning})
+	if got := c.Snapshot(); got.Message != "Paused on the phone. Resume playback there." || got.logWarning() != "Could not remove some old logs." {
+		t.Fatalf("after pause got %q and %q", got.Message, got.logWarning())
+	}
+}
+
 func TestLogRetentionAfterReadyPreservesAudioRecovery(t *testing.T) {
 	s := Defaults()
 	s.CaptureDevice = "unplugged"
@@ -135,8 +159,8 @@ func TestLogRetentionAfterReadyPreservesAudioRecovery(t *testing.T) {
 			warning := Event{Kind: "message", Message: LogRetentionWarning}
 			if order == "cleanup first" {
 				emit(warning)
-				if got := c.Snapshot(); got.Message != LogRetentionWarning || got.logWarning() != "" {
-					t.Errorf("expected one cleanup warning, got %q and %q", got.Message, got.logWarning())
+				if got := c.Snapshot(); got.Message != "Connecting to the phone…" || got.logWarning() != hint {
+					t.Errorf("while connecting got %q and %q", got.Message, got.logWarning())
 				}
 			}
 			emit(Event{Kind: "session_end", Session: 1, Message: "session_initialization_failed"})
