@@ -143,6 +143,12 @@ Uninstall itself never performs that reset.
 
 ## Validation
 
+`tools/windows_payload.py` checks the x64 GUI build of `MicDrop.exe` before
+copying the runtime DLL and guides. Its embedded application manifest must
+match the checkout's `apps/windows-host/resources/desktop.manifest` byte for
+byte. If it differs, [rebuild the manifest and desktop app](WINDOWS_DESKTOP.md#build)
+from the same checkout.
+
 `tools/test_windows_installer.ps1` builds an isolated test product and exercises
 fresh install, blocked file replacement, upgrade, repair, shortcuts, automatic
 shutdown, removal of old package files, startup migration, and uninstall.

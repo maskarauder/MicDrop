@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -164,6 +165,25 @@ class FakeGitHub:
         return copy.deepcopy(self.release)
 
 
+def desktop_image(manifest, *, machine=0x8664, subsystem=2, kind=24, resource_id=1):
+    """Minimal PE32+ headers and one resource, with no executable code."""
+    image = bytearray(0x200)
+    image[:2] = b"MZ"
+    struct.pack_into("<I", image, 0x3C, 0x80)
+    struct.pack_into("<4sHH12xHH", image, 0x80, b"PE\0\0", machine, 1, 240, 2)
+    struct.pack_into("<H", image, 0x98, 0x20B)
+    struct.pack_into("<H", image, 0x98 + 68, subsystem)
+    struct.pack_into("<I", image, 0x98 + 108, 16)
+    size = 88 + len(manifest)
+    struct.pack_into("<II", image, 0x98 + 128, 0x2000, size)
+    struct.pack_into("<8sIIII", image, 0x98 + 240, b".rsrc", size, 0x2000, size, len(image))
+    for key, target in ((kind, 0x80000018), (resource_id, 0x80000030), (1033, 72)):
+        image.extend(struct.pack("<12xHHII", 0, 1, key, target))
+    image.extend(struct.pack("<II8x", 0x2000 + 88, len(manifest)))
+    image.extend(manifest)
+    return image
+
+
 class DraftReleaseTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -226,15 +246,54 @@ class DraftReleaseTests(unittest.TestCase):
             for name in ("README.md", "BETA_TESTING.md", "LICENSE", "NOTICE"):
                 self.assertEqual(archive.read(name), (release.ROOT / release.PORTABLE[name]).read_bytes())
 
-    def test_windows_preparation_rejects_empty_input_before_copying(self):
+    def windows_inputs(self):
         for source in release.PORTABLE.values():
             path = self.workspace / source
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"input")
+
+    def test_windows_preparation_rejects_empty_input_before_copying(self):
+        self.windows_inputs()
         (self.workspace / release.PORTABLE["BETA_TESTING.md"]).write_bytes(b"")
         with self.assertRaisesRegex(ValueError, "BETA_TESTING.md"):
             windows_payload.prepare(self.workspace)
         self.assertFalse((self.workspace / "build/host/micdrop_rtc.dll").exists())
+
+    def test_windows_preparation_checks_the_gui_resource_before_copying(self):
+        self.windows_inputs()
+        source = Path("apps/windows-host/resources/desktop.manifest")
+        manifest = (release.ROOT / source).read_bytes()
+        (self.workspace / source).parent.mkdir(parents=True)
+        (self.workspace / source).write_bytes(manifest)
+        app = self.workspace / "build/host/MicDrop.exe"
+        dll = app.with_name("micdrop_rtc.dll")
+        valid = desktop_image(manifest)
+        no_resources = valid.copy()
+        struct.pack_into("<II", no_resources, 0x98 + 128, 0, 0)
+        bad_leaf = valid.copy()
+        struct.pack_into("<I", bad_leaf, 0x200 + 72, 0x1FFF)
+        app.with_name("windows-host.exe").write_bytes(valid)
+        for reason, image in (
+            ("console", desktop_image(manifest, subsystem=3)),
+            ("arm64", desktop_image(manifest, machine=0xAA64)),
+            ("no resource directory", no_resources),
+            ("invalid manifest address", bad_leaf),
+            ("missing manifest", desktop_image(manifest, kind=16)),
+            ("wrong ID", desktop_image(manifest, resource_id=2)),
+            ("stale with correct bytes elsewhere", desktop_image(b"old") + manifest),
+            ("different line endings", desktop_image(manifest.replace(b"\n", b"\r\n"))),
+            ("truncated headers", valid[:100]),
+            ("truncated manifest", valid[:-1]),
+        ):
+            with self.subTest(reason=reason):
+                app.write_bytes(image)
+                with self.assertRaisesRegex(ValueError, "MicDrop.exe"):
+                    windows_payload.prepare(self.workspace)
+                self.assertFalse(dll.exists())
+        app.write_bytes(valid)
+        app.with_name("windows-host.exe").write_bytes(b"diagnostic host")
+        windows_payload.prepare(self.workspace)
+        self.assertEqual(dll.read_bytes(), b"input")
 
     def test_rejects_stale_guide_even_when_both_windows_packages_agree(self):
         self.windows(replace={"README.md": b"Instructions from a previous release"})
