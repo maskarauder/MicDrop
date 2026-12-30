@@ -21,6 +21,7 @@ final class VoiceCommandController {
         var savedConnection: () -> String?
         var voiceStartRevision: () -> Int64?
         var sessionToken: () -> String?
+        var playbackPauseRevision: () -> UInt64
         var isConnectPending: () -> Bool
         var isScreenResumed: () -> Bool
         var isDeviceLocked: () -> Bool = { false }
@@ -72,6 +73,7 @@ final class VoiceCommandController {
                 savedConnection: { savedStore.connection() },
                 voiceStartRevision: { savedStore.voiceStartRevision },
                 sessionToken: { microphone.outputActionToken() ?? playback.outputActionToken() },
+                playbackPauseRevision: { playback.pauseRevision },
                 isConnectPending: {
                     mainViewModel.isConnectPending
                 },

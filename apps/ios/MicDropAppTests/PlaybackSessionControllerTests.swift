@@ -781,6 +781,29 @@ final class PlaybackSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testHeadsetPauseInvalidatesPendingVoiceResumeBeforeAndAfterCleanup() throws {
+        for closing in [true, false] {
+            let made = Made()
+            let controller = try connectedController(made)
+            defer { controller.stop() }
+            let receiver = try playing(made)
+            controller.interruptionBegan()
+            let end = StreamEnd(reason: .focusTransient, message: "Paused.")
+            if !closing { receiver.callbacks.onEnded(end) }
+
+            let token = controller.outputActionToken()
+            let revision = controller.pauseRevision
+            XCTAssertTrue(controller.presentation.playWhenReady)
+            controller.toggleFromMediaControls()
+            XCTAssertEqual(controller.outputActionToken(), token)
+            XCTAssertNotEqual(controller.pauseRevision, revision)
+            XCTAssertFalse(controller.presentation.playWhenReady)
+            if closing { receiver.callbacks.onEnded(end) }
+            XCTAssertEqual(controller.view.phase, .paused)
+        }
+    }
+
+    @MainActor
     func testFocusReturnDuringTeardownMustStillBeInTimeWhenTheWorkerEnds() throws {
         for expired in [false, true] {
             let made = Made()

@@ -23,6 +23,7 @@ final class VoiceCommandControllerTests: XCTestCase {
         var foregroundWaitDeadlineNs: UInt64 = 100_000_000
         var duringLoad: (() async -> Void)?
         var sessionToken: String?
+        var pauseRevision: UInt64 = 0
         var onScreenCheck: (() -> Void)?
         var now: () -> ContinuousClock.Instant = { .now }
 
@@ -46,6 +47,7 @@ final class VoiceCommandControllerTests: XCTestCase {
                     savedConnection: { self.savedLink },
                     voiceStartRevision: { self.savedRevision },
                     sessionToken: { self.sessionToken },
+                    playbackPauseRevision: { self.pauseRevision },
                     isConnectPending: { self.connectPending },
                     isScreenResumed: {
                         self.onScreenCheck?()
@@ -331,22 +333,36 @@ final class VoiceCommandControllerTests: XCTestCase {
 
     func testKeepPausedOverridesAnOlderVoiceResumeOnTheSameSession() async {
         for action in [VoiceCommandAction.connect, .resume] {
-            for duringLoad in [true, false] {
+            for phase in [SessionPhase.interrupted, .pausing, .paused] {
                 let harness = Harness()
-                harness.session = SessionView(phase: .interrupted)
+                harness.session = SessionView(phase: phase)
                 harness.sessionToken = "same playback"
                 let keepPaused: () -> Void = { [weak harness] in
-                    harness?.onScreenCheck = nil
-                    harness?.session = SessionView(phase: .paused)
+                    harness?.pauseRevision &+= 1
+                    if phase == .interrupted { harness?.session = SessionView(phase: .paused) }
                 }
-                if duringLoad {
-                    harness.duringLoad = { keepPaused() }
+                if phase == .interrupted {
+                    harness.duringLoad = {
+                        await Task.yield()
+                        keepPaused()
+                    }
                 } else {
-                    harness.onScreenCheck = keepPaused
+                    // A headset Pause may keep the same phase while the old worker closes
+                    // or cancel a media Play lookup and leave the card paused again.
+                    harness.screenResumed = false
+                    harness.foregroundWaitDeadlineNs = 2_000_000_000
+                    harness.onScreenCheck = { [weak harness] in
+                        harness?.onScreenCheck = { [weak harness] in
+                            keepPaused()
+                            harness?.onScreenCheck = nil
+                            harness?.screenResumed = true
+                        }
+                    }
                 }
                 let controller = harness.makeController()
                 let stale = await controller.perform(action)
                 XCTAssertFalse(stale.performed)
+                XCTAssertEqual(stale.message, "MicDrop command cancelled.")
                 XCTAssertFalse(harness.actions.contains("resumePlayback"))
                 XCTAssertFalse(harness.actions.contains("connectSaved"))
 
