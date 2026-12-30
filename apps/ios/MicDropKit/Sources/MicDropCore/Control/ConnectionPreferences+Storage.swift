@@ -82,14 +82,24 @@ extension ConnectionPreferences {
         return total.partialValue
     }
 
-    /// Typed field text: trims surrounding whitespace (like Android's `trim()`) and accepts the locale's decimal
-    /// separator, which `.decimalPad` shows in place of '.', then applies the strict rules of `parseSeconds`.
+    /// Accept decimal digits and the local decimal mark from the keyboard or clipboard.
+    /// Keep the canonical parser strict. Never strip grouping or convert other numeric symbols.
     public static func parseUserSeconds(
         _ text: String, minimumMs: Int, maximumMs: Int, locale: Locale = .current
     ) -> Int? {
-        var normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let separator = locale.decimalSeparator, separator.count == 1, let mark = separator.first, mark != "." {
-            normalized = String(normalized.map { $0 == mark ? "." : $0 })
+        let separator = locale.decimalSeparator
+        var normalized = ""
+        for character in text.trimmingCharacters(in: .whitespacesAndNewlines) {
+            guard normalized.utf8.count < 12 else { return nil }
+            if character == "." || String(character) == separator {
+                normalized.append(".")
+            } else {
+                guard character.unicodeScalars.count == 1,
+                    character.unicodeScalars.first?.properties.numericType == .decimal,
+                    let digit = character.wholeNumberValue
+                else { return nil }
+                normalized += String(digit)
+            }
         }
         return parseSeconds(normalized, minimumMs: minimumMs, maximumMs: maximumMs)
     }

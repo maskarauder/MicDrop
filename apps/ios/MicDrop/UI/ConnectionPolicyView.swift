@@ -74,7 +74,7 @@ struct ConnectionPolicyView: View {
                                 }
                                 if timeout.parseUserSeconds(seconds[timeout] ?? "") == nil {
                                     Text(
-                                        "Enter \(ConnectionPreferences.seconds(timeout.limits.minimumMs))–\(ConnectionPreferences.seconds(timeout.limits.maximumMs)) seconds, using a decimal point."
+                                        "Enter \(ConnectionPreferences.seconds(timeout.limits.minimumMs))–\(ConnectionPreferences.seconds(timeout.limits.maximumMs)) seconds with up to three decimal places."
                                     )
                                     .font(.caption)
                                     .foregroundStyle(.red)
@@ -165,8 +165,8 @@ struct ConnectionPolicyView: View {
 
     private static let bluetoothRecoveryBounds: String =
         "Enter \(ConnectionPreferences.seconds(AdvancedAudioPreferences.bluetoothRecoveryLimits.minimumMs))–"
-        + "\(ConnectionPreferences.seconds(AdvancedAudioPreferences.bluetoothRecoveryLimits.maximumMs)) seconds, "
-        + "using a decimal point."
+        + "\(ConnectionPreferences.seconds(AdvancedAudioPreferences.bluetoothRecoveryLimits.maximumMs)) seconds "
+        + "with up to three decimal places."
 
     private static let bluetoothRecoveryFooter: String =
         "How long MicDrop waits for the selected Bluetooth output or Bluetooth headset microphone to return before "
