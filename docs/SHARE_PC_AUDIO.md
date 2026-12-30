@@ -97,9 +97,10 @@ Keep the headphones you're listening through connected to the phones.
    [output device](https://support.microsoft.com/en-us/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows)
    and switch it to the USB headset.
 2. In MicDrop on the PC, choose **Stop host** if it's running. This
-   disconnects everyone. Under **Audio → Desktop audio source**, choose the
-   same headset. Click **Save settings**, then **Start host**. Tap
-   **Reconnect** on each paired phone.
+   disconnects everyone. Click **Audio → Refresh devices** and wait for the
+   list to update. Under **Desktop audio source**, select the same headset.
+   Click **Save settings**, then **Start host**. Tap **Reconnect** on each
+   paired phone.
 3. Try the movie itself. Listen in the room too. The PC headset still plays,
    and other apps on that [same output](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording)
    can reach every phone. A browser test on a different output won't tell

@@ -52,8 +52,10 @@ Check that the app plays a sound for this event and isn't muted in the
 [Windows volume mixer](https://support.microsoft.com/en-us/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows).
 A browser on the speakers and an editor on a USB headset use different
 [Windows outputs](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording).
-To change what MicDrop captures, click **Stop host**, select the right source,
-save, start the host and reconnect. Stopping the host disconnects all listeners.
+To change what MicDrop captures, click **Stop host**. This disconnects everyone.
+Click **Audio → Refresh devices** and wait for the list to update. Under
+**Desktop audio source**, select the output your app uses. Click **Save settings**,
+then **Start host**. Tap **Reconnect** on each paired phone.
 
 If the phone says **Deafened by computer**, select that phone on the PC and
 choose **Undeafen** to restore its sound. Otherwise,

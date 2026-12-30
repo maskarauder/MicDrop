@@ -99,7 +99,8 @@ conectalo a la **compu**. Dejá los que van a usar conectados a los celus.
    [salida](https://support.microsoft.com/es-es/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows)
    usa el reproductor y cambiala por los auriculares USB.
 2. Si ya estás transmitiendo, hacé clic en **Stop host** en la compu.
-   Se van a desconectar todos. En **Audio → Desktop audio source**, elegí
+   Se van a desconectar todos. Hacé clic en **Audio → Refresh devices** y
+   esperá a que se actualice la lista. En **Desktop audio source**, elegí
    esos mismos auriculares. Hacé clic en **Save settings** y después en
    **Start host**. En cada celu vinculado, tocá **Reconnect**.
 3. Probá con la peli y fijate si se escucha algo en la habitación. Los
