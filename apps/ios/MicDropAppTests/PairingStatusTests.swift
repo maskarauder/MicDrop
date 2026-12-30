@@ -469,6 +469,31 @@
                 XCTAssertTrue(screen.render.diagnosticsText.contains(report))
                 XCTAssertEqual(attempts.count, 1)
 
+                if route == .moved {
+                    let original = screen.render.statusText
+                    screen.renderDiscovery(DiscoveryView(searching: true, message: Strings.Discovery.looking))
+                    XCTAssertEqual(screen.render.discoveryButtonLabel, Strings.stopDiscovery)
+                    XCTAssertTrue(screen.render.statusText.contains("4-phone limit"))
+                    XCTAssertFalse(screen.render.statusText.contains(Strings.findWindows))
+                    XCTAssertFalse(screen.render.statusText.contains("tap Reconnect"))
+                    screen.renderDiscovery(DiscoveryView(message: Strings.Discovery.userStopped))
+                    XCTAssertEqual(screen.render.statusText, original)
+                    screen.invitationChanged("replacement")
+                    XCTAssertEqual(screen.render.connectLabel, Strings.connect)
+                    XCTAssertFalse(screen.render.statusText.contains("tap Reconnect"))
+                    XCTAssertFalse(screen.render.statusText.contains("tap Connect"))
+                    XCTAssertTrue(screen.render.diagnosticsText.contains(report))
+                    screen.invitationChanged("")
+                    XCTAssertEqual(screen.render.statusText, original)
+                    let lost = "Connection lost. Tap Reconnect after Windows finishes the session."
+                    playback.view = SessionView(phase: .ended, message: lost, failureId: "first")
+                    XCTAssertTrue(screen.render.statusText.contains(Strings.findWindows))
+                    screen.renderDiscovery(DiscoveryView(searching: true, message: Strings.Discovery.looking))
+                    XCTAssertEqual(screen.render.statusText, "Connection lost.")
+                    XCTAssertTrue(screen.render.diagnosticsText.contains(lost))
+                    XCTAssertEqual(attempts.count, 1)
+                }
+
                 // An explicit Reconnect still uses the durable destination, even after a failed discovery.
                 screen.connectTapped()
                 XCTAssertEqual(attempts.count, 2)
