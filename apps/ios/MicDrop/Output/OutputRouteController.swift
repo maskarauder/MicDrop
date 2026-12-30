@@ -528,16 +528,21 @@ final class OutputRouteController: @unchecked Sendable {
 
     /// `PlayoutTap` rising edge (`StreamReceiver.kt:409-418`): `trackStarted = true`; then
     /// `outputRoute.trackStarted()`, `defaultOutput.changing()`, `gate.hold()`, mute — a fresh 5 s verification (also
-    /// after an interruption ended).
+    /// after an interruption ended), arming default-route probing and waking the worker so playout does not wait up to
+    /// a full heartbeat interval while muted.
     func playoutDidStart() {
-        withAudioLock {
+        let now = clock.nowMs()
+        let woke: Bool = withAudioLock {
             trackStarted = true
-            guard usesMediaOutput, !isClosedLocked else { return }
+            guard usesMediaOutput, !isClosedLocked else { return false }
             route.trackStarted()
             defaultOutput.changing()
             gate.hold()
             muteLocked()
+            outputProbeUntil = now + OutputRouteController.probeWindowMs
+            return true
         }
+        if woke { host?.wakeWorker() }
     }
 
     /// `PlayoutTap` falling edge (`StreamReceiver.kt:419-425`): `trackStarted = false`; `recoverableOutputFailed()`
