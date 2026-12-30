@@ -157,6 +157,46 @@ func TestSessionBeforePhoneList(t *testing.T) {
 	}
 }
 
+func TestStopKeepsUnlistedSessionGuardUntilCleanup(t *testing.T) {
+	for _, scenario := range []string{"removed", "setup before list", "already ended"} {
+		t.Run(scenario, func(t *testing.T) {
+			cleanup := make(chan struct{})
+			c, emit, _ := testController(t, cleanup)
+			other := Phone{Key: "b", Name: "Beta"}
+			if scenario == "setup before list" {
+				emit(Event{Kind: "phones", Phones: []Phone{other}})
+				emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+			} else {
+				emit(Event{Kind: "phones", Phones: []Phone{{Key: "a", Name: "Alpha"}, other}})
+				emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+				emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+				emit(Event{Kind: "phones", Phones: []Phone{other}})
+				if scenario == "already ended" {
+					emit(Event{Kind: "session_end", Session: 1, Message: "device_revoked"})
+				}
+			}
+			before := c.Snapshot()
+			done := c.Stop()
+			during := c.Snapshot()
+			close(cleanup)
+			<-done
+			want := scenario != "already ended"
+			if before.Session != 0 || before.HasActiveSession() != want || during.Phase != "stopping" {
+				t.Fatal("unexpected session setup or cleanup phase")
+			}
+			if during.HasActiveSession() != want {
+				t.Errorf("update guard during Stop = %t, want %t", during.HasActiveSession(), want)
+			}
+			if len(during.Connections) != 1 || during.Connections[0].Key != other.Key || during.Connections[0].Session != 0 {
+				t.Error("unlisted session appeared on a phone row")
+			}
+			if c.Snapshot().HasActiveSession() {
+				t.Error("update guard survived backend cleanup")
+			}
+		})
+	}
+}
+
 func TestRemovingAPausedPhoneClearsItsStatus(t *testing.T) {
 	c, emit, _ := testController(t, nil)
 	emit(Event{Kind: "phones", Phones: []Phone{{Name: "Alpha", Key: "alpha"}}})

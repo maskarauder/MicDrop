@@ -469,6 +469,8 @@ func (c *Controller) Start(settings Settings) error {
 		c.state.Session = 0
 		c.state.PhoneKey = ""
 		c.state.SessionState = ""
+		// Unlisted sessions also block updates until backend cleanup ends.
+		clear(c.unlisted)
 		c.disconnectAll()
 		c.state.Revision++
 		if c.state.Failed {
