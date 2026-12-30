@@ -297,8 +297,13 @@ final class PlaybackSessionController {
     func pause() {
         _ = expireInterruptionIfNeeded()
         guard let id = lifecycle.token else { return }
-        pauseRevision &+= 1
+        recordUserPause()
         pauseSession(id, automatic: false, reason: .pause)
+    }
+
+    /// Supersede pending voice starts even when a deadline already paused playback for this command.
+    func recordUserPause() {
+        pauseRevision &+= 1
     }
 
     /// `stopFromActivity` / remote stop: `stopSession(id, .user)`.

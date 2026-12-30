@@ -169,7 +169,10 @@ final class SessionCoordinator {
         guard playback.token != nil else { return .noActionableNowPlayingItem }
         // The interrupted card showed Pause. If this click woke the app after the deadline,
         // expiry already paused it. Only a subsequent click on the paused card should play.
-        if playbackExpired { return .success }
+        if playbackExpired {
+            playback.recordUserPause()
+            return .success
+        }
         let wasPlaying = playback.presentation.playWhenReady
         playback.toggleFromMediaControls()
         return playback.presentation.playWhenReady != wasPlaying ? .success : .commandFailed
