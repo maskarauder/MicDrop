@@ -23,6 +23,7 @@ final class VoiceCommandController {
         var sessionToken: () -> String?
         var playbackPauseRevision: () -> UInt64
         var isConnectPending: () -> Bool
+        var localOutputTest: () -> VoiceCommandState.LocalOutputTest
         var isScreenResumed: () -> Bool
         var isDeviceLocked: () -> Bool = { false }
         var connectSaved: () -> String?
@@ -77,6 +78,7 @@ final class VoiceCommandController {
                 isConnectPending: {
                     mainViewModel.isConnectPending
                 },
+                localOutputTest: { mainViewModel.localOutputTest },
                 isScreenResumed: {
                     mainViewModel.isScreenResumed
                 },
@@ -136,7 +138,9 @@ final class VoiceCommandController {
             // Pairing cancellation can restore an older link. Stopping and idle also share a nil token.
             // Decide requests that are already blocked before a lookup can turn either state into idle.
             let initial = snapshot()
-            if initial.busyConnecting || initial.session.retained || initial.microphone.ownsSession {
+            if initial.busyConnecting || initial.localOutputTest != .idle
+                || initial.session.retained || initial.microphone.ownsSession
+            {
                 let current = VoiceCommandPlanner.plan(action, state: initial)
                 guard current.effect != nil else { return current.outcome }
             } else {
@@ -301,7 +305,8 @@ final class VoiceCommandController {
             microphone: dependencies.microphoneView(),
             preferences: dependencies.loadPreferences(),
             hasSavedConnection: dependencies.savedConnection() != nil,
-            busyConnecting: dependencies.isConnectPending())
+            busyConnecting: dependencies.isConnectPending(),
+            localOutputTest: dependencies.localOutputTest())
     }
 
     private func waitUntilScreenResumed(generation: UInt64, deadline: ContinuousClock.Instant) async -> Bool {

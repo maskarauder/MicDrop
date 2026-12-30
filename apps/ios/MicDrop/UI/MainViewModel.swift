@@ -376,6 +376,12 @@ final class MainViewModel {
     /// Whether the main scene is active in the foreground.
     var isScreenResumed: Bool { screenResumed }
 
+    /// Stop clears the probe before its audio permit is released on the completion callback.
+    var localOutputTest: VoiceCommandState.LocalOutputTest {
+        if probe != nil { return .running }
+        return tools.isReleasing ? .stopping : .idle
+    }
+
     /// Whether a connect, microphone permission request, or pairing approval is in flight.
     var isConnectPending: Bool {
         // Cancel clears the auto-connect intent before the store finishes settling the pairing.
@@ -1064,7 +1070,7 @@ final class MainViewModel {
             prefs: prefs,
             session: sessionView,
             mic: micView,
-            localProbeRunning: probe != nil || tools.isReleasing,
+            localProbeRunning: localOutputTest != .idle,
             pendingMicrophone: pendingMicrophone != nil,
             pendingInputChoice: pendingInputChoice != nil,
             pendingConnect: pendingConnect,

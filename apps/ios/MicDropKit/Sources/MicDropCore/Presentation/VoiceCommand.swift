@@ -52,6 +52,11 @@ public struct VoiceCommandState: Equatable, Sendable {
     public var hasSavedConnection: Bool
     /// Whether the UI already has an in-flight connect, permission, or pairing request.
     public var busyConnecting: Bool
+    /// A local test holds the same audio permit as a streaming session until teardown finishes.
+    public enum LocalOutputTest: Equatable, Sendable {
+        case idle, running, stopping
+    }
+    public var localOutputTest: LocalOutputTest
 
     /// Creates a state snapshot for planning a voice command.
     public init(
@@ -59,13 +64,15 @@ public struct VoiceCommandState: Equatable, Sendable {
         microphone: MicrophoneView = MicrophoneView(),
         preferences: AudioPreferences = AudioPreferences(),
         hasSavedConnection: Bool = false,
-        busyConnecting: Bool = false
+        busyConnecting: Bool = false,
+        localOutputTest: LocalOutputTest = .idle
     ) {
         self.session = session
         self.microphone = microphone
         self.preferences = preferences
         self.hasSavedConnection = hasSavedConnection
         self.busyConnecting = busyConnecting
+        self.localOutputTest = localOutputTest
     }
 }
 
@@ -136,6 +143,13 @@ public enum VoiceCommandPlanner {
     }
 
     private static func planConnect(_ state: VoiceCommandState) -> VoiceCommandPlan {
+        if state.localOutputTest != .idle {
+            let message =
+                state.localOutputTest == .running
+                ? "Stop the local output test before connecting."
+                : "The local output test is stopping. Try again in a moment."
+            return VoiceCommandPlan(effect: nil, outcome: VoiceCommandOutcome(performed: false, message: message))
+        }
         if state.microphone.canResume {
             return VoiceCommandPlan(
                 effect: .resumeDuplex,
@@ -217,6 +231,14 @@ public enum VoiceCommandPlanner {
             return VoiceCommandPlan(
                 effect: .stop,
                 outcome: VoiceCommandOutcome(performed: true, message: "Stopped MicDrop."))
+        }
+        if state.localOutputTest != .idle {
+            let running = state.localOutputTest == .running
+            return VoiceCommandPlan(
+                effect: running ? .stop : nil,
+                outcome: VoiceCommandOutcome(
+                    performed: true,
+                    message: running ? "Stopped the local output test." : "The local output test is already stopping."))
         }
         return VoiceCommandPlan(
             effect: nil,

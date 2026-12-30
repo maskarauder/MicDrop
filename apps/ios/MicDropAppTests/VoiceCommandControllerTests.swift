@@ -27,7 +27,7 @@ final class VoiceCommandControllerTests: XCTestCase {
         var onScreenCheck: (() -> Void)?
         var now: () -> ContinuousClock.Instant = { .now }
 
-        func makeController() -> VoiceCommandController {
+        func makeController(screen: MainViewModel? = nil) -> VoiceCommandController {
             VoiceCommandController(
                 dependencies: VoiceCommandController.Dependencies(
                     expireDeadlines: { self.actions.append("expire") },
@@ -48,7 +48,8 @@ final class VoiceCommandControllerTests: XCTestCase {
                     voiceStartRevision: { self.savedRevision },
                     sessionToken: { self.sessionToken },
                     playbackPauseRevision: { self.pauseRevision },
-                    isConnectPending: { self.connectPending },
+                    isConnectPending: { screen?.isConnectPending ?? self.connectPending },
+                    localOutputTest: { screen?.localOutputTest ?? .idle },
                     isScreenResumed: {
                         self.onScreenCheck?()
                         return self.screenResumed
@@ -56,6 +57,7 @@ final class VoiceCommandControllerTests: XCTestCase {
                     isDeviceLocked: { self.deviceLocked },
                     connectSaved: {
                         self.actions.append("connectSaved")
+                        if let screen { return screen.connectSavedForVoice() }
                         return self.connectFailure
                     },
                     resumePlayback: {
@@ -70,7 +72,10 @@ final class VoiceCommandControllerTests: XCTestCase {
                         self.actions.append("pausePlayback")
                         self.session = self.transportResult ?? SessionView(phase: .pausing)
                     },
-                    stop: { self.actions.append("stop") },
+                    stop: {
+                        self.actions.append("stop")
+                        screen?.stopForVoice()
+                    },
                     setMicrophoneMuted: { muted in
                         self.actions.append("micMuted(\(muted))")
                         self.microphone.muted = muted
@@ -89,6 +94,83 @@ final class VoiceCommandControllerTests: XCTestCase {
                     now: now))
         }
     }
+
+    #if DEBUG
+        @MainActor
+        private final class Probe: LocalAudioTools, LocalOutputProbing {
+            var isReleasing = false
+            var onReleased: (() -> Void)?
+            var closes = 0
+            var releases = 0
+            func acquire() -> Bool { true }
+            func startProbe(
+                onSnapshot: @escaping (OutputSnapshot) -> Void,
+                onEnded: @escaping (String) -> Void
+            ) -> any LocalOutputProbing { self }
+            func playClick() {}
+            func close() { closes += 1 }
+            func release() {
+                releases += 1
+                isReleasing = true
+            }
+        }
+
+        func testLocalOutputTestHonorsVoiceStopAndBlocksStartsThroughRelease() async {
+            var deps = ScreenshotEnvironment(
+                launch: ScreenshotLaunch(scene: .diagnostics, readyFileName: nil)
+            ).dependencies
+            let probe = Probe()
+            deps.tools = probe
+            let screen = MainViewModel(dependencies: deps)
+            screen.scenePhaseChanged(.active)
+            let saved = deps.saved.connection()
+            XCTAssertNotNil(saved)
+            screen.invitationChanged("unfinished entry")
+            screen.localOutputTestTapped()
+            XCTAssertTrue(screen.render.stopEnabled)
+            XCTAssertFalse(screen.render.connectEnabled)
+            let harness = Harness()
+            let controller = harness.makeController(screen: screen)
+            let start = await controller.perform(.connect)
+            XCTAssertFalse(start.performed)
+            XCTAssertTrue(start.message.contains("local output test"))
+            XCTAssertFalse(harness.actions.contains("awaitSaved"))
+
+            let stop = await controller.perform(.stop)
+            XCTAssertTrue(stop.performed)
+            XCTAssertTrue(probe.isReleasing)
+            let repeated = await controller.perform(.stop)
+            XCTAssertTrue(repeated.message.contains("already stopping"))
+            XCTAssertEqual(harness.actions.filter { $0 == "stop" }.count, 1)
+            XCTAssertEqual(probe.closes, 1)
+            XCTAssertEqual(probe.releases, 1)
+            let early = await controller.perform(.resume)
+            XCTAssertFalse(early.performed)
+            XCTAssertTrue(early.message.contains("stopping"))
+            XCTAssertFalse(harness.actions.contains("connectSaved"))
+            XCTAssertEqual(deps.saved.connection(), saved)
+            XCTAssertEqual(screen.invitationText, "unfinished entry")
+            XCTAssertFalse(screen.isConnectPending)
+
+            probe.isReleasing = false
+            probe.onReleased?()
+            XCTAssertTrue(screen.render.connectEnabled)
+            let retry = await controller.perform(.resume)
+            XCTAssertTrue(retry.performed)
+            XCTAssertEqual(harness.actions.filter { $0 == "connectSaved" }.count, 1)
+            XCTAssertTrue(screen.isConnectPending)
+        }
+
+        func testLocalOutputTestStartingWhileVoiceLoadsSavedLinkWins() async {
+            let env = ScreenshotEnvironment(launch: ScreenshotLaunch(scene: .diagnostics, readyFileName: nil))
+            let harness = Harness()
+            harness.duringLoad = { env.activateIfNeeded() }
+            let result = await harness.makeController(screen: env.mainViewModel).perform(.resume)
+            XCTAssertTrue(env.mainViewModel.render.stopEnabled)
+            XCTAssertFalse(result.performed)
+            XCTAssertFalse(harness.actions.contains("connectSaved"))
+        }
+    #endif
 
     func testConnectAwaitsSavedStoreAndTriggersConnectSaved() async {
         let harness = Harness()

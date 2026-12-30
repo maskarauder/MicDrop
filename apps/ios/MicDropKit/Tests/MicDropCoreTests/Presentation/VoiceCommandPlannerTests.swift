@@ -180,6 +180,26 @@ final class VoiceCommandPlannerTests: XCTestCase {
         XCTAssertTrue(plan.outcome.performed)
     }
 
+    func testLocalOutputTestBlocksStartsUntilReleasedWithoutChangingPreferenceCommands() {
+        let idle = VoiceCommandState(hasSavedConnection: true)
+        for phase in [VoiceCommandState.LocalOutputTest.running, .stopping] {
+            var state = idle
+            state.localOutputTest = phase
+            for action in [VoiceCommandAction.connect, .resume] {
+                let plan = VoiceCommandPlanner.plan(action, state: state)
+                XCTAssertNil(plan.effect)
+                XCTAssertFalse(plan.outcome.performed)
+            }
+            let stop = VoiceCommandPlanner.plan(.stop, state: state)
+            XCTAssertEqual(stop.effect, phase == .running ? .stop : nil)
+            XCTAssertTrue(stop.outcome.performed)
+            for action in [VoiceCommandAction.mute, .unmute, .deafen, .undeafen] {
+                let expected = VoiceCommandPlanner.plan(action, state: idle)
+                XCTAssertEqual(VoiceCommandPlanner.plan(action, state: state), expected)
+            }
+        }
+    }
+
     // MARK: - Mute & Unmute
 
     func testMuteAndUnmuteLiveDuplex() {
