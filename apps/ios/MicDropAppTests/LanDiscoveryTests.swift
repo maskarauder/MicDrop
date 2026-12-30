@@ -156,6 +156,30 @@ final class LanDiscoveryTests: XCTestCase {
             XCTAssertEqual(model.render.discoveryStatus, Strings.Discovery.noneFound)
         }
 
+        func testLocalNetworkGuidanceAtTimeoutWithASavedComputer() throws {
+            for restored in [false, true] {
+                let browser = FakeBrowser()
+                let scheduler = FakeScheduler()
+                let (model, _) = startSearch(browser, FakeResolver(), scheduler)
+                let row = try XCTUnwrap(model.render.discoveryRows.first)
+                XCTAssertTrue(row.savedCandidate)
+
+                browser.onState?(.waiting(policyDenied: true))
+                XCTAssertTrue(model.render.discoverySettingsVisible)
+                XCTAssertTrue(model.render.discoveryStatus.contains(Strings.openSettings))
+                if restored { browser.onState?(.ready) }
+                scheduler.fire?()
+
+                let expected = restored ? Strings.Discovery.finished : Strings.Discovery.blocked
+                XCTAssertEqual(model.render.discoveryStatus, expected)
+                XCTAssertEqual(model.render.discoverySettingsVisible, !restored)
+                XCTAssertEqual(model.render.discoveryStatus.contains(Strings.openSettings), !restored)
+                XCTAssertEqual(model.render.discoveryRows, [row])
+                model.discoveredHostTapped(row.host)
+                XCTAssertEqual(model.discoveryAlert?.title, Strings.discoveredConnectTitle)
+            }
+        }
+
         func testResolvingChangedServiceRetiresOnlyItsOldResultBeforeStopOrTimeout() throws {
             enum Finish: CaseIterable { case running, stopped, timedOut }
             for finish in Finish.allCases {
