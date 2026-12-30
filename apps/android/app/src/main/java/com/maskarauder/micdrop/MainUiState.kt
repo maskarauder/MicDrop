@@ -158,6 +158,7 @@ internal fun idleStatus(message: String, reconnectOffered: Boolean): String = wh
 // Single-line exits can also carry a retry prompt, even when a normal stop
 // has no failure ID. Only relabel the final instruction, leaving device names alone.
 private const val DISCONNECT_RETRY = ", then use Reconnect."
+private const val OUTPUT_RETRY = " Choose an available output and Connect again."
 private val retryPrompts = listOf(
     " Tap Connect when ready.",
     " Tap Connect to start again.",
@@ -169,7 +170,7 @@ private val retryPrompts = listOf(
     DISCONNECT_RETRY,
     " Use Reconnect when ready.",
     " Use Reconnect after your computer finishes the stream.",
-    " Choose an available output and Connect again.",
+    OUTPUT_RETRY,
 )
 
 private val retryAction = Regex(""" (Connect|Reconnect)(?=[ .])""")
@@ -206,6 +207,16 @@ internal fun endedStatus(current: SessionView, reconnectOffered: Boolean,
         !reconnectOffered -> null
         moved -> findLabel
         else -> RECONNECT_LABEL
+    }
+    if (headline.endsWith(OUTPUT_RETRY)) {
+        // Media Play can run behind a new draft. Conversely a fresh attempt can
+        // fail before the old saved computer is replaced. Keep the output step.
+        val matchingRetry = when {
+            moved -> action != null
+            current.savedPlayback == null -> true
+            else -> current.savedPlayback == reconnectOffered
+        }
+        if (!matchingRetry) return headline.removeSuffix(OUTPUT_RETRY) + " Choose an available output."
     }
     if (current.failureId == null || !headline.endsWith("].") || !headline.contains(" failed [") || !lines.hasNext())
         return retryLine(headline, action, moved, headline = true).ifEmpty { "Stopped." }
