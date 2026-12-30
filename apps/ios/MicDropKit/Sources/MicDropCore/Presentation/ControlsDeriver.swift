@@ -367,8 +367,8 @@ public enum ControlsDeriver {
                 message.map {
                     endedStatus($0, failed: current.failureId != nil, retry: retry)
                 } ?? Strings.statusStopped
-            // Media Play uses the saved computer without consuming a draft. If Play fails,
-            // Connect still targets the draft. Keep the original retry text in Diagnostics.
+            // Media Play uses the saved computer without consuming a draft or a scan.
+            // Keep the original retry text in Diagnostics.
             let hideFind = input.rediscoverOnRetry && (input.discovery.searching || !reconnectOffered)
             let playbackDraft = input.saved.available && !input.entered.isEmpty && !input.showingMicrophone
             // A fresh link that failed to play may still leave Reconnect pointing at the previous computer.
@@ -376,7 +376,9 @@ public enum ControlsDeriver {
                 r.statusText = OutputRouteChange.Text.outputRetry(
                     r.statusText, action: savedPlayback && !hideFind ? retry : nil)
             }
-            if hideFind || playbackDraft, let split = r.statusText.range(of: ". ", options: .backwards) {
+            if hideFind || playbackDraft || input.playbackFailedAfterScan,
+                let split = r.statusText.range(of: ". ", options: .backwards)
+            {
                 let last = r.statusText[split.upperBound...]
                 let action = hideFind ? Strings.findWindows : Strings.reconnect
                 let hideRetry = hideFind ? last.contains(action) : isReconnectPrompt(last)
@@ -396,7 +398,7 @@ public enum ControlsDeriver {
             r.connectionSummary = Strings.scanInvalidTitle
             r.emphasizeScanAction = true
         }
-        if input.scanPreview != nil, idle && input.idleMessage == nil {
+        if input.scanPreview != nil, idle && input.idleMessage == nil && !input.playbackFailedAfterScan {
             r.statusTitle = scan == nil ? r.connectionSummary : Strings.scanReadyTitle
             r.statusTone = scan == nil ? .attention : .ready
             r.statusText = scan.map(Strings.scanTarget) ?? (expired ? Strings.scanExpired : Strings.scanInvalid)

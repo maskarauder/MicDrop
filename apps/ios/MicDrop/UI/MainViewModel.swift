@@ -151,6 +151,8 @@ final class MainViewModel {
     /// already-ended failure from before the write, never a failure that arrived during it.
     @ObservationIgnored private var failureBeforeSave: String?
     @ObservationIgnored private var retiredFailure: String?
+    /// A scan supersedes a previous failure, even if its observer publishes the same view again.
+    @ObservationIgnored private var playbackFailureBeforeScan: String?
     @ObservationIgnored private var discoveryView = DiscoveryView()
     /// A discovered route is not the Reconnect target until the store confirms the write.
     @ObservationIgnored private var rediscoverOnRetry = false
@@ -485,6 +487,7 @@ final class MainViewModel {
         }
         scannedLink = nil
         scanPreview = nil
+        playbackFailureBeforeScan = nil
         scanStatus = ""
         scanSettingsVisible = false
         pendingCamera = nil
@@ -1073,6 +1076,11 @@ final class MainViewModel {
             }
         }
         let current = (micView.ownsSession || showingMicrophone) ? micView.session : sessionView
+        // A paused session can still receive headset Play while the scan owns Connect.
+        let playbackFailedAfterScan =
+            scanPreview != nil && !showingMicrophone && !micView.ownsSession && current.phase == .ended
+            && current.failureId != nil && current.failureId != playbackFailureBeforeScan
+            && current.failureId != retiredFailure
         let localNetworkBlocked =
             !savedView.pairing && (idleMessage ?? current.message).contains(Self.localNetworkMarker)
         let capabilities = inputs.processingCapabilities
@@ -1105,6 +1113,7 @@ final class MainViewModel {
             inputAvailable: inputAvailable,
             discovery: discoveryView,
             rediscoverOnRetry: rediscoverOnRetry,
+            playbackFailedAfterScan: playbackFailedAfterScan,
             restoredPause: restoredPause,
             revision: revision,
             versionName: versionName,
@@ -1633,6 +1642,7 @@ final class MainViewModel {
             clearMicrophoneRetry()
             // A rejected scan must not leave an older link ready to connect.
             resetScan()
+            playbackFailureBeforeScan = sessionView.failureId
             invitationText = ""
             invitationPrompt = ""
             idleMessage = nil

@@ -107,6 +107,7 @@ open class MainActivity : ComponentActivity() {
     private lateinit var scanStatusView: TextView
     private lateinit var clearScanButton: TextView
     private var scannedInvitation: ScannedInvitation? = null
+    private var playbackFailureAtScan: String? = null
     private val scanExpiry = Runnable { refreshScannedCode() }
     private var scanResultToast: Toast? = null
     private lateinit var discoveryButton: Button
@@ -977,6 +978,7 @@ open class MainActivity : ComponentActivity() {
         handler.removeCallbacks(scanExpiry)
         cancelScanNotice()
         scannedInvitation = null
+        playbackFailureAtScan = null
         setStatusNote(scanStatusView, "")
         updateWindowSecurity()
         if (hadScan) updateControls()
@@ -1466,6 +1468,7 @@ open class MainActivity : ComponentActivity() {
         invitationInput.text.clear() // A rejected scan must not leave an older link ready to connect.
         invitationInput.error = null
         idleMessage = null
+        playbackFailureAtScan = sessionView.failureId
         val text = contents.trim()
         // Only enrollment QR codes are accepted. Never open arbitrary URLs,
         // import saved credentials, start audio, or replace a pairing here.
@@ -2709,7 +2712,8 @@ open class MainActivity : ComponentActivity() {
                 ConnectionTimeout.seconds(AppConnectionSettings.load(this)[ConnectionTimeout.RECOVERY])))
             diagnosticsSection.summarize(getString(R.string.version_label, BuildConfig.VERSION_NAME))
             renderStatus(local, current, mode, reconnectOffered)
-            if (scan != null && idle && idleMessage == null) {
+            if (scan != null && idle && idleMessage == null &&
+                !current.failedAfterScan(playbackFailureAtScan, showingMicrophone, savedConnections.retired(current))) {
                 statusTitle.text = if (scan.expired) scanSummary else getString(R.string.scan_ready_title)
                 setStatusBody(when {
                     scan === ScannedInvitation.Rejected -> getString(R.string.scan_invalid)

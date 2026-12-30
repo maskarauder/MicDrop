@@ -234,6 +234,33 @@ final class EndedStatusTests: XCTestCase {
         }
     }
 
+    func testNewPlaybackFailureDoesNotRedirectConnectAwayFromTheScan() throws {
+        let endpoint = try LANEndpoint(host: "192.168.1.50", port: 9844)
+        let ready = ControlsInput.ScanPreview.ready(endpoint, expiresAt: 2_000_000_000)
+        let message = ConnectionFailure.describe(.playback, HTTPFailure(423))
+        for scan in [ready, .expired, .rejected] {
+            for moved in [false, true] {
+                var input = PresentationFixtures.idle {
+                    $0.saved = PresentationFixtures.pairedSaved
+                    $0.session = end(message + receipt)
+                    $0.scanPreview = scan
+                    $0.rediscoverOnRetry = moved
+                }
+                let summary = ControlsDeriver.derive(input).connectionSummary
+                input.playbackFailedAfterScan = true
+                let card = ControlsDeriver.derive(input)
+                XCTAssertEqual(card.statusTitle, Strings.connectionNeedsAttention)
+                XCTAssertTrue(card.statusText.hasSuffix("Stop a session or wait for the previous setup to finish."))
+                XCTAssertEqual(card.connectionSummary, summary)
+                XCTAssertEqual(card.connectLabel, Strings.connect)
+                XCTAssertEqual(card.connectEnabled, scan == ready)
+                XCTAssertEqual(card.diagnosticsText, message + receipt)
+                input.session = end(SessionLifecycle.Messages.startTimeout)
+                XCTAssertEqual(ControlsDeriver.derive(input).statusText, "iOS did not make playback ready.")
+            }
+        }
+    }
+
     func testOutputRecoveryKeepsTheDeviceAdviceAndNamesOnlyAnAvailableRetry() {
         typealias Output = OutputRouteChange.Text
         for message in [

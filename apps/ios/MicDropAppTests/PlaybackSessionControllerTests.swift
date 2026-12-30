@@ -384,6 +384,53 @@ final class PlaybackSessionControllerTests: XCTestCase {
 
     #if DEBUG
         @MainActor
+        func testNewMediaPlayFailureOutranksTheScanUntilAnotherScanArrives() throws {
+            let made = Made()
+            let controller = try connectedController(made)
+            defer { controller.stop() }
+            let worker = try playing(made)
+            XCTAssertTrue(controller.setOutputSelection(Self.pin))
+            pauseAndEnd(controller, worker)
+            var deps = ScreenshotEnvironment(
+                launch: ScreenshotLaunch(scene: .diagnostics, readyFileName: nil)
+            ).dependencies
+            deps.playback = controller
+            let screen = MainViewModel(dependencies: deps)
+            screen.scenePhaseChanged(.active)
+            func scan() {
+                screen.scanTapped()
+                XCTAssertTrue(screen.scannerPresented)
+                screen.scannerFinished(.decoded("not a pairing code"))
+                screen.scannerDismissed()
+                XCTAssertEqual(screen.render.statusTitle, Strings.scanInvalidTitle)
+                XCTAssertFalse(screen.render.connectEnabled)
+            }
+            scan()
+            controller.playFromMediaControls()
+            screen.pauseTapped()
+            XCTAssertEqual(controller.view.phase, .paused)
+            XCTAssertEqual(screen.render.statusTitle, Strings.scanInvalidTitle)
+
+            // This preflight fails before a new connecting view is published.
+            made.unavailableOutput = Self.pin
+            controller.playFromMediaControls()
+            waitUntil { controller.view.phase == .ended }
+            XCTAssertEqual(controller.view.message, SessionLifecycle.Messages.outputReselect)
+            XCTAssertEqual(screen.render.statusText, controller.view.message)
+            XCTAssertEqual(screen.scanPreview, .rejected)
+            XCTAssertEqual(screen.render.connectionSummary, Strings.scanInvalidTitle)
+            XCTAssertFalse(screen.render.connectEnabled)
+            XCTAssertEqual(made.receivers.count, 1)
+
+            scan()
+            screen.derive()
+            XCTAssertEqual(screen.render.statusTitle, Strings.scanInvalidTitle)
+            screen.clearScannedInvitation()
+            XCTAssertEqual(screen.render.statusText, controller.view.message)
+            XCTAssertEqual(screen.render.connectLabel, Strings.reconnect)
+        }
+
+        @MainActor
         func testRestoredPauseDoesNotPromisePlaybackAtADifferentSavedAddress() throws {
             for moved in [false, true] {
                 var deps = ScreenshotEnvironment(

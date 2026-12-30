@@ -46,3 +46,8 @@ internal class ScannedInvitation private constructor(private var code: Code?) {
 
     override fun toString(): String = "Scanned invitation"
 }
+
+// Headset Play can retry saved playback without consuming the staged scan.
+// Keep only the newer failure on the status card. The scan still owns Connect.
+internal fun SessionView.failedAfterScan(failureAtScan: String?, showingMicrophone: Boolean, retired: Boolean) =
+    !showingMicrophone && !retired && phase == SessionPhase.ENDED && failureId != null && failureId != failureAtScan

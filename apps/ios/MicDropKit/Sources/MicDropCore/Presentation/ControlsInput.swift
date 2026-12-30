@@ -97,6 +97,8 @@ public struct ControlsInput: Equatable {
     public var discovery: DiscoveryView
     /// The last attempt targeted a different route from the one Reconnect currently uses.
     public var rediscoverOnRetry: Bool
+    /// A headset Play failed after this scan. The scan still owns Connect, but not the failure card.
+    public var playbackFailedAfterScan: Bool
     /// Only a restored pause needs this extra check. No ticket or link reaches the view.
     public enum RestoredPause: Equatable, Sendable {
         case unverified
@@ -151,6 +153,7 @@ public struct ControlsInput: Equatable {
         inputAvailable: Bool = true,
         discovery: DiscoveryView = DiscoveryView(),
         rediscoverOnRetry: Bool = false,
+        playbackFailedAfterScan: Bool = false,
         restoredPause: RestoredPause? = nil,
         revision: String = "local",
         versionName: String = BuildInfo.fallbackVersionName,
@@ -186,6 +189,7 @@ public struct ControlsInput: Equatable {
         self.inputAvailable = inputAvailable
         self.discovery = discovery
         self.rediscoverOnRetry = rediscoverOnRetry
+        self.playbackFailedAfterScan = playbackFailedAfterScan
         self.restoredPause = restoredPause
         self.revision = revision
         self.versionName = versionName

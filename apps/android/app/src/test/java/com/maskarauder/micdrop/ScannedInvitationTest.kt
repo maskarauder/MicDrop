@@ -28,6 +28,28 @@ class ScannedInvitationTest {
         assertNotSame(rejected, expired)
     }
 
+    @Test fun newPlaybackFailureWinsUntilAnotherScanWithoutChangingTheConnectTarget() {
+        val session = SessionLifecycle()
+        session.restorePause("paused")
+        val scan = staged()
+        val failureAtScan = session.view.failureId
+        assertFalse(session.view.failedAfterScan(failureAtScan, false, false))
+        assertTrue(session.begin("play", ""))
+        session.setDestination("play", "saved", savedPlayback = true)
+        assertTrue(session.finish("play", "Output unavailable. Choose an available output and Connect again.", failed = true))
+        val failed = session.view
+        assertTrue(failed.failedAfterScan(failureAtScan, false, false))
+        assertEquals("Output unavailable. Choose an available output.", endedStatus(failed, reconnectOffered = false))
+        assertEquals(link, scan.forConnect(0))
+        scan.refresh(Long.MAX_VALUE)
+        assertTrue(failed.failedAfterScan(failureAtScan, false, false))
+        assertFalse(canConnectFromIdle(true, "", true, false, true, scanned = scan))
+        assertFalse(failed.failedAfterScan(failed.failureId, false, false))
+        assertFalse(failed.failedAfterScan(failureAtScan, showingMicrophone = true, retired = false))
+        assertFalse(failed.failedAfterScan(failureAtScan, showingMicrophone = false, retired = true))
+        assertFalse(failed.copy(failureId = null).failedAfterScan(failureAtScan, false, false))
+    }
+
     @Test fun validatedScanDoesNotNeedTheEditableFieldOrAnExistingPairing() {
         val scan = staged()
         for (saved in listOf(false, true)) {
