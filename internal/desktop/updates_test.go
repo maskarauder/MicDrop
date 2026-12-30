@@ -535,6 +535,9 @@ func TestUpdateManagerManualClickDuringAutomaticCheck(t *testing.T) {
 				// The button is still enabled until the window redraws.
 				m.CheckNow()
 				m.CheckNow()
+				if got := m.Snapshot().StatusText; got != "Checking for updates…" {
+					t.Errorf("joining the check kept stale status %q", got)
+				}
 				synctest.Wait()
 				if manualCalls != 0 || !m.Snapshot().Checking {
 					t.Fatal("manual check overlapped the automatic request")
@@ -546,6 +549,10 @@ func TestUpdateManagerManualClickDuringAutomaticCheck(t *testing.T) {
 					if !m.StartInstall(rel, nil) {
 						t.Fatal("could not start simulated installation")
 					}
+					synctest.Wait()
+					// The older automatic reply still has to drain. A
+					// delayed click must not replace the install outcome.
+					m.CheckNow()
 					synctest.Wait()
 				case "close":
 					m.Close()
@@ -570,6 +577,30 @@ func TestUpdateManagerManualClickDuringAutomaticCheck(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func TestUpdateManagerLaterBeforeRedraw(t *testing.T) {
+	first := testUpdateRelease()
+	next := first
+	next.Version = "0.3.0"
+	m := newUpdateManager(Backend{
+		CheckUpdate: func(context.Context, bool) (*updater.Release, error) { return &next, nil },
+	})
+	defer m.Close()
+	m.available = &first
+	shown := m.Snapshot().Available.Version
+	m.SetAutoCheck(true)
+	m.runCheck(false)
+	// The window still shows the first version until the next redraw.
+	m.Dismiss()
+	got := m.Snapshot()
+	if !got.BannerVisible || got.Available == nil || *got.Available != next {
+		t.Fatalf("Later on %s hid the unseen %s offer", shown, next.Version)
+	}
+	m.Dismiss()
+	if m.Snapshot().BannerVisible {
+		t.Fatal("Later no longer hid the displayed update")
 	}
 }
 
