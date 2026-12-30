@@ -907,9 +907,11 @@ final class MicrophoneSessionController {
     // MARK: - Internals
 
     /// The last verified route may still be queued when the old worker closes. A closed worker can add
-    /// protection for this duplex session, but cannot undo a newer unplug or override an explicit output.
+    /// protection for this duplex session, but cannot undo a newer unplug or override a pinned output.
     private func retainSpeakerProtection() {
-        if followsDefaultMedia, receiver?.protectSpeakerOnResume == true {
+        if usesMediaOutput, outputSelection.followsSystemRoute, receiver?.protectSpeakerOnResume == true {
+            // Bluetooth already returned on the worker. Never revive its temporary fallback.
+            if outputSelection.temporarySpeaker { outputSelection = .default }
             protectedDefaultSpeaker = true
         }
     }

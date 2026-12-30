@@ -942,8 +942,15 @@ final class PlaybackSessionController {
         guard let receiver else { return }
         receiver.close(reason)
         guard resumable, !alreadyPausing else { return }
-        if !outputSelection.explicit { protectedDefaultSpeaker = receiver.protectSpeakerOnResume }
+        if outputSelection.followsSystemRoute { rememberOutputProtection(receiver.protectSpeakerOnResume) }
         updateTicketProtection()
+    }
+
+    private func rememberOutputProtection(_ protect: Bool) {
+        // Only a worker back on the default route can report protection. Its Bluetooth
+        // return may still be queued when we save the ticket or pause the worker.
+        if protect && outputSelection.temporarySpeaker { outputSelection = .default }
+        protectedDefaultSpeaker = protect
     }
 
     private func updateTicketProtection() {
@@ -955,7 +962,7 @@ final class PlaybackSessionController {
     private func saveTicket(_ id: String) {
         guard let text = link else { return }
         // PLAYING and the first output callback can reach the main queue in either order.
-        if let receiver { protectedDefaultSpeaker = receiver.protectSpeakerOnResume }
+        if let receiver { rememberOutputProtection(receiver.protectSpeakerOnResume) }
         let ticket = ResumeTicket(
             id: id, link: text, fast: fast,
             protectDefaultSpeaker: protectedDefaultSpeaker && !outputSelection.explicit)
