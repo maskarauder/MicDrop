@@ -138,12 +138,53 @@ func validICEURL(raw string, turn bool) bool {
 	if net.ParseIP(host) != nil {
 		return true
 	}
-	for _, label := range strings.Split(host, ".") {
+	labels := strings.Split(host, ".")
+	for _, label := range labels {
 		if len(label) < 1 || len(label) > 63 || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") || strings.Trim(strings.ToLower(label), "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
 			return false
 		}
 	}
+	// Android parses ICE hosts with java.net.URI. A multi-label name is a host
+	// only when the last label starts with a letter, unless the name is an IPv4
+	// literal. Java accepts leading zeros in those octets; the iPhone ICE parser
+	// accepts the same names. Forms such as 127.1 or example.123 pass the label
+	// checks above and then fail on Android when the phone fetches ICE servers.
+	if javaIPv4(host) {
+		return true
+	}
+	if len(labels) > 1 && !asciiLetter(labels[len(labels)-1][0]) {
+		return false
+	}
 	return true
+}
+
+// javaIPv4 reports whether host is four decimal octets, each at most 255.
+// Leading zeros are allowed, matching java.net.URI and the Android ICE parser.
+func javaIPv4(host string) bool {
+	parts := strings.Split(host, ".")
+	if len(parts) != 4 {
+		return false
+	}
+	for _, part := range parts {
+		if part == "" {
+			return false
+		}
+		n := 0
+		for i := 0; i < len(part); i++ {
+			if part[i] < '0' || part[i] > '9' {
+				return false
+			}
+			n = n*10 + int(part[i]-'0')
+			if n > 255 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func asciiLetter(c byte) bool {
+	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
 }
 
 func decimalPort(port string) bool {

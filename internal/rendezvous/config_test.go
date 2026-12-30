@@ -62,6 +62,9 @@ func TestICEURLsRejectPortsAndBracketedHostsPhonesCannotParse(t *testing.T) {
 		"stun:relay.example:3478",
 		"stun:relay.example:03478",
 		"stun:192.0.2.1:3478",
+		"stun:192.168.001.1:3478",
+		"stun:1:3478",
+		"stun:1.2.3.a:3478",
 		"stun:[::1]:3478",
 		"stun:[2001:db8::1]:03478",
 		"turn:relay.example:3478?transport=udp",
@@ -74,6 +77,16 @@ func TestICEURLsRejectPortsAndBracketedHostsPhonesCannotParse(t *testing.T) {
 		"stun:[relay.example]:3478",
 		"turn:[192.0.2.1]:3478?transport=udp",
 		"turns:[192.0.2.1]:5349?transport=tcp",
+		"stun:127.1:3478",
+		"stun:192.168.1:3478",
+		"stun:256.0.0.1:3478",
+		"stun:1.2.3.4.5:3478",
+		"stun:0x7f.0.0.1:3478",
+		"stun:example.123:3478",
+		"stun:relay.123:3478",
+		"stun:1.example.2:3478",
+		"stun:example.1a:3478",
+		"turn:127.1:3478?transport=udp",
 	}
 	check := func(raw string, want bool) {
 		t.Helper()

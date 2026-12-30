@@ -22,7 +22,7 @@ func Dial(ctx context.Context, baseURL, token string, client *http.Client) (net.
 
 func dial(dialCtx, connCtx context.Context, baseURL, token string, client *http.Client) (net.Conn, error) {
 	u, err := url.Parse(baseURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawPath != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || !validToken(token) {
+	if err != nil || !validEndpoint(baseURL) || !validToken(token) {
 		return nil, errors.New("invalid rendezvous endpoint or credential")
 	}
 	if client == nil {
