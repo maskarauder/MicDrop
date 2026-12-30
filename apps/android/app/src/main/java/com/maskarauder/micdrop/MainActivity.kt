@@ -1079,6 +1079,7 @@ open class MainActivity : ComponentActivity() {
         connectionToast?.cancel(); connectionToast = null
         savedConnections.removeObserver(savedObserver)
         playback?.removeObserver(sessionObserver)
+        restoredMatch = null
         playback = null
         if (bound) { unbindService(serviceConnection); bound = false }
         microphone?.removeObserver(microphoneObserver); microphone = null
@@ -2879,10 +2880,9 @@ open class MainActivity : ComponentActivity() {
         val message = current.message.takeUnless { it.contains(" snapshot:") }
         val findLabel = if (discoveryButton.isEnabled && !discoveryView.searching) getString(R.string.find_windows) else null
         val rediscover = current.needsDiscovery(savedConnections.committedRevision)
-        val checkRestored = current.restoredPause && (savedState.paired || !savedState.available)
         val idleNotice = idleMessage?.let { idleStatus(it, reconnectOffered) }
             ?: if (mode == StreamMode.PLAYBACK && current.phase == SessionPhase.PAUSED &&
-                (rediscover || checkRestored)) {
+                (rediscover || current.restoredPause)) {
                 message?.let { pausedStatus(it, reconnectOffered, rediscover, findLabel, restoredMatch) }
             } else null
         val body = when {
