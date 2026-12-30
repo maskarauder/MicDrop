@@ -358,6 +358,7 @@ public enum Strings {
     public static let statusReady = "Ready"
     /// `local_output_status` (`strings.xml:99`, `MainActivity.kt:1432`); the probe is the only local tool.
     public static let statusProbeRunning = "Tap Play click in Diagnostics. Stop ends the test."
+    public static let statusProbeStopping = "The local output test is stopping. Try again in a moment."
     public static let statusMicrophonePermissionText = "Allow microphone access to continue, or Stop to cancel."
     public static let statusInputPermissionText = "Allow the requested permissions to change input, or Stop to cancel."
     public static let statusStopped = "Stopped."

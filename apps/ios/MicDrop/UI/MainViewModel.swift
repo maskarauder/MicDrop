@@ -1120,6 +1120,13 @@ final class MainViewModel {
         if let discoveryPrompt, !next.discoveryEnabled || !discoveryView.hosts.contains(discoveryPrompt.host) {
             self.discoveryPrompt = nil
         }
+        // The audio permit still blocks new starts, but the closed probe cannot play or stop again.
+        if localOutputTest == .stopping {
+            next.clickVisible = false
+            next.clickEnabled = false
+            next.stopEnabled = false
+            next.statusText = Strings.statusProbeStopping
+        }
         if next != render { render = next }
 
         // Enrollment polls repeat the same ID, sometimes with a retry notice in between.

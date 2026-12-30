@@ -147,7 +147,7 @@ public enum VoiceCommandPlanner {
             let message =
                 state.localOutputTest == .running
                 ? "Stop the local output test before connecting."
-                : "The local output test is stopping. Try again in a moment."
+                : Strings.statusProbeStopping
             return VoiceCommandPlan(effect: nil, outcome: VoiceCommandOutcome(performed: false, message: message))
         }
         if state.microphone.canResume {
