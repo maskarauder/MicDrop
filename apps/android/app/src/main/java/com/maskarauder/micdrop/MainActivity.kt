@@ -226,8 +226,6 @@ open class MainActivity : ComponentActivity() {
     private var pendingMicrophoneConsent: ConnectionConsent? = null
     private var microphoneRetry: MicrophoneRetry? = null
     private var microphonePermissionReady = false
-    private data class PendingInputChoice(val generation: String, val selection: MicrophoneSelection,
-        val originalOutput: OutputSelection, val outputRemoved: Boolean = false)
     private var pendingInputChoice: PendingInputChoice? = null
     private var inputChoiceReady = false
     private enum class OutputPermissionAction { SELECT, CONNECT, RESUME_DUPLEX }
@@ -246,12 +244,12 @@ open class MainActivity : ComponentActivity() {
     }
     private val inputChoicePermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val pending = pendingInputChoice ?: return@registerForActivityResult
-        val denial = MicrophonePermissions.inputDenial(pending.selection.kind, ::permissionGranted)
-            ?: if (microphoneView.mode.playback && !pending.selection.kind.bluetooth)
-                OutputPermissions.denial(selectedOutput.kind, ::permissionGranted) else null
+        val denial = pending.denial(microphoneView.mode, selectedOutput.kind, ::permissionGranted)
         if (denial != null) {
             pendingInputChoice = null; inputChoiceReady = false
-            showConnectionFailure(denial); updateControls()
+            // Stop or input loss can end the session behind the permission dialog.
+            if (pending.matches(microphone?.inputActionToken())) showConnectionFailure(denial)
+            updateControls()
         } else { inputChoiceReady = true; consumeInputChoice() }
     }
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -1862,7 +1860,7 @@ open class MainActivity : ComponentActivity() {
         val pending = pendingInputChoice ?: return
         if (!inputChoiceReady || !screenResumed || !screenVisible || microphone == null) return
         pendingInputChoice = null; inputChoiceReady = false
-        if (microphone?.inputActionToken() != pending.generation) { updateControls(); return }
+        if (!pending.matches(microphone?.inputActionToken())) { updateControls(); return }
         MicrophonePermissions.inputDenial(pending.selection.kind, ::permissionGranted)?.let {
             showConnectionFailure(it); updateControls(); return
         }
@@ -2227,7 +2225,7 @@ open class MainActivity : ComponentActivity() {
         routeBlockedConnect = routeBlocked
         idleMessage = detail
         setStatusBody(detail)
-        statusTitle.text = "Connection needs attention"
+        statusTitle.text = idleFailureTitle(detail)
         applyStatusTone(StatusTone.ATTENTION)
         showConnectionNotice(notice)
     }
@@ -2400,7 +2398,7 @@ open class MainActivity : ComponentActivity() {
         val hasFocus = localFocus.acquire(sessionView.phase, ::stopLocalPlayback) { playback?.stopFromActivity() }
         if (!hasFocus) {
             if (sessionView.phase == SessionPhase.PAUSED) showConnectionNotice(R.string.focus_denied)
-            else showConnectionFailure(getString(R.string.focus_denied))
+            else showConnectionFailure(LOCAL_OUTPUT_BUSY, R.string.focus_denied)
             return
         }
         val current = ++generation
@@ -2421,7 +2419,10 @@ open class MainActivity : ComponentActivity() {
                 latestDiagnostics = report; updateControls()
             }
         } }, { message -> handler.post {
-            if (current == generation) { stopPlayback(); showConnectionFailure(message) }
+            if (current == generation) {
+                stopPlayback()
+                showConnectionFailure(message, R.string.local_output_failed)
+            }
         } })
         localProbe?.start()
         updateControls()
@@ -2893,7 +2894,8 @@ open class MainActivity : ComponentActivity() {
             mode != null && idleMessage != null -> "Device selection needs attention"
             mode != null && current.phase == SessionPhase.PLAYING -> "Connected"
             mode != null -> current.phase.label
-            idleMessage != null || current.failureId != null && !savedConnections.retired(current) -> "Connection needs attention"
+            idleMessage != null || current.failureId != null && !savedConnections.retired(current) ->
+                idleFailureTitle(idleMessage)
             current.phase == SessionPhase.ENDED && !savedConnections.retired(current) -> current.phase.label
             else -> "Ready"
         }

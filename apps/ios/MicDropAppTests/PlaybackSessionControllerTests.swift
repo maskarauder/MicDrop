@@ -510,6 +510,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
         private final class LocalTest: LocalAudioTools, LocalOutputProbing {
             var available = false
             var starts = 0
+            var ended: ((String) -> Void)?
             func acquire() -> Bool { available }
             func release() {}
             func startProbe(
@@ -517,6 +518,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
                 onEnded: @escaping (String) -> Void
             ) -> any LocalOutputProbing {
                 starts += 1
+                ended = onEnded
                 return self
             }
             func playClick() {}
@@ -575,6 +577,41 @@ final class PlaybackSessionControllerTests: XCTestCase {
                 XCTAssertFalse(screen.render.statusText.contains(Strings.invalidInvitation))
                 XCTAssertEqual(screen.invitationText, draft)
             }
+        }
+
+        @MainActor
+        func testLocalOutputFailureAfterIdleDenialAllowsRetryWithoutStopping() throws {
+            var deps = ScreenshotEnvironment(
+                launch: ScreenshotLaunch(scene: .diagnostics, readyFileName: nil)
+            ).dependencies
+            let test = LocalTest()
+            deps.tools = test
+            let toasts = ToastCenter(announce: { _ in })
+            let screen = MainViewModel(dependencies: deps, toasts: toasts)
+            screen.scenePhaseChanged(.active)
+            screen.localOutputTestTapped()
+            XCTAssertEqual(test.starts, 0)
+            XCTAssertEqual(screen.render.statusTitle, Strings.statusLocalTest)
+            XCTAssertEqual(screen.render.statusText, Strings.localOutputBusy)
+            XCTAssertEqual(toasts.current?.text, Strings.focusDenied)
+
+            test.available = true
+            screen.localOutputTestTapped()
+            let ended = try XCTUnwrap(test.ended)
+            ended(Strings.localOutputFailed)
+            XCTAssertEqual(screen.render.statusTitle, Strings.statusLocalTest)
+            XCTAssertEqual(screen.render.statusText, Strings.localOutputFailed)
+            XCTAssertTrue(screen.render.statusText.contains("start the test again"))
+            XCTAssertFalse(screen.render.statusText.contains("Stop"))
+            XCTAssertEqual(toasts.current?.text, Strings.localOutputFailedNotice)
+            XCTAssertFalse(screen.render.stopEnabled)
+            XCTAssertFalse(screen.render.clickVisible)
+            XCTAssertTrue(screen.render.localTestEnabled)
+            screen.localOutputTestTapped()
+            ended(Strings.localOutputFailed)
+            XCTAssertEqual(test.starts, 2)
+            XCTAssertEqual(screen.render.statusText, Strings.statusProbeRunning)
+            screen.stopTapped()
         }
 
         @MainActor

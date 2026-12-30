@@ -146,6 +146,7 @@
   <string name="privacy_policy_url" translatable="false">https://maskarauder.com/micdrop/privacy/</string>
   <string name="local_output_test">Start local output test</string>
   <string name="local_output_status">Tap Play click in Diagnostics. Stop ends the test.</string>
+  <string name="local_output_failed">Local output test failed.</string>
   <string name="play_click">Play click</string>
   <string name="fast_recovery">Faster recovery after audio interruptions</string>
   <string name="adaptive_jitter_hold">Hold jitter buffer longer after spikes</string>

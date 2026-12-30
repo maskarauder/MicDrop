@@ -19,8 +19,8 @@ import os
 /// does observe its own engine's `AVAudioEngineConfigurationChange` (→ failure end).
 ///
 /// Callbacks: `onSnapshot` every 500 ms with the `OutputSnapshot` (backend `local_audiotrack`; copy-report baseline
-/// only, never uploaded) and `onEnded` exactly once with `Local output test stopped.` or `Local output test failed.
-/// Stop and choose the output again.`; both delivered on the main queue.
+/// only, never uploaded) and `onEnded` exactly once with `stoppedMessage` or `failedMessage`.
+/// Both callbacks arrive on the main queue.
 final class LocalOutputProbe: @unchecked Sendable {
 
     // MARK: - Constants (`LocalOutputProbe.kt`)
@@ -28,7 +28,7 @@ final class LocalOutputProbe: @unchecked Sendable {
     /// Normal end (`LocalOutputProbe.kt:36`).
     static let stoppedMessage = "Local output test stopped."
     /// Any failure, including a render stall (`LocalOutputProbe.kt:92`).
-    static let failedMessage = "Local output test failed. Stop and choose the output again."
+    static let failedMessage = Strings.localOutputFailed
     /// Fixed probe format: 48 kHz stereo (the WebRTC playout format).
     static let sampleRate: Double = 48_000
     static let channelCount: AVAudioChannelCount = 2

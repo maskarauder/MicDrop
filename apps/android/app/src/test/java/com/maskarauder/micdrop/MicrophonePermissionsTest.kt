@@ -179,6 +179,34 @@ class MicrophonePermissionsTest {
         assertNull(MicrophonePermissions.inputDenial(MicrophoneKind.LE) { true })
     }
 
+    @Test fun anInputPermissionResultBelongsOnlyToTheSessionThatOpenedThePrompt() {
+        val session = SessionLifecycle()
+        assertTrue(session.begin("first", ""))
+        assertTrue(session.update("first", phase = SessionPhase.PLAYING))
+        val pending = PendingInputChoice(checkNotNull(session.token), MicrophoneSelection(MicrophoneKind.SCO), OutputSelection())
+        assertTrue(pending.matches(session.token))
+        assertEquals(MicrophoneRouteProblem.BLUETOOTH_PERMISSION.detail,
+            pending.denial(StreamMode.MICROPHONE, OutputKind.DEFAULT) { it == microphone })
+        assertTrue(session.finish("first", "The selected microphone was disconnected.", failed = true))
+        assertFalse(pending.matches(session.token))
+        assertTrue(session.begin("second", ""))
+        assertTrue(session.update("second", phase = SessionPhase.PLAYING))
+        assertFalse(pending.matches(session.token))
+    }
+
+    @Test fun inputSwitchReportsMissingMicrophoneBeforeIndependentDuplexOutputPermission() {
+        val pending = PendingInputChoice("first", MicrophoneSelection(), OutputSelection(OutputKind.BLUETOOTH))
+        val output = pending.originalOutput.kind
+        assertEquals(MicrophonePermissions.inputDenial(MicrophoneKind.BUILT_IN) { false },
+            pending.denial(StreamMode.DUPLEX, output) { false })
+        assertEquals(OutputPermissions.denial(output) { false },
+            pending.denial(StreamMode.DUPLEX, output) { it == microphone })
+        assertNull(pending.denial(StreamMode.MICROPHONE, output) { it == microphone })
+        assertNull(pending.denial(StreamMode.DUPLEX, output) { true })
+        val headset = pending.copy(selection = MicrophoneSelection(MicrophoneKind.SCO))
+        assertNull(headset.denial(StreamMode.DUPLEX, output) { it == microphone || it == nearby })
+    }
+
     @Test fun phoneAndDirectInputsNeverRequestNearbyDevices() {
         for (kind in listOf(MicrophoneKind.BUILT_IN, MicrophoneKind.WIRED, MicrophoneKind.USB)) {
             assertEquals(listOf(microphone), MicrophonePermissions.missing(kind) { false })

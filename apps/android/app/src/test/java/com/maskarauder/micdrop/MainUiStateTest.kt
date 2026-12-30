@@ -294,6 +294,21 @@ class MainUiStateTest {
         assertEquals("Windows audio", playbackArtist(off.copy(outputEnabled = true)))
     }
 
+    @Test fun onlyLocalOutputFailuresCarryTheTestTitleAfterTheProbeHasEnded() {
+        for (detail in listOf(LOCAL_OUTPUT_FAILED, LOCAL_OUTPUT_BUSY)) {
+            assertEquals("Local audio test", idleFailureTitle(detail))
+            assertEquals(detail, idleStatus(detail, reconnectOffered = true))
+            assertEquals(StatusTone.ATTENTION, statusTone(
+                local = false, pendingConnect = false, pendingPermission = false, pairing = false,
+                hasSession = false, phase = SessionPhase.IDLE, idleMessage = detail))
+        }
+        assertTrue(LOCAL_OUTPUT_FAILED.contains("start the test again"))
+        assertFalse(LOCAL_OUTPUT_FAILED.contains("Stop"))
+        for (detail in listOf(null, PLAYBACK_START_FAILED, "Audio is busy. Try again after other playback stops.")) {
+            assertEquals("Connection needs attention", idleFailureTitle(detail))
+        }
+    }
+
     @Test fun statusToneDifferentiatesReadyConnectedAndAttention() {
         assertEquals(StatusTone.READY, statusTone(
             local = false, pendingConnect = false, pendingPermission = false, pairing = false,

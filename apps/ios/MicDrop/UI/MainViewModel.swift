@@ -852,7 +852,7 @@ final class MainViewModel {
                 // Keep the media card and its resume ticket. A persistent error would outlive headset Play.
                 showConnectionNotice(Strings.focusDenied)
             } else {
-                showConnectionFailure(Strings.focusDenied)
+                showConnectionFailure(Strings.localOutputBusy, notice: Strings.focusDenied)
             }
             return
         }
@@ -879,7 +879,7 @@ final class MainViewModel {
             onEnded: { [weak self] message in
                 guard let self, self.localGeneration == generation else { return }
                 self.stopPlayback()
-                self.showConnectionFailure(message)
+                self.showConnectionFailure(message, notice: Strings.localOutputFailedNotice)
             })
         derive()
     }

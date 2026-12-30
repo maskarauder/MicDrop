@@ -29,6 +29,16 @@ internal enum class MicrophoneRetry(val instruction: String) {
     }
 }
 
+// Both the result notice and the input change belong to the original session.
+internal data class PendingInputChoice(val generation: String, val selection: MicrophoneSelection,
+    val originalOutput: OutputSelection, val outputRemoved: Boolean = false) {
+    fun matches(current: String?) = generation == current
+
+    fun denial(mode: StreamMode, output: OutputKind, granted: (String) -> Boolean): String? =
+        MicrophonePermissions.inputDenial(selection.kind, granted)
+            ?: if (mode.usesMediaOutput(selection.kind)) OutputPermissions.denial(output, granted) else null
+}
+
 internal object MicrophonePermissions {
     const val DENIED = "Microphone permission was denied."
     const val HEADSET_DENIED = "Nearby devices access is needed for the selected headset microphone."

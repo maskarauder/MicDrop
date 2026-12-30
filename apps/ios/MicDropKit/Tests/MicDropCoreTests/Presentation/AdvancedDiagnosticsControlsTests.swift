@@ -219,6 +219,20 @@ final class AdvancedDiagnosticsControlsTests: XCTestCase {
         XCTAssertEqual(resumable.connectLabel, Strings.resumeDuplex)
     }
 
+    func testLocalOutputFailuresKeepTheTestTitleAndOfferRetryWithoutStop() {
+        for message in [Strings.localOutputFailed, Strings.localOutputBusy] {
+            let card = PresentationFixtures.derive { $0.idleMessage = message }
+            XCTAssertEqual(card.statusTitle, Strings.statusLocalTest)
+            XCTAssertEqual(card.statusTone, .attention)
+            XCTAssertEqual(card.statusText, message)
+            XCTAssertTrue(card.localTestEnabled)
+            XCTAssertFalse(card.stopEnabled)
+            XCTAssertFalse(card.clickVisible)
+        }
+        let connection = PresentationFixtures.derive { $0.idleMessage = Strings.focusDenied }
+        XCTAssertEqual(connection.statusTitle, Strings.connectionNeedsAttention)
+    }
+
     func testStatusToneDifferentiatesReadyConnectedAndAttention() {
         let ready = PresentationFixtures.derive()
         XCTAssertEqual(ready.statusTitle, Strings.statusReady)

@@ -222,6 +222,17 @@ internal fun playbackArtist(view: SessionView?): String {
     return "Windows audio"
 }
 
+internal const val LOCAL_OUTPUT_BUSY =
+    "Local output test could not start. Audio is busy. Try again after other playback stops."
+internal const val LOCAL_OUTPUT_FAILED =
+    "Local output test failed. Check your phone’s audio output, then start the test again."
+
+// A stream can also lose audio focus. Only the local test's own notices use this title.
+internal fun idleFailureTitle(detail: String?): String = when (detail) {
+    LOCAL_OUTPUT_BUSY, LOCAL_OUTPUT_FAILED -> "Local audio test"
+    else -> "Connection needs attention"
+}
+
 internal fun statusTone(
     local: Boolean,
     pendingConnect: Boolean,

@@ -119,7 +119,7 @@ internal class LocalOutputProbe(private val onSnapshot: (OutputSnapshot) -> Unit
         } catch (_: InterruptedException) {
             // Stop, focus loss, rotation and a noisy route all end the probe.
         } catch (_: Exception) {
-            message = "Local output test failed. Stop and choose the output again."
+            message = LOCAL_OUTPUT_FAILED
         } finally {
             Thread.interrupted()
             synchronized(trackLock) {
