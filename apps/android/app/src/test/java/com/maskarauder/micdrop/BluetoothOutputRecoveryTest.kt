@@ -78,6 +78,34 @@ class BluetoothOutputRecoveryTest {
         assertEquals(AudioHolds(false, true), live.audioHolds)
     }
 
+    @Test fun closedReceiverFocusHintsDoNotCompeteWithListenAndTalkResume() {
+        for (loss in listOf(OutputPause.FOCUS, OutputPause.FOCUS_MANUAL)) {
+            val state = SessionLifecycle()
+            assertTrue(state.begin("old", "host"))
+            assertTrue(state.update("old", SessionPhase.PLAYING))
+            val live = state.view.withMicrophoneAudio(true, OutputSelection(), loss, null,
+                replacingInput = false) { AudioHolds(false, true) }
+            assertEquals(loss.detail, live.outputPauseDetail)
+
+            fun replacement() = state.view.withMicrophoneAudio(true, OutputSelection(), loss, null,
+                replacingInput = true) { error("The old receiver was closed") }
+            assertTrue(state.switchRoute("old"))
+            val switching = replacement()
+            val automatic = loss == OutputPause.FOCUS
+            assertTrue(state.pause("old", automatic, duplex = true))
+            val closing = replacement()
+            assertTrue(state.finish("old", "Paused.\nPC receipt"))
+            val paused = replacement()
+            assertEquals(if (automatic) SessionPhase.INTERRUPTED else SessionPhase.PAUSED, paused.phase)
+            assertEquals(duplexPausedMessage(automatic) + "\nPC receipt", paused.message)
+            assertTrue(MicrophoneView(paused, mode = StreamMode.DUPLEX).canResume)
+            assertTrue(switching.outputPaused && closing.outputPaused && paused.outputPaused)
+            assertNull(paused.outputPauseDetail)
+            assertNull(closing.outputPauseDetail)
+            assertEquals(OutputPause.ROUTE.detail, switching.outputPauseDetail)
+        }
+    }
+
     @Test fun customRecoveryDeadlineSurvivesRebindingButDoesNotExtendNewSelectionVerification() {
         val route = OutputRouteChange(selected, bluetoothRecoveryMs = 60500)
         route.verified(route.ticket)
