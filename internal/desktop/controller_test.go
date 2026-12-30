@@ -265,12 +265,12 @@ func TestReadyAfterEarlyPhoneOffers(t *testing.T) {
 			<-c.Stop()
 			emit = start()
 			emit(Event{Kind: "ready", Message: address})
-			if s := c.Snapshot(); s.Status != "Ready for a paired phone" || s.Message != address {
-				t.Errorf("stale guidance after restart: %q / %q", s.Status, s.Message)
+			if s := c.Snapshot(); s.Status != "Ready for a paired phone" || s.Message != address || s.logWarning() != "" {
+				t.Errorf("stale guidance after restart: %q / %q / %q", s.Status, s.Message, s.logWarning())
 			}
 			emit(retention)
-			if c.Snapshot().Message != retention.Message {
-				t.Error("lost a retention warning after ready")
+			if got := c.Snapshot(); got.Message != address || got.logWarning() != "Could not remove some old logs." {
+				t.Errorf("after ready got %q and %q, want address and cleanup warning", got.Message, got.logWarning())
 			}
 		})
 	}
