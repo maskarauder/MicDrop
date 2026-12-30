@@ -97,6 +97,20 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
     }
 }
 
+internal inline fun SessionView.withMicrophoneAudio(enabled: Boolean, selected: OutputSelection, pause: OutputPause?,
+    recoveryMs: Int?, replacingInput: Boolean, holds: () -> AudioHolds?): SessionView {
+    // Input replacement closes the receiver. Playback stays gated, but its Bluetooth timer has ended.
+    val held = if (replacingInput && pause == OutputPause.SELECTED_BLUETOOTH) OutputPause.ROUTE else pause
+    return copy(outputEnabled = enabled, outputSelection = selected, outputPause = held,
+        bluetoothRecoveryMs = if (replacingInput) null else recoveryMs,
+        audioHolds = when (phase) {
+            SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.PLAYING -> holds()
+            // An explicit output change can mask RECOVERING. Only an input replacement closes the old worker.
+            SessionPhase.SWITCHING -> if (replacingInput) null else holds()
+            else -> null
+        })
+}
+
 internal fun SessionLifecycle.cancelInvalidResume(current: MicrophoneView): Boolean {
     val id = token ?: return false
     if (current.resumeIssue == null || current.session.phase != view.phase) return false
@@ -660,14 +674,9 @@ class MicrophoneService : Service() {
         foregroundActive = false
         publish(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
     }
-    private fun currentView() = MicrophoneView(state.view.copy(outputEnabled = outputEnabled,
-        outputSelection = outputSelection, outputPause = outputPause, bluetoothRecoveryMs = receiver?.bluetoothRecoveryMs,
-        audioHolds = when (state.view.phase) {
-            SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.PLAYING -> receiver?.audioHolds()
-            // An explicit output change can mask RECOVERING. Only an input replacement closes the old worker.
-            SessionPhase.SWITCHING -> if (supersededReceiver == null) receiver?.audioHolds() else null
-            else -> null
-        }),
+    private fun currentView() = MicrophoneView(
+        state.view.withMicrophoneAudio(outputEnabled, outputSelection, outputPause, receiver?.bluetoothRecoveryMs,
+            replacingInput = supersededReceiver != null) { receiver?.audioHolds() },
         muted, changing, mode, input).withResumeNotice()
     private fun publish() {
         lastView = currentView()

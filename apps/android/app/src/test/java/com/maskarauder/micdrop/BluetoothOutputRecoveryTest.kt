@@ -52,6 +52,32 @@ class BluetoothOutputRecoveryTest {
         assertEquals(OutputPause.BLUETOOTH.detail, playbackArtist(speakerHold))
     }
 
+    @Test fun replacingTheMicrophoneRetiresTheClosedWorkersBluetoothWait() {
+        val state = SessionLifecycle()
+        assertTrue(state.begin("old", "host"))
+        assertTrue(state.update("old", SessionPhase.PLAYING))
+        val headset = MicrophoneSelection(MicrophoneKind.SCO)
+        val devices = MicrophoneDevices(headset, selected)
+        assertEquals(selected, devices.outputForInputSwitch(StreamMode.DUPLEX, selected, { true }) { null })
+        assertTrue(state.switchRoute("old"))
+        val switching = state.view.withMicrophoneAudio(true, selected, OutputPause.SELECTED_BLUETOOTH, 60500,
+            replacingInput = true) { error("The old receiver was closed") }
+        assertTrue(switching.outputPaused)
+        assertEquals(selected, switching.outputSelection)
+        assertNull(switching.bluetoothRecoveryMs)
+        assertEquals(OutputPause.ROUTE.detail, switching.outputPauseDetail)
+        val mic = MicrophoneView(switching, muted = false, changing = true, mode = StreamMode.DUPLEX, input = headset)
+        assertEquals("Changing audio device · audio gated", mic.notificationText())
+
+        val speaker = state.view.withMicrophoneAudio(true, OutputSelection(), OutputPause.BLUETOOTH, 60500,
+            replacingInput = true) { null }
+        assertEquals(OutputPause.BLUETOOTH.detail, speaker.outputPauseDetail)
+        val live = state.view.withMicrophoneAudio(true, selected, OutputPause.SELECTED_BLUETOOTH, 7500,
+            replacingInput = false) { AudioHolds(false, true) }
+        assertEquals(OutputPause.SELECTED_BLUETOOTH.detail(7500), live.outputPauseDetail)
+        assertEquals(AudioHolds(false, true), live.audioHolds)
+    }
+
     @Test fun customRecoveryDeadlineSurvivesRebindingButDoesNotExtendNewSelectionVerification() {
         val route = OutputRouteChange(selected, bluetoothRecoveryMs = 60500)
         route.verified(route.ticket)
