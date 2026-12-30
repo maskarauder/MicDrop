@@ -148,7 +148,9 @@ fresh install, blocked file replacement, upgrade, repair, shortcuts, automatic
 shutdown, removal of old package files, startup migration, and uninstall.
 It checks the installed manifest against the shared file list and compares
 every portable file with the input to setup, including the guide and WebRTC
-version file that change between fixtures. Both uninstall paths must remove
+version file that change between fixtures. The test removes the installed
+copy of `micdrop_rtc.dll` and checks that Modify restores the original bytes
+without changing personal data or sign-in startup. Both uninstall paths must remove
 all packaged files and leave the user's own file and personal data intact.
 These checks use disposable host processes and synthetic data.
 

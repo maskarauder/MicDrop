@@ -420,9 +420,18 @@ try {
     Assert-True ((Get-FileHash -LiteralPath $extraTool).Hash -eq $extraToolBefore) 'Upgrade removed a user-added tools file.'
     # A subsequent repair may remove the old tools directory only when it is empty.
     Remove-Item -LiteralPath $extraTool
+    # Check that Modify restores a missing runtime DLL before another upgrade can mask a failed repair.
+    $repairDll = Join-Path $appRoot 'micdrop_rtc.dll'
+    Remove-Item -LiteralPath $repairDll
+    Assert-True (-not (Test-Path -LiteralPath $repairDll)) 'Could not prepare the missing DLL fixture.'
     Invoke-Installer 'repair-removes-empty-legacy-tools-directory' $setup1 $true @('/MAINTENANCE=modify')
+    Assert-AppNotStarted
+    Assert-InstalledPayload '0.1.1-dev' $revision1 $source1
+    Assert-True ((Get-TreeFingerprint $dataRoot) -eq $dataBefore) 'Repair changed personal data.'
+    Assert-True ((Get-RunValue) -eq $ownStartup) 'Repair changed the saved startup opt-in.'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $appRoot 'latency-tools'))) 'Repair left an empty legacy tools directory.'
     $checks.Add('Upgrade removes old packaged files, migrates installed CLI startup and preserves personal/unmanaged files')
+    $checks.Add('Modify repairs a missing micdrop_rtc.dll and preserves personal data and startup')
 
     # Install update passes /RESUMEHOST=1 after stopping a running host. Only the
     # last page acts on it, so a silent run with it still starts nothing.
