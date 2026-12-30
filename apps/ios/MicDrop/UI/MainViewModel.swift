@@ -853,11 +853,16 @@ final class MainViewModel {
     func localOutputTestTapped() {
         guard screenResumed, render.localTestEnabled else { return }
         guard !sessionView.busy, !micView.ownsSession, pendingMicrophone == nil else { return }
-        if sessionView.phase == .paused { playback.stop() }
         guard tools.acquire() else {
-            showConnectionFailure(Strings.focusDenied)
+            if sessionView.phase == .paused {
+                // Keep the media card and its resume ticket. A persistent error would outlive headset Play.
+                showConnectionNotice(Strings.focusDenied)
+            } else {
+                showConnectionFailure(Strings.focusDenied)
+            }
             return
         }
+        if sessionView.phase == .paused { playback.stop() }
         localAudioHeld = true
         localGeneration &+= 1
         let generation = localGeneration

@@ -505,6 +505,78 @@ final class PlaybackSessionControllerTests: XCTestCase {
 
     // MARK: - Resume hint
 
+    #if DEBUG
+        @MainActor
+        private final class LocalTest: LocalAudioTools, LocalOutputProbing {
+            var available = false
+            var starts = 0
+            func acquire() -> Bool { available }
+            func release() {}
+            func startProbe(
+                onSnapshot: @escaping (OutputSnapshot) -> Void,
+                onEnded: @escaping (String) -> Void
+            ) -> any LocalOutputProbing {
+                starts += 1
+                return self
+            }
+            func playClick() {}
+            func close() {}
+        }
+
+        @MainActor
+        func testDeniedLocalOutputTestKeepsPausedPlaybackUntilPlayOrRetry() throws {
+            for retry in [false, true] {
+                let made = Made()
+                let controller = try connectedController(made)
+                defer { controller.stop() }
+                pauseAndEnd(controller, try playing(made))
+                controller.outputDeviceUnavailable()
+                let ticket = try XCTUnwrap(made.tickets?.ticket())
+                XCTAssertTrue(ticket.protectDefaultSpeaker)
+                var deps = ScreenshotEnvironment(
+                    launch: ScreenshotLaunch(scene: .diagnostics, readyFileName: nil)
+                ).dependencies
+                let test = LocalTest()
+                deps.tools = test
+                deps.playback = controller
+                let toasts = ToastCenter(announce: { _ in })
+                let screen = MainViewModel(dependencies: deps, toasts: toasts)
+                screen.scenePhaseChanged(.active)
+                XCTAssertTrue(screen.render.localTestEnabled)
+                screen.localOutputTestTapped()
+                XCTAssertEqual(test.starts, 0)
+                XCTAssertEqual(toasts.current?.text, Strings.focusDenied)
+                XCTAssertEqual(controller.view.phase, .paused)
+                XCTAssertEqual(made.tickets?.ticket(), ticket)
+                XCTAssertEqual(NowPlayingPublisher.playbackCard(controller.nowPlayingState)?.rate, 0)
+                XCTAssertTrue(screen.render.localTestEnabled)
+                XCTAssertEqual(made.configurations.count, 1)
+
+                if retry {
+                    test.available = true
+                    screen.localOutputTestTapped()
+                    screen.localOutputTestTapped()
+                    XCTAssertEqual(test.starts, 1)
+                    XCTAssertTrue(screen.render.clickEnabled)
+                    XCTAssertNil(made.tickets?.ticket())
+                    XCTAssertFalse(controller.presentation.visible)
+                    controller.playFromMediaControls()
+                    XCTAssertFalse(controller.view.playLookupPending)
+                    screen.stopTapped()
+                } else {
+                    controller.playFromMediaControls()
+                    XCTAssertTrue(controller.view.playLookupPending)
+                    guard controller.view.playLookupPending else { continue }
+                    waitUntil { made.configurations.count == 2 }
+                    XCTAssertEqual(made.configurations.last?.resume, .manual)
+                    XCTAssertEqual(made.configurations.last?.protectedDefaultSpeaker, true)
+                    _ = try playing(made)
+                    XCTAssertEqual(screen.render.statusTitle, Strings.statusConnected)
+                }
+            }
+        }
+    #endif
+
     @MainActor
     func testAppCanKeepPausedWhileMediaPlayChecksTheSavedComputer() throws {
         let made = Made()
