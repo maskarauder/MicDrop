@@ -22,6 +22,13 @@ fails, **Reconnect** may still use the previous address. On Android and
 iPhone, use **Find computer on Wi-Fi** again to select the new address.
 You can keep the existing pairing.
 
+After you reopen the phone app, a paused session may show **The saved
+connection differs from this session.** The saved address might be older
+than the one you last used. **Play** cannot resume that session with a
+different saved connection. **Reconnect** still uses the saved connection.
+If the computer moved on your network, find it again and select its
+current address.
+
 If you paste a link for another computer while playback is paused, **Connect**
 uses the pasted link. The headset or lock-screen **Play** button still tries
 to resume the paused session. If that attempt fails, clear the pasted link
