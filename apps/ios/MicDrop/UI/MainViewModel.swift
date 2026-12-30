@@ -1013,9 +1013,7 @@ final class MainViewModel {
                 }
                 failureNeedsSettings = denied
             }
-        } else if (failureNeedsSettings && idleMessage == MicrophonePermissions.deniedText)
-            || idleMessage == MicrophonePermissions.listeningStep
-        {
+        } else if showingMicrophoneGuidance {
             let hasTarget = savedView.available || !ConnectionLink.trimmed(invitationText).isEmpty
             // Clearing the last pasted link also removes the Connect action. A live input
             // change can still need Settings independently of that action.
@@ -1419,6 +1417,11 @@ final class MainViewModel {
         derive()
     }
 
+    private var showingMicrophoneGuidance: Bool {
+        (failureNeedsSettings && idleMessage == MicrophonePermissions.deniedText)
+            || idleMessage == MicrophonePermissions.listeningStep
+    }
+
     private func clearMicrophoneRetry() {
         guard microphoneRetry != nil else { return }
         microphoneRetry = nil
@@ -1446,6 +1449,11 @@ final class MainViewModel {
 
     // MARK: Output / input selection helpers
 
+    /// Choosing a device neither grants microphone permission nor changes which computer Connect targets.
+    private func clearDeviceWarning() {
+        if microphoneRetry == nil && !showingMicrophoneGuidance { idleMessage = nil }
+    }
+
     /// `applyOutputChoice` (`MainActivity.kt:855-866`).
     private func applyOutputChoice(_ choice: OutputSelection) {
         guard let selected = outputs.refresh(choice) else {
@@ -1463,7 +1471,7 @@ final class MainViewModel {
         }
         if accepted {
             selectedOutput = selected
-            idleMessage = nil
+            clearDeviceWarning()
             derive()
         } else {
             showConnectionFailure(Strings.outputChangeUnavailable)
@@ -1484,7 +1492,7 @@ final class MainViewModel {
             }
             selectedMicrophone = selection
             settings.rememberInput(selection)
-            idleMessage = nil
+            clearDeviceWarning()
             derive()
             return
         }
