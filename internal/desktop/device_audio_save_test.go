@@ -369,13 +369,6 @@ func TestDeviceAudioKeepsFirstConfirmationWhileOtherButtonWaits(t *testing.T) {
 	}
 }
 
-// Replay the existing WM_QUERYENDSESSION save and stop order without
-// depending on a live Windows message loop.
-func (c *Controller) stopForLogoff(save func(Snapshot)) <-chan struct{} {
-	save(c.Snapshot())
-	return c.Stop()
-}
-
 func TestDeviceAudioLogoffFreezesBeforeFinalSave(t *testing.T) {
 	for _, firstMute := range []bool{true, false} {
 		name := "deafen_first"

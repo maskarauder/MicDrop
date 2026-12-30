@@ -94,6 +94,15 @@ func (c *Controller) queueAudioToggle(key string, updated DeviceAudioState, togg
 	return c.commandLocked(Command{Action: "device_audio", Value: key, Audio: &updated, AudioOnly: button})
 }
 
+// Windows can destroy the window without another tick after logoff.
+// Stop accepting replies before taking the final snapshot, then save
+// outside the controller lock while the host finishes cleanup.
+func (c *Controller) stopForLogoff(save func(Snapshot)) <-chan struct{} {
+	done := c.Stop()
+	save(c.Snapshot())
+	return done
+}
+
 // Actions such as Stop and Exit get a final save attempt even if a recent
 // render failed. A regular tick retries more slowly than the UI refreshes.
 func (u *desktopWindow) syncConfirmedDeviceAudio(state Snapshot) {
