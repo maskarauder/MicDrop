@@ -622,40 +622,30 @@ func (c *Controller) commandLocked(command Command) error {
 				c.deviceAudioLatest = make(map[string]uint64)
 			}
 			c.deviceAudioLatest[command.Value] = command.RequestID
-			if c.hasActiveSessionLocked(command.Value) {
-				if c.deviceAudioPending == nil {
-					c.deviceAudioPending = make(map[string]pendingDeviceAudio)
-				}
-				applied := c.deviceAudio[command.Value]
-				pending := c.deviceAudioPending[command.Value]
-				if pending.visibleFrom == 0 {
-					pending.visibleFrom = command.RequestID
-				}
-				pending.desired = *command.Audio
-				if command.AudioOnly != DeafenOnly && (pending.muteID != 0 || pending.desired.Muted != applied.Muted) {
-					pending.muteID = command.RequestID
-				}
-				if command.AudioOnly != MuteOnly && (pending.deafenID != 0 || pending.desired.Deafened != applied.Deafened) {
-					pending.deafenID = command.RequestID
-				}
-				c.deviceAudioPending[command.Value] = pending
+			if c.deviceAudioPending == nil {
+				c.deviceAudioPending = make(map[string]pendingDeviceAudio)
+			}
+			// Even an offline click can reach a live session if the phone
+			// reconnects before dispatch. Retain its button ID so an error
+			// can restore the applied value while the other button waits.
+			active := c.hasActiveSessionLocked(command.Value)
+			applied := c.deviceAudio[command.Value]
+			pending := c.deviceAudioPending[command.Value]
+			if active && pending.visibleFrom == 0 {
+				pending.visibleFrom = command.RequestID
+			}
+			pending.desired = *command.Audio
+			if command.AudioOnly != DeafenOnly && (pending.muteID != 0 || pending.desired.Muted != applied.Muted) {
+				pending.muteID = command.RequestID
+			}
+			if command.AudioOnly != MuteOnly && (pending.deafenID != 0 || pending.desired.Deafened != applied.Deafened) {
+				pending.deafenID = command.RequestID
+			}
+			c.deviceAudioPending[command.Value] = pending
+			if active {
 				c.applyDeviceAudioToRowLocked(command.Value)
 			} else {
-				// The offline click settles immediately. It supersedes only
-				// its own button, even if the other reply is still on its way.
-				if pending, ok := c.deviceAudioPending[command.Value]; ok {
-					if command.AudioOnly != DeafenOnly {
-						pending.muteID = 0
-					}
-					if command.AudioOnly != MuteOnly {
-						pending.deafenID = 0
-					}
-					if pending.muteID == 0 && pending.deafenID == 0 {
-						delete(c.deviceAudioPending, command.Value)
-					} else {
-						c.deviceAudioPending[command.Value] = pending
-					}
-				}
+				// Offline preferences still display and save immediately.
 				c.setSavedDeviceAudioLocked(command.Value, *command.Audio)
 				c.setDeviceAudioLocked(command.Value, *command.Audio)
 			}

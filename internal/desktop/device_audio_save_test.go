@@ -167,6 +167,88 @@ func TestDeviceAudioToggleAfterFailedChange(t *testing.T) {
 	}
 }
 
+func TestOfflineAudioFailureAfterReconnect(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		first, second AudioControl
+		offlineAgain  bool
+	}{
+		{"unmute then deafen", MuteOnly, DeafenOnly, false},
+		{"undeafen then mute", DeafenOnly, MuteOnly, false},
+		{"unmute then offline deafen", MuteOnly, DeafenOnly, true},
+		{"undeafen then offline mute", DeafenOnly, MuteOnly, true},
+		{"unmute then mute", MuteOnly, MuteOnly, false},
+		{"undeafen then offline deafen", DeafenOnly, DeafenOnly, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+			c, emit, commands := testController(t, nil)
+			emit(Event{Kind: "phones", Phones: []Phone{{Key: a}, {Key: b}}})
+			initial := DeviceAudioState{Muted: tc.first == MuteOnly, Deafened: tc.first == DeafenOnly}
+			both := DeviceAudioState{Muted: true, Deafened: true}
+			c.SyncDeviceAudio(a, initial)
+			c.SyncDeviceAudio(b, both)
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: b})
+			u := desktopWindow{controller: c, settings: Defaults(), directory: t.TempDir()}
+			u.syncConfirmedDeviceAudio(c.Snapshot())
+			row := func() DeviceConnection {
+				r, _ := deviceByKey(c.Snapshot(), a)
+				return r
+			}
+			click := func(button AudioControl) {
+				t.Helper()
+				if err := u.changeDeviceAudio("ready", row(), button == MuteOnly, button == DeafenOnly); err != nil {
+					t.Fatal(err)
+				}
+			}
+			click(tc.first)
+			u.syncConfirmedDeviceAudio(c.Snapshot())
+			saved, err := LoadSettings(u.directory)
+			if r := row(); err != nil || r.HostAudioPending || r.HostMuted || r.HostDeafened || saved.DeviceAudio[a] != (DeviceAudioState{}) {
+				t.Fatalf("offline click did not settle immediately: %+v, err=%v", r, err)
+			}
+			// The phone reconnects before the worker takes the offline click.
+			emit(Event{Kind: "session_begin", Session: 2, PhoneKey: a})
+			emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+			first := <-commands
+			// Native failure may end the session before its result reaches the UI.
+			end := Event{Kind: "session_end", Session: 2, Message: "audio_session_lost"}
+			if tc.first == MuteOnly {
+				end.Message = "microphone_bridge_failed"
+			}
+			if tc.offlineAgain {
+				emit(end)
+			}
+			click(tc.second)
+			second := <-commands
+			const failure = "Audio change failed."
+			emit(Event{Kind: "device_audio", PhoneKey: a, RequestID: first.RequestID, Audio: &initial, Message: failure})
+			if tc.first == tc.second {
+				if c.Snapshot().Message == failure || row().audioTarget() != initial || row().HostAudioPending == tc.offlineAgain {
+					t.Fatalf("old failure displaced a newer click: %+v", row())
+				}
+				emit(Event{Kind: "device_audio", PhoneKey: a, RequestID: second.RequestID, Audio: second.Audio})
+				return
+			}
+			if r := row(); c.Snapshot().Message != failure || r.audioTarget() != both || r.HostAudioPending == tc.offlineAgain {
+				t.Errorf("lost the host rollback: target=%+v, pending=%v, message=%q", r.audioTarget(), r.HostAudioPending, c.Snapshot().Message)
+			}
+			// Stop before the second reply. Only an offline second click is saved.
+			want := initial
+			if tc.offlineAgain {
+				want = both
+			} else {
+				emit(end)
+			}
+			<-c.Stop()
+			u.syncConfirmedDeviceAudio(c.Snapshot())
+			if saved, err := LoadSettings(u.directory); err != nil || saved.DeviceAudio[a] != want || saved.DeviceAudio[b] != both {
+				t.Fatalf("wrong controls on restart: A=%+v, want %+v, B=%+v, err=%v", saved.DeviceAudio[a], want, saved.DeviceAudio[b], err)
+			}
+		})
+	}
+}
+
 func TestDeviceAudioToggleKeepsPendingIntent(t *testing.T) {
 	key := strings.Repeat("b", 64)
 	c, emit, commands := testController(t, nil)
