@@ -22,6 +22,12 @@ internal class PendingRouteChange<T>(private val limitMs: Long = 20000) {
     fun cancel() { origin = null; value = null; deadline = 0L }
 }
 
+// SWITCHING can mean a live output change or an input replacement. Only
+// the latter closes the receiver before the selected microphone starts.
+internal fun SessionView.hasLiveMediaOutput(usesMediaOutput: Boolean, hasReceiver: Boolean,
+    supersededReceiver: String?): Boolean =
+    usesMediaOutput && runningWithDevices && hasReceiver && supersededReceiver == null
+
 internal object RouteActionScope {
     fun accepts(session: SessionLifecycle, requested: String?, inputSwitchOrigin: String?, safetyOnly: Boolean): Boolean =
         accepts(session.token, requested, inputSwitchOrigin ?: session.duplexResumeOrigin, session.view.phase, safetyOnly)

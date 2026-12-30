@@ -90,6 +90,9 @@ internal class OutputRestartBudget(private val maximum: Int = 2, private val int
 internal class MediaOutputFocus {
     var pause: OutputPause? = null
         private set
+    // The old worker can no longer hold playback once it closes. Transfer
+    // its interruption to the duplex session until focus or the user returns.
+    fun takeForInputSwitch(): OutputPause? = pause.also { pause = null }
     fun lose(automatic: Boolean) {
         if (!automatic) pause = OutputPause.FOCUS_MANUAL
         else if (pause != OutputPause.FOCUS_MANUAL) pause = OutputPause.FOCUS

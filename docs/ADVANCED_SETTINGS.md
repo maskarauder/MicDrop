@@ -123,6 +123,12 @@ out, returning to MicDrop or ending the call cannot restart that microphone.
 Check the selected input and tap **Reconnect** for a saved computer or
 **Connect** for a new link.
 
+On Android, another app can pause desktop audio while a built-in, wired or
+USB microphone keeps its current setting. Changing microphones closes the
+old stream. If audio focus is already lost or another app takes it during
+that change, **Listen & talk** waits for focus to return or for you to tap
+**Resume listen & talk**. After a permanent interruption, tap Resume yourself.
+
 The copied stream report includes both connection orders, every selected timeout,
 the restart limit and the requested/effective Windows deadlines. Use the existing
 [ADB commands](ANDROID_ADB_TESTING.md) to install, launch, connect and retrieve that

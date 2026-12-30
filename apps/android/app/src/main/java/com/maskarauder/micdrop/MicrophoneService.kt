@@ -457,6 +457,15 @@ class MicrophoneService : Service() {
             protectedDefaultSpeaker = true
         }
         AppAudioSettings.selectInput(this, selected)
+        if (inputChange.matches(expected)) {
+            // A call can start on either side of the selection. Changing the
+            // microphone is not a request to take audio back from another app.
+            mediaFocus.takeForInputSwitch()?.let { pause ->
+                val automatic = pause == OutputPause.FOCUS
+                pauseForFocus(expected, automatic, if (automatic) StopReason.FOCUS_TRANSIENT else StopReason.FOCUS_PERMANENT)
+                return true
+            }
+        }
         publish()
         return true
     }
@@ -507,11 +516,9 @@ class MicrophoneService : Service() {
     }
     private fun focusChanged(change: Int) {
         val id = state.token ?: return
-        // Media playback is independent of the explicitly selected
-        // non-Bluetooth microphone. Honor focus by silencing playback only;
-        // never turn a Bluetooth handover into a duplex Stop/new peer.
-        if (usesMediaOutput && receiver != null && state.view.active &&
-            state.view.phase !in listOf(SessionPhase.STOPPING, SessionPhase.PAUSING)) {
+        // A live media output can pause independently. During an input
+        // replacement the selected microphone describes the next worker.
+        if (state.view.hasLiveMediaOutput(usesMediaOutput, receiver != null, supersededReceiver)) {
             when (change) {
                 AudioManager.AUDIOFOCUS_GAIN -> if (mediaFocus.gain()) receiver?.setOutputFocus(null)
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {

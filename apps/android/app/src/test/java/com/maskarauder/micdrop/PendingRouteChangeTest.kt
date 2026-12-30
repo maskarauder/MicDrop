@@ -4,6 +4,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PendingRouteChangeTest {
+    @Test fun onlyALiveOutputCanPauseWithoutInterruptingTheMicrophone() {
+        val switching = SessionView(phase = SessionPhase.SWITCHING)
+        for (kind in MicrophoneKind.entries) {
+            val media = StreamMode.DUPLEX.usesMediaOutput(kind)
+            // The selected input already describes the replacement. The old
+            // receiver is still present but has closed both audio gates.
+            assertFalse(switching.hasLiveMediaOutput(media, hasReceiver = true, supersededReceiver = "old"))
+            assertFalse(switching.hasLiveMediaOutput(media, hasReceiver = false, supersededReceiver = null))
+            assertEquals(!kind.bluetooth, switching.hasLiveMediaOutput(media, true, null))
+        }
+        for (phase in listOf(SessionPhase.PAUSING, SessionPhase.STOPPING, SessionPhase.INTERRUPTED)) {
+            assertFalse(SessionView(phase).hasLiveMediaOutput(true, true, null))
+        }
+    }
+
+    @Test fun anExistingPlaybackInterruptionMovesToTheReplacementOnlyOnce() {
+        for (automatic in listOf(true, false)) {
+            val focus = MediaOutputFocus()
+            assertNull(focus.takeForInputSwitch())
+            focus.lose(automatic)
+            focus.lose(true)
+            assertEquals(if (automatic) OutputPause.FOCUS else OutputPause.FOCUS_MANUAL, focus.takeForInputSwitch())
+            assertNull(focus.takeForInputSwitch())
+            assertFalse(focus.gain())
+        }
+    }
+
     @Test fun aReplacementRequiresTheOldWorkerAndCannotConsumeAnotherGeneration() {
         val change = PendingRouteChange<MicrophoneSelection>()
         val target = MicrophoneSelection(MicrophoneKind.SCO, 40)
