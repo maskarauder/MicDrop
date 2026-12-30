@@ -234,6 +234,47 @@ final class EndedStatusTests: XCTestCase {
         }
     }
 
+    func testOutputRecoveryKeepsTheDeviceAdviceAndNamesOnlyAnAvailableRetry() {
+        typealias Output = OutputRouteChange.Text
+        for message in [
+            Output.selectFailed, Output.speakerRestoreTimeout, Output.verifyTimeout, Output.bluetoothVerifyTimeout,
+            Output.bluetoothRestoreTimeout(seconds: "7.5"),
+        ] {
+            let advice = message.replacingOccurrences(of: " and Connect again.", with: "")
+            var input = PresentationFixtures.idle {
+                $0.session = end(message + receipt)
+                $0.entered = "new invitation"
+            }
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
+            input.saved = PresentationFixtures.pairedSaved
+            // Media Play resumed the saved computer. Connect still belongs to the draft.
+            let draft = ControlsDeriver.derive(input)
+            XCTAssertEqual(draft.statusText, advice + ".")
+            XCTAssertEqual(draft.diagnosticsText, message + receipt)
+            input.entered = ""
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, advice + ", then tap Reconnect.")
+            input.rediscoverOnRetry = true
+            let moved = ControlsDeriver.derive(input)
+            XCTAssertEqual(moved.statusText, advice + ", then tap \(Strings.findWindows).")
+            XCTAssertEqual(moved.diagnosticsText, message + receipt)
+            input.discovery = DiscoveryView(searching: true)
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, advice + ".")
+            input.discovery = DiscoveryView()
+            input.entered = "replacement"
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, advice + ".")
+            input.rediscoverOnRetry = false
+            input.showingMicrophone = true
+            input.mic = MicrophoneView(session: end(message), muted: false, mode: .duplex)
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
+        }
+        let unrelated = "Headphones unavailable. Choose an input and Connect again."
+        let screen = PresentationFixtures.derive {
+            $0.saved = PresentationFixtures.pairedSaved
+            $0.session = end(unrelated)
+        }
+        XCTAssertEqual(screen.statusText, unrelated)
+    }
+
     func testNormalStopsAndOtherMessagesStayCompact() {
         let stopped = PresentationFixtures.derive { $0.session = end("Stopped." + receipt, failed: false) }
         XCTAssertEqual(stopped.statusText, "Stopped.")
