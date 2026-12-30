@@ -331,7 +331,12 @@ public enum ControlsDeriver {
         } else if current.playLookupPending {
             r.statusText = "Checking the saved computer before resuming playback."
         } else if let mode {
-            let shown = message.map { pausedStatus($0, reconnectOffered: reconnectOffered) }
+            let rediscover = mode == .playback && current.phase == .paused && input.rediscoverOnRetry
+            let shown = message.map {
+                pausedStatus(
+                    $0, reconnectOffered: reconnectOffered, rediscover: rediscover,
+                    searching: input.discovery.searching)
+            }
             let hostNotice =
                 current.active
                 ? hostAudioNotice(
@@ -459,9 +464,19 @@ public enum ControlsDeriver {
     /// A paused playback session says that Play reconnects. Play is a media control; in the app the action that
     /// reconnects is the Reconnect button, so the status card names it while the action bar offers it
     /// (`pausedStatus`, `MainUiState.kt`). Lines after the first, such as the host's acknowledgement, are kept.
-    static func pausedStatus(_ message: String, reconnectOffered: Bool) -> String {
+    static func pausedStatus(
+        _ message: String, reconnectOffered: Bool, rediscover: Bool = false, searching: Bool = false
+    ) -> String {
         let paused = SessionLifecycle.Messages.paused
-        guard reconnectOffered, message.hasPrefix(paused) else { return message }
+        guard message.hasPrefix(paused) else { return message }
+        // After cleanup, Play checks the ticket against the saved link. Neither Play nor
+        // Reconnect can reach a moved computer until the new address has been saved.
+        if rediscover {
+            let find = reconnectOffered && !searching
+            let hint = find ? "Paused. Tap \(Strings.findWindows) to listen again." : "Paused."
+            return hint + String(message.dropFirst(paused.count))
+        }
+        guard reconnectOffered else { return message }
         return Strings.statusPausedReconnect + String(message.dropFirst(paused.count))
     }
 
