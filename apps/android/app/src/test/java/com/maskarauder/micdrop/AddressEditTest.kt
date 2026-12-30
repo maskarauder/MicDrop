@@ -9,7 +9,7 @@ class AddressEditTest {
     private fun edit(host: String, port: String) = AddressEdit.check(original, 8443, host, port)
 
     @Test fun correctedFieldCanBeRetriedWithoutCarryingTheEarlierError() {
-        for (port in listOf("", "0", "-1", "65536", "abc", "99999999999999")) {
+        for (port in listOf("", "0", "-1", "-8442", "+8442", "84a42", "84.42", "65536", "abc", "99999999999999")) {
             assertEquals(AddressEdit.InvalidPort, edit(original, port))
         }
         assertEquals(AddressEdit.Change(original, 65535), edit(original, " 65535 "))

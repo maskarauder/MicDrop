@@ -8,6 +8,15 @@ Values persist across app restarts and in-place app updates. Each new session
 captures its settings once. To apply changes while connected, tap **Stop**, then
 **Reconnect** for a saved computer. Use **Connect** for a new link.
 
+Enter timeouts in seconds with up to three decimal places. Use your phone's
+decimal separator or a period. For example, on a phone set to Spanish
+(Argentina), both `1,5` and `1.5` mean 1,500 milliseconds. Omit thousands
+separators. Restart counts and ports must be whole numbers.
+
+If you also edit settings from Windows while a dialog is open, **Save**
+keeps the latest values for fields you left unchanged. Choosing **Defaults**
+and then **Save** replaces all values in the open group only.
+
 ## Connection and recovery
 
 Initial Connect (including the manual Reconnect button) and automatic recovery
