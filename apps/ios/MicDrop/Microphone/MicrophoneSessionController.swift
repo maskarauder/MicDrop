@@ -223,6 +223,9 @@ final class MicrophoneSessionController {
         self.mode = mode
         self.input = input
         outputSelection = selectedOutput
+        // A new activation cannot inherit the old worker's route check. Keep a default
+        // speaker warning until the replacement begins its own route verification.
+        if !followsDefaultMedia || outputPause != .bluetooth { outputPause = nil }
         retainedLink = ConnectionLink.trimmed(text)
         resumable = false
         muted = initiallyMuted
@@ -562,6 +565,8 @@ final class MicrophoneSessionController {
             input = selection
             changing = true
             receiver?.close(.pause)
+            // Playback stays gated during replacement, but the Bluetooth timer ended at close.
+            if outputPause == .selectedBluetooth { outputPause = .route }
             retainSpeakerProtection()
             scheduleInputChangeTimeout()
         }
@@ -640,6 +645,8 @@ final class MicrophoneSessionController {
         else { return false }
         outputSelection = refreshed
         if selection.kind == .phone { protectedDefaultSpeaker = false }
+        // A paused session has no worker to retire the old default-route warning.
+        if receiver == nil && refreshed.explicit { outputPause = nil }
         dependencies.rememberOutput(refreshed)
         if !input.isBluetooth { receiver?.setOutputSelection(refreshed) }
         publish()
@@ -727,6 +734,7 @@ final class MicrophoneSessionController {
         }
         guard lifecycle.finish(id, message: message, failed: failed, diagnostics: end.diagnostics) else { return }
         receiver = nil
+        bluetoothRecoveryMs = nil
         captureRetainedWhileMuted = false
         pendingActivation = nil
         pendingLink = nil
