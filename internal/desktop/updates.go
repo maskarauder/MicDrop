@@ -46,7 +46,8 @@ type updateManager struct {
 	manualWanted bool // A manual click joined the current automatic check.
 	reopenOffer  bool // Check for updates was pressed more recently than Later.
 	installing   bool
-	installs     uint64 // Installs begun so far; see runCheck.
+	installs     uint64 // Installs begun so far.
+	checkStart   uint64 // Value of installs when the in-flight check began.
 	dismissed    bool
 	progressText string
 	statusText   string
@@ -190,8 +191,14 @@ func (m *updateManager) beginCheck(manual bool) func() {
 	if m.installing || m.ctx.Err() != nil || (!manual && !m.autoCheck) {
 		return nil
 	}
+	// Setup may have already finished while an older check drains.
+	// That check cannot answer a click or replace the install status.
+	if m.checking && m.checkStart != m.installs {
+		return nil
+	}
 	if manual {
 		m.reopenOffer = true
+		m.statusText = "Checking for updates…"
 	}
 	if m.checking {
 		// Check for updates can still be enabled until the next redraw.
@@ -206,23 +213,20 @@ func (m *updateManager) beginCheck(manual bool) func() {
 // Reserve the check under mu. Run the returned worker after releasing it.
 func (m *updateManager) prepareCheckLocked(manual bool) func() {
 	m.checking = true
-	if manual {
-		m.statusText = "Checking for updates…"
-	}
-	installs := m.installs
+	m.checkStart = m.installs
 	ctx := m.ctx
 	if !manual {
 		ctx, cancel := context.WithCancel(ctx)
 		m.autoCancel = cancel
 		return func() {
 			defer cancel()
-			m.check(ctx, false, installs)
+			m.check(ctx, false)
 		}
 	}
-	return func() { m.check(ctx, true, installs) }
+	return func() { m.check(ctx, true) }
 }
 
-func (m *updateManager) check(ctx context.Context, manual bool, installs uint64) {
+func (m *updateManager) check(ctx context.Context, manual bool) {
 	m.notifyWake()
 	rel, err := m.backend.CheckUpdate(ctx, manual)
 
@@ -235,7 +239,7 @@ func (m *updateManager) check(ctx context.Context, manual bool, installs uint64)
 		m.mu.Unlock()
 		return
 	}
-	if m.installs != installs {
+	if m.installs != m.checkStart {
 		// Only a check started after a confirmed install can replace
 		// the banner and status showing its progress or outcome.
 		m.mu.Unlock()
@@ -249,7 +253,9 @@ func (m *updateManager) check(ctx context.Context, manual bool, installs uint64)
 			m.available = nil
 			m.pendingNote = nil
 			m.dismissed = false
-			m.statusText = "Current version: " + m.currentVer
+			if !joined {
+				m.statusText = "Current version: " + m.currentVer
+			}
 		}
 	}
 	// Share an actual response. A skipped or canceled automatic check
@@ -313,13 +319,14 @@ func (m *updateManager) check(ctx context.Context, manual bool, installs uint64)
 	m.notifyWake()
 }
 
-// Dismiss hides the banner until a new version or a later manual check.
-func (m *updateManager) Dismiss() {
+// Dismiss hides only the version shown when Later was pressed. A check
+// can replace the offer before the window redraws.
+func (m *updateManager) Dismiss(shownVersion string) {
 	if m == nil {
 		return
 	}
 	m.mu.Lock()
-	if !m.installing {
+	if !m.installing && m.available != nil && m.available.Version == shownVersion {
 		m.dismissed = true
 		m.reopenOffer = false
 	}

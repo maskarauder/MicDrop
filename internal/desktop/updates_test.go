@@ -71,7 +71,7 @@ func TestUpdateManagerLifecycleBannerAndDeduplicatedNotice(t *testing.T) {
 	}
 
 	// Dismiss hides the banner; manual check brings it back without repeating the toast.
-	m.Dismiss()
+	m.Dismiss(snap.Available.Version)
 	if m.Snapshot().BannerVisible {
 		t.Fatal("Dismiss did not hide banner")
 	}
@@ -527,7 +527,7 @@ func TestUpdateManagerManualClickDuringAutomaticCheck(t *testing.T) {
 				defer m.Close()
 				if result == "dismissed" || result == "install" {
 					m.available = &rel
-					m.Dismiss()
+					m.Dismiss(rel.Version)
 				}
 				m.SetAutoCheck(true)
 				go m.runCheck(false)
@@ -593,12 +593,12 @@ func TestUpdateManagerLaterBeforeRedraw(t *testing.T) {
 	m.SetAutoCheck(true)
 	m.runCheck(false)
 	// The window still shows the first version until the next redraw.
-	m.Dismiss()
+	m.Dismiss(shown)
 	got := m.Snapshot()
 	if !got.BannerVisible || got.Available == nil || *got.Available != next {
 		t.Fatalf("Later on %s hid the unseen %s offer", shown, next.Version)
 	}
-	m.Dismiss()
+	m.Dismiss(got.Available.Version)
 	if m.Snapshot().BannerVisible {
 		t.Fatal("Later no longer hid the displayed update")
 	}
@@ -637,7 +637,7 @@ func TestUpdateManagerLaterDuringCheck(t *testing.T) {
 				m.CheckNow()
 				// Later remains enabled while checking. It can be pressed
 				// even before the manual check's worker gets to run.
-				m.Dismiss()
+				m.Dismiss(offered.Version)
 				if result == "check again" {
 					m.CheckNow()
 				}

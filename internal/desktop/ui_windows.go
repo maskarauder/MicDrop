@@ -201,6 +201,7 @@ type desktopWindow struct {
 	controller                          *Controller
 	updates                             *updateManager
 	updateBannerVisible                 bool
+	updateBannerVersion                 string
 	shortLayout, compact                bool
 	settings                            Settings
 	directory                           string
@@ -1249,7 +1250,9 @@ func (u *desktopWindow) syncUpdate() {
 		setText(u.controls[idUpdateStatus].handle, snap.StatusText)
 	}
 	enabled(u.controls[idCheckUpdatesNow].handle, !u.closing && !snap.Checking && !snap.Installing)
+	u.updateBannerVersion = ""
 	if snap.BannerVisible {
+		u.updateBannerVersion = snap.Available.Version
 		if textAt(u.controls[idUpdateBannerText].handle) != snap.BannerText {
 			setText(u.controls[idUpdateBannerText].handle, snap.BannerText)
 		}
@@ -1499,7 +1502,7 @@ func (u *desktopWindow) action(id int) {
 		}
 	case idUpdateBannerDismiss:
 		if u.updates != nil {
-			u.updates.Dismiss()
+			u.updates.Dismiss(u.updateBannerVersion)
 		}
 	case idUpdateBannerAction:
 		if u.updates == nil {

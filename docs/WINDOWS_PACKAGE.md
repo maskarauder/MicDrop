@@ -85,6 +85,10 @@ if it's running. With the host stopped, clear
 **Options → Check for updates automatically** and click **Save settings**.
 You can still choose **Options → Check for updates** to check manually.
 
+**Later** hides the version shown in the banner, even if a check already
+in progress finds it again. Choose **Check for updates** afterward to see
+the offer again if it's still available. A new version gets its own banner.
+
 - **Install update** can appear on signed Windows installations. Tap **Stop**
   on each phone still connecting or streaming, then click **Install update**
   and confirm. If a phone reconnects during confirmation, stop its session
@@ -101,7 +105,7 @@ You can still choose **Options → Check for updates** to check manually.
 | `%LOCALAPPDATA%\MicDrop\desktop-v1.json` | Desktop preferences |
 | `%LOCALAPPDATA%\MicDrop\identity` | Protected host identity, pairings, and remote configuration |
 | `%LOCALAPPDATA%\MicDrop\logs` | Connection logs; also available through **Open logs** |
-| `%LOCALAPPDATA%\MicDrop\update-check.json` | Last automatic update-check timestamp |
+| `%LOCALAPPDATA%\MicDrop\update-check.json` | Update check timestamp used to schedule automatic checks |
 | `%LOCALAPPDATA%\MicDrop\updates` | Temporary staging directory for verified downloaded installers |
 
 Save host settings while the host is stopped. **Options** controls sign-in
