@@ -369,6 +369,64 @@ func TestDeviceAudioKeepsFirstConfirmationWhileOtherButtonWaits(t *testing.T) {
 	}
 }
 
+// Replay the existing WM_QUERYENDSESSION save and stop order without
+// depending on a live Windows message loop.
+func (c *Controller) stopForLogoff(save func(Snapshot)) <-chan struct{} {
+	save(c.Snapshot())
+	return c.Stop()
+}
+
+func TestDeviceAudioLogoffFreezesBeforeFinalSave(t *testing.T) {
+	for _, firstMute := range []bool{true, false} {
+		name := "deafen_first"
+		if firstMute {
+			name = "mute_first"
+		}
+		t.Run(name, func(t *testing.T) {
+			key := strings.Repeat("a", 64)
+			c, emit, commands := testController(t, nil)
+			emit(Event{Kind: "phones", Phones: []Phone{{Key: key}}})
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: key})
+			u := desktopWindow{controller: c, settings: Defaults(), directory: t.TempDir()}
+			for _, mute := range []bool{firstMute, !firstMute} {
+				if err := u.changeDeviceAudio("ready", c.Snapshot().Connections[0], mute, !mute); err != nil {
+					t.Fatal(err)
+				}
+			}
+			first, second := <-commands, <-commands
+			confirm := func(cmd Command) {
+				emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: cmd.RequestID, Audio: cmd.Audio})
+			}
+			confirm(first)
+			// The second reply arrives during the final save. A completed
+			// logoff may destroy the window before it gets another tick.
+			<-c.stopForLogoff(func(s Snapshot) {
+				confirm(second)
+				u.syncConfirmedDeviceAudio(s)
+			})
+			check := func(want DeviceAudioState) {
+				t.Helper()
+				state := c.Snapshot()
+				row, ok := deviceByKey(state, key)
+				saved, err := LoadSettings(u.directory)
+				if !ok || state.Phase != "stopped" || row.HostAudioPending || row.audioTarget() != want ||
+					err != nil || saved.DeviceAudio[key] != want || u.settings.DeviceAudio[key] != want {
+					t.Fatalf("logoff mismatch: controller=%+v memory=%+v disk=%+v want=%+v err=%v",
+						row.audioTarget(), u.settings.DeviceAudio[key], saved.DeviceAudio[key], want, err)
+				}
+			}
+			check(*first.Audio)
+			// If Windows cancels logoff, offline edits must still work and
+			// a second logoff while stopped must retain them.
+			if err := u.changeDeviceAudio("stopped", c.Snapshot().Connections[0], !firstMute, firstMute); err != nil {
+				t.Fatal(err)
+			}
+			<-c.stopForLogoff(u.syncConfirmedDeviceAudio)
+			check(DeviceAudioState{Muted: true, Deafened: true})
+		})
+	}
+}
+
 func TestDeviceAudioConfirmationAfterDisconnect(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
