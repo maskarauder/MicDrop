@@ -80,6 +80,9 @@ func TestLogWarningSurvivesPhoneChangesWithoutReplacingErrors(t *testing.T) {
 	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
 	emit(Event{Kind: "session_begin", Session: 2, PhoneKey: "b"})
 	emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+	if notices := c.Notices(); len(notices) != 2 || notices[0].Warning || notices[1].Warning {
+		t.Fatal("unexpected notification", notices)
+	}
 	emit(Event{Kind: "session_end", Session: 1, Message: "receiver_pause"})
 	emit(Event{Kind: "message", Message: "Another operation failed."})
 	before := c.Snapshot()
@@ -89,8 +92,8 @@ func TestLogWarningSurvivesPhoneChangesWithoutReplacingErrors(t *testing.T) {
 		got.Message != "Another operation failed." || got.Revision != before.Revision {
 		t.Fatal("log warning was lost, repeated or interfered with the host", got)
 	}
-	if notices := c.Notices(); len(notices) != 2 || notices[0].Warning || notices[1].Warning {
-		t.Fatal("unexpected notification", notices)
+	if notices := c.Notices(); len(notices) != 0 {
+		t.Fatal("pause or repeated log warning raised a notice", notices)
 	}
 }
 

@@ -72,6 +72,10 @@ type Notice struct {
 	Title, Message string
 	Warning        bool
 }
+type queuedNotice struct {
+	Notice
+	session uint64 // Only connection and recovery notices require a live session.
+}
 type Snapshot struct {
 	Phase        string
 	Status       string
@@ -152,7 +156,7 @@ type Controller struct {
 	cancel             context.CancelFunc
 	done               chan struct{}
 	commands           chan Command
-	notices            []Notice
+	notices            []queuedNotice
 	sessions           map[uint64]*sessionState
 	unlisted           map[uint64]string // Session to pending phone key, or "" for cleanup only.
 	paused             map[string]bool
@@ -200,7 +204,7 @@ func (c *Controller) closeInvitationLocked() {
 }
 
 func (c *Controller) clearApprovalNoticeLocked() {
-	c.notices = slices.DeleteFunc(c.notices, func(n Notice) bool { return n.Title == approvalTitle })
+	c.notices = slices.DeleteFunc(c.notices, func(n queuedNotice) bool { return n.Title == approvalTitle })
 }
 
 // Expiry has no backend event. Retire the invitation once so all desktop
@@ -262,15 +266,33 @@ func (c *Controller) Notices() []Notice {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.expireInvitationLocked()
-	result := c.notices
+	c.pruneConnectionNotices(0)
+	var result []Notice
+	for _, n := range c.notices {
+		result = append(result, n.Notice)
+	}
 	c.notices = nil
 	return result
 }
-func (c *Controller) notice(title, message string, warning bool) {
+
+// Only announce a connection that is still up when the UI polls. Also
+// prune before enqueueing so repeated recoveries cannot crowd out warnings.
+func (c *Controller) pruneConnectionNotices(replacing uint64) {
+	c.notices = slices.DeleteFunc(c.notices, func(n queuedNotice) bool {
+		if n.session == 0 {
+			return false
+		}
+		s := c.sessions[n.session]
+		return s == nil || s.state != "connected" || n.session == replacing
+	})
+}
+
+func (c *Controller) notice(session uint64, title, message string, warning bool) {
+	c.pruneConnectionNotices(session)
 	if len(c.notices) >= 8 {
 		c.notices = c.notices[1:]
 	}
-	c.notices = append(c.notices, Notice{title, message, warning})
+	c.notices = append(c.notices, queuedNotice{Notice{title, message, warning}, session})
 }
 func setAudioMap(m *map[string]DeviceAudioState, key string, audio DeviceAudioState) {
 	if key == "" {
@@ -472,17 +494,14 @@ func (c *Controller) Start(settings Settings) error {
 		// Unlisted sessions also block updates until backend cleanup ends.
 		clear(c.unlisted)
 		c.disconnectAll()
-		// The host can fail between UI ticks. Retire queued connection
-		// and recovery announcements, but keep any session warnings.
-		c.notices = slices.DeleteFunc(c.notices, func(n Notice) bool { return !n.Warning })
 		c.state.Revision++
 		if c.state.Failed {
 			c.state.Message = pairingSaveFailure
-			c.notice("MicDrop stopped", pairingSaveFailure, true)
+			c.notice(0, "MicDrop stopped", pairingSaveFailure, true)
 		} else if err != nil && !stopping {
 			c.state.Message = err.Error()
 			c.state.Failed = true
-			c.notice("MicDrop could not start or continue", "Open MicDrop for details. Your saved pairing is unchanged.", true)
+			c.notice(0, "MicDrop could not start or continue", "Open MicDrop for details. Your saved pairing is unchanged.", true)
 		} else if c.state.replaceOnStop {
 			c.state.Message = "Start the host to pair or reconnect a phone."
 		}
@@ -809,9 +828,9 @@ func (c *Controller) publish(generation uint64, e Event) {
 			break
 		}
 		if c.state.needsPairingSlot() {
-			c.notice(approvalTitle, "The paired phone list is full. Open MicDrop to review it.", false)
+			c.notice(0, approvalTitle, "The paired phone list is full. Open MicDrop to review it.", false)
 		} else {
-			c.notice(approvalTitle, "Open MicDrop and compare the request ID shown on your phone.", false)
+			c.notice(0, approvalTitle, "Open MicDrop and compare the request ID shown on your phone.", false)
 		}
 	case "pairing_closed":
 		c.closeInvitationLocked()
@@ -897,13 +916,13 @@ func (c *Controller) publish(generation uint64, e Event) {
 				if name := c.phoneName(sess.key); name != "" {
 					body = name + " is connected to MicDrop."
 				}
-				c.notice("Phone connected", body, false)
+				c.notice(e.Session, "Phone connected", body, false)
 			} else if sess.connected && sess.interrupted {
 				body := "The phone connection has recovered."
 				if name := c.phoneName(sess.key); name != "" {
 					body = name + " has reconnected."
 				}
-				c.notice("Connection restored", body, false)
+				c.notice(e.Session, "Connection restored", body, false)
 			}
 			sess.resuming = false
 			sess.connected = true
@@ -966,7 +985,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 			if name := c.phoneName(sess.key); name != "" {
 				body = name + ": " + body
 			}
-			c.notice("Phone connection ended", body, true)
+			c.notice(0, "Phone connection ended", body, true)
 		}
 		if sess.key != "" {
 			delete(c.deviceAudioPending, sess.key)
