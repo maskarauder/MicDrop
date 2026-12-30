@@ -367,13 +367,16 @@ public enum ControlsDeriver {
                 message.map {
                     endedStatus($0, failed: current.failureId != nil, retry: retry)
                 } ?? Strings.statusStopped
-            // During a new search or draft, keep the cause but omit the old action sentence.
-            // The original worker text remains available for Diagnostics and a later retry.
-            if input.rediscoverOnRetry, input.discovery.searching || !reconnectOffered,
-                let split = r.statusText.range(of: ". ", options: .backwards),
-                r.statusText[split.upperBound...].contains(Strings.findWindows)
-            {
-                r.statusText = String(r.statusText[...split.lowerBound])
+            // Media Play uses the saved computer without consuming a draft. If Play fails,
+            // Connect still targets the draft. Keep the original retry text in Diagnostics.
+            let hideFind = input.rediscoverOnRetry && (input.discovery.searching || !reconnectOffered)
+            let playbackDraft = input.saved.available && !input.entered.isEmpty && !input.showingMicrophone
+            if hideFind || playbackDraft, let split = r.statusText.range(of: ". ", options: .backwards) {
+                let last = r.statusText[split.upperBound...]
+                let hideRetry = hideFind ? last.contains(Strings.findWindows) : isReconnectPrompt(last)
+                if hideRetry {
+                    r.statusText = String(r.statusText[...split.lowerBound])
+                }
             }
         } else if input.saved.available {
             r.statusText = firstLine(input.saved.message)
@@ -431,6 +434,14 @@ public enum ControlsDeriver {
         " try Reconnect.",
         " tap Reconnect.",
     ]
+
+    private static func isReconnectPrompt(_ sentence: Substring) -> Bool {
+        // A 409/410 includes extra link advice after the action. Device warnings like
+        // “Reconnect it or choose another output” are unrelated to the button.
+        if sentence.hasPrefix("Use \(Strings.reconnect) if ") { return true }
+        let prompt = " " + String(sentence)
+        return retryPrompts.contains { $0.contains(" \(Strings.reconnect)") && prompt.hasSuffix($0) }
+    }
 
     private static func retryHeadline(_ headline: String, action: String) -> String {
         guard let prompt = retryPrompts.first(where: { headline.hasSuffix($0) }) else { return headline }
