@@ -232,6 +232,43 @@ func TestStopReplacesHostGuidanceButKeepsErrors(t *testing.T) {
 	}
 }
 
+func TestStopClearsPhoneIndicatorsBeforeCleanupFinishes(t *testing.T) {
+	for _, state := range []string{"connecting", "connected", "reconnecting", "paused", "interrupted"} {
+		t.Run(state, func(t *testing.T) {
+			cleanup := make(chan struct{})
+			c, emit, _ := testController(t, cleanup)
+			defer close(cleanup)
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "phone"})
+			if state != "connecting" {
+				emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			}
+			switch state {
+			case "reconnecting":
+				emit(Event{Kind: "session_status", Session: 1, State: "checking"})
+			case "paused":
+				emit(Event{Kind: "session_end", Session: 1, Message: "receiver_pause"})
+			case "interrupted":
+				emit(Event{Kind: "session_end", Session: 1, Message: "receiver_focus_lost"})
+			}
+			before := c.Snapshot()
+			if before.SessionState != state {
+				t.Fatal("unexpected starting state", before.SessionState)
+			}
+			c.Stop()
+			got := c.Snapshot()
+			if got.Phase != "stopping" || len(got.Connections) != 1 || got.Connections[0].State != "disconnected" {
+				t.Fatal("expected an offline row during cleanup", got)
+			}
+			if got.SessionState != "" || hostStatusTone(got) != statusToneNeutral {
+				t.Errorf("offline row still has phone indicator %q, tone %d", got.SessionState, hostStatusTone(got))
+			}
+			if got.HasActiveSession() != before.HasActiveSession() {
+				t.Error("changed the update guard before cleanup finished")
+			}
+		})
+	}
+}
+
 func TestConnectionNotificationsDescribeTransitionsNotPolling(t *testing.T) {
 	c, emit, _ := testController(t, nil)
 	emit(Event{Kind: "session_begin", Session: 1})

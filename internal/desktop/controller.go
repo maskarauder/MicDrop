@@ -501,6 +501,9 @@ func (c *Controller) stopLocked() <-chan struct{} {
 	if c.cancel != nil {
 		c.state.Phase = "stopping"
 		c.state.Status = "Stopping…"
+		// Clear the header and tray indicators with the rows. Keep Session
+		// for the update guard until the backend finishes cleaning up.
+		c.state.SessionState = ""
 		if c.state.replaceOnStop {
 			c.state.Message = "Wait for the host to stop before starting it again."
 		}
