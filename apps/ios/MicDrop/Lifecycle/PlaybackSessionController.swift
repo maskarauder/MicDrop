@@ -170,6 +170,7 @@ final class PlaybackSessionController {
 
     /// `shownView()` of the last `publish()`.
     private(set) var view: SessionView = SessionView()
+    @ObservationIgnored private(set) var outputChoiceRevision: UInt64 = 0
 
     /// Set by `SessionCoordinator`: `MicrophoneSessionController.view.ownsSession` (a microphone/duplex session
     /// excludes playback; media Play is ignored).
@@ -408,6 +409,7 @@ final class PlaybackSessionController {
             let refreshed = dependencies.outputRefresh(selection)
         else { return false }
         outputSelection = refreshed
+        outputChoiceRevision &+= 1
         if refreshed.temporarySpeaker { speakerBluetoothGeneration = dependencies.bluetoothMediaGeneration() }
         if selection.kind == .phone { protectedDefaultSpeaker = false }
         if selection.explicit { outputPause = nil }

@@ -464,6 +464,126 @@ final class PlaybackSessionControllerTests: XCTestCase {
 
     #if DEBUG
         @MainActor
+        func testLiveOutputPickerWarningYieldsToWindowsChoice() throws {
+            let inspector = ReturningRoute()
+            let made = Made()
+            made.inspector = inspector
+            let controller = try connectedController(made)
+            defer { controller.stop() }
+            let binding = try XCTUnwrap(made.configurations.last?.phoneControl)
+            var deps = ScreenshotEnvironment(
+                launch: ScreenshotLaunch(scene: .diagnostics, readyFileName: nil)
+            ).dependencies
+            deps.playback = controller
+            deps.outputs = inspector.routes
+            var routeChanged: (@MainActor (MainViewAudioEvent) -> Void)?
+            deps.subscribeAudioEvents = { callback in
+                routeChanged = callback
+                return ObservationToken {}
+            }
+            let screen = MainViewModel(dependencies: deps, toasts: ToastCenter(announce: { _ in }))
+            screen.scenePhaseChanged(.active)
+            let worker = try playing(made)
+            worker.callbacks.onOutputState(nil, false)
+
+            // The picker stays open while iOS moves from the speaker to a headset.
+            screen.outputDeviceTapped()
+            let speaker = try XCTUnwrap(screen.outputChoicesDialog?.first { $0.selection.kind == .phone })
+            inspector.port = RouteOutput.PortType.bluetoothA2DP
+            routeChanged?(.routeChanged(oldDeviceUnavailable: false))
+            screen.chooseOutput(speaker)
+            XCTAssertTrue(screen.render.statusText.contains(Strings.outputReselect))
+            XCTAssertThrowsError(try binding.applyOutput(speaker.selection))
+            binding.changed()
+            XCTAssertTrue(screen.render.statusText.contains(Strings.outputReselect))
+
+            // Neither a route notification nor another phone settings snapshot proves a new pick.
+            inspector.port = RouteOutput.PortType.builtInSpeaker
+            routeChanged?(.routeChanged(oldDeviceUnavailable: true))
+            binding.changed()
+            XCTAssertTrue(screen.render.statusText.contains(Strings.outputReselect))
+            inspector.port = RouteOutput.PortType.bluetoothA2DP
+            routeChanged?(.routeChanged(oldDeviceUnavailable: false))
+            worker.callbacks.onHostAudioState(false, true)
+            XCTAssertEqual(screen.render.statusTitle, Strings.statusDeviceAttention)
+            XCTAssertFalse(screen.render.statusText.contains(Strings.undeafenHint))
+
+            let headset = try XCTUnwrap(inspector.routes.choices().first { $0.selection.kind == .bluetooth })
+            worker.verifyingOutput = true
+            try binding.applyOutput(headset.selection)
+            XCTAssertEqual(worker.selections, [headset.selection])
+            XCTAssertFalse(screen.render.statusText.contains(Strings.outputReselect))
+            XCTAssertTrue(screen.render.statusText.contains(OutputPause.route.detail))
+            XCTAssertFalse(screen.render.statusText.contains(Strings.undeafenHint))
+            worker.verifyingOutput = false
+            worker.callbacks.onOutputState(nil, false)
+            XCTAssertEqual(screen.render.statusTitle, Strings.statusConnected)
+            XCTAssertTrue(screen.render.statusText.contains(Strings.undeafenHint))
+            XCTAssertEqual(made.configurations.count, 1)
+
+            // A second stale pick must not mask a later failure of this stream.
+            screen.outputDeviceTapped()
+            let oldHeadset = try XCTUnwrap(screen.outputChoicesDialog?.first { $0.selection == headset.selection })
+            inspector.port = RouteOutput.PortType.builtInSpeaker
+            routeChanged?(.routeChanged(oldDeviceUnavailable: true))
+            screen.chooseOutput(oldHeadset)
+            XCTAssertTrue(screen.render.statusText.contains(Strings.outputReselect))
+            let failure = StopReason.failure.message
+            worker.callbacks.onEnded(StreamEnd(reason: .failure, message: failure))
+            XCTAssertEqual(controller.view.phase, .ended)
+            XCTAssertEqual(screen.render.statusText, failure)
+        }
+
+        @MainActor
+        func testLiveOutputPickerWarningYieldsToWindowsChoiceOfDefault() throws {
+            for automaticReturn in [false, true] {
+                let inspector = ReturningRoute()
+                let made = Made()
+                made.inspector = inspector
+                let controller = try connectedController(made)
+                defer { controller.stop() }
+                let binding = try XCTUnwrap(made.configurations.last?.phoneControl)
+                var deps = ScreenshotEnvironment(
+                    launch: ScreenshotLaunch(scene: .diagnostics, readyFileName: nil)
+                ).dependencies
+                deps.playback = controller
+                deps.outputs = inspector.routes
+                let screen = MainViewModel(dependencies: deps, toasts: ToastCenter(announce: { _ in }))
+                screen.scenePhaseChanged(.active)
+                let worker = try playing(made)
+                worker.protectSpeakerOnResume = true
+                worker.callbacks.onOutputState(.bluetooth, true)
+                screen.statusOutputActionTapped()
+                XCTAssertEqual(controller.view.outputSelection, .fallbackSpeaker())
+                worker.protectSpeakerOnResume = false
+                worker.callbacks.onOutputState(nil, false)
+
+                // A stale pick fails while the temporary speaker is still selected.
+                screen.outputDeviceTapped()
+                let speaker = try XCTUnwrap(screen.outputChoicesDialog?.first { $0.selection.kind == .phone })
+                inspector.port = RouteOutput.PortType.bluetoothA2DP
+                screen.chooseOutput(speaker)
+                XCTAssertTrue(screen.render.statusText.contains(Strings.outputReselect))
+                if automaticReturn {
+                    worker.outputSelectionMatches = true
+                    worker.protectSpeakerOnResume = true
+                    worker.callbacks.onOutputSelection(.default)
+                    worker.callbacks.onOutputState(nil, true)
+                    XCTAssertEqual(controller.view.outputSelection, .default)
+                }
+                binding.changed()
+                XCTAssertTrue(screen.render.statusText.contains(Strings.outputReselect))
+
+                // Windows may request system routing directly or reaffirm it after the automatic return.
+                try binding.applyOutput(.default)
+                XCTAssertEqual(worker.selections, [.fallbackSpeaker(), .default])
+                XCTAssertFalse(screen.render.statusText.contains(Strings.outputReselect))
+                binding.changed()
+                XCTAssertFalse(screen.render.statusText.contains(Strings.outputReselect))
+            }
+        }
+
+        @MainActor
         func testBluetoothReturnAfterPauseUsesSystemOutputOnTheNextStart() throws {
             enum Action: CaseIterable {
                 case play, reconnect, focus, muted, permanentPin, noReturn, wired, queued, lostAgain, newerPin

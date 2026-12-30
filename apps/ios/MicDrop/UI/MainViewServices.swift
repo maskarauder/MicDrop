@@ -62,6 +62,17 @@ final class ObservationToken: @unchecked Sendable {
 
 // MARK: - Session controllers
 
+/// Counts accepted output choices, including a repeat of the current choice.
+/// Route observations and automatic Bluetooth returns leave this unchanged.
+@MainActor
+protocol OutputChoiceTracking: AnyObject {
+    var outputChoiceRevision: UInt64 { get }
+}
+
+extension OutputChoiceTracking {
+    var outputChoiceRevision: UInt64 { 0 }
+}
+
 extension PlaybackSessionControlling {
     func refreshPausedOutput() {}
 }
@@ -72,7 +83,7 @@ extension PlaybackSessionControlling {
 /// `ObservationHandle` is whatever registration object the controller returns (`ObservationToken`); the
 /// view model only keeps it alive, so the protocol does not pin the concrete token type.
 @MainActor
-protocol PlaybackSessionControlling: AnyObject {
+protocol PlaybackSessionControlling: OutputChoiceTracking {
     associatedtype ObservationHandle: AnyObject
     /// The current published view.
     var view: SessionView { get }
@@ -102,7 +113,7 @@ protocol PlaybackSessionControlling: AnyObject {
 /// `ObservationHandle`: as for `PlaybackSessionControlling`; the live microphone controller returns
 /// the shared `ObservationToken`.
 @MainActor
-protocol MicrophoneSessionControlling: AnyObject {
+protocol MicrophoneSessionControlling: OutputChoiceTracking {
     associatedtype ObservationHandle: AnyObject
     var view: MicrophoneView { get }
     /// Calls `observer` immediately with `view`, then synchronously from every later publish.

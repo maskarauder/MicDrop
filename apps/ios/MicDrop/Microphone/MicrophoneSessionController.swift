@@ -29,6 +29,7 @@ final class MicrophoneSessionController {
 
     /// Published state (`lastView`); observers are called synchronously from every publish.
     private(set) var view = MicrophoneView()
+    @ObservationIgnored private(set) var outputChoiceRevision: UInt64 = 0
 
     private let dependencies: Dependencies
 
@@ -644,6 +645,7 @@ final class MicrophoneSessionController {
             let refreshed = dependencies.refreshOutput(selection, input)
         else { return false }
         outputSelection = refreshed
+        outputChoiceRevision &+= 1
         if selection.kind == .phone { protectedDefaultSpeaker = false }
         // A paused session has no worker to retire the old default-route warning.
         if receiver == nil && refreshed.explicit { outputPause = nil }
