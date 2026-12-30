@@ -610,6 +610,18 @@ final class VoiceCommandControllerTests: XCTestCase {
         }
     }
 
+    func testUndeafenStillRestoresOutputDuringAnExistingMuteChange() async {
+        let harness = Harness()
+        harness.microphone = MicrophoneView(
+            session: SessionView(phase: .playing, outputEnabled: false),
+            muted: true, changing: true, mode: .duplex)
+        let outcome = await harness.makeController().perform(.undeafen)
+        XCTAssertFalse(outcome.performed)
+        XCTAssertTrue(harness.microphone.session.outputEnabled)
+        XCTAssertTrue(harness.microphone.muted)
+        XCTAssertFalse(harness.actions.contains("micMuted(false)"))
+    }
+
     func testUndeafenHonorsANewerIdleToggleDuringActivation() async {
         for mute in [false, true] {
             let harness = Harness()

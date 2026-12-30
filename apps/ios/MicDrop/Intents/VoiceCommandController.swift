@@ -156,7 +156,8 @@ final class VoiceCommandController {
             }
         }
 
-        let plan = VoiceCommandPlanner.plan(action, state: snapshot())
+        let beforeActivation = snapshot()
+        let plan = VoiceCommandPlanner.plan(action, state: beforeActivation)
         guard let effect = plan.effect else { return plan.outcome }
         // The same foreground action can affect a live session or preferences for the next one.
         let foregroundDeadline: ContinuousClock.Instant?
@@ -181,6 +182,23 @@ final class VoiceCommandController {
         }
         // Never redirect an old request to a different session, saved computer or idle preferences.
         guard finalEffect == effect else { return cancelled }
+        // Undeafen can still plan the same two switches after a newer Mute or output-off choice.
+        // A desktop edit changes the live session independently of the next connection's settings.
+        if action == .undeafen {
+            if case .setDeafened = finalEffect {
+                let previous = beforeActivation.microphone
+                let current = refreshedState.microphone
+                guard previous.muted || !current.muted,
+                    !previous.session.outputEnabled || current.session.outputEnabled
+                else { return cancelled }
+            } else if case .updatePreferences = finalEffect {
+                let previous = beforeActivation.preferences
+                let current = refreshedState.preferences
+                guard !previous.microphoneEnabled || current.microphoneEnabled,
+                    !previous.outputEnabled || current.outputEnabled
+                else { return cancelled }
+            }
+        }
         if finalEffect == .connectSaved {
             guard let requestedAudio,
                 requestedAudio.outputEnabled == refreshedState.preferences.outputEnabled,
