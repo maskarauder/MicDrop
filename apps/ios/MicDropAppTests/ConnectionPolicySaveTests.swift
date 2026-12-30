@@ -92,7 +92,7 @@ final class ConnectionPolicySaveTests: XCTestCase {
             try ConnectionPolicySave.commit(
                 connection: shown, audio: try AdvancedAudioPreferences(bluetoothRecoveryMs: 7_500),
                 opened: ConnectionPreferences(), openedAudio: AdvancedAudioPreferences(), restored: false,
-                store: connection, audioStore: advanced, audioSaved: { _ in XCTFail("Audio write failed") }))
+                store: connection, audioStore: advanced, audioSaved: { _ in XCTFail("Unexpected audio save") }))
         XCTAssertEqual(connection.load(), ConnectionPreferences())
         XCTAssertEqual(advanced.load(), AdvancedAudioPreferences())
     }
@@ -107,20 +107,26 @@ final class ConnectionPolicySaveTests: XCTestCase {
         let changed = try AdvancedAudioPreferences(keepMicrophoneActiveWhileMuted: false, bluetoothRecoveryMs: 7_500)
         let shown = try ConnectionPreferences(initialOrder: .rendezvousFirst, timeouts: [:])
 
-        func save(_ audio: AdvancedAudioPreferences) throws {
+        func save(_ audio: AdvancedAudioPreferences, to store: AdvancedAudioPreferencesStore) throws {
             try ConnectionPolicySave.commit(
                 connection: shown, audio: audio, opened: opened, openedAudio: openedAudio,
-                restored: false, store: connection, audioStore: stores.advanced
+                restored: false, store: connection, audioStore: store
             ) { openedAudio = $0 }
         }
 
-        XCTAssertThrowsError(try save(changed))
+        XCTAssertThrowsError(try save(changed, to: stores.advanced))
         XCTAssertEqual(connection.load(), opened)
+        XCTAssertEqual(openedAudio, changed)
         XCTAssertEqual(AdvancedAudioPreferencesStore(directory: stores.directory).load(), changed)
         XCTAssertFalse(stores.advanced.liveKeepMicrophoneActive())
 
+        // A retry that fails during the audio write must keep the earlier baseline for the next attempt.
+        XCTAssertThrowsError(try save(original, to: AdvancedAudioPreferencesStore(directory: directory)))
+        XCTAssertEqual(openedAudio, changed)
+        XCTAssertFalse(stores.advanced.liveKeepMicrophoneActive())
+
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-        try save(original)
+        try save(original, to: stores.advanced)
         XCTAssertEqual(ConnectionPreferencesStore(directory: directory).load(), shown)
         XCTAssertEqual(AdvancedAudioPreferencesStore(directory: stores.directory).load(), original)
         XCTAssertTrue(stores.advanced.liveKeepMicrophoneActive())

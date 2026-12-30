@@ -106,8 +106,10 @@ struct ConnectionPolicyView: View {
             .alert("Could not save all settings", isPresented: $saveFailed) {
                 Button(Strings.ok, role: .cancel) {}
             } message: {
-                if savedAudioChanges {
-                    Text("Audio changes are saved, even if you cancel. Tap Save to retry the connection settings.")
+                if savedAudioChanges && audioPreferences != openedAudio {
+                    Text("Your latest edits weren’t saved. Cancel won’t undo audio changes saved earlier.")
+                } else if savedAudioChanges {
+                    Text("Cancel won’t undo your saved audio changes. Tap Save to retry the connection settings.")
                 } else {
                     Text("Try again.")
                 }
