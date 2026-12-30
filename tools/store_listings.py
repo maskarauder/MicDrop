@@ -145,8 +145,7 @@ def packaged_guides(package, store):
         raise ValueError(f"Cannot read setup guides in {package.name}") from error
 
 
-def check_package(package, store, locales):
-    _, data = packaged_guides(package, store)
+def validate_guides(data, package, *, require_share):
     try:
         guides = json.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -158,7 +157,7 @@ def check_package(package, store, locales):
     labels = ("id", "name", "languages", "automatic", "listenTitle", "micTitle")
     # Older builds have no share action. Newer phone decoders require
     # its label in every guide, even those outside this store export.
-    if any(isinstance(g, dict) and "shareDesktopApp" in g for g in guides):
+    if require_share or any(isinstance(g, dict) and "shareDesktopApp" in g for g in guides):
         labels += ("shareDesktopApp",)
     for guide in guides:
         if not isinstance(guide, dict):
@@ -175,6 +174,12 @@ def check_package(package, store, locales):
         names[guide["id"]] = guide["name"]
     if "en" not in names:
         raise ValueError(f"Missing English fallback guide in {package.name}")
+    return names
+
+
+def check_package(package, store, locales):
+    _, data = packaged_guides(package, store)
+    names = validate_guides(data, package, require_share=False)
     expected = {g["id"]: g["name"] for g in json.loads(SETUP_GUIDES.read_text(encoding="utf-8"))}
     for locale in locales:
         for key in guide_ids(locale):

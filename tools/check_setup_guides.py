@@ -4,7 +4,7 @@
 import argparse
 from pathlib import Path
 
-from store_listings import SETUP_GUIDES, packaged_guides
+from store_listings import SETUP_GUIDES, packaged_guides, validate_guides
 
 
 def check_guides(package):
@@ -12,6 +12,8 @@ def check_guides(package):
     member, data = packaged_guides(package, store)
     if data != SETUP_GUIDES.read_bytes():
         raise ValueError(f"{member} in {package.name} differs from the setup guides in this checkout")
+    # The source itself can predate the sharing action required by both phone apps.
+    validate_guides(data, package, require_share=True)
 
 
 if __name__ == "__main__":
