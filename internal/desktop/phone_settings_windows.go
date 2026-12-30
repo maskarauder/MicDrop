@@ -179,10 +179,7 @@ func (u *desktopWindow) phoneSettingSelected() {
 		if label := u.controls[idPhoneFieldLabel].handle; textAt(label) != heading {
 			setText(label, heading)
 		}
-		effect := "Saved for the next connection."
-		if field.Effect == "live" {
-			effect = "Applies to the current connection."
-		}
+		effect := phoneFieldEffect(*field)
 		if strings.Contains(strings.ToLower(field.Key), "volume") {
 			effect += " Changes Android system volume."
 		}

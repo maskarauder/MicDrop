@@ -191,6 +191,23 @@ func connectionMetricsLabel(device DeviceConnection, now time.Time) string {
 	return network + "Buffer " + number(device.Metrics.PlaybackBufferMS) + " · Queue ~" + number(device.Metrics.OutputQueueMS)
 }
 
+// A live edit can also change the phone's saved preference. Use the
+// reported effect first: a headset mic can defer a media output change.
+func phoneFieldEffect(field phonecontrol.Field) string {
+	if field.Effect != "live" {
+		return "Saved for the next connection."
+	}
+	switch field.Key {
+	case "live.microphone_muted":
+		return "Mute is saved. Unmute lasts for the current connection only."
+	case "audio.output":
+		return "Switches now and saves your output choice."
+	case "live.output_enabled":
+		return "Applies to the current connection only."
+	}
+	return "Applies to the current connection."
+}
+
 func phoneFieldValue(field phonecontrol.Field) string {
 	switch field.Kind {
 	case "bool":
