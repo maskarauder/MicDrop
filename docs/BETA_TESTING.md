@@ -244,6 +244,19 @@ be rejected. **Not confirmed** means the phone stopped locally without
 receiving confirmation. If cleanup was interrupted, the result may be
 unknown. If storage failed, closing the app can lose the latest report.
 
+If you switched outputs just before stopping, **At last sample** describes
+the earlier selection or pause. **Output requested at stop** names the
+output the phone was trying to use. The switch may still have been in
+progress. Tell the maintainer where you actually heard sound.
+
+Starting a local output test clears the previous report from the current
+screen. Once the test produces a result, **Copy local test report** copies
+that result. Save it before reconnecting or leaving the screen.
+
+On the desktop, phone statistics and microphone status can briefly
+disappear after a network change while the host waits for a report from
+the new connection.
+
 Review reports before sharing. Send them privately and leave out pairing
 links, QR images, credentials, and private audio recordings. A screenshot
 with private information removed can help explain unclear wording or layout.
