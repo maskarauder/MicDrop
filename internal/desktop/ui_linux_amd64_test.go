@@ -1201,6 +1201,7 @@ func TestLinuxUpdateBannerAndCheck(t *testing.T) {
 	uiDo(func() {
 		click := func(id int) { triggerControlForTest(id, 0) }
 		checkLaterBeforeRedraw(t, activeWindow, click, uiTextAt, controlVisibleForTest)
+		checkDownloadBeforeRedraw(t, activeWindow)
 	})
 }
 
