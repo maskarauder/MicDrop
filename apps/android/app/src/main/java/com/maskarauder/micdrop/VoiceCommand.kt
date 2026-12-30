@@ -20,7 +20,8 @@ internal data class VoiceCommandState(
     val microphone: MicrophoneView = MicrophoneView(),
     val preferences: AudioPreferences = AudioPreferences(),
     val hasSavedConnection: Boolean = false,
-    val busyConnecting: Boolean = false
+    val busyConnecting: Boolean = false,
+    val localOutputTest: Boolean = false
 )
 
 internal sealed interface VoiceCommandEffect {
@@ -110,6 +111,8 @@ internal object VoiceCommandParser {
 // Mirrors iOS VoiceCommandPlanner: Deafen/Undeafen follow Discord semantics (both desktop
 // audio and microphone), and Pause stays listen-only.
 internal object VoiceCommandPlanner {
+    const val LOCAL_TEST_BUSY = "Stop the local output test before connecting."
+
     // Commands that start or re-enable audio/microphone capture always require an unlocked device.
     fun requiresUnlock(action: VoiceCommandAction): Boolean = when (action) {
         VoiceCommandAction.CONNECT,
@@ -160,10 +163,11 @@ internal object VoiceCommandPlanner {
         plan: VoiceCommandPlan
     ): Boolean = plan.effect == null &&
         action in listOf(VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME) &&
-        !state.hasSavedConnection && !state.busyConnecting &&
+        !state.hasSavedConnection && !state.busyConnecting && !state.localOutputTest &&
         !state.session.retained && !state.microphone.ownsSession
 
     private fun planConnect(state: VoiceCommandState): VoiceCommandPlan {
+        if (state.localOutputTest) return VoiceCommandPlan(null, VoiceCommandOutcome(false, LOCAL_TEST_BUSY))
         if (state.busyConnecting) {
             return VoiceCommandPlan(
                 null,
@@ -231,7 +235,7 @@ internal object VoiceCommandPlanner {
     }
 
     private fun planStop(state: VoiceCommandState): VoiceCommandPlan {
-        if (state.microphone.ownsSession || state.session.retained || state.busyConnecting) {
+        if (state.microphone.ownsSession || state.session.retained || state.busyConnecting || state.localOutputTest) {
             val activePhase = if (state.microphone.ownsSession) state.microphone.session.phase else state.session.phase
             if (activePhase == SessionPhase.STOPPING) {
                 return VoiceCommandPlan(null, VoiceCommandOutcome(true, "MicDrop is already stopping."))

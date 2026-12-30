@@ -379,7 +379,7 @@ open class MainActivity : ComponentActivity() {
             }, handler).build()
 
         createLayout(savedInstanceState)
-        VoiceSessionBridge.handoff.register(cancelVoiceSetup) {
+        VoiceSessionBridge.handoff.register(cancelVoiceSetup, localOutputTest = { localProbe != null }) {
             awaitingVoiceStart || voiceConfirmDialog != null || connectionSetupPending()
         }
         updateControls()
@@ -1218,7 +1218,8 @@ open class MainActivity : ComponentActivity() {
             microphone = microphoneView,
             preferences = preferences,
             hasSavedConnection = savedConnections.connection() != null,
-            busyConnecting = busyConnecting
+            busyConnecting = busyConnecting,
+            localOutputTest = VoiceSessionBridge.handoff.localOutputTestRunning()
         )
         val plan = VoiceCommandPlanner.plan(action, state)
         if (plan.effect != null && VoiceSessionBridge.blockedByLock(this, plan.effect)) {
@@ -1339,6 +1340,10 @@ open class MainActivity : ComponentActivity() {
                     clicked !== voiceConfirmDialog || clicked !== activeDialog) return@setPositiveButton
                 voiceConfirmDialog = null
                 updateControls()
+                if (VoiceSessionBridge.handoff.localOutputTestRunning()) {
+                    showVoiceFeedback(VoiceCommandPlanner.LOCAL_TEST_BUSY)
+                    return@setPositiveButton
+                }
                 if (effect != VoiceCommandEffect.ConnectSaved && VoiceSessionBridge.blockedByLock(this, effect)) {
                     showVoiceFeedback("Unlock your phone first.")
                     return@setPositiveButton

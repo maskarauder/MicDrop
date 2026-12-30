@@ -107,6 +107,8 @@ MicDrop supports voice controls and launcher shortcuts on Android:
   permission, finish or cancel the request before asking to connect again.
   While you wait, Unmute and Undeafen cannot enable audio for the next
   connection. Stop, Mute and Deafen remain available.
+  If the local output test is running in Diagnostics, ask MicDrop to Stop
+  or tap **Stop** before using Connect or Resume.
 
 ## Settings and diagnostics
 

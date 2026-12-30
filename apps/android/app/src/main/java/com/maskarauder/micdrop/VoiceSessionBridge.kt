@@ -39,8 +39,10 @@ internal object VoiceSessionBridge {
     ): VoiceCommandPlan {
         // AppFunctions can run while a permission or confirmation dialog covers MainActivity.
         // Stop has already cancelled the pending setup before taking its snapshot.
-        val current = if (action != VoiceCommandAction.STOP && handoff.setupPending())
-            state.copy(busyConnecting = true) else state
+        val current = state.copy(
+            busyConnecting = state.busyConnecting || (action != VoiceCommandAction.STOP && handoff.setupPending()),
+            localOutputTest = state.localOutputTest || handoff.localOutputTestRunning()
+        )
         val requested = VoiceCommandPlanner.plan(action, current)
         val effect = requested.effect
         // A paused card can outlive PlaybackService. Its next onCreate reads the

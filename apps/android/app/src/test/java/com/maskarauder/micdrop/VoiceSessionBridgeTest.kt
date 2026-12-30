@@ -55,6 +55,40 @@ class VoiceSessionBridgeTest {
         assertEquals(VoiceCommandEffect.SetDeafened(false, true), restored(VoiceCommandAction.DEAFEN, duplex).effect)
     }
 
+    @Test fun localOutputTestBlocksOnlyStartsUntilStoppedOrUnregistered() {
+        val handoff = VoiceSessionBridge.handoff
+        val idle = VoiceCommandState(hasSavedConnection = true, preferences = AudioPreferences(
+            outputEnabled = false, microphoneEnabled = false))
+        fun request(action: VoiceCommandAction) =
+            VoiceSessionBridge.planForSession(action, idle, restoredPlayback = false, locked = false)
+        var running = false
+        val cancel = { running.also { running = false } }
+        handoff.register(cancel, localOutputTest = { running }) { false }
+        try {
+            assertEquals(VoiceCommandEffect.ConnectSaved, request(VoiceCommandAction.CONNECT).effect)
+            running = true
+            for (action in listOf(VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME)) {
+                val blocked = request(action)
+                assertFalse(blocked.outcome.performed)
+                assertNull(blocked.effect)
+                assertTrue(blocked.outcome.message.contains("local output test"))
+                val noComputer = idle.copy(hasSavedConnection = false, localOutputTest = true)
+                assertEquals(blocked, VoiceCommandPlanner.plan(action, noComputer))
+                assertFalse(VoiceCommandPlanner.shouldPromptForInvitation(action, noComputer, blocked))
+            }
+            assertEquals(VoiceCommandEffect.UpdatePreferences(null, true), request(VoiceCommandAction.UNMUTE).effect)
+            assertEquals(VoiceCommandEffect.UpdatePreferences(true, true), request(VoiceCommandAction.UNDEAFEN).effect)
+            assertEquals(VoiceCommandEffect.Stop, request(VoiceCommandAction.STOP).effect)
+            assertTrue(handoff.stop())
+            assertFalse(running)
+            assertEquals(VoiceCommandEffect.ConnectSaved, request(VoiceCommandAction.RESUME).effect)
+            running = true
+        } finally {
+            handoff.unregister(cancel)
+        }
+        assertEquals(VoiceCommandEffect.ConnectSaved, request(VoiceCommandAction.CONNECT).effect)
+    }
+
     @Test fun pendingScreenConsentReachesAppFunctionsEvenWithNoServiceSession() {
         val idle = VoiceCommandState(hasSavedConnection = true, preferences = AudioPreferences(
             outputEnabled = false, microphoneEnabled = false))

@@ -84,7 +84,8 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
     // Keep its ID valid only until Pause, Stop, or a newer listen-only Resume.
     private class PlaybackResume(val id: String, val token: String)
     private var playbackResume: PlaybackResume? = null
-    private val screens = mutableMapOf<() -> Boolean, () -> Boolean>()
+    private class Screen(val setupPending: () -> Boolean, val localOutputTest: () -> Boolean)
+    private val screens = mutableMapOf<() -> Boolean, Screen>()
 
     fun shortcut(action: VoiceCommandAction, revision: Long?): Command =
         Command(now() + TIMEOUT_MS, now, Target.Shortcut(action, revision))
@@ -118,12 +119,15 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
     // Register from onCreate through onDestroy. Stop can arrive before onStart
     // or while the activity is paused by a permission dialog.
     fun register(cancel: () -> Boolean) = register(cancel) { false }
-    fun register(cancel: () -> Boolean, setupPending: () -> Boolean) { screens[cancel] = setupPending }
+    fun register(cancel: () -> Boolean, localOutputTest: () -> Boolean = { false }, setupPending: () -> Boolean) {
+        screens[cancel] = Screen(setupPending, localOutputTest)
+    }
     fun unregister(cancel: () -> Boolean) { screens.remove(cancel) }
 
     // A launch can still be in transit, or an activity may be waiting for Android consent.
     // Query the current owner without cancelling the request or caching permission state.
-    fun setupPending(): Boolean = pending?.command?.expired() == false || screens.values.any { it() }
+    fun setupPending(): Boolean = pending?.command?.expired() == false || screens.values.any { it.setupPending() }
+    fun localOutputTestRunning(): Boolean = screens.values.any { it.localOutputTest() }
 
     fun stop(): Boolean {
         var cancelled = pending?.command?.expired() == false
