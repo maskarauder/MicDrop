@@ -390,17 +390,27 @@ func (c *Client) shouldAutoCheck(now time.Time) bool {
 // that it does. The saved state spaces automatic checks AutoCheckInterval
 // after a completed check; the time kept here holds a host that keeps asking
 // to the same interval when a check fails or the state cannot be saved.
-func (c *Client) beginAutoCheck(now time.Time) bool {
+func (c *Client) beginAutoCheck(now time.Time) (prev, stamped time.Time, ok bool) {
 	c.autoMu.Lock()
 	defer c.autoMu.Unlock()
 	if !c.lastAuto.IsZero() && !now.Before(c.lastAuto) && now.Sub(c.lastAuto) < AutoCheckInterval {
-		return false
+		return time.Time{}, time.Time{}, false
 	}
 	if !c.shouldAutoCheck(now) {
-		return false
+		return time.Time{}, time.Time{}, false
 	}
-	c.lastAuto = time.Unix(now.Unix(), 0)
-	return true
+	prev = c.lastAuto
+	stamped = time.Unix(now.Unix(), 0)
+	c.lastAuto = stamped
+	return prev, stamped, true
+}
+
+func (c *Client) revertAutoCheck(stamped, prev time.Time) {
+	c.autoMu.Lock()
+	defer c.autoMu.Unlock()
+	if c.lastAuto.Equal(stamped) {
+		c.lastAuto = prev
+	}
 }
 
 func (c *Client) recordCheck(now time.Time) {
@@ -445,9 +455,8 @@ var ErrCheckSkipped = errors.New("automatic update check is not due yet")
 // version is up to date. An automatic check within AutoCheckInterval of the
 // last one returns ErrCheckSkipped instead.
 func (c *Client) Check(ctx context.Context, manual bool) (*Release, error) {
-	now := c.now()
-	if !manual && !c.beginAutoCheck(now) {
-		return nil, ErrCheckSkipped
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	manifestURL := c.ManifestURL
 	if manifestURL == "" {
@@ -456,10 +465,25 @@ func (c *Client) Check(ctx context.Context, manual bool) (*Release, error) {
 	if err := c.validateFetchURL(manifestURL); err != nil {
 		return nil, err
 	}
+	now := c.now()
+	var prevAuto, stampedAuto time.Time
+	if !manual {
+		var ok bool
+		prevAuto, stampedAuto, ok = c.beginAutoCheck(now)
+		if !ok {
+			return nil, ErrCheckSkipped
+		}
+	}
+	rollbackAuto := func() {
+		if !manual {
+			c.revertAutoCheck(stampedAuto, prevAuto)
+		}
+	}
 	reqCtx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, manifestURL, nil)
 	if err != nil {
+		rollbackAuto()
 		return nil, errors.New("could not build update check request")
 	}
 	req.Header.Set("User-Agent", "MicDrop")
@@ -467,15 +491,27 @@ func (c *Client) Check(ctx context.Context, manual bool) (*Release, error) {
 
 	resp, err := c.httpClient(checkTimeout).Do(req)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			rollbackAuto()
+			return nil, ctxErr
+		}
 		return nil, fetchError(err, "could not reach GitHub to check for updates")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			rollbackAuto()
+			return nil, ctxErr
+		}
 		return nil, fmt.Errorf("update check returned HTTP %d", resp.StatusCode)
 	}
 
 	manifest, err := ParseManifest(resp.Body)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			rollbackAuto()
+			return nil, ctxErr
+		}
 		return nil, err
 	}
 	c.recordCheck(now)
