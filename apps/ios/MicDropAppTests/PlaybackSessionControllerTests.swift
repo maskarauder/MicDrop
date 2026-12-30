@@ -151,6 +151,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
             dependencies.outputAvailable = { routes.available($0) }
             dependencies.outputRefresh = { routes.refresh($0) }
             dependencies.bluetoothMediaInRoute = { inspector.bluetoothMediaInRoute }
+            dependencies.bluetoothMediaGeneration = { inspector.bluetoothGeneration }
         }
         return PlaybackSessionController(dependencies: dependencies)
     }
@@ -596,6 +597,28 @@ final class PlaybackSessionControllerTests: XCTestCase {
             policy.observe([.phone])
             XCTAssertEqual(policy.held, returned, "\(order)")
         }
+    }
+
+    @MainActor
+    func testBluetoothReturnAfterStopDoesNotOverrideTheNextTemporaryChoice() throws {
+        let made = Made()
+        let inspector = ReturningRoute()
+        made.inspector = inspector
+        let controller = try connectedController(made)
+        defer { controller.stop() }
+        let first = try playing(made)
+        XCTAssertTrue(controller.setOutputSelection(.fallbackSpeaker()))
+        controller.stop()
+        first.callbacks.onEnded(StreamEnd(reason: .user, message: "Stopped."))
+        inspector.bluetoothGeneration &+= 1
+        controller.connect(
+            text: try Self.pairedLink(), fastRecovery: true, baseline: nil, reconnect: true,
+            outputEnabled: true, outputSelection: .fallbackSpeaker())
+        XCTAssertEqual(made.configurations.count, 2)
+        pauseAndEnd(controller, try playing(made))
+        controller.refreshPausedOutput()
+        XCTAssertEqual(controller.view.outputSelection, .fallbackSpeaker())
+        XCTAssertEqual(made.tickets?.ticket()?.protectDefaultSpeaker, false)
     }
 
     @MainActor

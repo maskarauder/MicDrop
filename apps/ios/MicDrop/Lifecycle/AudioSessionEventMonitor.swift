@@ -171,6 +171,7 @@ final class AudioSessionEventMonitor: NSObject, RTCAudioSessionDelegate, @unchec
     private var observers: [NSObjectProtocol] = []
     private var started = false
     private var interrupted = false
+    private var bluetoothGeneration: UInt64 = 0
     private var nextID: UInt64 = 0
     private var synchronousSinks: [(id: UInt64, sink: @Sendable (Event) -> Void)] = []
     private var mainSinks: [(id: UInt64, sink: @MainActor (Event) -> Void)] = []
@@ -284,6 +285,14 @@ final class AudioSessionEventMonitor: NSObject, RTCAudioSessionDelegate, @unchec
         return interrupted
     }
 
+    /// A return and loss can both be delivered before the main queue runs. Keep only
+    /// the count of observations of a Bluetooth media route, never the port identities.
+    var bluetoothMediaGeneration: UInt64 {
+        lock.lock()
+        defer { lock.unlock() }
+        return bluetoothGeneration
+    }
+
     // MARK: - Fan-out
 
     /// Updates the interruption flag, forwards to the live session's output observer (on the posting thread so the
@@ -293,6 +302,8 @@ final class AudioSessionEventMonitor: NSObject, RTCAudioSessionDelegate, @unchec
     func deliver(_ event: Event) {
         lock.lock()
         switch event {
+        case .routeChanged(let change) where change.currentOutputs.contains(where: { $0.kind?.isBluetooth == true }):
+            bluetoothGeneration &+= 1
         case .interruptionBegan(let reason) where reason.isFocusLoss:
             interrupted = true
         case .interruptionEnded, .mediaServicesWereReset:

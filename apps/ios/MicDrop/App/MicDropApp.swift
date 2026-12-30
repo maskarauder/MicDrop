@@ -123,6 +123,7 @@ final class AppEnvironment {
                 outputAvailable: { outputs.available($0) },
                 outputRefresh: { outputs.refresh($0) },
                 bluetoothMediaInRoute: { inspector.bluetoothMediaInRoute },
+                bluetoothMediaGeneration: { AudioSessionEventMonitor.shared.bluetoothMediaGeneration },
                 loadSavedLink: { try await SavedConnectionStore.shared.awaitLoaded(timeout: .seconds(10)) },
                 rememberLink: { SavedConnectionStore.shared.remember($0) }))
 

@@ -48,6 +48,7 @@ final class PlaybackSessionController {
         /// is refused while `speakerPinnable == false`).
         var outputRefresh: @MainActor (OutputSelection) -> OutputSelection?
         var bluetoothMediaInRoute: @MainActor () -> Bool
+        var bluetoothMediaGeneration: @MainActor () -> UInt64
         /// Media-Play lookup (`loadSaved`): waits until the saved store is not working (timeout 10 000 ms → error),
         /// then returns `connection()` (nil = none/expired/forgotten). Production:
         /// `SavedConnectionStore.shared.awaitLoaded(timeout: .seconds(10))`.
@@ -73,6 +74,7 @@ final class PlaybackSessionController {
             outputAvailable: @escaping @MainActor (OutputSelection) -> Bool,
             outputRefresh: @escaping @MainActor (OutputSelection) -> OutputSelection?,
             bluetoothMediaInRoute: @escaping @MainActor () -> Bool = { false },
+            bluetoothMediaGeneration: @escaping @MainActor () -> UInt64 = { 0 },
             loadSavedLink: @escaping @MainActor () async throws -> String?,
             rememberLink: @escaping @MainActor (String) -> Void,
             makeLease:
@@ -99,6 +101,7 @@ final class PlaybackSessionController {
             self.outputAvailable = outputAvailable
             self.outputRefresh = outputRefresh
             self.bluetoothMediaInRoute = bluetoothMediaInRoute
+            self.bluetoothMediaGeneration = bluetoothMediaGeneration
             self.loadSavedLink = loadSavedLink
             self.rememberLink = rememberLink
             self.makeLease = makeLease
@@ -119,7 +122,8 @@ final class PlaybackSessionController {
             outputAvailable: @escaping @MainActor (OutputSelection) -> Bool,
             outputRefresh: @escaping @MainActor (OutputSelection) -> OutputSelection?
         ) -> Dependencies {
-            Dependencies(
+            let inspector = AudioRouteInspector(arbiter: arbiter)
+            return Dependencies(
                 arbiter: arbiter,
                 preferences: .shared,
                 pausedPlayback: .shared,
@@ -132,6 +136,8 @@ final class PlaybackSessionController {
                 },
                 outputAvailable: outputAvailable,
                 outputRefresh: outputRefresh,
+                bluetoothMediaInRoute: { inspector.bluetoothMediaInRoute },
+                bluetoothMediaGeneration: { AudioSessionEventMonitor.shared.bluetoothMediaGeneration },
                 loadSavedLink: { try await SavedConnectionStore.shared.awaitLoaded(timeout: .seconds(10)) },
                 rememberLink: { SavedConnectionStore.shared.remember($0) })
         }
@@ -185,6 +191,7 @@ final class PlaybackSessionController {
     /// The effective Bluetooth route recovery window of the latest configured session (pause text).
     @ObservationIgnored private var bluetoothRecoveryMs: Int64?
     @ObservationIgnored private var protectedDefaultSpeaker = false
+    @ObservationIgnored private var speakerBluetoothGeneration: UInt64?
     /// The arbiter activation of this controller (`audioActive`).
     @ObservationIgnored private var activation: AudioSessionArbiter.Activation?
     /// Token whose first PLAYING was already handled (Android `remembered`).
@@ -280,6 +287,10 @@ final class PlaybackSessionController {
         _ = expireInterruptionIfNeeded()
         guard !terminating, !view.busy else { return }
         outputPause = nil
+        // A fresh Connect after Stop cannot inherit a previous session's route history.
+        if !view.retained && outputSelection.temporarySpeaker {
+            speakerBluetoothGeneration = dependencies.bluetoothMediaGeneration()
+        }
         if protectedDefaultSpeaker {
             let ticket = dependencies.pausedPlayback.ticket()
             protectedDefaultSpeaker =
@@ -397,6 +408,7 @@ final class PlaybackSessionController {
             let refreshed = dependencies.outputRefresh(selection)
         else { return false }
         outputSelection = refreshed
+        if refreshed.temporarySpeaker { speakerBluetoothGeneration = dependencies.bluetoothMediaGeneration() }
         if selection.kind == .phone { protectedDefaultSpeaker = false }
         if selection.explicit { outputPause = nil }
         dependencies.preferences.rememberOutput(refreshed)
@@ -424,6 +436,7 @@ final class PlaybackSessionController {
         guard !terminating, outputSelection.temporarySpeaker,
             phase == .pausing || phase == .paused || phase == .interrupted,
             dependencies.bluetoothMediaInRoute()
+                || speakerBluetoothGeneration.map({ $0 != dependencies.bluetoothMediaGeneration() }) == true
         else { return false }
         rememberOutputProtection(true)
         updateTicketProtection()
