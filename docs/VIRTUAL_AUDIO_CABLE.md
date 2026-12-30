@@ -144,6 +144,12 @@ done. For listening only next time, turn **Play desktop audio** on and
    [Other unmuted phones](SHARE_PC_AUDIO.md#can-both-phones-be-microphones-too)
    can still be heard in the same mix.
 
+If **Reduce microphone echo** is checked but dimmed, the check mark
+shows your saved preference. Echo reduction is off in a microphone-only
+session. To try it, select the phone mic or a wired or USB mic and turn
+on both **Play desktop audio** and **Send microphone** before connecting.
+On iPhone, this experimental setting uses mono playback.
+
 Keep the desktop host and phone app on matching builds. If the selected cable
 is missing or disabled, MicDrop won't send your voice to the desktop speakers
 as a fallback. The cable and receiving app both add processing time. Network
