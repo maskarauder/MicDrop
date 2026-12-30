@@ -765,6 +765,9 @@ func TestDarwinApplicationShouldTerminateDefersUntilStopped(t *testing.T) {
 	stopping := make(chan struct{}, 1)
 	allowStop := make(chan struct{})
 	finished := make(chan error, 1)
+	// Hold the window's initial inventory independently of host shutdown.
+	checking, allowDevices := make(chan struct{}), make(chan struct{})
+	defer close(allowDevices)
 
 	backend := Backend{
 		Run: func(ctx context.Context, _ Settings, _ <-chan Command, emit func(Event)) error {
@@ -775,7 +778,10 @@ func TestDarwinApplicationShouldTerminateDefersUntilStopped(t *testing.T) {
 			<-allowStop
 			return nil
 		},
+		Networks: testLAN,
 		Devices: func() ([]AudioDevice, error) {
+			close(checking)
+			<-allowDevices
 			return []AudioDevice{{ID: "speaker", Name: "MacBook Pro Speakers (test fixture)", Default: true}}, nil
 		},
 		RemoteStatus: func() (string, error) { return "No remote configuration imported", nil },
@@ -798,6 +804,12 @@ func TestDarwinApplicationShouldTerminateDefersUntilStopped(t *testing.T) {
 		t.Fatalf("macOS desktop window did not start: %v", err)
 	case <-time.After(10 * time.Second):
 		t.Fatal("macOS desktop window startup timed out")
+	}
+	select {
+	case <-checking:
+	case <-time.After(5 * time.Second):
+		// Still request termination below so this failure cannot strand the AppKit loop.
+		t.Error("device check never started")
 	}
 
 	uiDo := func(fn func()) {
@@ -843,7 +855,7 @@ func TestDarwinApplicationShouldTerminateDefersUntilStopped(t *testing.T) {
 			t.Fatalf("runWindow returned error on system terminate: %v", err)
 		}
 	case <-time.After(10 * time.Second):
-		t.Fatal("system termination did not finish after host cleanup")
+		t.Fatal("system termination waited for the device list after host cleanup")
 	}
 	if got := terminateApprovedCountForTest(); got != 1 {
 		t.Fatalf("terminateApprovedCount = %d, want 1", got)
