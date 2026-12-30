@@ -197,16 +197,19 @@ class DraftReleaseTests(unittest.TestCase):
         entries = [{"path": name, "size": len(data), "sha256": release.hashlib.sha256(data).hexdigest()} for name, data in files.items()]
         if change:
             change(entries)
-        self.retain("windows-x64-installer", {f"MicDrop-0.1.0-beta.1-{SHA}-windows-x64-setup.exe": b"setup",
+        self.retain("windows-x64-installer", {f"MicDrop-{IDENTITY['version']}-{SHA}-windows-x64-setup.exe": b"setup",
             "payload-manifest.json": json.dumps({"schema": 1, "platform": "windows-x64",
                 "app_version": IDENTITY["version"], "build_revision": SHA, "files": entries})})
 
     def windows_command(self, args):
+        if args[0] == "pwsh" and ".ProductVersion" in args[-1]:
+            # Inno stores only the first 36 revision digits after this beta label.
+            return "0.1.0-beta.1 (" + SHA[:36] + "\r\n"
         if args[0] == "pwsh":
             return json.dumps([
                 {"file": "MicDrop.exe", "status": "NotSigned", "status_message": "", "subject": "", "issuer": "", "sha256": "", "timestamped": False},
                 {"file": "micdrop_rtc.dll", "status": "NotSigned", "status_message": "", "subject": "", "issuer": "", "sha256": "", "timestamped": False},
-                {"file": "MicDrop-0.1.0-beta.1-windows-x64-setup.exe", "status": "NotSigned", "status_message": "", "subject": "", "issuer": "", "sha256": "", "timestamped": False},
+                {"file": f"MicDrop-{IDENTITY['version']}-windows-x64-setup.exe", "status": "NotSigned", "status_message": "", "subject": "", "issuer": "", "sha256": "", "timestamped": False},
             ])
         return json.dumps({**IDENTITY, "revision": SHA, "modified": False, "platform": "windows/amd64"})
 
@@ -302,7 +305,7 @@ class DraftReleaseTests(unittest.TestCase):
 
         def make_cmd(records):
             def _cmd(args):
-                if args[0] == "pwsh":
+                if args[0] == "pwsh" and ".ProductVersion" not in args[-1]:
                     return json.dumps(records)
                 return self.windows_command(args)
             return _cmd
@@ -380,6 +383,34 @@ class DraftReleaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.stage("windows", self.artifacts, self.root / "out", 42, 1, SHA, IDENTITY,
                           lambda args: json.dumps({**IDENTITY, "revision": "b" * 40, "modified": False, "platform": "windows/amd64"}))
+
+    def test_windows_setup_must_match_even_when_filename_and_manifest_are_current(self):
+        self.windows()
+        for label, stamp in (
+            ("missing", ""),
+            ("other-beta", "0.1.0-beta.2 (" + SHA[:36]),
+            ("other-commit", "0.1.0-beta.1 (" + SHA[:35] + "b"),
+            ("short", "0.1.0-beta.1 (" + SHA[:35]),
+        ):
+            def command(args):
+                if args[0] == "pwsh" and ".ProductVersion" in args[-1]:
+                    self.assertIn(f"MicDrop-0.1.0-beta.1-{SHA}-windows-x64-setup.exe", args[-1])
+                    return stamp + "\r\n"
+                return self.windows_command(args)
+
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, "Windows setup"):
+                release.stage("windows", self.artifacts, self.root / label, 42, 1, SHA, IDENTITY, command)
+
+    def test_windows_setup_accepts_padded_stable_product_version(self):
+        with patch.dict(IDENTITY, version="0.1.8"):
+            self.windows()
+
+            def command(args):
+                if args[0] == "pwsh" and ".ProductVersion" in args[-1]:
+                    return f"0.1.8 ({SHA})  \r\n"
+                return self.windows_command(args)
+
+            release.stage("windows", self.artifacts, self.root / "stable", 42, 1, SHA, IDENTITY, command)
 
     def test_android_version_and_signer_are_inspected(self):
         self.retain("android-apk", {"app-debug.apk": b"apk"})
