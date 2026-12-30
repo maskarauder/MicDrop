@@ -433,7 +433,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
 
     @MainActor
     func testBluetoothReturnBeforePauseRetiresOnlyTheTemporarySpeaker() throws {
-        enum Event: CaseIterable { case play, focusReturn, relaunch, stillOnSpeaker, pinnedSpeaker }
+        enum Event: CaseIterable { case play, focusReturn, relaunch, reconnect, stillOnSpeaker, pinnedSpeaker }
         for event in Event.allCases {
             let made = Made()
             let controller = try connectedController(made)
@@ -463,18 +463,40 @@ final class PlaybackSessionControllerTests: XCTestCase {
             defer { resumed.stop() }
             if event == .focusReturn {
                 resumed.interruptionEnded(shouldResume: true)
+            } else if event == .reconnect {
+                resumed.connect(
+                    text: try Self.pairedLink(), fastRecovery: true, baseline: nil, reconnect: true,
+                    outputEnabled: true, outputSelection: resumed.view.outputSelection)
             } else {
                 resumed.playFromMediaControls()
                 waitUntil { made.configurations.count == 2 }
             }
             let next = try XCTUnwrap(made.configurations.last)
             XCTAssertEqual(next.outputSelection, route.selection, "\(event)")
-            let guardPolicy = DefaultOutputPolicy(next.outputSelection, protectedSpeaker: next.protectedDefaultSpeaker)
+            let guardPolicy = DefaultOutputPolicy(
+                next.outputSelection, protectedSpeaker: next.protectedDefaultSpeaker)
             guardPolicy.observe([.phone])
             XCTAssertEqual(guardPolicy.held, returned, "\(event)")
             guardPolicy.observe([.bluetooth])
             XCTAssertFalse(guardPolicy.held)
         }
+    }
+
+    @MainActor
+    func testBluetoothReturnBeforeFirstPlayingProtectsTheRestoredTicket() throws {
+        let made = Made()
+        let controller = try makeController(made)
+        controller.connect(
+            text: try Self.pairedLink(), fastRecovery: true, baseline: nil, reconnect: true, outputEnabled: true,
+            outputSelection: .fallbackSpeaker())
+        let worker = try XCTUnwrap(made.receivers.last)
+        worker.protectSpeakerOnResume = true
+        worker.callbacks.onPhase(.playing)
+        let restored = try makeController(made)
+        XCTAssertEqual(restored.view.phase, .paused)
+        XCTAssertEqual(made.tickets?.ticket()?.protectDefaultSpeaker, true)
+        XCTAssertEqual(controller.view.outputSelection, .default)
+        XCTAssertEqual(made.configurations.count, 1)
     }
 
     @MainActor
