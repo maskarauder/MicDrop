@@ -625,6 +625,9 @@ class PlaybackService : MediaLibraryService() {
         internal val ACTION_LOCAL_BIND = "com.maskarauder.micdrop.LOCAL_BIND.${UUID.randomUUID()}"
         private val controls = java.util.ArrayDeque<String>()
         internal var lastView = SessionView()
-            private set
+            private set(value) {
+                microphoneEndCards.playbackPublished(value)
+                field = value
+            }
     }
 }

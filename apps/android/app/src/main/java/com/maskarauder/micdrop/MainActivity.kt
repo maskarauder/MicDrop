@@ -265,7 +265,7 @@ open class MainActivity : ComponentActivity() {
     private var bound = false
     private var pendingConnect = false
     private var sessionView = PlaybackService.lastView
-    private var showingMicrophone = microphoneView.ownsSession || rememberedCard?.matches(microphoneView.session, sessionView) == true
+    private var showingMicrophone = microphoneView.ownsSession || microphoneEndCards.matches(microphoneView.session, sessionView)
     private var receivedSessionView = false
     private var screenVisible = false
     private var connectionToast: Toast? = null
@@ -278,8 +278,7 @@ open class MainActivity : ComponentActivity() {
         if (view.retained && !microphoneView.ownsSession) {
             selectedOutput = view.outputSelection; rememberedOutput = selectedOutput
         }
-        if (view.retained || newFailure || rememberedCard?.matches(microphoneView.session, view) == false) {
-            rememberedCard = null
+        if (view.retained || newFailure || !microphoneEndCards.matches(microphoneView.session, view)) {
             if (!microphoneView.ownsSession) showingMicrophone = false
         }
         if (localProbe == null && !microphoneView.ownsSession && !showingMicrophone) {
@@ -290,20 +289,18 @@ open class MainActivity : ComponentActivity() {
         if (newFailure) showConnectionNotice()
     }
     private val microphoneObserver: (MicrophoneView) -> Unit = { view ->
-        val wasBusy = microphoneView.ownsSession
+        val wasBusy = receivedMicrophoneView && microphoneView.ownsSession
         val failure = receivedMicrophoneView && view.session.failureId != null && view.session.failureId != microphoneView.session.failureId
         receivedMicrophoneView = true; microphoneView = view
         if (view.ownsSession) {
             selectedMicrophone = view.input; rememberedInput = view.input
             selectedOutput = view.session.outputSelection; rememberedOutput = selectedOutput
         }
-        val restoring = rememberedCard?.matches(view.session, sessionView) == true
+        val restoring = microphoneEndCards.matches(view.session, sessionView)
         if ((view.ownsSession || wasBusy || failure || restoring) && !sessionView.retained) {
             showingMicrophone = true
-            rememberedCard = if (view.session.phase == SessionPhase.ENDED) MicrophoneEndCard(view.session, sessionView) else null
             latestDiagnostics = view.session.diagnostics ?: latestDiagnostics
-        } else if (sessionView.retained || rememberedCard != null) {
-            rememberedCard = null
+        } else {
             showingMicrophone = false
         }
         updateControls()
@@ -1052,6 +1049,10 @@ open class MainActivity : ComponentActivity() {
         // Initial snapshots retain the reason without replaying an old toast
         // after rotation or returning from the background.
         receivedSavedView = false; receivedSessionView = false; receivedMicrophoneView = false
+        // Both services can finish while unbound. Read the pair before either binder replies.
+        sessionView = PlaybackService.lastView
+        microphoneView = MicrophoneService.lastView
+        showingMicrophone = microphoneView.ownsSession || microphoneEndCards.matches(microphoneView.session, sessionView)
         savedConnections.observe(savedObserver)
         bound = bindService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.ACTION_LOCAL_BIND), serviceConnection, BIND_AUTO_CREATE)
         microphoneBound = bindService(Intent(this, MicrophoneService::class.java), microphoneConnection, BIND_AUTO_CREATE)
@@ -1791,7 +1792,7 @@ open class MainActivity : ComponentActivity() {
         }
         idleMessage = null
         showingMicrophone = false
-        rememberedCard = null
+        microphoneEndCards.clear()
         pendingConnect = true
         updateControls()
         try {
@@ -2912,8 +2913,5 @@ open class MainActivity : ComponentActivity() {
         // only an input kind cannot authorize a different physical headset.
         var rememberedInput: MicrophoneSelection? = null
         var rememberedOutput: OutputSelection? = null
-
-        // Phase and IDs only, never saved to a Bundle or storage.
-        var rememberedCard: MicrophoneEndCard? = null
     }
 }

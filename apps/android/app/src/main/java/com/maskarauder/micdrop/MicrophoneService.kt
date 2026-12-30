@@ -658,6 +658,7 @@ class MicrophoneService : Service() {
         inputSwitchActionOrigin = null
         releasePlaybackFocus()
         foregroundActive = false
+        microphoneEndCards.micEnded(state.view, PlaybackService.lastView)
         publish(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
     }
     private fun currentView() = MicrophoneView(state.view.copy(outputEnabled = outputEnabled,
@@ -725,9 +726,12 @@ class MicrophoneService : Service() {
         handler.removeCallbacks(renewWakeLock)
         wakeLock?.let { if (it.isHeld) it.release() }; wakeLock = null
         releasePlaybackFocus()
-        if (state.view.retained) lastView = MicrophoneView(SessionView(SessionPhase.ENDED,
-            mode.endedMessage(StopReason.SERVICE), state.view.diagnostics, outputEnabled = outputEnabled,
-            outputSelection = outputSelection), mode = mode, input = input)
+        if (state.view.retained) {
+            lastView = MicrophoneView(SessionView(SessionPhase.ENDED,
+                mode.endedMessage(StopReason.SERVICE), state.view.diagnostics, outputEnabled = outputEnabled,
+                outputSelection = outputSelection), mode = mode, input = input)
+            microphoneEndCards.micEnded(lastView.session, PlaybackService.lastView)
+        }
         observers.clear(); super.onDestroy()
     }
     companion object {

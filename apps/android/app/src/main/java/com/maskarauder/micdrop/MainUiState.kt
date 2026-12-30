@@ -27,10 +27,28 @@ internal class MicrophoneEndCard(mic: SessionView, playback: SessionView) {
     private val playbackFailure = playback.failureId
     private val playbackPhase = playback.phase
 
+    private fun samePlayback(playback: SessionView) =
+        !playback.retained && playback.phase == playbackPhase && playback.failureId == playbackFailure
+
     fun matches(mic: SessionView, playback: SessionView): Boolean =
-        mic.phase == SessionPhase.ENDED && mic.failureId == failure &&
-            !playback.retained && playback.phase == playbackPhase && playback.failureId == playbackFailure
+        mic.phase == SessionPhase.ENDED && mic.failureId == failure && samePlayback(playback)
+
+    // Main thread, process only. Remember an actual service end, never a replay
+    // on bind. Playback can start and stop with the same headline while detached.
+    class Handoff {
+        private var card: MicrophoneEndCard? = null
+        fun micEnded(mic: SessionView, playback: SessionView) {
+            card = if (mic.phase == SessionPhase.ENDED && !playback.retained) MicrophoneEndCard(mic, playback) else null
+        }
+        fun playbackPublished(playback: SessionView) {
+            if (card?.samePlayback(playback) == false) clear()
+        }
+        fun matches(mic: SessionView, playback: SessionView) = card?.matches(mic, playback) == true
+        fun clear() { card = null }
+    }
 }
+
+internal val microphoneEndCards = MicrophoneEndCard.Handoff()
 
 internal enum class StatusTone {
     READY,
