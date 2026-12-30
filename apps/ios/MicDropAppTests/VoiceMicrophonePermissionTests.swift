@@ -263,6 +263,57 @@
         }
 
         @MainActor
+        func testDeviceChoicesKeepMicrophoneRecoveryStepsAndTheIntendedComputer() throws {
+            enum Target: CaseIterable { case saved, discovered, savedWithDraft }
+            for target in Target.allCases {
+                for chooseInput in [false, true] {
+                    let f = Fixture()
+                    let saved = try ConnectionLink.parse(XCTUnwrap(f.saved.record))
+                    switch target {
+                    case .saved:
+                        f.model.connectTapped()
+                    case .discovered:
+                        let host = DiscoveredHost(host: "192.168.1.3", port: 9844, keyHint: saved.pinHex)
+                        f.model.renderDiscovery(DiscoveryView(hosts: [host]))
+                        f.model.discoveredHostTapped(host)
+                        f.model.confirmDiscoveredConnect(try XCTUnwrap(f.model.discoveryAlert))
+                    case .savedWithDraft:
+                        f.model.invitationChanged("another computer")
+                        XCTAssertNil(f.model.connectSavedForVoice())
+                    }
+                    f.permissions.answer(false)
+                    func pickDevice() throws {
+                        let message = f.model.render.statusText
+                        if chooseInput {
+                            f.model.microphoneInputTapped()
+                            f.model.chooseMicrophone(try XCTUnwrap(f.model.inputChoicesDialog?.first))
+                        } else {
+                            f.model.outputDeviceTapped()
+                            f.model.chooseOutput(try XCTUnwrap(f.model.outputChoicesDialog?.first))
+                        }
+                        XCTAssertEqual(f.model.render.statusText, message, "\(target), input \(chooseInput)")
+                    }
+                    try pickDevice()
+                    XCTAssertTrue(f.model.render.openSettingsVisible)
+                    f.model.changeOutput(false)
+                    f.model.changeMicrophone(false)
+                    XCTAssertTrue(f.model.render.statusText.contains(MicrophonePermissions.listeningGuidance))
+                    try pickDevice()
+                    XCTAssertFalse(f.model.render.openSettingsVisible)
+                    f.model.changeOutput(true)
+                    try pickDevice()
+                    switch target {
+                    case .saved: XCTAssertEqual(f.model.render.statusTone, .ready)
+                    case .discovered: XCTAssertTrue(f.model.render.statusText.contains(Strings.findWindows))
+                    case .savedWithDraft: XCTAssertTrue(f.model.render.statusText.contains("clear the pasted link"))
+                    }
+                    XCTAssertFalse(f.model.isConnectPending)
+                    XCTAssertTrue(f.microphone.starts.isEmpty)
+                }
+            }
+        }
+
+        @MainActor
         func testDenialOnANewlyFoundAddressDoesNotOfferTheOldAddressOrAPastedLink() throws {
             for pasted in [true, false] {
                 for grantedInSettings in [true, false] {
