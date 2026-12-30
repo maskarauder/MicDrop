@@ -371,6 +371,12 @@ def stage(platform, root, output, run_id, attempt, sha, identity, command=run_co
         match = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'", badging, re.MULTILINE)
         if not match or match.groups() != ("com.maskarauder.micdrop.dev", str(identity["android_version_code"]), identity["version"]):
             raise ValueError("APK package/version does not match release identity")
+        # Check the install requirements of the retained APK, not just the Gradle defaults.
+        if "minSdkVersion:'31'" not in badging.splitlines():
+            raise ValueError("APK minimum SDK must be Android 12 (API 31)")
+        native = re.search(r"^native-code:(.*)$", badging, re.MULTILINE)
+        if not native or "'arm64-v8a'" not in native[1].split():
+            raise ValueError("APK must include arm64-v8a native libraries")
         report = command([sdk / "apksigner", "verify", "--print-certs", apk])
         signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$", report, re.MULTILINE)
         if len(signers) != 1:
