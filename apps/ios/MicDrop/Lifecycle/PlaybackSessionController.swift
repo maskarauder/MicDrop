@@ -769,10 +769,13 @@ final class PlaybackSessionController {
             outputSelection.acceptsUpdate(selection),
             receiver?.matchesOutputSelection(selection) == true
         else { return }
+        let returned = outputSelection.temporarySpeaker && !selection.explicit
         let persists = OutputSelection.persistsSessionUpdate(
             saved: dependencies.preferences.restoredOutputSelection(), previous: outputSelection, update: selection)
         outputSelection = selection
         if persists { dependencies.preferences.rememberOutput(selection) }
+        // A protected state can arrive first, while the temporary pin still masks it on the resume ticket.
+        if returned { updateTicketProtection() }
         publish()
     }
 

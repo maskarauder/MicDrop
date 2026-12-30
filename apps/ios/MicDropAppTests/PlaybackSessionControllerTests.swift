@@ -682,6 +682,63 @@ final class PlaybackSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testTemporarySpeakerTicketProtectionSurvivesEitherCallbackOrder() throws {
+        for stateFirst in [false, true] {
+            for saved in [OutputSelection.default, .restored(.phone), Self.pin] {
+                let made = Made()
+                let controller = try connectedController(made)
+                let worker = try playing(made)
+                XCTAssertTrue(controller.setOutputSelection(.fallbackSpeaker()))
+                let store = try XCTUnwrap(made.store)
+                XCTAssertEqual(store.restoredOutputSelection(), .default)
+                if saved.explicit { try store.saveForNextConnection(.init(output: saved)) }
+                XCTAssertEqual(made.tickets?.ticket()?.protectDefaultSpeaker, false)
+
+                // After a brief Bluetooth return and loss, the worker and route observer can post in either order.
+                worker.protectSpeakerOnResume = true
+                worker.outputSelectionMatches = true
+                if stateFirst {
+                    worker.callbacks.onOutputState(.bluetooth, true)
+                    XCTAssertEqual(store.restoredOutputSelection(), saved, "state alone cannot rewrite a choice")
+                }
+                worker.callbacks.onOutputSelection(.default)
+                if !stateFirst { worker.callbacks.onOutputState(.bluetooth, true) }
+                XCTAssertEqual(controller.view.outputSelection, .default)
+                XCTAssertEqual(controller.view.outputPause, .bluetooth)
+                XCTAssertEqual(made.tickets?.ticket()?.protectDefaultSpeaker, true)
+
+                // Relaunch without a graceful Pause taking another route snapshot. An unrelated pin survives.
+                let restored = try makeController(made)
+                XCTAssertEqual(restored.view.phase, .paused)
+                XCTAssertEqual(restored.view.outputSelection, saved == Self.pin ? Self.pin : .default)
+                XCTAssertEqual(made.tickets?.ticket()?.protectDefaultSpeaker, true)
+            }
+        }
+    }
+
+    @MainActor
+    func testTemporarySpeakerReturnCannotReprotectANewerSpeakerChoice() throws {
+        for newer in [OutputSelection.fallbackSpeaker(), .restored(.phone)] {
+            let made = Made()
+            let controller = try connectedController(made)
+            defer { controller.stop() }
+            let worker = try playing(made)
+            XCTAssertTrue(controller.setOutputSelection(.fallbackSpeaker()))
+            worker.protectSpeakerOnResume = true
+            worker.callbacks.onOutputState(.bluetooth, true)
+            XCTAssertTrue(controller.setOutputSelection(newer))
+            worker.protectSpeakerOnResume = false
+            worker.outputSelectionMatches = false
+            worker.callbacks.onOutputSelection(.default)
+            worker.callbacks.onOutputState(.bluetooth, true)
+            XCTAssertEqual(controller.view.outputSelection, newer)
+            XCTAssertNil(controller.view.outputPause)
+            XCTAssertEqual(made.tickets?.ticket()?.protectDefaultSpeaker, false)
+            XCTAssertEqual(made.store?.restoredOutputSelection(), newer.temporarySpeaker ? .default : newer)
+        }
+    }
+
+    @MainActor
     func testBluetoothReturnBeforeFirstPlayingProtectsTheRestoredTicket() throws {
         let made = Made()
         let controller = try makeController(made)
