@@ -11,7 +11,7 @@ import (
 func desktopPhoneState(phone *session.PhoneStatus, native *rtc.Status) desktop.DeviceConnection {
 	row := desktop.DeviceConnection{
 		Key: phone.Client, Session: phone.Session, HostMuted: phone.HostMuted, HostDeafened: phone.HostDeafened,
-		UpdatedAt: phone.UpdatedAt, MetricsAt: phone.ReportAt, SettingsExpiresAt: phone.SettingsExpiresAt,
+		UpdatedAt: phone.UpdatedAt, SettingsExpiresAt: phone.SettingsExpiresAt,
 		Settings: phone.Control, SettingsSupported: phone.ControlNegotiated, SettingsCommandID: phone.SettingsCommandID,
 		SettingsAckID: phone.SettingsAckID, SettingsPending: phone.Pending, SettingsMessage: phone.Message,
 	}
@@ -26,6 +26,12 @@ func desktopPhoneState(phone *session.PhoneStatus, native *rtc.Status) desktop.D
 		}
 	}
 	if report := phone.Report; report != nil {
+		// The first poll after an ICE restart can carry a report collected
+		// on the previous route. Its arrival time also dates the mic label.
+		if native != nil && report.LANRecovery != nil && report.LANRecovery.Restarts != native.ICERestarts {
+			return row
+		}
+		row.MetricsAt = phone.ReportAt
 		row.Metrics.RTTMS = report.Metrics["rtt_ms"]
 		row.Metrics.JitterMS = report.Metrics["jitter_ms"]
 		row.Metrics.PlaybackBufferMS = report.Metrics["buffer_ms"]

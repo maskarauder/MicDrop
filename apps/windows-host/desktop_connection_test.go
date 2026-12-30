@@ -30,8 +30,54 @@ func TestDesktopMetricsUsePhoneObservationsNotConfiguredBufferLatency(t *testing
 	}
 	phone.Report = nil
 	view = desktopPhoneState(phone, &rtc.Status{Direction: "phone_microphone", BridgeBufferFrames: 1056, BridgeMixRate: 48000})
-	if view.Mode != "Phone microphone" || view.Metrics.RTTMS != nil || view.Metrics.PlaybackBufferMS != nil || view.Metrics.OutputQueueMS != nil {
+	if view.Mode != "Phone microphone" || !view.MetricsAt.IsZero() || view.Metrics != (desktop.ConnectionMetrics{}) {
 		t.Fatal("missing telemetry must stay unavailable", view)
+	}
+}
+
+func TestDesktopWaitsForPhoneMetricsFromTheRecoveredRoute(t *testing.T) {
+	now := time.Now()
+	rtt, jitter, buffer, queue := 54.0, 6.0, 21.0, 13.0
+	report := &diagnostics.AndroidReport{
+		Sequence: 7, CapturedAt: now.Add(-time.Second), UptimeMS: 5000,
+		State: "Connected", Direction: "duplex", MediaOutput: "running", Codec: "Opus", Path: "direct",
+		LANRecovery: &diagnostics.LANRecovery{Phase: "settled", SignalingRoute: "wifi"},
+		Metrics:     map[string]*float64{"rtt_ms": &rtt, "jitter_ms": &jitter, "buffer_ms": &buffer},
+		Output: &diagnostics.Output{Backend: "webrtc_audiotrack", TrackGeneration: 1, SampleRateHz: 48000,
+			Channels: 2, PerformanceMode: "none", TimestampAgeMS: &jitter, EstimatedQueueMS: &queue},
+		Microphone: &diagnostics.Microphone{State: "muted", Route: "unavailable"},
+	}
+	if !report.Valid() {
+		t.Fatal("expected a valid delayed phone report")
+	}
+	phone := &session.PhoneStatus{
+		Client: "phone", Session: 42, Report: report, ReportAt: now, UpdatedAt: now,
+		ControlNegotiated: true, Control: &phonecontrol.Snapshot{}, Pending: true, HostDeafened: true,
+	}
+	status := &rtc.Status{State: "connected", Direction: "duplex", ICERestarts: 1, ICEGenerationCurrent: true}
+	// A phone can send its pending report with the first poll after recovery.
+	// Neither a recent arrival time nor a live settings update dates its media.
+	row := desktopPhoneState(phone, status)
+	if !row.MetricsAt.IsZero() || row.Metrics != (desktop.ConnectionMetrics{}) || row.Mode != desktop.ModeDuplex {
+		t.Errorf("showed old route measurements or microphone state: %q, report time %v", row.Mode, row.MetricsAt)
+	}
+	if row.Key != phone.Client || row.Session != phone.Session || row.UpdatedAt != now || row.Settings != phone.Control ||
+		!row.SettingsSupported || !row.SettingsPending || !row.HostDeafened {
+		t.Error("a stale report hid current controls")
+	}
+	for _, tagged := range []bool{true, false} {
+		if tagged {
+			report.LANRecovery.Restarts = status.ICERestarts
+		} else {
+			report.LANRecovery = nil // Older phones need not include the restart count.
+		}
+		row = desktopPhoneState(phone, status)
+		m := row.Metrics
+		if row.MetricsAt != now || row.Mode != desktop.ModeDuplexMuted || m.RTTMS == nil || *m.RTTMS != rtt ||
+			m.JitterMS == nil || *m.JitterMS != jitter || m.PlaybackBufferMS == nil || *m.PlaybackBufferMS != buffer ||
+			m.OutputQueueMS == nil || *m.OutputQueueMS != queue {
+			t.Errorf("lost an available phone report, tagged=%v: %+v", tagged, row)
+		}
 	}
 }
 
