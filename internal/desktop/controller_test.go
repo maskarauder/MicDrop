@@ -113,6 +113,95 @@ func TestLogWarningDuringStopBelongsToOneRun(t *testing.T) {
 	}
 }
 
+func TestReadyAfterEarlyPhoneOffers(t *testing.T) {
+	const address = "LAN control: 192.168.1.99:9844"
+	const warning = "LAN listener unavailable; remote configured. Stop and check the adapter/port."
+	retention := Event{Kind: "message", Message: "Some old connection logs could not be removed; audio can continue."}
+	_, err := ResolveSessionCapture(Defaults(), nil, true, false)
+	if err == nil {
+		t.Fatal("expected a setup error without a default output")
+	}
+	cause := SessionSetupMessage(err)
+	for _, tc := range []struct {
+		name              string
+		connecting, fails bool
+		ready, want       string
+	}{
+		{"connecting", true, false, address, address},
+		{"log retention warning", false, false, address, address},
+		{"setup failure", false, true, address, cause},
+		{"another phone failed", true, true, address, cause},
+		{"listener failed", true, true, warning, warning},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			events := make(chan func(Event), 1)
+			c := NewController(Backend{Run: func(ctx context.Context, _ Settings, _ <-chan Command, emit func(Event)) error {
+				events <- emit
+				<-ctx.Done()
+				return ctx.Err()
+			}})
+			start := func() func(Event) {
+				t.Helper()
+				if err := c.Start(Defaults()); err != nil {
+					t.Fatal(err)
+				}
+				return <-events
+			}
+			defer func() { <-c.Stop() }()
+			emit := start()
+			// The listener serves saved phones while discovery is still starting.
+			if !tc.connecting {
+				emit(retention)
+				if c.Snapshot().Message != retention.Message {
+					t.Error("lost the initial retention warning")
+				}
+			}
+			if tc.connecting {
+				emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+			}
+			if tc.fails {
+				emit(Event{Kind: "session_begin", Session: 2, PhoneKey: "b"})
+				emit(Event{Kind: "session_end", Session: 2, Message: "session_initialization_failed"})
+				emit(Event{Kind: "message", Message: cause})
+				if tc.connecting {
+					emit(retention)
+				}
+			}
+			emit(Event{Kind: "ready", Message: tc.ready})
+			emit(Event{Kind: "phones", Phones: []Phone{{Key: "a"}, {Key: "b"}}})
+			s := c.Snapshot()
+			if s.Phase != "ready" || !s.PhonesLoaded || s.Message != tc.want {
+				t.Errorf("after ready: phase=%q loaded=%v message=%q, want %q", s.Phase, s.PhonesLoaded, s.Message, tc.want)
+			}
+			if tc.connecting && (s.Status != "Phone connecting…" || s.SessionState != "connecting" || s.PhoneKey != "a") {
+				t.Errorf("lost connecting phone: status=%q state=%q key=%q", s.Status, s.SessionState, s.PhoneKey)
+			}
+			<-c.Stop()
+			emit = start()
+			emit(Event{Kind: "ready", Message: address})
+			if s := c.Snapshot(); s.Status != "Ready for a paired phone" || s.Message != address {
+				t.Errorf("stale guidance after restart: %q / %q", s.Status, s.Message)
+			}
+			emit(retention)
+			if c.Snapshot().Message != retention.Message {
+				t.Error("lost a retention warning after ready")
+			}
+		})
+	}
+}
+
+func TestReadyRefreshesPreviousHostMessage(t *testing.T) {
+	c, emit, _ := testController(t, nil)
+	emit(Event{Kind: "ready", Message: "LAN control ready (test host)"})
+	// The native first-phone checks refresh the host message before the list.
+	const address = "LAN control: 192.168.1.41:9844"
+	emit(Event{Kind: "ready", Message: address})
+	emit(Event{Kind: "phones"})
+	if s := c.Snapshot(); s.Message != address || !s.replaceOnStop || !s.PhonesLoaded {
+		t.Fatalf("ready refresh kept %q instead of %q", s.Message, address)
+	}
+}
+
 func TestStopReplacesHostGuidanceButKeepsErrors(t *testing.T) {
 	const idle = "Start the host to pair or reconnect a phone."
 	for _, tc := range []struct {

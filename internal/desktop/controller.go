@@ -104,6 +104,14 @@ func (s *Snapshot) hostGuidance(message string) {
 	s.replaceOnStop = true
 }
 
+// LogRetentionWarning is advisory. It may arrive from the first log cleanup
+// while the host is starting, before the LAN address is available.
+const LogRetentionWarning = "Some old connection logs could not be removed; audio can continue."
+
+func (s Snapshot) hasActionError() bool {
+	return s.Message != "" && !s.replaceOnStop && s.Message != LogRetentionWarning
+}
+
 // HasActiveSession reports whether any phone currently has an active or
 // initializing media session, including cleanup after removing a phone.
 func (s Snapshot) HasActiveSession() bool {
@@ -697,10 +705,18 @@ func (c *Controller) publish(generation uint64, e Event) {
 	c.state.Revision++
 	switch e.Kind {
 	case "ready":
+		starting := c.state.Phase == "starting"
 		c.state.Phase = "ready"
-		c.state.Status = "Ready for a paired phone"
-		// A ready host may instead report that the LAN listener failed.
-		c.state.Message, c.state.replaceOnStop = e.Message, strings.HasPrefix(e.Message, "LAN control: ")
+		// Saved phones can reach the listener while discovery is starting.
+		// Keep their status and any setup failure ahead of a routine address.
+		if !starting || c.state.SessionState == "" {
+			c.state.Status = "Ready for a paired phone"
+		}
+		address := strings.HasPrefix(e.Message, "LAN control: ")
+		if !starting || !c.state.hasActionError() || (e.Message != "" && !address) {
+			// A failed LAN listener still takes precedence.
+			c.state.Message, c.state.replaceOnStop = e.Message, address
+		}
 	case "phones":
 		c.state.Phones = append([]Phone(nil), e.Phones...)
 		c.state.PhonesLoaded = true
@@ -796,6 +812,9 @@ func (c *Controller) publish(generation uint64, e Event) {
 		c.state.Pending.deciding = false
 		c.state.Message, c.state.replaceOnStop = e.Message, false
 	case "message":
+		if c.state.Phase == "starting" && e.Message == LogRetentionWarning && c.state.hasActionError() {
+			return
+		}
 		c.state.Message, c.state.replaceOnStop = e.Message, false
 	case "session_begin":
 		if e.Session == 0 {
