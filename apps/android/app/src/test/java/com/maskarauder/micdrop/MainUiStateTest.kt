@@ -240,6 +240,32 @@ class MainUiStateTest {
         }
     }
 
+    @Test fun failedMediaPlayDoesNotOfferReconnectOverAnUnrelatedDraft() {
+        // Headset Play resumes the saved computer even with a new invitation in the editor.
+        val find = "Find computer on Wi-Fi"
+        val busy = ConnectionFailure.describe(ConnectionStage.OFFER, HttpFailure(423), StreamMode.PLAYBACK.reconnectAction)
+        val full = "$busy\nWindows acknowledged Stop."
+        for (source in listOf(null, 0L)) { // ordinary reconnect or a move already committed at revision 1
+            val ended = SessionView(SessionPhase.ENDED, full, failureId = "resume", discoveryRevision = source)
+            val draft = endedStatus(ended, false, 1L, find)
+            assertTrue(draft.contains("HTTP_423"))
+            assertTrue(draft.contains("4-phone limit"))
+            assertFalse(draft.contains("tap "))
+            assertFalse(draft.contains("acknowledged"))
+            assertEquals(busy, endedStatus(ended, true, 1L, find))
+            assertEquals(full, ended.message)
+        }
+    }
+
+    @Test fun hiddenReconnectSuppressesOnlyThePlaybackRetryPrompt() {
+        val timeout = "Android did not make playback ready. Open MicDrop and try Reconnect."
+        val ended = SessionView(SessionPhase.ENDED, timeout, discoveryRevision = 0L)
+        assertEquals("Android did not make playback ready.", endedStatus(ended, false, 1L))
+        assertEquals(timeout, endedStatus(ended, true, 1L))
+        val fresh = "Studio Reconnect disappeared. Choose an available input and tap Connect again."
+        assertEquals(fresh, endedStatus(ended.copy(message = fresh), false, 1L))
+    }
+
     @Test fun failedDuplexNamesTheAvailableReconnectActionAndPreservesTheReport() {
         val described = ConnectionFailure.describe(ConnectionStage.OFFER, HttpFailure(423), StreamMode.DUPLEX.reconnectAction)
         val view = SessionView(SessionPhase.ENDED, described, failureId = "call")
