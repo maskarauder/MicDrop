@@ -151,6 +151,40 @@ class MainUiStateTest {
         }
     }
 
+    @Test fun busyComputerAtANewAddressNeedsDiscoveryUntilTheSaveCommits() {
+        val find = "Find computer on Wi-Fi"
+        for (mode in StreamMode.entries) {
+            val report = ConnectionFailure.describe(ConnectionStage.OFFER, HttpFailure(423), mode.reconnectAction)
+            val ended = SessionView(SessionPhase.ENDED, report, failureId = "attempt", discoveryRevision = 2L)
+            val retry = endedStatus(ended, true, 2L, find)
+            assertTrue(retry.contains("4-phone limit"))
+            assertTrue(retry.endsWith("then tap $find."))
+            assertTrue(endedStatus(ended, true, 3L, find).endsWith("tap Reconnect."))
+            assertTrue(endedStatus(ended.copy(discoveryRevision = null), true, 2L, find).endsWith("tap Reconnect."))
+            // A new draft or a search already in progress supersedes the named action.
+            for (shown in listOf(endedStatus(ended, false, 2L, find), endedStatus(ended, true, 2L, null))) {
+                assertTrue(shown.contains("4-phone limit"))
+                assertFalse(shown.contains("tap "))
+            }
+            assertEquals(report, ended.message)
+        }
+    }
+
+    @Test fun movedDiscoveryChangesOnlyTheFinalRetryAndLeavesTheReceiptAlone() {
+        val find = "Find computer on Wi-Fi"
+        for (action in listOf("Connect", "Reconnect")) {
+            val reason = "Studio Connect disappeared."
+            val message = "$reason Tap $action after Windows finishes the session.\nWindows acknowledged Stop."
+            val ended = SessionView(SessionPhase.ENDED, message, discoveryRevision = 2L)
+            assertEquals("$reason Tap $find after Windows finishes the session.", endedStatus(ended, true, 2L, find))
+            assertEquals(reason, endedStatus(ended, true, 2L, null))
+            assertEquals(message, ended.message)
+        }
+        val upgrade = ConnectionFailure.describe(ConnectionStage.PAIRING, PairingKeyUpgradeRequired())
+        val ended = SessionView(SessionPhase.ENDED, upgrade, failureId = "upgrade", discoveryRevision = 2L)
+        assertEquals(upgrade, endedStatus(ended, true, 2L, find))
+    }
+
     @Test fun failedDuplexNamesTheAvailableReconnectActionAndPreservesTheReport() {
         val described = ConnectionFailure.describe(ConnectionStage.OFFER, HttpFailure(423), StreamMode.DUPLEX.reconnectAction)
         val view = SessionView(SessionPhase.ENDED, described, failureId = "call")

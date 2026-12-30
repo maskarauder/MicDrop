@@ -161,7 +161,8 @@ private fun retryHeadline(headline: String): String {
 
 // ConnectionFailure.describe emits a fixed headline and one recovery line. Only that pair
 // belongs on the status card. Stop acknowledgements and reports stay in Diagnostics.
-internal fun endedStatus(current: SessionView, reconnectOffered: Boolean): String {
+internal fun endedStatus(current: SessionView, reconnectOffered: Boolean,
+    savedRevision: Long? = null, findLabel: String? = null): String {
     if (current.message.contains(" snapshot:")) return "Stopped."
     val lines = current.message.lineSequence().iterator()
     val headline = lines.next()

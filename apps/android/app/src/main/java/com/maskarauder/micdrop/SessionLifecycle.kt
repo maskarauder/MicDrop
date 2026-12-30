@@ -58,6 +58,7 @@ internal data class AudioHolds(val microphone: Boolean, val output: Boolean) {
 internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val message: String = "Ready. Choose your output in Android’s media controls.",
     val diagnostics: String? = null, val destination: String = "", val failureId: String? = null,
+    val discoveryRevision: Long? = null,
     val outputEnabled: Boolean = true, val outputSelection: OutputSelection = OutputSelection(),
     val outputPause: OutputPause? = null, val networkStatus: String = "",
     val hostMuted: Boolean = false, val hostDeafened: Boolean = false,
