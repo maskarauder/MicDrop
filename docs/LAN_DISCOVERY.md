@@ -98,7 +98,10 @@ and 16 distinct endpoints are displayed. A platform stop failure reserves the
 old browser instead of accumulating searches; another Find or activity stop
 retries cleanup. QR/manual connection stays available.
 
-Results remain selectable after a timeout or explicit Stop; Find refreshes them.
+While searching, both phones ask you to select a computer only when a usable
+address is listed. If one computer disappears, you can still choose another
+listed computer. On iPhone, a Local Network permission prompt takes priority.
+Results remain selectable after a timeout or explicit Stop. Find refreshes them.
 Leaving the activity clears them. Only the current scan updates the UI. The app
 uses Android's NSD service, with no added library or raw multicast socket. Current
 min/target SDKs remain 31/36. Target 37's local-network permission migration and

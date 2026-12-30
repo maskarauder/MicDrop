@@ -13,6 +13,17 @@ import java.util.concurrent.Executor
 internal data class DiscoveryView(val searching: Boolean = false, val message: String = "",
     val hosts: List<DiscoveredHost> = emptyList())
 
+// The latest callback can describe a different computer, or no usable address.
+internal fun DiscoveryIndex.searchingView(unresolved: Boolean = false): DiscoveryView {
+    val rows = hosts()
+    val message = when {
+        rows.isNotEmpty() -> "Select your computer below. Its identity will be checked when connecting."
+        unresolved -> "A computer address could not be resolved. Still searching. You can also scan a QR code or paste an invitation."
+        else -> "Looking for computers on your local network…"
+    }
+    return DiscoveryView(searching = true, message = message, hosts = rows)
+}
+
 // One process-wide NSD owner bounds legacy (API 31–33) uncancellable resolution
 // even across rotation. UI callbacks are detached as soon as the activity stops.
 internal class LanDiscovery private constructor(context: Context) {
@@ -41,7 +52,7 @@ internal class LanDiscovery private constructor(context: Context) {
         searching = true
         val task = Browse(generation)
         browser = task
-        emit("Looking for computers on your local network…")
+        emitResults()
         main.postDelayed(timeout, 30_000)
         try { manager.discoverServices(DiscoveryRecord.TYPE, NsdManager.PROTOCOL_DNS_SD, task) }
         catch (_: SecurityException) {
@@ -62,6 +73,8 @@ internal class LanDiscovery private constructor(context: Context) {
     }
 
     private fun emit(message: String) { update?.invoke(DiscoveryView(searching, message, index.hosts())) }
+
+    private fun emitResults(unresolved: Boolean = false) { update?.invoke(index.searchingView(unresolved)) }
 
     private fun finish(message: String) {
         searching = false
@@ -116,8 +129,9 @@ internal class LanDiscovery private constructor(context: Context) {
         override fun onStartDiscoveryFailed(type: String, code: Int) { main.post {
             main.removeCallbacks(stopFallback)
             if (browser === this) {
+                val wasCurrent = current()
                 browser = null
-                finish("Android could not start local network discovery. Check network access, or use QR/paste.")
+                if (wasCurrent) finish("Android could not start local network discovery. Check network access, or use QR/paste.")
             }
         } }
         override fun onDiscoveryStopped(type: String) { main.post {
@@ -152,7 +166,7 @@ internal class LanDiscovery private constructor(context: Context) {
                 watches.remove(removed)?.invoke()
                 queue.removeAll { it.first == removed }
             }
-            emit("Looking for computers on your local network…")
+            emitResults()
         } }
     }
 
@@ -162,19 +176,19 @@ internal class LanDiscovery private constructor(context: Context) {
             watches.remove(ticket)
             if (generation != epoch || !index.contains(ticket)) return
             index.remove(ticket.service)
-            emit("A computer address could not be resolved. Try Find again, or use QR/paste.")
+            emitResults(unresolved = true)
         }
         val callback = object : NsdManager.ServiceInfoCallback {
             override fun onServiceUpdated(resolved: NsdServiceInfo) {
                 if (generation != epoch || !index.contains(ticket)) return
                 val hosts = resolved.hostAddresses.filterIsInstance<Inet4Address>().take(8).mapNotNull { it.hostAddress }
                 index.update(ticket, DiscoveryRecord.parse(hosts, resolved.port, resolved.attributes))
-                emit("Select your computer below. Its identity will be checked when connecting.")
+                emitResults()
             }
             override fun onServiceLost() {
                 if (generation != epoch || !index.contains(ticket)) return
                 index.update(ticket, emptyList())
-                emit("Looking for computers on your local network…")
+                emitResults()
             }
             override fun onServiceInfoCallbackRegistrationFailed(code: Int) {
                 registrationFailed()
@@ -199,7 +213,7 @@ internal class LanDiscovery private constructor(context: Context) {
                     if (generation == epoch && index.contains(ticket)) {
                         val addresses = (resolved.host as? Inet4Address)?.hostAddress?.let { listOf(it) } ?: emptyList()
                         index.update(ticket, DiscoveryRecord.parse(addresses, resolved.port, resolved.attributes))
-                        emit("Select your computer below. Its identity will be checked when connecting.")
+                        emitResults()
                     }
                     resolveNext(generation)
                 } }
@@ -207,7 +221,7 @@ internal class LanDiscovery private constructor(context: Context) {
                     legacyBusy = false
                     if (generation == epoch && index.contains(ticket)) {
                         index.remove(ticket.service)
-                        emit("A computer address could not be resolved. Try Find again, or use QR/paste.")
+                        emitResults(unresolved = true)
                     }
                     resolveNext(generation)
                 } }

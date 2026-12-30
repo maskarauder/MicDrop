@@ -114,6 +114,48 @@ final class LanDiscoveryTests: XCTestCase {
             }
         }
 
+        func testDiscoveryInstructionsFollowVisibleRowsAndNetworkPermission() throws {
+            let browser = FakeBrowser()
+            let resolver = FakeResolver()
+            let scheduler = FakeScheduler()
+            let (model, result) = startSearch(browser, resolver, scheduler)
+            XCTAssertEqual(model.render.discoveryStatus, Strings.Discovery.select)
+
+            let incomplete = BonjourBrowseResult(
+                name: result.name, type: result.type, domain: result.domain, attributes: nil,
+                endpoint: result.endpoint)
+            browser.onChanges?([.metadataChanged(incomplete)])
+            XCTAssertTrue(model.render.discoveryRows.isEmpty)
+            XCTAssertEqual(model.render.discoveryStatus, Strings.Discovery.looking)
+            resolver.address = BonjourResolvedAddress(host: "127.0.0.1", port: 9844)
+            browser.onChanges?([.metadataChanged(result)])
+            XCTAssertTrue(model.render.discoveryRows.isEmpty)
+            XCTAssertEqual(model.render.discoveryStatus, Strings.Discovery.looking)
+
+            resolver.address = BonjourResolvedAddress(host: "192.168.1.21", port: 9844)
+            browser.onChanges?([.metadataChanged(result)])
+            let retained = try XCTUnwrap(model.render.discoveryRows.first)
+            let other = BonjourBrowseResult(
+                name: "Second", type: result.type, domain: result.domain, attributes: result.attributes,
+                endpoint: .service(name: "Second", type: result.type, domain: result.domain, interface: nil))
+            browser.onChanges?([.added(other), .removed(other)])
+            XCTAssertEqual(model.render.discoveryRows, [retained])
+            XCTAssertEqual(model.render.discoveryStatus, Strings.Discovery.select)
+            resolver.address = nil
+            browser.onChanges?([.added(other)])
+            let fail = try XCTUnwrap(resolver.deferred.first)
+            fail(.failure(CancellationError()))
+            XCTAssertEqual(model.render.discoveryStatus, Strings.Discovery.select)
+
+            browser.onState?(.waiting(policyDenied: true))
+            browser.onChanges?([.removed(result)])
+            XCTAssertEqual(model.render.discoveryStatus, Strings.Discovery.localNetworkPrompt)
+            browser.onState?(.ready)
+            XCTAssertEqual(model.render.discoveryStatus, Strings.Discovery.looking)
+            scheduler.fire?()
+            XCTAssertEqual(model.render.discoveryStatus, Strings.Discovery.noneFound)
+        }
+
         func testResolvingChangedServiceRetiresOnlyItsOldResultBeforeStopOrTimeout() throws {
             enum Finish: CaseIterable { case running, stopped, timedOut }
             for finish in Finish.allCases {
@@ -300,6 +342,26 @@ final class LanDiscoveryTests: XCTestCase {
             }
         }
     #endif
+
+    func testLateStartFailureReleasesBrowserWithoutReplacingStopOrTimeout() {
+        for timeout in [false, true] {
+            let first = FakeBrowser()
+            let second = FakeBrowser()
+            let scheduler = FakeScheduler()
+            var next = first
+            let discovery = LanDiscovery(makeBrowser: { next }, resolver: FakeResolver(), scheduler: scheduler)
+            var latest = DiscoveryView()
+            discovery.start { latest = $0 }
+            if timeout { scheduler.fire?() } else { discovery.stop() }
+            let ended = latest
+            first.onState?(.failed(policyDenied: true))
+            XCTAssertEqual(latest, ended)
+            next = second
+            discovery.start { latest = $0 }
+            XCTAssertEqual(second.startCount, 1)
+            XCTAssertEqual(latest.message, Strings.Discovery.looking)
+        }
+    }
 
     func testFailedBrowserIsCancelledBeforeRelease() {
         var browsers: [FakeBrowser] = []

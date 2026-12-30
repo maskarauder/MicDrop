@@ -66,6 +66,28 @@ class DiscoveryRecordTest {
         }
     }
 
+    @Test fun searchGuidanceUsesTheRowsStillOnScreenAfterEachCallback() {
+        val index = DiscoveryIndex()
+        val first = requireNotNull(index.claim("one"))
+        val second = requireNotNull(index.claim("two"))
+        index.update(first, DiscoveryRecord.parse(emptyList(), host.port, txt()))
+        val empty = index.searchingView()
+        assertTrue(empty.searching)
+        assertTrue(empty.hosts.isEmpty())
+        assertTrue(empty.message.startsWith("Looking"))
+        index.update(first, listOf(host))
+        index.update(second, listOf(host))
+        val found = index.searchingView()
+        assertEquals(listOf(host), found.hosts)
+        assertTrue(found.message.startsWith("Select"))
+        index.remove(first.service)
+        assertEquals(found, index.searchingView())
+        assertEquals(found, index.searchingView(unresolved = true))
+        index.update(second, emptyList())
+        assertEquals(empty, index.searchingView())
+        assertTrue(index.searchingView(unresolved = true).message.contains("Still searching"))
+    }
+
     @Test fun callbacksFromLostOrPreviousSearchCannotRestoreAHost() {
         val index = DiscoveryIndex()
         val old = requireNotNull(index.claim("host/network"))

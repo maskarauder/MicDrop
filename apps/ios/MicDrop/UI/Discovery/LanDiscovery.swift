@@ -148,7 +148,7 @@ final class LanDiscovery {
         localNetworkBlocked = false
         let task = BrowseTask(epoch: generation, browser: makeBrowser())
         browser = task
-        emit(Strings.Discovery.looking)
+        emitResults()
         let epoch = generation
         timeout = scheduler.schedule(afterMs: DiscoveryRecord.searchTimeoutMs) { [weak self] in
             guard let self, self.generation == epoch, self.searching else { return }
@@ -183,11 +183,25 @@ final class LanDiscovery {
         generation == task.epoch && searching && browser === task
     }
 
-    private func emit(_ message: String) {
+    private func emit(_ message: String, hosts: [DiscoveredHost]? = nil) {
         update?(
             DiscoveryView(
-                searching: searching, message: message, hosts: index.hosts(),
+                searching: searching, message: message, hosts: hosts ?? index.hosts(),
                 localNetworkBlocked: localNetworkBlocked))
+    }
+
+    // A failed or withdrawn service need not be the only computer on screen.
+    private func emitResults(unresolved: Bool = false) {
+        let rows = index.hosts()
+        let message: String
+        if policyDenied {
+            message = Strings.Discovery.localNetworkPrompt
+        } else if !rows.isEmpty {
+            message = Strings.Discovery.select
+        } else {
+            message = unresolved ? Strings.Discovery.unresolved : Strings.Discovery.looking
+        }
+        emit(message, hosts: rows)
     }
 
     /// `finish(msg)` (`LanDiscovery.kt:66-77`). The index is kept.
@@ -230,20 +244,21 @@ final class LanDiscovery {
             if policyDenied {
                 policyDenied = false
                 localNetworkBlocked = false
-                emit(Strings.Discovery.looking)
+                emitResults()
             }
         case .waiting(let denied):
             // Local Network prompt showing or declined: keep searching; the 30 s timer continues.
             guard denied, current(task) else { return }
             policyDenied = true
             localNetworkBlocked = true
-            emit(Strings.Discovery.localNetworkPrompt)
+            emitResults()
         case .failed(let denied):
-            // Android `onStartDiscoveryFailed` (`LanDiscovery.kt:105-112`): cancel and release the reserved
-            // browser and finish, whether or not this search is still current.
+            // Always release the reserved browser. A late failure cannot replace Stop or timeout.
             guard browser === task else { return }
+            let wasCurrent = current(task)
             task.requestStop()
             browser = nil
+            guard wasCurrent else { return }
             if denied || policyDenied {
                 localNetworkBlocked = true
                 finish(Strings.Discovery.blocked)
@@ -271,7 +286,7 @@ final class LanDiscovery {
                 let key = result.key
                 if index.remove(key) != nil {
                     resolutions.removeValue(forKey: key)?.cancel()
-                    emit(Strings.Discovery.looking)
+                    emitResults()
                 }
                 if case .metadataChanged = change, current(task) { add(result, task) }
             }
@@ -294,7 +309,7 @@ final class LanDiscovery {
         let key = result.key
         guard let attributes = result.attributes, Set(attributes.keys) == DiscoveryRecord.txtKeys else {
             index.update(ticket, hosts: [])
-            emit(Strings.Discovery.select)
+            emitResults()
             return
         }
         // A reference flag (not a captured `var`): the completion may run before `resolve` returns.
@@ -310,10 +325,10 @@ final class LanDiscovery {
                     hosts: DiscoveryRecord.parse(
                         addresses: [address.host], port: address.port,
                         attributes: attributes))
-                self.emit(Strings.Discovery.select)
+                self.emitResults()
             case .failure:
                 self.index.remove(ticket.service)
-                self.emit(Strings.Discovery.unresolved)
+                self.emitResults(unresolved: true)
             }
         }
         if !completed.value { resolutions[key] = resolution }

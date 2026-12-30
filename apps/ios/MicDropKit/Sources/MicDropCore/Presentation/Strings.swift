@@ -382,7 +382,8 @@ public enum Strings {
         // :149, :179
         public static let select = "Select your computer below. Its identity will be checked when connecting."
         // :142
-        public static let unresolved = "A computer address could not be resolved. Try Find again, or use QR/paste."
+        public static let unresolved =
+            "A computer address could not be resolved. Still searching. You can also scan a QR code or paste an invitation."
         // :52
         public static let startFailed = "Local network discovery could not start. Try again, or use QR/paste."
         /// iOS `.failed(other)` (ADAPTED of `LanDiscovery.kt:105`).
