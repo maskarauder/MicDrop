@@ -131,6 +131,24 @@ class PackageUnixHostTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "README.txt"):
                     package_unix_host.check_stage_directory(folder, platform=platform)
 
+    def test_rejects_incomplete_or_damaged_gzip_after_the_last_tar_entry(self):
+        for platform in ("linux-x64", "macos-arm64"):
+            with tempfile.TemporaryDirectory() as tmp:
+                stage = Path(tmp) / "stage"
+                self._populate_stage(stage, platform)
+                archive = Path(tmp) / "host.tar.gz"
+                package_unix_host.package_host_tarball(stage, archive, platform=platform)
+                original = archive.read_bytes()
+                damaged = bytearray(original)
+                damaged[-8] ^= 1  # Change the gzip trailer CRC, leaving the tar entries intact.
+                for reason, data in (("truncated", original[:-1]), ("bad CRC", damaged)):
+                    archive.write_bytes(data)
+                    for current in (False, True):
+                        with self.subTest(platform=platform, reason=reason, current=current):
+                            with self.assertRaisesRegex(ValueError, "gzip"):
+                                package_unix_host.check_host_tarball(
+                                    archive, platform=platform, require_current_guide=current)
+
     def test_legacy_tarballs_without_launch_help_still_verify(self):
         for platform in ("linux-x64", "macos-arm64"):
             with self.subTest(platform=platform), tempfile.TemporaryDirectory() as tmp:

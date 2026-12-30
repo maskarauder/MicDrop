@@ -10,6 +10,7 @@ from pathlib import Path, PurePosixPath
 import struct
 import sys
 import tarfile
+import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import macos_app_bundle  # noqa: E402
@@ -196,8 +197,15 @@ def check_host_tarball(tar_path, *, platform, minimum_macos="14.2", require_curr
     rtc_lib = PLATFORMS[platform]["rtc_lib"]
     expected_files = {f"{top_dir}/{name}" for name in expected_filenames(platform)}
 
-    with tarfile.open(tar_path, mode="r:gz") as archive:
-        members = archive.getmembers()
+    with gzip.open(tar_path, "rb") as gzip_stream, tarfile.open(fileobj=gzip_stream, mode="r:") as archive:
+        try:
+            members = archive.getmembers()
+            # The tar end marker can precede the gzip trailer. Finish the same
+            # stream so gzip checks the final length and CRC even after a short copy.
+            while gzip_stream.read(64 * 1024):
+                pass
+        except (EOFError, gzip.BadGzipFile, zlib.error) as exc:
+            raise ValueError("Unix host archive has an incomplete or damaged gzip stream") from exc
         if not members:
             raise ValueError("Unix host archive is empty")
 
