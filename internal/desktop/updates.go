@@ -43,6 +43,7 @@ type updateManager struct {
 	currentVer   string
 	available    *updater.Release
 	checking     bool
+	manualWanted bool // A manual click joined the current automatic check.
 	installing   bool
 	installs     uint64 // Installs begun so far; see runCheck.
 	dismissed    bool
@@ -174,10 +175,23 @@ func (m *updateManager) CheckNow() {
 
 func (m *updateManager) runCheck(manual bool) {
 	m.mu.Lock()
-	if m.checking || m.installing || m.ctx.Err() != nil || (!manual && !m.autoCheck) {
+	if m.installing || m.ctx.Err() != nil || (!manual && !m.autoCheck) {
 		m.mu.Unlock()
 		return
 	}
+	if m.checking {
+		// Check for updates can still be enabled until the next redraw.
+		if manual && m.autoCancel != nil {
+			m.manualWanted = true
+		}
+		m.mu.Unlock()
+		return
+	}
+	m.runCheckLocked(manual)
+}
+
+// Enter with mu held. Release it before calling the backend.
+func (m *updateManager) runCheckLocked(manual bool) {
 	m.checking = true
 	if manual {
 		m.statusText = "Checking for updates…"
@@ -199,6 +213,8 @@ func (m *updateManager) runCheck(manual bool) {
 	m.mu.Lock()
 	m.checking = false
 	m.autoCancel = nil
+	joined := m.manualWanted
+	m.manualWanted = false
 	if m.ctx.Err() != nil {
 		m.mu.Unlock()
 		return
@@ -219,10 +235,19 @@ func (m *updateManager) runCheck(manual bool) {
 			m.dismissed = false
 			m.statusText = "Current version: " + m.currentVer
 		}
+	}
+	// Share an actual response. A skipped or canceled automatic check
+	// cannot answer the click, so run just one independent manual check.
+	if joined && (ctx.Err() != nil || errors.Is(err, updater.ErrCheckSkipped)) {
+		m.runCheckLocked(true)
+		return
+	}
+	if ctx.Err() != nil {
 		m.mu.Unlock()
 		m.notifyWake()
 		return
 	}
+	manual = manual || joined
 	if err != nil {
 		if manual {
 			m.statusText = "Update check failed: " + err.Error()
