@@ -50,7 +50,7 @@ extension SessionController {
             })
         finishRemoteStop(acknowledged: acknowledged)
         if acknowledged, let pendingStop { SessionStopRetry.shared.acknowledge(pendingStop) }
-        let confirmation = Self.confirmationSuffix(
+        let confirmation = SessionShutdown.confirmationSuffix(
             hasToken: sessionToken != nil,
             pendingCancellation: offerAttempt.needsCancellation(nil),
             acknowledged: acknowledged,
@@ -166,17 +166,6 @@ extension SessionController {
                 if failureMessage == nil { failureMessage = Messages.cleanupFailed }
             }
         }
-    }
-
-    /// Confirmation suffix appended to the end message (table, `StreamReceiver.kt:865-868`).
-    static func confirmationSuffix(
-        hasToken: Bool, pendingCancellation: Bool,
-        acknowledged: Bool, retryRecorded: Bool
-    ) -> String {
-        if !hasToken && !pendingCancellation { return "" }
-        if acknowledged { return Messages.stopAcknowledged }
-        if retryRecorded { return Messages.stopNotConfirmedRetry }
-        return Messages.stopNotConfirmedWatchdog
     }
 
     // MARK: - Background setup and termination

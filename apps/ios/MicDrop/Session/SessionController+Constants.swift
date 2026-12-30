@@ -63,7 +63,7 @@ extension SessionController {
     /// User-visible and copy-report strings emitted by the worker. Android text verbatim except the iOS substitutions
     /// of (marked).
     enum Messages {
-        static let finishingPreviousSession = "Finishing the previous Windows session…"
+        static let finishingPreviousSession = SessionStopRetry.finishingPreviousText
         static let networkChanged = "Network changed. Restoring audio; microphone and output choices are retained…"
         static let restoringMediaConnection =
             "Restoring the current media connection. Selected devices and mute settings are retained…"
@@ -96,13 +96,6 @@ extension SessionController {
         /// iOS-only.
         static let backgroundSetupExpired =
             "iOS paused MicDrop in the background before audio started. Open MicDrop and tap Reconnect."
-
-        // Confirmation suffixes (`StreamReceiver.kt:865-868`).
-        static let stopAcknowledged = "\nWindows acknowledged Stop."
-        static let stopNotConfirmedRetry =
-            "\nStopped locally; Windows Stop was not confirmed. Connect will retry it, or Windows will end the session after its timeout."
-        static let stopNotConfirmedWatchdog =
-            "\nStopped locally; Windows Stop was not confirmed. Its watchdog will end the session."
 
         // Terminal diagnostics delivery.
         static let terminalNotConfirmed = "not confirmed"

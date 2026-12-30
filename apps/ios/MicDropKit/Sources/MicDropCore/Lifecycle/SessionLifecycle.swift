@@ -185,7 +185,7 @@ public struct SessionLifecycle: Equatable, Sendable {
     /// Worker confirmation lines carried into a pausing `finish` (`PlaybackService.kt:376`): the part of the
     /// worker message after its first `"\n"`, prefixed with `"\n"`, or `""` when there is none. A pausing
     /// finish shows `view.message + confirmationSuffix(end.message)`, e.g.
-    /// `"Paused. Play reconnects to live audio.\nWindows acknowledged Stop."`.
+    /// `"Paused. Play reconnects to live audio.\nYour computer confirmed the stream ended."`.
     public static func confirmationSuffix(_ workerMessage: String) -> String {
         guard let newline = workerMessage.firstIndex(of: "\n") else { return "" }
         let rest = String(workerMessage[workerMessage.index(after: newline)...])

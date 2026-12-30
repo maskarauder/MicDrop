@@ -7,7 +7,7 @@ import XCTest
 /// while that button is offered, and the lifecycle text that the media controls rely on stays as it is.
 final class PausedStatusTests: XCTestCase {
     private let paused = SessionLifecycle.Messages.paused
-    private let acknowledged = "\nWindows acknowledged Stop."
+    private let acknowledged = ReportText.StopConfirmation.acknowledged.suffix
     private let hint = "Paused. Tap Reconnect here or Play in the media controls."
 
     private func render(
@@ -28,7 +28,9 @@ final class PausedStatusTests: XCTestCase {
         XCTAssertTrue(acknowledgedPause.connectEnabled)
         XCTAssertEqual(acknowledgedPause.connectLabel, Strings.reconnect)
         XCTAssertEqual(acknowledgedPause.statusTitle, "Paused")
-        XCTAssertEqual(acknowledgedPause.statusText, PresentationFixtures.destination + "\n" + hint + acknowledged)
+        XCTAssertEqual(
+            acknowledgedPause.statusText,
+            PresentationFixtures.destination + "\n" + hint + "\nYour computer confirmed the stream ended.")
 
         let plainPause = render(message: paused)
         XCTAssertEqual(plainPause.statusText, PresentationFixtures.destination + "\n" + hint)
@@ -179,6 +181,17 @@ final class PausedStatusTests: XCTestCase {
         let pausing = render(.pausing, message: paused)
         XCTAssertFalse(pausing.connectEnabled)
         XCTAssertEqual(pausing.statusText, PresentationFixtures.destination + "\n" + paused)
+    }
+
+    func testUnconfirmedPauseStillOffersPlayWithoutClaimingTheComputerStopped() {
+        for receipt in [ReportText.StopConfirmation.retryOnConnect, .watchdog] {
+            let screen = render(message: paused + receipt.suffix)
+            XCTAssertEqual(screen.statusTitle, "Paused")
+            XCTAssertTrue(screen.statusText.contains(hint))
+            XCTAssertTrue(screen.statusText.contains("Your computer did not confirm."))
+            XCTAssertEqual(screen.statusText.contains("retry"), receipt == .retryOnConnect)
+            XCTAssertFalse(screen.statusText.contains("Stop"))
+        }
     }
 
     func testOtherPausesKeepTheirOwnText() {

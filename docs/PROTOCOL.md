@@ -493,7 +493,10 @@ same validated saved v2 link.
 The media session survives manual pause, with foreground state released after
 a short cleanup grace period and no idle wake lock. Stop
 mutes locally first, sends authenticated `/stop` before disposing the native peer,
-and reports whether Windows acknowledged it. The request uses the configured
+and reports whether the computer acknowledged it. On both phones the receipt
+describes the end of the stream. Pause also ends the stream but keeps Play
+available. A canceled offer has a separate receipt because streaming may never
+have started. The request uses the configured
 Stop timeout on the worker (defaulting to 2 seconds on LAN, configurable
 `0.5–10 s`, and 5 seconds on remote connections, configurable `0.5–15 s`);
 cleanup never waits for it on the UI thread.

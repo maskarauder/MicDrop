@@ -1007,10 +1007,9 @@ internal class StreamReceiver(
                 cleanupStep("lan_network_close") { lanNetwork.close() }
             })
             if (acknowledged && pendingStop != null) SessionStopRetry.shared.acknowledge(pendingStop)
-            val confirmation = if (sessionToken == null && !offerAttempt.needsCancellation(null)) "" else if (acknowledged)
-                "\nWindows acknowledged Stop." else if (pendingStop != null)
-                "\nStopped locally; Windows Stop was not confirmed. Connect will retry it, or Windows will end the session after its timeout."
-                else "\nStopped locally; Windows Stop was not confirmed. Its watchdog will end the session."
+            val confirmation = SessionShutdown.confirmationSuffix(hasToken = sessionToken != null,
+                pendingCancellation = offerAttempt.needsCancellation(sessionToken),
+                acknowledged = acknowledged, retryRecorded = pendingStop != null)
             if (journalActive) { saveTerminal(acknowledged); journal.completed() }
             val finalDiagnostics = journal.text()
             journalActive = false
@@ -1355,7 +1354,7 @@ internal class StreamReceiver(
 
     private fun obtainOffer(): Pair<JSONObject, List<PeerConnection.IceServer>> {
         val previousStop = SessionStopRetry.shared.beforeOffer(stopDestination, android.os.SystemClock.elapsedRealtime()) { stop ->
-            onStatus("Finishing the previous Windows session…")
+            onStatus("Finishing the previous stream…")
             request("/stop", stop.token, JSONObject().put("reason", stop.reason),
                 connectionPreferences[if (invitation.remote != null) ConnectionTimeout.REMOTE_STOP else ConnectionTimeout.LAN_STOP])
         }

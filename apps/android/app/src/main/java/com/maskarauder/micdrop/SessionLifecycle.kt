@@ -30,7 +30,7 @@ internal enum class StopReason(val wire: String, val message: String) {
     }
 }
 
-// StreamReceiver appends any Windows confirmation after the first line.
+// StreamReceiver appends the computer's confirmation after the first line.
 internal fun String.withStopHeadline(headline: String): String {
     val feedback = substringAfter('\n', "")
     return if (feedback.isEmpty()) headline else "$headline\n$feedback"
@@ -156,7 +156,7 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
         view = view.copy(diagnostics = diagnostics ?: view.diagnostics, hostMuted = false, hostDeafened = false)
         if (view.phase == SessionPhase.PAUSING && !failed) {
             // Both services pass the worker's result. Keep the latest local
-            // resume instructions and the worker's Windows Stop feedback.
+            // resume instructions and the worker's receipt.
             view = view.copy(phase = if (resumeOnFocus) SessionPhase.INTERRUPTED else SessionPhase.PAUSED,
                 message = message.withStopHeadline(view.message))
         } else {
@@ -227,6 +227,18 @@ internal data class MediaPresentation(val visible: Boolean, val playWhenReady: B
 }
 
 internal object SessionShutdown {
+    // Pause and Stop both close a stream. The headline describes the user's action.
+    fun confirmationSuffix(hasToken: Boolean, pendingCancellation: Boolean,
+        acknowledged: Boolean, retryRecorded: Boolean): String = when {
+        !hasToken && !pendingCancellation -> ""
+        !hasToken && acknowledged -> "\nYour computer confirmed the connection attempt was canceled."
+        !hasToken -> "\nThe connection attempt ended on this phone. Your computer did not confirm."
+        acknowledged -> "\nYour computer confirmed the stream ended."
+        retryRecorded -> "\nThe stream ended on this phone. Your computer did not confirm. " +
+            "MicDrop can retry if you reconnect to the same computer soon."
+        else -> "\nThe stream ended on this phone. Your computer did not confirm. Any remaining session will time out."
+    }
+
     // A LAN-only Stop has no fallback route. Keep the offer cancellation policy.
     fun localLimitMs(total: Int, path: String, remote: Boolean, lanStop: Int): Int =
         if (path == "/stop" && !remote) total else minOf(total, lanStop * 3 / 4)

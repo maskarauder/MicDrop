@@ -462,10 +462,13 @@ final class SessionLifecycleTests: XCTestCase {
     func testPausingFinishKeepsTheTokenAndReplacesTheMessage() {
         // PlaybackService.finish: a pausing end shows the pause text plus the worker's confirmation lines.
         var manual = lifecycle(in: .pausing)
-        let shown = manual.view.message + SessionLifecycle.confirmationSuffix("Paused.\nWindows acknowledged Stop.")
+        let receipt = SessionShutdown.confirmationSuffix(
+            hasToken: true, pendingCancellation: false, acknowledged: true, retryRecorded: true)
+        let shown = manual.view.message + SessionLifecycle.confirmationSuffix("Paused." + receipt)
         XCTAssertTrue(manual.finish("s", message: shown, diagnostics: "terminal"))
         XCTAssertEqual(manual.view.phase, .paused)
-        XCTAssertEqual(manual.view.message, "Paused. Play reconnects to live audio.\nWindows acknowledged Stop.")
+        XCTAssertEqual(
+            manual.view.message, "Paused. Play reconnects to live audio.\nYour computer confirmed the stream ended.")
         XCTAssertEqual(manual.view.diagnostics, "terminal")
         XCTAssertEqual(manual.token, "s")
         XCTAssertNil(manual.view.failureId)
@@ -478,6 +481,32 @@ final class SessionLifecycleTests: XCTestCase {
         XCTAssertEqual(automatic.token, "s")
         XCTAssertTrue(automatic.resumeOnFocus)
         XCTAssertTrue(automatic.view.busy)
+    }
+
+    func testStreamAndPendingConnectionReceiptsDescribeOnlyWhatWasConfirmed() {
+        func stream(confirmed: Bool, retry: Bool) -> String {
+            SessionShutdown.confirmationSuffix(
+                hasToken: true, pendingCancellation: false, acknowledged: confirmed, retryRecorded: retry)
+        }
+        func attempt(pending: Bool, confirmed: Bool) -> String {
+            SessionShutdown.confirmationSuffix(
+                hasToken: false, pendingCancellation: pending, acknowledged: confirmed, retryRecorded: false)
+        }
+
+        XCTAssertEqual(stream(confirmed: true, retry: false), "\nYour computer confirmed the stream ended.")
+        XCTAssertEqual(
+            stream(confirmed: false, retry: true),
+            "\nThe stream ended on this phone. Your computer did not confirm. "
+                + "MicDrop can retry if you reconnect to the same computer soon.")
+        XCTAssertEqual(
+            stream(confirmed: false, retry: false),
+            "\nThe stream ended on this phone. Your computer did not confirm. Any remaining session will time out.")
+        XCTAssertEqual(
+            attempt(pending: true, confirmed: true), "\nYour computer confirmed the connection attempt was canceled.")
+        XCTAssertEqual(
+            attempt(pending: true, confirmed: false),
+            "\nThe connection attempt ended on this phone. Your computer did not confirm.")
+        XCTAssertEqual(attempt(pending: false, confirmed: false), "")
     }
 
     func testOnlyTheCompletedInterruptionCarriesStopFeedback() {
