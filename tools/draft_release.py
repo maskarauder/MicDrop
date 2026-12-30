@@ -111,6 +111,18 @@ def _extract_verified_app_zip(zip_path, destination):
                     os.chmod(target, perms if perms else 0o644)
 
 
+def _check_windows_setup_version(setup, version, sha, command):
+    # MicDrop.iss writes VersionInfoProductTextVersion. Inno pads shorter values
+    # with spaces and can truncate the revision to fit its 50-character field.
+    path = str(setup).replace("'", "''")
+    script = ("$ErrorActionPreference = 'Stop'; "
+              f"[Diagnostics.FileVersionInfo]::GetVersionInfo('{path}').ProductVersion")
+    stamp = command(["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script])
+    expected = f"{version} ({sha})"
+    if stamp.rstrip(" \r\n") not in (expected, expected[:50]):
+        raise ValueError("Windows setup ProductVersion does not match the selected version and revision")
+
+
 def _inspect_windows_authenticode(targets, command):
     quoted = ", ".join("'" + str(Path(p)).replace("'", "''") + "'" for p in targets)
     ps_script = (
@@ -293,6 +305,7 @@ def stage(platform, root, output, run_id, attempt, sha, identity, command=run_co
         if any(actual.get(k) != v for k, v in {**identity, "revision": sha, "modified": False, "platform": "windows/amd64"}.items()):
             raise ValueError("Embedded Windows build identity mismatch: MicDrop.exe")
         setup_name = f"{prefix}-{sha}-windows-x64-setup.exe"
+        _check_windows_setup_version(installer[setup_name], identity["version"], sha, command)
         setup = output / f"{prefix}-windows-x64-setup.exe"
         shutil.copyfile(installer[setup_name], setup)
         packages.append(setup)
