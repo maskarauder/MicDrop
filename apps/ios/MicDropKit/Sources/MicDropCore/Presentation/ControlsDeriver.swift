@@ -331,11 +331,11 @@ public enum ControlsDeriver {
         } else if current.playLookupPending {
             r.statusText = "Checking the saved computer before resuming playback."
         } else if let mode {
-            let rediscover = mode == .playback && current.phase == .paused && input.rediscoverOnRetry
+            let pausedPlayback = mode == .playback && current.phase == .paused
             let shown = message.map {
                 pausedStatus(
-                    $0, reconnectOffered: reconnectOffered, rediscover: rediscover,
-                    searching: input.discovery.searching)
+                    $0, reconnectOffered: reconnectOffered, rediscover: pausedPlayback && input.rediscoverOnRetry,
+                    searching: input.discovery.searching, restored: pausedPlayback ? input.restoredPause : nil)
             }
             let hostNotice =
                 current.active
@@ -481,7 +481,8 @@ public enum ControlsDeriver {
     /// reconnects is the Reconnect button, so the status card names it while the action bar offers it
     /// (`pausedStatus`, `MainUiState.kt`). Lines after the first, such as the host's acknowledgement, are kept.
     static func pausedStatus(
-        _ message: String, reconnectOffered: Bool, rediscover: Bool = false, searching: Bool = false
+        _ message: String, reconnectOffered: Bool, rediscover: Bool = false, searching: Bool = false,
+        restored: ControlsInput.RestoredPause? = nil
     ) -> String {
         let paused = SessionLifecycle.Messages.paused
         guard message.hasPrefix(paused) else { return message }
@@ -490,6 +491,11 @@ public enum ControlsDeriver {
         if rediscover {
             let find = reconnectOffered && !searching
             let hint = find ? "Paused. Tap \(Strings.findWindows) to listen again." : "Paused."
+            return hint + String(message.dropFirst(paused.count))
+        }
+        if let restored {
+            let hint =
+                restored == .differentConnection ? "Paused. The saved connection differs from this session." : "Paused."
             return hint + String(message.dropFirst(paused.count))
         }
         guard reconnectOffered else { return message }

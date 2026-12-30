@@ -34,6 +34,23 @@ final class PausedStatusTests: XCTestCase {
         XCTAssertEqual(plainPause.statusText, PresentationFixtures.destination + "\n" + hint)
     }
 
+    func testRestoredPlaybackAdvicePreservesTheReceiptAndYieldsToDiscoveryAndOutputNotices() {
+        var input = PresentationFixtures.idle {
+            $0.saved = PresentationFixtures.pairedSaved
+            $0.session = SessionView(phase: .paused, message: paused + acknowledged)
+            $0.restoredPause = .differentConnection
+        }
+        let mismatch = ControlsDeriver.derive(input)
+        XCTAssertEqual(mismatch.statusText, "Paused. The saved connection differs from this session." + acknowledged)
+        input.rediscoverOnRetry = true
+        let find = ControlsDeriver.derive(input)
+        XCTAssertEqual(find.statusText, "Paused. Tap \(Strings.findWindows) to listen again." + acknowledged)
+        XCTAssertEqual(find.diagnosticsText, mismatch.diagnosticsText)
+        input.rediscoverOnRetry = false
+        input.idleMessage = Strings.outputReselect
+        XCTAssertEqual(ControlsDeriver.derive(input).statusText, Strings.outputReselect)
+    }
+
     func testPausingAndInterruptedPlaybackShowPausedWithoutTurningOutputOff() {
         for phase in [SessionPhase.pausing, .paused, .interrupted] {
             let enabled = render(phase, message: paused)

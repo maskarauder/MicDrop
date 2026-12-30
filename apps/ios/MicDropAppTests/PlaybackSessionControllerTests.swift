@@ -421,7 +421,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
                 XCTAssertEqual(screen.render.connectLabel, Strings.reconnect)
                 if moved {
                     let hint = screen.render.statusText
-                    XCTAssertTrue(hint.hasPrefix("Paused."))
+                    XCTAssertEqual(hint, "Paused. The saved connection differs from this session.")
                     XCTAssertFalse(
                         hint.contains("Play in the media controls") || hint.contains("Play reconnects"),
                         "Play cannot resume the moved address")
@@ -431,6 +431,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
                     XCTAssertEqual(screen.render.statusText, Strings.statusPausedReconnect)
                 }
                 restored.playFromMediaControls()
+                XCTAssertTrue(screen.render.statusText.contains("Checking the saved computer"))
                 waitUntil { !restored.view.playLookupPending }
                 if moved {
                     XCTAssertEqual(restored.view.phase, .ended)
@@ -442,6 +443,84 @@ final class PlaybackSessionControllerTests: XCTestCase {
                 XCTAssertTrue(next.linkText == saved)
                 XCTAssertEqual(next.resume, moved ? nil : .manual)
             }
+        }
+
+        @MainActor
+        private final class LoadingStore: SavedConnectionStoring {
+            var view = SavedConnectionView() {
+                didSet { observer?(view) }
+            }
+            var record: String?
+            private(set) var reads = 0
+            private var observer: ((SavedConnectionView) -> Void)?
+
+            func observe(_ observer: @escaping (SavedConnectionView) -> Void) -> ObservationToken {
+                self.observer = observer
+                observer(view)
+                return ObservationToken { [weak self] in self?.observer = nil }
+            }
+
+            func connection() -> String? {
+                reads += 1
+                return record
+            }
+            func pair(_ text: String, label: String) throws -> Int64? { nil }
+            func cancelPairing() {}
+            func dismissPairingFailure() {}
+            func forget() {}
+            func updateAddress(host: String, port: Int) throws {}
+        }
+
+        @MainActor
+        func testRestoredPauseWaitsForTheLoadedPairingAndNeverRevivesAReleasedTicket() throws {
+            let made = Made()
+            let original = try connectedController(made)
+            pauseAndEnd(original, try playing(made))
+            original.outputDeviceUnavailable()
+            let restored = try makeController(made)
+            let tickets = try XCTUnwrap(made.tickets)
+            let ticket = try XCTUnwrap(tickets.ticket())
+            XCTAssertTrue(ticket.protectDefaultSpeaker)
+            let saved = LoadingStore()
+            var deps = ScreenshotEnvironment(
+                launch: ScreenshotLaunch(scene: .connection, readyFileName: nil)
+            ).dependencies
+            deps.playback = restored
+            deps.saved = saved
+            let screen = MainViewModel(dependencies: deps, toasts: ToastCenter(announce: { _ in }))
+            screen.scenePhaseChanged(.active)
+            XCTAssertEqual(screen.render.statusText, "Paused.")
+            XCTAssertEqual(saved.reads, 0)
+            // An unpaired legacy link can publish an expiry synchronously from connection().
+            saved.view = SavedConnectionView(message: "Saved link", available: true, present: true, working: false)
+            XCTAssertEqual(screen.render.statusText, "Paused.")
+            XCTAssertEqual(saved.reads, 0)
+            let link = try ConnectionLink.parse(Self.pairedLink())
+            let other = link.withEndpoint(try LANEndpoint(host: "192.168.1.3", port: 8443))
+            saved.record = try other.pairedRecord()
+            saved.view = .saved(other, now: 0)
+            XCTAssertEqual(screen.render.statusText, "Paused. The saved connection differs from this session.")
+            screen.derive()
+            XCTAssertEqual(saved.reads, 1, "Rendering does not query the saved connection")
+            saved.record = try link.pairedRecord()
+            saved.view = .saved(link, now: 0)
+            XCTAssertEqual(screen.render.statusText, Strings.statusPausedReconnect)
+            XCTAssertEqual(tickets.ticket(), ticket)
+            let replacement = ResumeTicket(id: "replacement", link: try link.pairedRecord(), fast: true)
+            tickets.save(replacement)
+            saved.view = .saved(other, now: 0)
+            XCTAssertEqual(screen.render.statusText, "Paused.")
+            XCTAssertEqual(tickets.ticket(), replacement)
+            tickets.clear()
+            saved.view = .saved(other, now: 0)
+            XCTAssertEqual(screen.render.statusText, "Paused.")
+            XCTAssertEqual(saved.reads, 2)
+            XCTAssertNil(tickets.ticket())
+            screen.stopTapped()
+            saved.view = .saved(link, now: 0)
+            XCTAssertEqual(restored.view.phase, .ended)
+            XCTAssertFalse(screen.render.statusText.contains("Paused"))
+            XCTAssertEqual(made.receivers.count, 1)
         }
     #endif
 

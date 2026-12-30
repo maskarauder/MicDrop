@@ -154,6 +154,7 @@ final class MainViewModel {
     @ObservationIgnored private var discoveryView = DiscoveryView()
     /// A discovered route is not the Reconnect target until the store confirms the write.
     @ObservationIgnored private var rediscoverOnRetry = false
+    @ObservationIgnored private var restoredPause: ControlsInput.RestoredPause?
     /// Saved connection parsed when the discovery view was last rendered (row labels).
     @ObservationIgnored private var savedLink: ConnectionLink?
     /// Android `selectedOutput` / `rememberedOutput`: the model lives for the process, so one value
@@ -906,6 +907,15 @@ final class MainViewModel {
 
     // MARK: Observers
 
+    /// Either observer can deliver the first ready snapshot. Only read a loaded pairing.
+    /// An expired legacy link can synchronously publish another saved view from connection().
+    private func refreshRestoredPause() {
+        restoredPause = playback.restoredPauseStatus {
+            guard !savedView.working, savedView.available, savedView.paired else { return nil }
+            return saved.connection()
+        }
+    }
+
     /// Saved store observer (`MainActivity.kt:95-103`).
     private func savedChanged(_ view: SavedConnectionView) {
         if view.destinationCommitted { rediscoverOnRetry = false }
@@ -929,6 +939,7 @@ final class MainViewModel {
             microphoneRetry = nil
         }
         savedView = view
+        refreshRestoredPause()
         if view.available && !invitationPrompt.isEmpty { invitationPrompt = "" }
         derive()
         if let form = addressForm, form.saving, !view.working {
@@ -948,6 +959,7 @@ final class MainViewModel {
         let newFailure = view.failureId != nil && view.failureId != sessionView.failureId
         sessionView = view
         pendingConnect = false
+        refreshRestoredPause()
         if view.retained && !micView.ownsSession { selectedOutput = view.outputSelection }
         if view.busy && !micView.ownsSession { showingMicrophone = false }
         if probe == nil && !micView.ownsSession && !showingMicrophone {
@@ -1093,6 +1105,7 @@ final class MainViewModel {
             inputAvailable: inputAvailable,
             discovery: discoveryView,
             rediscoverOnRetry: rediscoverOnRetry,
+            restoredPause: restoredPause,
             revision: revision,
             versionName: versionName,
             recoveryWindowMs: recoveryWindowMs(),
