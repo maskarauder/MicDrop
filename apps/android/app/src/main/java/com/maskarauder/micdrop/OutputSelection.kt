@@ -62,6 +62,11 @@ internal data class OutputSelection(val kind: OutputKind = OutputKind.DEFAULT, v
     fun acceptsUpdate(other: OutputSelection): Boolean =
         (sameEndpoint(other) && temporarySpeaker == other.temporarySpeaker) || (temporarySpeaker && !other.explicit)
 
+    // A worker can verify the speaker after the service observed a removal.
+    // Never reinstate its old port list. The automatic return to DEFAULT still applies.
+    fun acceptsWorkerUpdate(other: OutputSelection): Boolean =
+        acceptsUpdate(other) && (!other.temporarySpeaker || fallbackPorts == other.fallbackPorts)
+
     // A protected default means the worker already cleared the temporary
     // speaker pin on Bluetooth return, even if its UI callback is still queued.
     fun forPlaybackResume(protectDefaultSpeaker: Boolean): OutputSelection =

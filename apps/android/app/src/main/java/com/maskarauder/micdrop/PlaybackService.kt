@@ -42,11 +42,15 @@ internal inline fun SessionView.withPlaybackAudio(enabled: Boolean, selected: Ou
     copy(outputEnabled = enabled, outputSelection = selected, outputPause = pause, bluetoothRecoveryMs = recoveryMs,
         audioHolds = if (runningWithDevices) holds() else null)
 
-// The worker no longer watches the route during a pause. An initial device
-// callback may include ports that were already there at the speaker choice.
-internal fun SessionView.protectOnPlaybackAddition(selected: OutputSelection, added: List<OutputDevice>): Boolean {
+// A pause or input replacement closes the worker. Playback also waits for
+// foreground promotion before creating one. Live workers own their route checks.
+internal fun SessionView.protectOnPlaybackAddition(selected: OutputSelection, added: List<OutputDevice>,
+    replacingInput: Boolean = false, awaitingPromotion: Boolean = false): Boolean {
+    if (!canSetOutput || !selected.temporarySpeaker) return false
+    if (runningWithDevices && !(phase == SessionPhase.SWITCHING && replacingInput) &&
+        !(phase == SessionPhase.CONNECTING && awaitingPromotion)) return false
+    // The initial callback can repeat ports present at the speaker choice.
     val before = selected.fallbackPorts ?: return false
-    if (!canSetOutput || runningWithDevices || !selected.temporarySpeaker) return false
     return added.any { port ->
         port.sink && port.id > 0 && OutputKind.forType(port.type)?.bluetooth == true &&
             (port.id to port.type) !in before && added.count { it.id == port.id } == 1
@@ -163,16 +167,24 @@ class PlaybackService : MediaLibraryService() {
 
     private val audioDevices: (List<RemovedAudioPort>) -> Unit = ::devicesRemoved
     private fun devicesAdded(added: List<OutputDevice>) {
-        if (destroyed || sessionState.token == null || !sessionState.view.protectOnPlaybackAddition(outputSelection, added)) return
+        val id = sessionState.token ?: return
+        val awaitingPromotion = pending?.id == id && receiver == null
+        if (destroyed || !sessionState.view.protectOnPlaybackAddition(outputSelection, added,
+                awaitingPromotion = awaitingPromotion)) return
         rememberOutputProtection(true)
-        updateTicketProtection()
+        // beginConnection has already cleared the paused ticket. Show the
+        // same route check as any other pending DEFAULT start.
+        if (awaitingPromotion) outputPause = OutputPause.ROUTE else updateTicketProtection()
         publish()
     }
 
     private fun devicesRemoved(removed: List<RemovedAudioPort>) {
         val id = sessionState.token ?: return
-        if (destroyed || !sessionState.view.canSetOutput || !outputSelection.lostPort(removed)) return
-        outputSelection = outputSelection.afterRemoval(removed)
+        if (destroyed || !sessionState.view.canSetOutput) return
+        val updated = outputSelection.afterRemoval(removed)
+        if (updated === outputSelection) return
+        outputSelection = updated
+        if (updated.temporarySpeaker) { publish(); return }
         if (sessionState.view.runningWithDevices) stopSession(id, StopReason.OUTPUT)
         else if (sessionState.cancelInvalidPlaybackResume(outputSelection, playLookup, VoiceSessionBridge.handoff)) {
             cancelInterruption()
@@ -360,7 +372,7 @@ class PlaybackService : MediaLibraryService() {
                 onOutputSelection = { selected -> handler.post {
                     if (!destroyed && sessionState.token == id && sessionState.view.active &&
                         sessionState.view.phase !in listOf(SessionPhase.STOPPING, SessionPhase.PAUSING) &&
-                        outputSelection.acceptsUpdate(selected) && receiver?.matchesOutputSelection(selected) == true) {
+                        outputSelection.acceptsWorkerUpdate(selected) && receiver?.matchesOutputSelection(selected) == true) {
                         val updateSavedOutput = AppAudioSettings.acceptsOutputReport(this, outputSelection, selected)
                         outputSelection = selected
                         // Do not overwrite a newer Windows choice saved for the next connection.

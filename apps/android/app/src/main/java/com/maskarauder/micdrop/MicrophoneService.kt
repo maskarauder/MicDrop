@@ -187,16 +187,28 @@ class MicrophoneService : Service() {
     override fun onCreate() {
         super.onCreate()
         VoiceSessionBridge.registerMicrophone(this)
-        AudioPortWatch.observe(this, audioDevices)
+        AudioPortWatch.observe(this, audioDevices, added = ::devicesAdded)
+    }
+
+    private fun devicesAdded(added: List<OutputDevice>) {
+        val id = state.token ?: return
+        if (destroyed || !usesMediaOutput ||
+            !state.view.protectOnPlaybackAddition(outputSelection, added, replacingInput = supersededReceiver == id)) return
+        // The headset can leave again before the next worker starts.
+        // Retire only the temporary speaker, without requesting a resume.
+        outputSelection = outputSelection.forPlaybackResume(protectDefaultSpeaker = true)
+        protectedDefaultSpeaker = true
+        publish()
     }
 
     private fun devicesRemoved(removed: List<RemovedAudioPort>) {
         if (destroyed || !state.view.retained || state.view.phase == SessionPhase.STOPPING) return
         val lostInput = input.lostPort(removed)
-        val lostOutput = mode.playback && outputSelection.lostPort(removed)
-        if (!lostInput && !lostOutput) return
+        val updated = if (mode.playback) outputSelection.afterRemoval(removed) else outputSelection
+        if (!lostInput && updated === outputSelection) return
+        outputSelection = updated
+        if (!lostInput && updated.temporarySpeaker) { publish(); return }
         if (lostInput) input = input.afterRemoval(removed)
-        if (lostOutput) outputSelection = outputSelection.afterRemoval(removed)
         // Stop also cancels an input switch waiting for the old worker to
         // finish. A Bluetooth microphone owns both directions, so losing an
         // unused media pin must only invalidate a future switch to that pin.
@@ -368,7 +380,7 @@ class MicrophoneService : Service() {
                 onOutputSelection = { selected -> handler.post {
                     if (acceptReceiverUpdate(id) && state.token == id && state.view.active &&
                         state.view.phase !in listOf(SessionPhase.STOPPING, SessionPhase.PAUSING) &&
-                        outputSelection.acceptsUpdate(selected) && receiver?.matchesOutputSelection(selected) == true) {
+                        outputSelection.acceptsWorkerUpdate(selected) && receiver?.matchesOutputSelection(selected) == true) {
                         val updateSavedOutput = AppAudioSettings.acceptsOutputReport(this, outputSelection, selected)
                         outputSelection = selected
                         // Do not overwrite a newer Windows choice saved for the next connection.

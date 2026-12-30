@@ -33,7 +33,9 @@ internal class MicrophoneDevices(val input: MicrophoneSelection, val output: Out
         if (current.maskedPort) {
             if (output !== current && !output.revealedBy(current)) return null
         } else if (!current.sameEndpoint(output) || current.temporarySpeaker != output.temporarySpeaker) return null
-        return OutputPermissions.whileGranted(output.kind, granted) { refresh(output) }
+        // Keep removals the service observed since the activity read the speaker choice.
+        val choice = if (current.temporarySpeaker) current else output
+        return OutputPermissions.whileGranted(choice.kind, granted) { refresh(choice) }
             ?.takeIf { !current.maskedPort || it == output }
     }
 }
