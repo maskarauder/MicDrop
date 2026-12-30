@@ -297,6 +297,9 @@ struct PulseApi {
   void (*mainloop_free)(pa_mainloop*) = nullptr;
   pa_mainloop_api* (*mainloop_get_api)(pa_mainloop*) = nullptr;
   int (*mainloop_iterate)(pa_mainloop*, int, int*) = nullptr;
+  int (*mainloop_prepare)(pa_mainloop*, int) = nullptr;
+  int (*mainloop_poll)(pa_mainloop*) = nullptr;
+  int (*mainloop_dispatch)(pa_mainloop*) = nullptr;
   void (*mainloop_wakeup)(pa_mainloop*) = nullptr;
   pa_context* (*context_new)(pa_mainloop_api*, const char*) = nullptr;
   void (*context_unref)(pa_context*) = nullptr;
@@ -355,6 +358,9 @@ const PulseApi& load_pulse() {
     api->bind(api->mainloop_free, "pa_mainloop_free");
     api->bind(api->mainloop_get_api, "pa_mainloop_get_api");
     api->bind(api->mainloop_iterate, "pa_mainloop_iterate");
+    api->bind(api->mainloop_prepare, "pa_mainloop_prepare");
+    api->bind(api->mainloop_poll, "pa_mainloop_poll");
+    api->bind(api->mainloop_dispatch, "pa_mainloop_dispatch");
     api->bind(api->mainloop_wakeup, "pa_mainloop_wakeup");
     api->bind(api->context_new, "pa_context_new");
     api->bind(api->context_unref, "pa_context_unref");
@@ -521,6 +527,12 @@ struct PulseSession {
     }
   }
 
+  bool poll_once(int timeout_usec) {
+    if (api.mainloop_prepare(loop, timeout_usec) < 0) return false;
+    if (api.mainloop_poll(loop) < 0) return false;
+    return api.mainloop_dispatch(loop) >= 0;
+  }
+
   bool wait_stream_op(
       pa_operation* op, micdrop::pulse::StreamOpStatus& op_status, mdw_cancel* cancel, const char* label) {
     if (!wait_operation(op, cancel, label)) return false;
@@ -529,6 +541,44 @@ struct PulseSession {
       fail_throw(err ? -err : kErrFail, label);
     }
     return true;
+  }
+
+  micdrop::pulse::DrainOutcome wait_stream_drain(
+      pa_operation* op,
+      micdrop::pulse::StreamOpStatus& op_status,
+      pa_stream* stream,
+      const std::atomic<bool>& moved,
+      std::chrono::steady_clock::time_point deadline,
+      mdw_cancel* cancel,
+      const char* label) {
+    require_state(op != nullptr, label);
+    struct OpGuard {
+      const PulseApi& api;
+      pa_operation* op;
+      ~OpGuard() {
+        if (op) {
+          if (api.operation_get_state(op) == PA_OPERATION_RUNNING) api.operation_cancel(op);
+          api.operation_unref(op);
+        }
+      }
+    } guard{api, op};
+
+    return micdrop::pulse::WaitStreamDrain(
+        [cancel]() { return cancel && cancel->is_cancelled(); },
+        [deadline]() {
+          return std::chrono::duration_cast<std::chrono::microseconds>(
+                     deadline - std::chrono::steady_clock::now())
+              .count();
+        },
+        [this, stream, &moved]() {
+          return !moved.load(std::memory_order_acquire) &&
+                 api.stream_is_suspended(stream) <= 0 &&
+                 api.stream_get_state(stream) == PA_STREAM_READY;
+        },
+        [this]() { return api.context_get_state(context) == PA_CONTEXT_READY; },
+        [this, op]() { return static_cast<int>(api.operation_get_state(op)); },
+        op_status,
+        [this](int timeout_usec) { return poll_once(timeout_usec); });
   }
 };
 
@@ -1211,7 +1261,15 @@ extern "C" int mdw_bridge_check(
         report->frames_written += to_write;
         ++report->writes;
       } else {
-        require_state(api.mainloop_iterate(session.loop, 1, nullptr) >= 0, "Wait for bridge playback");
+        const auto rem_usec = std::chrono::duration_cast<std::chrono::microseconds>(
+                                  deadline - std::chrono::steady_clock::now())
+                                  .count();
+        if (rem_usec <= 0) {
+          fail_throw(kErrTimeout, "Selected bridge endpoint failed to finish within its deadline");
+        }
+        require_state(
+            session.poll_once(micdrop::pulse::BoundedPollTimeoutUsec(rem_usec)),
+            "Wait for bridge playback");
       }
       require_state(api.mainloop_iterate(session.loop, 0, nullptr) >= 0, "Service bridge playback");
     }
@@ -1223,10 +1281,22 @@ extern "C" int mdw_bridge_check(
     }
 
     micdrop::pulse::StreamOpStatus drain_status{};
-    if (!session.wait_stream_op(
-            api.stream_drain(stream.stream, on_stream_op_done, &drain_status),
-            drain_status, cancel, "Drain bridge playback stream")) {
-      return 2;
+    const auto drain_result = session.wait_stream_drain(
+        api.stream_drain(stream.stream, on_stream_op_done, &drain_status),
+        drain_status, stream.stream, moved, deadline, cancel, "Drain bridge playback stream");
+    switch (drain_result) {
+      case micdrop::pulse::DrainOutcome::kSucceeded:
+        break;
+      case micdrop::pulse::DrainOutcome::kCancelled:
+        return 2;
+      case micdrop::pulse::DrainOutcome::kTimeout:
+        fail_throw(kErrTimeout, "Selected bridge endpoint failed to finish within its deadline");
+      case micdrop::pulse::DrainOutcome::kUnavailable:
+        fail_throw(kErrFail, "Selected bridge endpoint became unavailable");
+      case micdrop::pulse::DrainOutcome::kFailed: {
+        const int err = api.context_errno(session.context);
+        fail_throw(err ? -err : kErrFail, "Drain bridge playback stream");
+      }
     }
 
     report->empty_buffer_events = underflows.load(std::memory_order_relaxed);
