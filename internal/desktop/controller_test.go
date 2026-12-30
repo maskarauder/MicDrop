@@ -398,6 +398,70 @@ func TestInvitationExpiresOnceAndKeepsNewerMessages(t *testing.T) {
 	}
 }
 
+func TestUndeliveredSuccessBelongsToOneSession(t *testing.T) {
+	for _, change := range []string{"receiver_stop", "receiver_pause", "receiver_focus_lost", "removed", "replaced", "checking"} {
+		t.Run(change, func(t *testing.T) {
+			c, emit, _ := testController(t, nil)
+			other := Phone{Name: "Phone", Key: "b"}
+			emit(Event{Kind: "phones", Phones: []Phone{{Name: "Phone", Key: "a"}, other}})
+			// Both phones have the same label. A's recovery and B's first
+			// connection are waiting when A changes state before the next tick.
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			c.Notices()
+			emit(Event{Kind: "session_status", Session: 1, State: "checking"})
+			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			emit(Event{Kind: "session_begin", Session: 2, PhoneKey: "b"})
+			emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+			switch change {
+			case "removed":
+				emit(Event{Kind: "phones", Phones: []Phone{other}})
+			case "replaced":
+				emit(Event{Kind: "session_begin", Session: 3, PhoneKey: "a"})
+				emit(Event{Kind: "session_end", Session: 1, Message: "receiver_stop"})
+			case "checking":
+				emit(Event{Kind: "session_status", Session: 1, State: "checking"})
+			default:
+				emit(Event{Kind: "session_end", Session: 1, Message: change})
+			}
+			if notes := c.Notices(); len(notes) != 1 || notes[0].Title != "Phone connected" {
+				t.Errorf("expected only the other phone's notification: %+v", notes)
+			}
+			switch change {
+			case "checking":
+				emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+				if notes := c.Notices(); len(notes) != 1 || notes[0].Title != "Connection restored" {
+					t.Fatal("lost the next recovery", notes)
+				}
+			case "replaced":
+				emit(Event{Kind: "session_status", Session: 3, State: "connected"})
+				if notes := c.Notices(); len(notes) != 1 || notes[0].Title != "Phone connected" {
+					t.Fatal("lost the replacement connection", notes)
+				}
+			}
+		})
+	}
+}
+
+func TestConnectionFlapsKeepEarlierWarningAndLatestSuccess(t *testing.T) {
+	c, emit, _ := testController(t, nil)
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+	emit(Event{Kind: "session_end", Session: 1, Message: "receiver_failure"})
+	emit(Event{Kind: "session_begin", Session: 2, PhoneKey: "a"})
+	emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+	// More recoveries than fit in the queue, without a UI poll.
+	for range 10 {
+		emit(Event{Kind: "session_status", Session: 2, State: "disconnected"})
+		emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+	}
+	notes := c.Notices()
+	if len(notes) != 2 || notes[0].Title != "Phone connection ended" || !notes[0].Warning ||
+		notes[1].Title != "Connection restored" || notes[1].Warning {
+		t.Fatalf("wrong undelivered transitions: %+v", notes)
+	}
+}
+
 func TestHostFailureRetiresUndeliveredConnectionNotices(t *testing.T) {
 	for _, restored := range []bool{false, true} {
 		name := "connected"
