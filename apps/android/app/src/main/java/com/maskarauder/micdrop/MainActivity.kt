@@ -1844,7 +1844,7 @@ open class MainActivity : ComponentActivity() {
         if (!microphoneView.ownsSession) {
             selectedMicrophone = selection; rememberedInput = selection
             preferences = AppAudioSettings.selectInput(this, selection)
-            if (microphoneRetry == null) idleMessage = null
+            idleMessage = MicrophonePermissions.afterDeviceChoice(idleMessage, microphoneRetry)
             updateControls()
             return
         }
@@ -2036,7 +2036,7 @@ open class MainActivity : ComponentActivity() {
         }
         if (accepted) {
             selectedOutput = selected; rememberedOutput = selected
-            if (microphoneRetry == null) idleMessage = null
+            idleMessage = MicrophonePermissions.afterDeviceChoice(idleMessage, microphoneRetry)
         }
         else showConnectionFailure(getString(R.string.output_change_unavailable))
         updateControls()

@@ -41,6 +41,29 @@ class MicrophonePermissionsTest {
         }
     }
 
+    @Test fun pickingADeviceKeepsTheRemainingMicrophoneStepsForTheSameComputer() {
+        val talk = AudioPreferences(microphoneEnabled = true)
+        fun after(message: String?, options: AudioPreferences, granted: (String) -> Boolean) =
+            MicrophonePermissions.idleMessage(MicrophonePermissions.afterDeviceChoice(message, null), options, granted = granted)
+        val denied = MicrophonePermissions.DENIED
+        val headset = talk.copy(preferredInputKind = MicrophoneKind.SCO)
+        assertEquals(denied, after(denied, talk) { false })
+        val nearbyStep = after(denied, headset) { it == microphone }
+        assertEquals(MicrophonePermissions.HEADSET_DENIED, nearbyStep)
+        assertNull(after(nearbyStep, talk) { it == microphone })
+        assertNull(after(denied, AudioPreferences()) { false })
+        val silent = AudioPreferences(outputEnabled = false)
+        assertEquals(MicrophonePermissions.LISTENING_STEP, after(MicrophonePermissions.LISTENING_STEP, silent) { false })
+        for (retry in MicrophoneRetry.entries) {
+            val reminder = retry.guidance(talk) { false }
+            assertEquals(reminder, MicrophonePermissions.afterDeviceChoice(reminder, retry))
+            assertNull(MicrophonePermissions.afterDeviceChoice(reminder, null))
+        }
+        val switchFailure = MicrophonePermissions.inputDenial(MicrophoneKind.BUILT_IN) { false }
+        assertNull(MicrophonePermissions.afterDeviceChoice(switchFailure, null))
+        assertNull(MicrophonePermissions.afterDeviceChoice(MicrophoneRouteProblem.UNAVAILABLE.detail, null))
+    }
+
     @Test fun declinedMicrophoneShowsHowToListenOrAllowAccessAndNamesTheAvailableAction() {
         val denied = checkNotNull(MicrophonePermissions.denial(MicrophoneKind.BUILT_IN) { false })
         val fresh = idleStatus(denied, reconnectOffered = false)

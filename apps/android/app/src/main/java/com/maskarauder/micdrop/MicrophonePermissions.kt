@@ -86,6 +86,9 @@ internal object MicrophonePermissions {
             else -> reason
         }
 
+    fun afterDeviceChoice(message: String?, retry: MicrophoneRetry?): String? =
+        if (retry == null) null else message
+
     // Recheck on a settings change or a return from Android Settings. Clearing
     // a resolved notice never changes the saved choices or retries capture.
     fun idleMessage(
