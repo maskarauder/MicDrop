@@ -342,14 +342,22 @@ class DraftReleaseTests(unittest.TestCase):
         self.retain("android-apk", {"app-debug.apk": b"apk"})
         def command(args):
             if "badging" in args:
-                return "package: name='com.maskarauder.micdrop.dev' versionCode='2' versionName='0.1.0-beta.1'"
+                return ("package: name='com.maskarauder.micdrop.dev' versionCode='2' versionName='0.1.0-beta.1'\n"
+                        "minSdkVersion:'31'\ntargetSdkVersion:'36'\nnative-code: 'arm64-v8a'\n")
             return "Signer #1 certificate SHA-256 digest: " + "c" * 64 + "\n"
         with patch.dict(os.environ, {"ANDROID_HOME": str(self.root)}):
             paths = release.stage("android", self.artifacts, self.root / "good", 42, 1, SHA, IDENTITY, command)
             self.assertEqual(json.loads(paths[-1].read_text())["certificate_sha256"], "c" * 64)
-            with self.assertRaises(ValueError):
-                release.stage("android", self.artifacts, self.root / "bad", 42, 1, SHA, IDENTITY,
-                              lambda args: command(args).replace("versionCode='2'", "versionCode='1'"))
+            for name, original, replacement, problem in (
+                ("version", "versionCode='2'", "versionCode='1'", "package/version"),
+                ("newer", "minSdkVersion:'31'", "minSdkVersion:'33'", "minimum SDK"),
+                ("missing-min", "minSdkVersion:'31'", "", "minimum SDK"),
+                ("wrong-cpu", "native-code: 'arm64-v8a'", "native-code: 'x86_64'", "arm64-v8a"),
+                ("missing-cpu", "native-code: 'arm64-v8a'", "", "arm64-v8a"),
+            ):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, problem):
+                    release.stage("android", self.artifacts, self.root / name, 42, 1, SHA, IDENTITY,
+                                  lambda args: command(args).replace(original, replacement))
 
     def write_ipa(self, path, **info_overrides):
         defaults = {
