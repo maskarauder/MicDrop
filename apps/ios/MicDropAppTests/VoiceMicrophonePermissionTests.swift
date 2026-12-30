@@ -50,12 +50,14 @@
 
         @MainActor
         private final class Microphone: MicrophoneSessionControlling {
-            let view = MicrophoneView()
+            var view = MicrophoneView() { didSet { observer?(view) } }
+            private var observer: ((MicrophoneView) -> Void)?
             var starts: [StreamMode] = []
 
             func observe(_ observer: @escaping (MicrophoneView) -> Void) -> ObservationToken {
+                self.observer = observer
                 observer(view)
-                return ObservationToken {}
+                return ObservationToken { [weak self] in self?.observer = nil }
             }
 
             func connect(
@@ -148,6 +150,27 @@
                 XCTAssertEqual(f.microphone.starts, changed.microphoneEnabled ? [changed.connectionMode] : [])
                 XCTAssertEqual(f.model.isConnectPending, !changed.microphoneEnabled)
             }
+        }
+
+        @MainActor
+        func testDiscoveredFailureAfterPermissionGrantDoesNotSuggestTheSavedAddress() throws {
+            let f = Fixture()
+            let saved = try ConnectionLink.parse(XCTUnwrap(f.saved.record))
+            let host = DiscoveredHost(host: "192.168.1.3", port: 9844, keyHint: saved.pinHex)
+            f.model.renderDiscovery(DiscoveryView(hosts: [host]))
+            f.model.discoveredHostTapped(host)
+            f.model.confirmDiscoveredConnect(try XCTUnwrap(f.model.discoveryAlert))
+            f.model.scenePhaseChanged(.inactive)
+            f.permissions.answer(true)
+            f.model.scenePhaseChanged(.active)
+            XCTAssertEqual(f.microphone.starts.count, 1)
+            f.microphone.view = MicrophoneView(session: SessionView(phase: .connecting))
+            let report = ConnectionFailure.describe(stage: .pairing, error: HTTPFailure(423), action: Strings.connect)
+            f.microphone.view = MicrophoneView(session: SessionView(phase: .ended, message: report, failureId: "one"))
+            XCTAssertTrue(f.model.render.statusText.contains(Strings.findWindows))
+            XCTAssertFalse(f.model.render.statusText.contains("tap Reconnect"))
+            XCTAssertTrue(f.model.render.diagnosticsText.contains(report))
+            XCTAssertEqual(f.microphone.starts.count, 1)
         }
 
         @MainActor

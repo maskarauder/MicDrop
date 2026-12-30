@@ -41,6 +41,7 @@
         @MainActor
         private final class Playback: PlaybackSessionControlling {
             var view = SessionView() { didSet { observer?(view) } }
+            var attempted: ((String) -> Void)?
             private var observer: ((SessionView) -> Void)?
 
             func observe(_ observer: @escaping (SessionView) -> Void) -> ObservationToken {
@@ -53,7 +54,8 @@
                 text: String, fastRecovery: Bool, baseline: OutputSnapshot?, reconnect: Bool,
                 outputEnabled: Bool, outputSelection: OutputSelection
             ) throws {
-                XCTFail("Changing the saved destination must not start playback")
+                guard let attempted else { return XCTFail("Changing the saved destination must not start playback") }
+                attempted(text)
             }
 
             func pause() {}
@@ -416,6 +418,64 @@
                 screen.confirmDiscoveredConnect(alert)
                 XCTAssertEqual(screen.isConnectPending, !changed)
                 if changed { XCTAssertEqual(screen.render.statusText, Strings.discoveredRouteChanged) }
+            }
+        }
+
+        @MainActor
+        func testDiscoveredFailureOffersTheRouteThatActuallyRetriesTheComputer() throws {
+            enum Route: CaseIterable { case moved, remote, unchanged, saved }
+            let report = ConnectionFailure.describe(stage: .pairing, error: HTTPFailure(423))
+            for route in Route.allCases {
+                let host = DiscoveredHost(host: "192.168.1.3", port: 9844, keyHint: String(repeating: "01", count: 32))
+                let link = try ConnectionLink(
+                    version: .paired,
+                    endpoint: LANEndpoint(host: route == .moved || route == .saved ? "192.168.1.2" : host.host, port: host.port),
+                    token: "", pin: Array(repeating: 1, count: 32), expiresAt: 0, clientKey: String(repeating: "a", count: 64),
+                    remote: route == .remote
+                        ? RemoteRoute(url: "https://relay.example", token: String(repeating: "A", count: 43), forceRelay: false)
+                        : nil)
+                let found = try host.connection(for: link)
+                let saved = Saved()
+                saved.record = try link.pairedRecord()
+                saved.view = .saved(link, now: 0)
+                let playback = Playback()
+                var attempts: [String] = []
+                playback.attempted = { attempts.append($0) }
+                var deps = ScreenshotEnvironment(
+                    launch: ScreenshotLaunch(scene: .connection, readyFileName: nil)
+                ).dependencies
+                deps.playback = playback
+                deps.saved = saved
+                let screen = MainViewModel(dependencies: deps)
+                screen.scenePhaseChanged(.active)
+                screen.renderDiscovery(DiscoveryView(hosts: [host]))
+                screen.discoveredHostTapped(host)
+                screen.confirmDiscoveredConnect(try XCTUnwrap(screen.discoveryAlert))
+                XCTAssertTrue(attempts == [try found.pairedRecord()])
+                playback.view = SessionView(phase: .connecting)
+                if route == .saved {
+                    playback.view = SessionView(phase: .playing)
+                    saved.view.working = true
+                    saved.record = try found.pairedRecord()
+                    var committed = SavedConnectionView.saved(found, now: 0)
+                    committed.destinationCommitted = true
+                    saved.view = committed
+                }
+                playback.view = SessionView(phase: .ended, message: report, failureId: "first")
+                let needsSearch = route == .moved || route == .remote
+                XCTAssertTrue(screen.render.statusText.contains("4-phone limit"))
+                XCTAssertEqual(screen.render.statusText.contains(Strings.findWindows), needsSearch, "\(route)")
+                XCTAssertEqual(screen.render.statusText.contains("tap Reconnect"), !needsSearch, "\(route)")
+                XCTAssertTrue(screen.render.diagnosticsText.contains(report))
+                XCTAssertEqual(attempts.count, 1)
+
+                // An explicit Reconnect still uses the durable destination, even after a failed discovery.
+                screen.connectTapped()
+                XCTAssertEqual(attempts.count, 2)
+                XCTAssertTrue(attempts.last == saved.record)
+                playback.view = SessionView(phase: .connecting)
+                playback.view = SessionView(phase: .ended, message: report, failureId: "next")
+                XCTAssertEqual(screen.render.statusText, report)
             }
         }
 
