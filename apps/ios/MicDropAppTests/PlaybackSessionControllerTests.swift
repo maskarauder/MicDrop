@@ -28,6 +28,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
         private(set) var selections: [OutputSelection] = []
         /// Whether a reported output selection belongs to this worker (`matchesOutputSelection`).
         var outputSelectionMatches = false
+        var verifyingOutput = false
         var protectSpeakerOnResume = false
         var networkHeld = false
         init(_ callbacks: SessionCallbacks) { self.callbacks = callbacks }
@@ -43,7 +44,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
             closes.isEmpty && protectedSpeaker == protectSpeakerOnResume
         }
         func mediaOutputBecomingNoisy() -> Bool { false }
-        func outputSwitchPending() -> Bool { false }
+        func outputSwitchPending() -> Bool { verifyingOutput }
         func expireBackgroundSetup() {}
     }
 
@@ -902,6 +903,50 @@ final class PlaybackSessionControllerTests: XCTestCase {
             outputSelection: OutputSelection())
         XCTAssertEqual(made.configurations.map(\.resume), [nil, nil, nil], "Connect after Stop")
         controller.stop()
+    }
+
+    @MainActor
+    func testPlaybackShowsTheOutputHoldUntilTheRequestedRouteVerifies() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        defer { controller.stop() }
+        let worker = try playing(made)
+        worker.callbacks.onOutputState(nil, false)
+        func controls() -> ControlsRender {
+            ControlsDeriver.derive(ControlsInput(session: controller.view))
+        }
+        func card() throws -> NowPlayingPublisher.Card {
+            try XCTUnwrap(NowPlayingPublisher.playbackCard(controller.nowPlayingState))
+        }
+        XCTAssertTrue(controls().quickListenActive)
+        worker.verifyingOutput = true
+        XCTAssertTrue(controller.setOutputSelection(Self.pin))
+        // Playback is already held before the queued switching callback arrives.
+        XCTAssertFalse(controls().quickListenActive)
+        XCTAssertEqual(try card().album, Strings.audioPaused)
+        XCTAssertEqual(try card().rate, 1)
+        worker.callbacks.onPhase(.switching)
+        worker.callbacks.onOutputState(nil, false)
+        XCTAssertEqual(controls().quickListenLabel, "Listen · Paused")
+        XCTAssertEqual(try card().artist, OutputPause.route.detail)
+        controller.setOutputEnabled(false)
+        XCTAssertEqual(controls().quickListenLabel, "Listen · Off")
+        controller.setOutputEnabled(true)
+        worker.callbacks.onOutputState(.selectedBluetooth, false)
+        XCTAssertEqual(controller.view.outputPause, .selectedBluetooth)
+        worker.callbacks.onOutputState(nil, false)
+        XCTAssertTrue(controller.view.outputPaused)
+
+        // A verified selection can arrive before the next Playing callback.
+        worker.verifyingOutput = false
+        worker.outputSelectionMatches = true
+        worker.callbacks.onOutputSelection(Self.pin)
+        XCTAssertTrue(controls().quickListenActive)
+        worker.callbacks.onPhase(.playing)
+        XCTAssertEqual(try card().album, "Live")
+        XCTAssertEqual(worker.selections, [Self.pin])
+        XCTAssertEqual(worker.outputEnabled, [false, true])
+        XCTAssertTrue(worker.closes.isEmpty)
     }
 
     /// Windows sends silence to a deafened phone. The headset button still pauses the live stream.

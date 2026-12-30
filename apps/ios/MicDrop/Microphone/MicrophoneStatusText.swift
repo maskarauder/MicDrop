@@ -35,13 +35,16 @@ enum MicrophoneStatusText {
     /// `.active` actually keeps capture running with every gate closed (the worker's `captureRetainedWhileMuted`, which
     /// needs the Advanced "Keep microphone active while muted in background" setting and a start iOS accepted); the
     /// honest text then replaces the "capture stopped" wording.
-    static func detail(_ view: MicrophoneView, keptOpenForBackground: Bool = false) -> String {
+    static func detail(
+        _ view: MicrophoneView, keptOpenForBackground: Bool = false, replacingInput: Bool = false
+    ) -> String {
         let session = view.session
         let playback = view.mode != .microphone  // Kotlin `mode.playback`
         switch session.phase {
         case .stopping:
             return playback ? "Stopping playback and microphone" : "Stopping microphone return"
-        case .switching:
+        // Only an input replacement closes the worker. Output verification leaves capture independent.
+        case .switching where replacingInput || !playback:
             return "Changing audio device · audio gated"
         case .pausing:
             return "Pausing listen & talk for phone audio"

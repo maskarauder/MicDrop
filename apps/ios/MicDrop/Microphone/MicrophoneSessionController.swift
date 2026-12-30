@@ -900,7 +900,8 @@ final class MicrophoneSessionController {
     /// Advanced keep-alive setting is on: iOS may refuse the background start, and headset recovery pauses capture.
     var nowPlayingDetail: String {
         MicrophoneStatusText.detail(
-            view, keptOpenForBackground: !applicationActive && view.mode == .microphone && captureRetainedWhileMuted)
+            view, keptOpenForBackground: !applicationActive && view.mode == .microphone && captureRetainedWhileMuted,
+            replacingInput: supersededReceiver != nil)
     }
 
     // MARK: - Internals
@@ -1053,6 +1054,12 @@ final class MicrophoneSessionController {
         session.outputEnabled = outputEnabled
         session.outputSelection = outputSelection
         session.outputPause = outputPause
+        // An explicit output is held until verification, even when the route policy has no pause.
+        // The worker can verify before the next phase change. An input replacement closes it instead.
+        let replacingInput = session.phase == .switching && supersededReceiver != nil
+        if mode == .duplex, outputPause == nil, replacingInput || receiver?.outputSwitchPending() == true {
+            session.outputPause = .route
+        }
         session.networkHeld = receiver?.networkHeld == true
         session.bluetoothRecoveryMs = bluetoothRecoveryMs
         var result = MicrophoneView(session: session, muted: muted, changing: changing, mode: mode, input: input)

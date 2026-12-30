@@ -1099,6 +1099,11 @@ final class PlaybackSessionController {
         shown.outputEnabled = outputEnabled
         shown.outputSelection = outputSelection
         shown.outputPause = outputPause
+        // An explicit change holds playout before the switching callback. A more
+        // specific warning (such as Bluetooth recovery) still takes priority.
+        if outputPause == nil, receiver?.outputSwitchPending() == true {
+            shown.outputPause = .route
+        }
         shown.networkHeld = receiver?.networkHeld == true
         shown.bluetoothRecoveryMs = bluetoothRecoveryMs
         shown.diagnostics = dependencies.controlLog.diagnostics(appendingTo: lifecycle.view.diagnostics)

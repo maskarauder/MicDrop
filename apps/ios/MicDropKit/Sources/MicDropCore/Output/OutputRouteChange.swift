@@ -144,7 +144,8 @@ public final class OutputRouteChange: @unchecked Sendable {
     /// 939, 969, 998-999, 1071-1072, 1163-1167`).
     public enum Text {
         /// Status after `setOutputSelection` (`StreamReceiver.kt:289`).
-        public static let switching = "Changing playback device. Audio stays silenced until iOS verifies the route…"
+        public static let switching =
+            "Changing playback device. Desktop audio stays silenced until iOS verifies the route…"
         /// Status after the temporary speaker returned to DEFAULT (`StreamReceiver.kt:939`).
         public static let bluetoothReturned = "Bluetooth output returned. Following iPhone media output…"
         /// `bind == false` outside speaker repair (`StreamReceiver.kt:969`), code `output_runtime`.

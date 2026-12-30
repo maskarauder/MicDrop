@@ -139,10 +139,12 @@ final class NowPlayingPublisher {
         let outputOn = view.mode == .duplex && view.session.outputEnabled
         let listening = outputOn && !view.playbackHeld && !view.session.hostDeafened
         let held = !listening && (view.microphoneHeld || (outputOn && view.muted && !view.changing))
+        let silenced = view.mode == .duplex && !outputOn && view.muted && !view.changing
+        let status = phase == .playing && held ? Strings.audioPaused : phase.label
         return Card(
             title: title,
             artist: detail,
-            album: phase == .playing && held ? Strings.audioPaused : phase.label,
+            album: phase == .playing && !held && silenced ? Strings.audioSilenced : status,
             rate: live.contains(phase) ? 1 : 0,
             contentIdentifier: "live/microphone")
     }

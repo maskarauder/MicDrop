@@ -51,6 +51,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         var microphoneRecoveryPending = false
         /// Whether a reported output selection belongs to this worker (`matchesOutputSelection`).
         var outputSelectionMatches = false
+        var verifyingOutput = false
         var outputPause: OutputPause?
         init(_ callbacks: SessionCallbacks) { self.callbacks = callbacks }
         func start() {}
@@ -71,7 +72,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
             pause == outputPause && protectedSpeaker == (pause == .bluetooth)
         }
         func mediaOutputBecomingNoisy() -> Bool { false }
-        func outputSwitchPending() -> Bool { false }
+        func outputSwitchPending() -> Bool { verifyingOutput }
         func expireBackgroundSetup() {}
     }
 
@@ -314,6 +315,33 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         worker.callbacks.onHostAudioState(false, false)
         XCTAssertEqual(try card(), live)
         controller.stop()
+    }
+
+    @MainActor
+    func testDuplexDeafenMatchesTheLockScreenAfterTheWorkerConfirmsMute() throws {
+        let made = Made()
+        let controller = try makeController(made)
+        defer { controller.stop() }
+        let worker = try connectPlaying(controller, made, mode: .duplex)
+        worker.callbacks.onOutputState(nil, false)
+        func card() throws -> NowPlayingPublisher.Card {
+            try XCTUnwrap(
+                NowPlayingPublisher.microphoneCard(
+                    controller.view, title: controller.nowPlayingTitle, detail: controller.nowPlayingDetail))
+        }
+        let plan = VoiceCommandPlanner.plan(.deafen, state: .init(microphone: controller.view))
+        guard case .setDeafened(let output, let mute) = plan.effect else { return XCTFail("Expected Deafen") }
+        controller.setOutputEnabled(output)
+        XCTAssertEqual(try card().album, SessionPhase.playing.label, "The microphone still sends")
+        controller.setMuted(try XCTUnwrap(mute))
+        XCTAssertTrue(controller.view.changing)
+        worker.callbacks.onMicrophoneState(true, false)
+        XCTAssertEqual(try card().artist, Self.silenced)
+        XCTAssertEqual(try card().album, Strings.audioSilenced)
+        XCTAssertEqual(try card().rate, 1)
+        controller.setOutputEnabled(true)
+        XCTAssertEqual(try card().album, SessionPhase.playing.label, "Listening with a muted mic")
+        XCTAssertEqual(worker.muteRequests, [true])
     }
 
     @MainActor
@@ -1180,6 +1208,72 @@ final class MicrophoneSessionControllerTests: XCTestCase {
             XCTAssertEqual(made.configurations.last?.protectedDefaultSpeaker, false)
             controller.stop()
         }
+    }
+
+    @MainActor
+    func testDuplexOutputVerificationKeepsTheMicrophoneStatusIndependent() throws {
+        let made = Made()
+        let controller = try makeController(made)
+        defer { controller.stop() }
+        let worker = try connectPlaying(controller, made, mode: .duplex)
+        worker.callbacks.onOutputState(nil, false)
+        worker.verifyingOutput = true
+        XCTAssertTrue(controller.setOutputSelection(Self.pin))
+        // The output gate closes before the main queue receives the phase. The microphone stays open.
+        XCTAssertTrue(controller.view.session.outputPaused)
+        worker.callbacks.onPhase(.switching)
+        let controls = ControlsDeriver.derive(ControlsInput(mic: controller.view))
+        XCTAssertEqual(controls.quickListenLabel, "Listen · Paused")
+        XCTAssertTrue(controls.quickMicActive)
+        XCTAssertEqual(controller.nowPlayingDetail, "Playback paused · sending USB microphone")
+        XCTAssertTrue(worker.muteRequests.isEmpty)
+        XCTAssertTrue(worker.closes.isEmpty)
+
+        worker.networkHeld = true
+        worker.callbacks.onPhase(.switching)
+        XCTAssertEqual(controller.nowPlayingDetail, "Playback paused · microphone paused")
+        worker.networkHeld = false
+        worker.microphoneRecoveryPending = true
+        worker.callbacks.onPhase(.switching)
+        XCTAssertEqual(controller.nowPlayingDetail, "Playback paused · microphone paused")
+        worker.microphoneRecoveryPending = false
+        worker.callbacks.onMicrophoneCaptureEnabled()
+        XCTAssertEqual(controller.nowPlayingDetail, "Playback paused · sending USB microphone")
+
+        // Verification can finish before the next phase update.
+        worker.verifyingOutput = false
+        worker.outputSelectionMatches = true
+        worker.callbacks.onOutputSelection(Self.pin)
+        XCTAssertFalse(controller.view.session.outputPaused)
+        XCTAssertEqual(controller.nowPlayingDetail, "Listening · sending USB microphone")
+        worker.callbacks.onPhase(.playing)
+        XCTAssertTrue(controller.switchInput(.builtIn, expectedToken: try XCTUnwrap(controller.inputActionToken())))
+        XCTAssertTrue(controller.view.session.outputPaused)
+        XCTAssertEqual(controller.nowPlayingDetail, "Changing audio device · audio gated")
+    }
+
+    @MainActor
+    func testDuplexOutputVerificationHonorsMuteAndTheConfiguredBluetoothWait() throws {
+        let made = Made()
+        let controller = try makeController(made)
+        defer { controller.stop() }
+        let worker = try connectPlaying(controller, made, mode: .duplex)
+        worker.callbacks.onOutputState(nil, false)
+        worker.verifyingOutput = true
+        XCTAssertTrue(controller.setOutputSelection(Self.pin))
+        worker.callbacks.onPhase(.switching)
+        controller.setMuted(true)
+        XCTAssertEqual(worker.muteRequests, [true])
+        XCTAssertFalse(controller.nowPlayingDetail.contains("sending"))
+        worker.callbacks.onMicrophoneState(true, false)
+        XCTAssertEqual(controller.nowPlayingDetail, "Playback paused · microphone muted")
+        worker.outputPause = .selectedBluetooth
+        worker.callbacks.onOutputState(.selectedBluetooth, false)
+        worker.callbacks.onPhase(.routeRecovering)
+        XCTAssertEqual(controller.view.session.outputPause, .selectedBluetooth)
+        XCTAssertEqual(controller.nowPlayingDetail, "Playback paused · microphone muted")
+        controller.setOutputEnabled(false)
+        XCTAssertEqual(controller.nowPlayingDetail, Self.silenced)
     }
 
     @MainActor
