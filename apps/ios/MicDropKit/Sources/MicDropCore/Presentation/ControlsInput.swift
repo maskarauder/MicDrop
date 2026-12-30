@@ -95,6 +95,8 @@ public struct ControlsInput: Equatable {
     /// `inputs.available(selection)`.
     public var inputAvailable: Bool
     public var discovery: DiscoveryView
+    /// The last attempt targeted a different route from the one Reconnect currently uses.
+    public var rediscoverOnRetry: Bool
     /// `BuildInfo.current.revision` (11).
     public var revision: String
     /// `BuildInfo.current.versionName` (11): the Diagnostics summary (`BuildConfig.VERSION_NAME`,
@@ -142,6 +144,7 @@ public struct ControlsInput: Equatable {
         outputAvailable: Bool = true,
         inputAvailable: Bool = true,
         discovery: DiscoveryView = DiscoveryView(),
+        rediscoverOnRetry: Bool = false,
         revision: String = "local",
         versionName: String = BuildInfo.fallbackVersionName,
         recoveryWindowMs: Int = 30_000,
@@ -175,6 +178,7 @@ public struct ControlsInput: Equatable {
         self.outputAvailable = outputAvailable
         self.inputAvailable = inputAvailable
         self.discovery = discovery
+        self.rediscoverOnRetry = rediscoverOnRetry
         self.revision = revision
         self.versionName = versionName
         self.recoveryWindowMs = recoveryWindowMs

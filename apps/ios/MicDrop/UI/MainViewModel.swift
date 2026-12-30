@@ -152,6 +152,8 @@ final class MainViewModel {
     @ObservationIgnored private var failureBeforeSave: String?
     @ObservationIgnored private var retiredFailure: String?
     @ObservationIgnored private var discoveryView = DiscoveryView()
+    /// A discovered route is not the Reconnect target until the store confirms the write.
+    @ObservationIgnored private var rediscoverOnRetry = false
     /// Saved connection parsed when the discovery view was last rendered (row labels).
     @ObservationIgnored private var savedLink: ConnectionLink?
     /// Android `selectedOutput` / `rememberedOutput`: the model lives for the process, so one value
@@ -205,6 +207,7 @@ final class MainViewModel {
         let text: String
         let mode: StreamMode
         let forVoice: Bool
+        let rediscoverOnRetry: Bool
         var ready = false
     }
 
@@ -578,7 +581,7 @@ final class MainViewModel {
         let host = alert.host
         guard let current = saved.connection().flatMap({ try? ConnectionLink.parse($0) }),
             host.matches(current),
-            let record = try? host.connection(for: current).pairedRecord()
+            let found = try? host.connection(for: current), let record = try? found.pairedRecord()
         else {
             showConnectionFailure(Strings.discoveryPairFirst)
             return
@@ -594,7 +597,7 @@ final class MainViewModel {
             showConnectionFailure(Strings.audioSettingsChanged)
             return
         }
-        connect(record, reconnect: true)
+        connect(record, reconnect: true, rediscoverOnRetry: current.remote != nil || current.endpoint != found.endpoint)
     }
 
     /// "Paste invitation" in "Pair with Windows first".
@@ -905,6 +908,7 @@ final class MainViewModel {
 
     /// Saved store observer (`MainActivity.kt:95-103`).
     private func savedChanged(_ view: SavedConnectionView) {
+        if view.destinationCommitted { rediscoverOnRetry = false }
         // A second operation can replace the edit, even at the same computer and address.
         if view.destinationCommitted || (view.working && (savedView.working || addressForm?.saving != true)) {
             addressForm = nil
@@ -1088,6 +1092,7 @@ final class MainViewModel {
             outputAvailable: outputAvailable,
             inputAvailable: inputAvailable,
             discovery: discoveryView,
+            rediscoverOnRetry: rediscoverOnRetry,
             revision: revision,
             versionName: versionName,
             recoveryWindowMs: recoveryWindowMs(),
@@ -1159,7 +1164,7 @@ final class MainViewModel {
     // MARK: Connect flows
 
     /// `connect(text, reconnect)` (`MainActivity.kt:692-727`).
-    func connect(_ text: String, reconnect: Bool, forVoice: Bool = false) {
+    func connect(_ text: String, reconnect: Bool, forVoice: Bool = false, rediscoverOnRetry: Bool = false) {
         pairingIntent.cancel()
         guard !connectBlocked else {
             derive()
@@ -1192,12 +1197,14 @@ final class MainViewModel {
             return
         }
         if prefs.microphoneEnabled {
-            requestMicrophone(text, mode: mode, forVoice: forVoice)
+            requestMicrophone(
+                PendingMicrophone(text: text, mode: mode, forVoice: forVoice, rediscoverOnRetry: rediscoverOnRetry))
             return
         }
         idleMessage = nil
         showingMicrophone = false
         pendingConnect = true
+        self.rediscoverOnRetry = rediscoverOnRetry
         derive()
         invitationText = ""
         reportCopy.reset()
@@ -1302,9 +1309,9 @@ final class MainViewModel {
     }
 
     /// `requestMicrophone` (`MainActivity.kt:895-918`).
-    private func requestMicrophone(_ text: String, mode: StreamMode, forVoice: Bool) {
+    private func requestMicrophone(_ request: PendingMicrophone) {
         guard screenResumed else { return }
-        guard (try? ConnectionLink.parse(text))?.version == .paired else {
+        guard (try? ConnectionLink.parse(request.text))?.version == .paired else {
             expand(.connection)
             showConnectionFailure(Strings.pairBeforeMicrophone)
             return
@@ -1316,7 +1323,6 @@ final class MainViewModel {
         }
         idleMessage = nil
         showingMicrophone = true
-        let request = PendingMicrophone(text: text, mode: mode, forVoice: forVoice)
         pendingMicrophone = request
         switch permissions.recordPermission {
         case .granted:
@@ -1393,6 +1399,7 @@ final class MainViewModel {
         reportCopy.reset()
         latestDiagnostics = nil
         invitationText = ""
+        rediscoverOnRetry = request.rediscoverOnRetry
         do {
             try microphone.connect(
                 text: text, mode: mode, input: selectedMicrophone,

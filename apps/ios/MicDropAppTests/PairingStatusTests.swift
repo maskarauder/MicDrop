@@ -427,13 +427,13 @@
             let report = ConnectionFailure.describe(stage: .pairing, error: HTTPFailure(423))
             for route in Route.allCases {
                 let host = DiscoveredHost(host: "192.168.1.3", port: 9844, keyHint: String(repeating: "01", count: 32))
+                let original = route == .moved || route == .saved ? "192.168.1.2" : host.host
+                let remote = try RemoteRoute(
+                    url: "https://relay.example", token: String(repeating: "A", count: 43), forceRelay: false)
                 let link = try ConnectionLink(
-                    version: .paired,
-                    endpoint: LANEndpoint(host: route == .moved || route == .saved ? "192.168.1.2" : host.host, port: host.port),
-                    token: "", pin: Array(repeating: 1, count: 32), expiresAt: 0, clientKey: String(repeating: "a", count: 64),
-                    remote: route == .remote
-                        ? RemoteRoute(url: "https://relay.example", token: String(repeating: "A", count: 43), forceRelay: false)
-                        : nil)
+                    version: .paired, endpoint: LANEndpoint(host: original, port: host.port), token: "",
+                    pin: Array(repeating: 1, count: 32), expiresAt: 0, clientKey: String(repeating: "a", count: 64),
+                    remote: route == .remote ? remote : nil)
                 let found = try host.connection(for: link)
                 let saved = Saved()
                 saved.record = try link.pairedRecord()

@@ -150,6 +150,30 @@ final class EndedStatusTests: XCTestCase {
         XCTAssertTrue(upgrade.hasSuffix("tap Connect."))
     }
 
+    func testUnsavedDiscoveryRetriesOnlyChangeTheButtonAndKeepTheOriginalReport() {
+        for message in [
+            ConnectionFailure.describe(.pairing, HTTPFailure(410)),
+            ConnectionFailure.describe(.pairing, HTTPFailure(423), action: Strings.connect),
+            SessionLifecycle.Messages.backgroundSetupExpired,
+            StreamMode.duplex.endedMessage(.focus),
+            "Studio Connect disappeared. Choose an available input and tap Connect again.",
+        ] {
+            let full = message + receipt
+            let screen = PresentationFixtures.derive {
+                $0.saved = PresentationFixtures.pairedSaved
+                $0.session = end(full)
+                $0.rediscoverOnRetry = true
+            }
+            XCTAssertEqual(screen.connectLabel, Strings.reconnect)
+            XCTAssertTrue(screen.discoveryEnabled)
+            XCTAssertTrue(screen.statusText.contains(screen.discoveryButtonLabel))
+            XCTAssertFalse(screen.statusText.contains(" Reconnect"))
+            XCTAssertFalse(screen.statusText.contains("tap Connect"))
+            if message.hasPrefix("Studio") { XCTAssertTrue(screen.statusText.hasPrefix("Studio Connect")) }
+            XCTAssertEqual(screen.diagnosticsText, full)
+        }
+    }
+
     func testNormalStopsAndOtherMessagesStayCompact() {
         let stopped = PresentationFixtures.derive { $0.session = end("Stopped." + receipt, failed: false) }
         XCTAssertEqual(stopped.statusText, "Stopped.")
