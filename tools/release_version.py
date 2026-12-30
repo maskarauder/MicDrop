@@ -7,12 +7,28 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION_PATH = "internal/version/version.properties"
-VERSION_RE = r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\.[1-9][0-9]*)?"
+VERSION_RE = r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)\.([1-9][0-9]*))?"
+LEGACY_VERSION = "0.1.0-dev"
 NULL_REVISION = "0" * 40
 
 
 def is_null_revision(revision):
     return revision == NULL_REVISION
+
+
+def _version_key(name):
+    """Match the desktop updater's numeric components and prerelease ordering."""
+    match = re.fullmatch(VERSION_RE, name)
+    if not match or len(name) > 64:
+        raise ValueError("Use MAJOR.MINOR.PATCH[-alpha.N|-beta.N|-rc.N]")
+    numbers = tuple(map(int, match.group(1, 2, 3)))
+    if max(numbers) > 65535:
+        raise ValueError("Use Windows-compatible version components up to 65535")
+    stage = ("alpha", "beta", "rc", None).index(match[4])
+    serial = int(match[5] or 0)
+    if serial >= 1 << 64:
+        raise ValueError("Prerelease number exceeds the desktop updater's 64-bit limit")
+    return (*numbers, stage, serial)
 
 
 def parse(text):
@@ -22,9 +38,7 @@ def parse(text):
         if not separator or key in fields or key not in {"version", "android_version_code"}:
             raise ValueError("Invalid or duplicate version metadata field")
         fields[key] = value
-    match = re.fullmatch(VERSION_RE, fields.get("version", ""))
-    if not match or len(fields["version"]) > 64 or any(int(n) > 65535 for n in match.groups()):
-        raise ValueError("Use MAJOR.MINOR.PATCH[-alpha.N|-beta.N|-rc.N], with Windows-compatible numbers")
+    _version_key(fields.get("version", ""))
     code = fields.get("android_version_code", "")
     if not re.fullmatch(r"[1-9][0-9]{0,9}", code) or int(code) > 2100000000:
         raise ValueError("Android version code must be 1..2100000000")
@@ -40,6 +54,8 @@ def check_upgrade(current, previous):
         raise ValueError("Android version code must not decrease")
     if current["version"] != previous["version"] and current["android_version_code"] <= previous["android_version_code"]:
         raise ValueError("Increase android_version_code whenever the release version changes")
+    if previous["version"] != LEGACY_VERSION and _version_key(current["version"]) < _version_key(previous["version"]):
+        raise ValueError("Release version must not decrease, even with a higher build number")
 
 
 def previous_at(revision):
@@ -49,7 +65,7 @@ def previous_at(revision):
     names = subprocess.check_output(["git", "ls-tree", "--name-only", revision, VERSION_PATH], cwd=ROOT, text=True)
     if not names.strip():
         # The development builds before shared versioning used these values.
-        return {"version": "0.1.0-dev", "android_version_code": 1}
+        return {"version": LEGACY_VERSION, "android_version_code": 1}
     return parse(subprocess.check_output(["git", "show", revision + ":" + VERSION_PATH], cwd=ROOT, text=True))
 
 

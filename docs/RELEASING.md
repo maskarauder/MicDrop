@@ -19,12 +19,18 @@ Set the same version and build number as the local defaults in
 Current metadata is `0.1.8` with Android version code `16`.
 
 Use `MAJOR.MINOR.PATCH`, optionally followed by `-alpha.N`, `-beta.N` or `-rc.N`.
-Each numeric Windows component is at most 65535. Increase `android_version_code`
-whenever the version changes; never decrease it. CI compares against the PR base
-or preceding main commit. Ordinary development commits can retain the current
-version and code until the next release candidate is chosen. After a draft has
-been assembled, use a new version/code for a different source build rather than
-reusing its tag.
+Each numeric Windows component is at most 65535. Prerelease numbers must be
+positive and fit in an unsigned 64-bit integer. CI compares the version and
+build number against the PR base or preceding main commit. Neither may decrease.
+For a given numeric version, the desktop updater orders alpha before beta, then
+rc, then the final release. Within each stage, `rc.10` follows `rc.9`, for
+example. A larger mobile build number alone cannot make an older release
+appear as an update on desktops.
+
+Increase `android_version_code` whenever the version changes. A mobile rebuild
+can increase just the build number. Ordinary development commits can keep both
+values unchanged. After assembling a draft, use a new version and build number
+for different source so each tag still identifies one build.
 
 ```sh
 python tools/release_version.py

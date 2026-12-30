@@ -1223,6 +1223,33 @@ class DraftReleaseTests(unittest.TestCase):
 
 
 class VersionTests(unittest.TestCase):
+    def test_higher_build_number_cannot_hide_a_desktop_downgrade(self):
+        # These are ordered the same way as internal/updater.CompareVersions.
+        versions = (
+            "0.1.9", "0.1.10-alpha.1", "0.1.10-alpha.10", "0.1.10-beta.1",
+            "0.1.10-rc.2", "0.1.10-rc.10", "0.1.10", "0.2.0-alpha.1", "1.0.0",
+        )
+        for older, newer in zip(versions, versions[1:]):
+            with self.subTest(older=older, newer=newer):
+                previous = {"version": older, "android_version_code": 16}
+                current = {"version": newer, "android_version_code": 17}
+                version.check_upgrade(current, previous)
+                with self.assertRaisesRegex(ValueError, "version must not decrease"):
+                    version.check_upgrade({**current, "version": older}, {**previous, "version": newer})
+
+    def test_unchanged_versions_and_first_shared_version_are_allowed(self):
+        version.check_upgrade(IDENTITY, IDENTITY)
+        version.check_upgrade({**IDENTITY, "android_version_code": 3}, IDENTITY)
+        legacy = {"version": "0.1.0-dev", "android_version_code": 1}
+        version.check_upgrade(IDENTITY, legacy)
+        with self.assertRaises(ValueError):
+            version.check_upgrade({**IDENTITY, "android_version_code": 1}, legacy)
+
+    def test_prerelease_number_must_fit_desktop_updater(self):
+        version.parse("version=1.2.3-rc.18446744073709551615\nandroid_version_code=2")
+        with self.assertRaises(ValueError):
+            version.parse("version=1.2.3-rc.18446744073709551616\nandroid_version_code=2")
+
     def test_invalid_or_non_increasing_android_versions_are_rejected(self):
         for value in ["01.2.3", "1.2.3-beta.0", "65536.0.0", "1.2.3\nextra=value"]:
             with self.subTest(value=value), self.assertRaises(ValueError):
