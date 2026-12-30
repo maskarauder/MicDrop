@@ -329,6 +329,35 @@ final class VoiceCommandControllerTests: XCTestCase {
         XCTAssertFalse(harness.actions.contains("connectSaved"))
     }
 
+    func testKeepPausedOverridesAnOlderVoiceResumeOnTheSameSession() async {
+        for action in [VoiceCommandAction.connect, .resume] {
+            for duringLoad in [true, false] {
+                let harness = Harness()
+                harness.session = SessionView(phase: .interrupted)
+                harness.sessionToken = "same playback"
+                let keepPaused: () -> Void = { [weak harness] in
+                    harness?.onScreenCheck = nil
+                    harness?.session = SessionView(phase: .paused)
+                }
+                if duringLoad {
+                    harness.duringLoad = { keepPaused() }
+                } else {
+                    harness.onScreenCheck = keepPaused
+                }
+                let controller = harness.makeController()
+                let stale = await controller.perform(action)
+                XCTAssertFalse(stale.performed)
+                XCTAssertFalse(harness.actions.contains("resumePlayback"))
+                XCTAssertFalse(harness.actions.contains("connectSaved"))
+
+                harness.duringLoad = nil
+                let fresh = await controller.perform(.resume)
+                XCTAssertTrue(fresh.performed)
+                XCTAssertEqual(harness.actions.filter { $0 == "resumePlayback" }.count, 1)
+            }
+        }
+    }
+
     func testExistingDuplexResumeDoesNotRequireASavedComputer() async {
         let harness = Harness()
         harness.savedLink = nil
