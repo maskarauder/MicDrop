@@ -245,11 +245,13 @@ its row, then choose **Device settings…** (double-clicking the row also opens
 the editor). The Live, Audio and Advanced groups display the phone's current
 saved preferences and available controls. To permit changes, enable
 **Advanced → Allow computer to change phone settings** on Android or iPhone.
-This is off by default and remains a phone-local choice; while it is off, the
-editor's status line reads "Enable ‘Allow computer to change phone settings’ on
-the phone to edit here.", its value controls and **Apply setting** stay
-disabled, and **Reload** stays available. This read-only view updates when
-the phone reports a change. Turning the option off replaces any unsent draft
+This is off by default. Only the phone can allow edits. With editing off,
+the read-only view shows "Enable ‘Allow computer to change phone settings’ on
+the phone to edit here." The value controls and **Apply setting** stay
+disabled, and **Reload** stays available. This view updates when
+the phone reports a change. If the phone reconnects while the editor is open,
+choose **Reload** once its settings arrive. You can view them without
+allowing changes. Turning the option off replaces any unsent draft
 with the phone's values. After turning it back on, choose **Reload** to edit.
 
 While changes are allowed, the status line reads "Only this setting is sent;

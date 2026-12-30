@@ -109,6 +109,10 @@ func (e *phoneSettingsEditor) statusMessage(device DeviceConnection, available b
 	switch {
 	case !available:
 		message = unavailable
+	case !device.Settings.Enabled && e.session != device.Session && !e.awaiting && !device.SettingsPending:
+		// A new session hides the old fields. Viewing the new ones needs
+		// only a Reload, even if the phone has never allowed edits.
+		message = "Phone reconnected. Choose Reload to view its read-only settings."
 	case !device.Settings.Enabled:
 		message = "Enable ‘Allow computer to change phone settings’ on the phone to edit here."
 	case e.awaiting || device.SettingsPending:

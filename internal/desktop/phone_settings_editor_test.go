@@ -91,6 +91,49 @@ func TestReadOnlyPhoneSettingsReturnAfterAnExpiredEdit(t *testing.T) {
 	}
 }
 
+func TestReadOnlyPhoneSettingsExplainReloadAfterReconnect(t *testing.T) {
+	c, emit, commands := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: "one"}}})
+	report := DeviceConnection{Key: "one", SettingsSupported: true, UpdatedAt: time.Now(), Settings: controlSnapshot()}
+	report.Settings.Enabled = false
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "one"})
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &report})
+	editor := phoneSettingsEditor{key: "one"}
+	editor.load(c.Snapshot().Connections[0])
+
+	// The editor stays open across a pause. Its fields stay hidden until
+	// Reload, even if the new session reports the same settings revision.
+	emit(Event{Kind: "session_end", Session: 1, Message: "receiver_pause"})
+	emit(Event{Kind: "session_begin", Session: 2, PhoneKey: "one", Resuming: true})
+	emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+	row := c.Snapshot().Connections[0]
+	wait := phoneSettingsUnavailableMessage(row, true, time.Now())
+	if msg, _ := editor.statusMessage(row, wait == "", wait); !strings.Contains(msg, "Waiting") {
+		t.Fatalf("before the new report: %q", msg)
+	}
+	emit(Event{Kind: "phone_state", Session: 2, Connection: &report})
+	row = c.Snapshot().Connections[0]
+	if !phoneSettingsAvailable(row, time.Now()) || editor.canLoadFirstReport(row) || editor.refreshReadOnly(row) {
+		t.Fatal("expected fresh settings behind the previous session's editor")
+	}
+	if msg, stale := editor.statusMessage(row, true, ""); !stale || !strings.Contains(msg, "Reload") || !strings.Contains(msg, "read-only") {
+		t.Errorf("reconnected read-only editor: %q, stale=%v", msg, stale)
+	}
+	row.SettingsPending = true
+	if msg, _ := editor.statusMessage(row, true, ""); strings.Contains(msg, "Reload") {
+		t.Errorf("suggested Reload while disabled: %q", msg)
+	}
+	row, ok := c.reloadPhoneSettings("one")
+	if !ok || row.Session != 2 || row.Settings.Enabled || len(commands) != 0 {
+		t.Fatal("Reload should only read the current session's settings")
+	}
+	editor.load(row)
+	if msg, stale := editor.statusMessage(row, true, ""); stale || !strings.Contains(msg, "Allow computer") {
+		t.Errorf("after read-only Reload: %q, stale=%v", msg, stale)
+	}
+}
+
 func TestExpiredAcknowledgedSettingsDoNotLockPhoneSettingsEditor(t *testing.T) {
 	c, emit, input := testController(t, nil)
 	emit(Event{Kind: "phones", Phones: []Phone{{Key: "one", Name: "Phone 1"}}})
