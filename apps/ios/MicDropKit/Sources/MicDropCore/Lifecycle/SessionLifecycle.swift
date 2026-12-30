@@ -56,8 +56,10 @@ public struct SessionLifecycle: Equatable, Sendable {
     }
 
     /// `SessionLifecycle.kt:74-76`.
-    public mutating func setDestination(_ id: String, _ destination: String) {
-        if token == id { view.destination = destination }
+    public mutating func setDestination(_ id: String, _ destination: String, savedPlayback: Bool? = nil) {
+        guard token == id else { return }
+        view.destination = destination
+        view.savedPlayback = savedPlayback
     }
 
     /// Live microphone change: finish the current stream before reconnecting (`SessionLifecycle.kt:77-82`).

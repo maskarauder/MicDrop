@@ -14,6 +14,9 @@ public struct SessionView: Equatable, Sendable {
     public var diagnostics: String?
     /// `"Windows: <host>:<port>"` once the link was parsed, else `""`.
     public var destination: String
+    /// Playback used a saved route or resume, a fresh link (false), or has no playback destination (nil).
+    /// Used only to label output recovery. It carries no link or ticket.
+    public internal(set) var savedPlayback: Bool?
     /// Session token of a session that ended with failure; the UI shows a one-shot notice when it changes.
     public var failureId: String?
     public var outputEnabled: Bool

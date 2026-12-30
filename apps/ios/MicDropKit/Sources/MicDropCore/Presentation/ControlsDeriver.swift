@@ -371,6 +371,11 @@ public enum ControlsDeriver {
             // Connect still targets the draft. Keep the original retry text in Diagnostics.
             let hideFind = input.rediscoverOnRetry && (input.discovery.searching || !reconnectOffered)
             let playbackDraft = input.saved.available && !input.entered.isEmpty && !input.showingMicrophone
+            // A fresh link that failed to play may still leave Reconnect pointing at the previous computer.
+            if let savedPlayback = current.savedPlayback, savedPlayback || reconnectOffered {
+                r.statusText = OutputRouteChange.Text.outputRetry(
+                    r.statusText, action: savedPlayback && !hideFind ? retry : nil)
+            }
             if hideFind || playbackDraft, let split = r.statusText.range(of: ". ", options: .backwards) {
                 let last = r.statusText[split.upperBound...]
                 let action = hideFind ? Strings.findWindows : Strings.reconnect

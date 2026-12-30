@@ -241,13 +241,28 @@ final class EndedStatusTests: XCTestCase {
             Output.bluetoothRestoreTimeout(seconds: "7.5"),
         ] {
             let advice = message.replacingOccurrences(of: " and Connect again.", with: "")
+            var playback = SessionLifecycle()
+            XCTAssertTrue(playback.begin("fresh", destination: ""))
+            playback.setDestination("fresh", PresentationFixtures.destination, savedPlayback: false)
+            XCTAssertTrue(playback.finish("fresh", message: message + receipt, failed: true))
             var input = PresentationFixtures.idle {
-                $0.session = end(message + receipt)
+                $0.session = playback.view
                 $0.entered = "new invitation"
             }
             XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
             input.saved = PresentationFixtures.pairedSaved
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
+            input.entered = ""
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, advice + ".")
             // Media Play resumed the saved computer. Connect still belongs to the draft.
+            XCTAssertTrue(playback.begin("play", destination: ""))
+            XCTAssertNil(playback.view.savedPlayback)
+            playback.setDestination("play", PresentationFixtures.destination, savedPlayback: true)
+            playback.setDestination("fresh", "stale", savedPlayback: false)
+            XCTAssertTrue(playback.finish("play", message: message + receipt, failed: true))
+            XCTAssertEqual(playback.view.savedPlayback, true)
+            input.session = playback.view
+            input.entered = "replacement"
             let draft = ControlsDeriver.derive(input)
             XCTAssertEqual(draft.statusText, advice + ".")
             XCTAssertEqual(draft.diagnosticsText, message + receipt)
@@ -268,9 +283,13 @@ final class EndedStatusTests: XCTestCase {
             XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
         }
         let unrelated = "Headphones unavailable. Choose an input and Connect again."
+        var playback = SessionLifecycle()
+        XCTAssertTrue(playback.begin("play", destination: ""))
+        playback.setDestination("play", PresentationFixtures.destination, savedPlayback: true)
+        XCTAssertTrue(playback.finish("play", message: unrelated, failed: true))
         let screen = PresentationFixtures.derive {
             $0.saved = PresentationFixtures.pairedSaved
-            $0.session = end(unrelated)
+            $0.session = playback.view
         }
         XCTAssertEqual(screen.statusText, unrelated)
     }

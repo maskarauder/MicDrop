@@ -569,7 +569,8 @@ final class PlaybackSessionController {
         link = ConnectionLink.trimmed(text)
         fast = fastRecovery
         if let enabledOutput { outputEnabled = enabledOutput }
-        lifecycle.setDestination(id, "Computer: \(parsed.endpoint.host.description):\(parsed.endpoint.port)")
+        lifecycle.setDestination(
+            id, "Computer: \(parsed.endpoint.host.description):\(parsed.endpoint.port)", savedPlayback: reconnect)
         pending = PendingConnection(
             id: id, text: text, fast: fastRecovery, baseline: baseline,
             keepFocus: keepFocus, reconnect: reconnect, resume: resume)
