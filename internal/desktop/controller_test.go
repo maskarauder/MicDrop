@@ -398,6 +398,66 @@ func TestInvitationExpiresOnceAndKeepsNewerMessages(t *testing.T) {
 	}
 }
 
+func TestHostFailureRetiresUndeliveredConnectionNotices(t *testing.T) {
+	for _, restored := range []bool{false, true} {
+		name := "connected"
+		if restored {
+			name = "restored"
+		}
+		t.Run(name, func(t *testing.T) {
+			callbacks := make(chan func(Event), 1)
+			crash := make(chan struct{}, 1)
+			c := NewController(Backend{Run: func(ctx context.Context, _ Settings, _ <-chan Command, emit func(Event)) error {
+				emit(Event{Kind: "ready"})
+				callbacks <- emit
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-crash:
+					// The listener closes its sessions before Run returns.
+					emit(Event{Kind: "session_end", Session: 1, Message: "listener_stopped"})
+					return errors.New("control listener stopped")
+				}
+			}})
+			defer func() { <-c.Stop() }()
+			start := func() func(Event) {
+				t.Helper()
+				if err := c.Start(Defaults()); err != nil {
+					t.Fatal(err)
+				}
+				return <-callbacks
+			}
+			emit := start()
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			if restored {
+				if notes := c.Notices(); len(notes) != 1 || notes[0].Title != "Phone connected" {
+					t.Fatal(notes)
+				}
+				emit(Event{Kind: "session_status", Session: 1, State: "checking"})
+				emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			}
+			// The UI next checks notices after the host has already exited.
+			crash <- struct{}{}
+			<-c.done
+			if s := c.Snapshot(); s.Phase != "stopped" || !s.Failed || s.HasActiveSession() {
+				t.Fatalf("unexpected final host status: %+v", s)
+			}
+			if notes := c.Notices(); len(notes) != 2 || !notes[0].Warning || !notes[1].Warning ||
+				notes[0].Title != "Phone connection ended" || notes[1].Title != "MicDrop could not start or continue" {
+				t.Errorf("unexpected notifications after host failure: %+v", notes)
+			}
+			next := start()
+			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			next(Event{Kind: "session_begin", Session: 2, PhoneKey: "a"})
+			next(Event{Kind: "session_status", Session: 2, State: "connected"})
+			if notes := c.Notices(); len(notes) != 1 || notes[0].Title != "Phone connected" {
+				t.Fatal("next connection notification missing or duplicated", notes)
+			}
+		})
+	}
+}
+
 func TestBackendFailureIsVisibleAndDoesNotAutoRestart(t *testing.T) {
 	finished := make(chan struct{})
 	c := NewController(Backend{Run: func(context.Context, Settings, <-chan Command, func(Event)) error {
