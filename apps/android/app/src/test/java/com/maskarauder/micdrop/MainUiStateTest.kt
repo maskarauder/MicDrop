@@ -244,7 +244,6 @@ class MainUiStateTest {
             "Android did not make playback ready. Open MicDrop and try Reconnect.",
             "Playback service ended. Use Reconnect after your computer finishes the stream.",
             StopReason.SERVICE.message,
-            "Android could not select the requested playback device. Choose an available output and Connect again.",
         )) {
             val ended = SessionView(SessionPhase.ENDED, reason, discoveryRevision = 0L)
             val shown = endedStatus(ended, true, 0L, find)
@@ -254,6 +253,39 @@ class MainUiStateTest {
             assertTrue(endedStatus(ended, true, 1L, find).contains("Reconnect"))
             assertEquals(reason, ended.message)
         }
+    }
+
+    @Test fun playbackOutputHelpNamesOnlyTheRetryForItsOwnComputer() {
+        val reason = "Android did not verify the selected Bluetooth output within 5 seconds. Playback stayed silenced."
+        val message = "$reason Choose an available output and Connect again."
+        val receipt = "$message\nWindows acknowledged Stop."
+        val ended = SessionView(SessionPhase.ENDED, receipt, failureId = "resume", savedPlayback = true)
+        val neutral = "$reason Choose an available output."
+        val reconnect = "$reason Choose an available output and tap Reconnect again."
+        assertEquals(neutral, endedStatus(ended, false))
+        assertEquals(reconnect, endedStatus(ended, true))
+        assertEquals(receipt, ended.message)
+        val fresh = ended.copy(savedPlayback = false)
+        assertEquals(message, endedStatus(fresh, false))
+        assertEquals(neutral, endedStatus(fresh, true)) // an old saved computer can still own Reconnect
+        val duplex = ended.copy(savedPlayback = null)
+        assertEquals(message, endedStatus(duplex, false))
+        assertEquals(reconnect, endedStatus(duplex, true))
+    }
+
+    @Test fun movedPlaybackOutputHelpKeepsTheOutputStepWhenFindIsUnavailable() {
+        val find = "Find computer on Wi-Fi"
+        val reason = "Android could not select the requested playback device."
+        val message = "$reason Choose an available output and Connect again."
+        val moved = SessionView(SessionPhase.ENDED, message, discoveryRevision = 0L, savedPlayback = true)
+        val neutral = "$reason Choose an available output."
+        assertEquals(neutral, endedStatus(moved, false, 0L, find))
+        assertEquals(neutral, endedStatus(moved, true, 0L, null))
+        assertEquals("$reason Choose an available output and tap $find again.", endedStatus(moved, true, 0L, find))
+        assertEquals(neutral, endedStatus(moved, false, 1L, find))
+        assertEquals("$reason Choose an available output and tap Reconnect again.", endedStatus(moved, true, 1L, find))
+        val unrelated = "Studio Connect disappeared. Choose an available input and tap Connect again."
+        assertEquals(unrelated, endedStatus(moved.copy(message = unrelated), false, 1L, find))
     }
 
     @Test fun failedMediaPlayDoesNotOfferReconnectOverAnUnrelatedDraft() {
