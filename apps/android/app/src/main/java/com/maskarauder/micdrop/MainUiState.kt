@@ -128,9 +128,19 @@ internal fun idleMessageAfterInvitationEdit(message: String?, string: (Int) -> S
 // that reconnects is the Reconnect button, so the status names it while that button is offered. Lines
 // after the first, such as the computer's acknowledgement, are kept.
 internal fun pausedStatus(message: String, reconnectOffered: Boolean,
-    rediscover: Boolean = false, findLabel: String? = null): String =
-    if (reconnectOffered && message.startsWith(PAUSED_MESSAGE)) PAUSED_RECONNECT_STATUS + message.removePrefix(PAUSED_MESSAGE)
-    else message
+    rediscover: Boolean = false, findLabel: String? = null): String {
+    if (!message.startsWith(PAUSED_MESSAGE)) return message
+    val prompt = when {
+        rediscover && reconnectOffered && findLabel != null -> "Paused. Tap $findLabel to listen again."
+        rediscover -> "Paused."
+        reconnectOffered -> PAUSED_RECONNECT_STATUS
+        else -> return message
+    }
+    return prompt + message.removePrefix(PAUSED_MESSAGE)
+}
+
+internal fun SessionView.needsDiscovery(savedRevision: Long?) =
+    discoveryRevision != null && discoveryRevision == savedRevision
 
 internal const val PLAYBACK_START_FAILED = "Android could not start playback. Keep MicDrop open and try Connect again."
 
@@ -184,7 +194,7 @@ internal fun endedStatus(current: SessionView, reconnectOffered: Boolean,
     if (current.message.contains(" snapshot:")) return "Stopped."
     val lines = current.message.lineSequence().iterator()
     val headline = lines.next()
-    val moved = current.discoveryRevision != null && current.discoveryRevision == savedRevision
+    val moved = current.needsDiscovery(savedRevision)
     val action = if (moved) findLabel.takeIf { reconnectOffered } else RECONNECT_LABEL
     val relabel = moved || reconnectOffered
     if (current.failureId == null || !headline.endsWith("].") || !headline.contains(" failed [") || !lines.hasNext())

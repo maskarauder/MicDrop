@@ -2875,6 +2875,7 @@ open class MainActivity : ComponentActivity() {
         ))
         val message = current.message.takeUnless { it.contains(" snapshot:") }
         val idleNotice = idleMessage?.let { idleStatus(it, reconnectOffered) }
+        val findLabel = if (discoveryButton.isEnabled && !discoveryView.searching) getString(R.string.find_windows) else null
         val body = when {
             local -> getString(R.string.local_output_status)
             prompt != null -> prompt.body
@@ -2892,12 +2893,15 @@ open class MainActivity : ComponentActivity() {
                 },
                 hostStatusLine(current, mode, ready = outputEnabled.isEnabled && idleMessage == null),
                 current.outputPause?.takeIf { mode.playback && current.outputEnabled }?.detail,
-                idleNotice ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let { pausedStatus(it, reconnectOffered) })
+                idleNotice ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let {
+                    pausedStatus(it, reconnectOffered,
+                        mode == StreamMode.PLAYBACK && current.phase == SessionPhase.PAUSED &&
+                            current.needsDiscovery(savedConnections.committedRevision), findLabel)
+                })
                 .filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
             idleNotice != null -> idleNotice
             current.phase == SessionPhase.ENDED && !savedConnections.retired(current) ->
-                endedStatus(current, reconnectOffered, savedConnections.committedRevision,
-                    if (discoveryButton.isEnabled && !discoveryView.searching) getString(R.string.find_windows) else null)
+                endedStatus(current, reconnectOffered, savedConnections.committedRevision, findLabel)
             savedState.available -> savedState.message.lineSequence().firstOrNull().orEmpty()
             else -> getString(R.string.status_not_paired)
         }

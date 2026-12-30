@@ -130,10 +130,10 @@ class MainUiStateTest {
         val paused = session.view
         assertEquals(SessionPhase.PAUSED, paused.phase)
         assertEquals("Paused. Tap $find to listen again.$receipt",
-            pausedStatus(paused.message, saved.available, paused.discoveryRevision == 0L, find))
+            pausedStatus(paused.message, saved.available, paused.needsDiscovery(0L), find))
         assertEquals("Paused.$receipt", pausedStatus(paused.message, true, true, null))
         assertEquals("Paused.$receipt", pausedStatus(paused.message, false, true, find))
-        assertEquals(PAUSED_RECONNECT_STATUS + receipt, pausedStatus(paused.message, true, false, find))
+        assertEquals(PAUSED_RECONNECT_STATUS + receipt, pausedStatus(paused.message, true, paused.needsDiscovery(1L), find))
         assertEquals(PAUSED_MESSAGE + receipt, paused.message)
     }
 
