@@ -290,6 +290,61 @@ func checkOpenPhoneRemoved(t *testing.T, uiDo func(func()), emit func(Event), ot
 	}
 }
 
+// The worker can confirm a change after disconnect has restored the
+// previous button label. Click that label before the next UI refresh.
+func checkLateAudioClick(t *testing.T, uiDo func(func()), key string) {
+	t.Helper()
+	for _, test := range []struct {
+		button int
+		label  string
+		before DeviceAudioState
+		want   DeviceAudioState
+	}{
+		{idDeviceMute, "Mute", DeviceAudioState{}, DeviceAudioState{Muted: true}},
+		{idDeviceDeafen, "Deafen", DeviceAudioState{}, DeviceAudioState{Deafened: true}},
+		{idDeviceMute, "Unmute", DeviceAudioState{Muted: true}, DeviceAudioState{}},
+		{idDeviceDeafen, "Undeafen", DeviceAudioState{Deafened: true}, DeviceAudioState{}},
+	} {
+		c, emit, commands := testController(t, nil)
+		emit(Event{Kind: "phones", Phones: []Phone{{Key: key}}})
+		c.SyncDeviceAudio(key, test.before)
+		emit(Event{Kind: "session_begin", Session: 1, PhoneKey: key})
+		emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+		uiDo(func() {
+			u := activeWindow
+			original := u.controller
+			u.controller = c
+			defer func() {
+				u.controller = original
+				u.tick()
+			}()
+			u.tick()
+			triggerControlForTest(test.button, 0)
+			select {
+			case first := <-commands:
+				if first.Value != key || first.Audio == nil || *first.Audio != test.want {
+					t.Errorf("wrong first %s request: %+v", test.label, first)
+					return
+				}
+				emit(Event{Kind: "session_end", Session: 1, Message: "receiver_pause"})
+				u.tick()
+				if got := uiTextAt(test.button); got != test.label {
+					t.Errorf("button after disconnect = %q, want %q", got, test.label)
+				}
+				emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: first.RequestID, Audio: first.Audio})
+			default:
+				t.Errorf("missing first %s request", test.label)
+				return
+			}
+			triggerControlForTest(test.button, 0)
+			saved, err := LoadSettings(u.directory)
+			if err != nil || saved.DeviceAudio[key] != test.want || len(commands) != 0 {
+				t.Errorf("clicking visible %s reversed the late confirmation: saved %+v, queued %d, err=%v", test.label, saved.DeviceAudio[key], len(commands), err)
+			}
+		})
+	}
+}
+
 func TestSyncConfirmedDeviceAudioPersistsOnStopExitAndCrash(t *testing.T) {
 	phoneKey := strings.Repeat("d4", 32)
 	dir := t.TempDir()

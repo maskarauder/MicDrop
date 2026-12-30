@@ -8,17 +8,30 @@ import (
 	"time"
 )
 
+type audioButtons struct {
+	key    string
+	target DeviceAudioState
+}
+
 func (u *desktopWindow) toggleDeviceAudio(toggleMute, toggleDeafen bool) {
 	state := u.controller.Snapshot()
 	if u.closing || (state.Phase != "ready" && state.Phase != "stopped") {
 		return
 	}
 	key := u.selectedDeviceKey()
-	if key == "" {
+	if key == "" || key != u.shownAudio.key {
 		return
 	}
 	device, found := deviceByKey(state, key)
 	if !found {
+		return
+	}
+	// A reply after disconnect can complete the button's action before
+	// the next render. Never turn a visible Mute into Unmute (or vice
+	// versa). Changes to the other button do not invalidate this click.
+	current := device.audioTarget()
+	if (toggleMute && current.Muted != u.shownAudio.target.Muted) ||
+		(toggleDeafen && current.Deafened != u.shownAudio.target.Deafened) {
 		return
 	}
 	if err := u.changeDeviceAudio(state.Phase, device, toggleMute, toggleDeafen); err != nil {

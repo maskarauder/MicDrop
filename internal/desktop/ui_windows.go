@@ -229,6 +229,7 @@ type desktopWindow struct {
 	deviceListSeen                      bool
 	restartDeviceKey                    string
 	deviceDisplay                       string
+	shownAudio                          audioButtons
 	audioRetry                          time.Time
 	phoneEditor                         *phoneSettingsEditor
 	phoneFieldsVisible                  bool

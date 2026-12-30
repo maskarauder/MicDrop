@@ -57,6 +57,7 @@ func (u *desktopWindow) renderConnections(state Snapshot) {
 	}
 	u.closeRemovedPhoneEditor(state)
 	device, found := deviceByKey(state, u.selectedDeviceKey())
+	u.shownAudio = audioButtons{device.Key, device.audioTarget()}
 	metrics := strings.ReplaceAll(u.deviceMetrics(state, device, found), "\r\n", "\n")
 	mic := strings.ReplaceAll(duplexMicLabel(device, time.Now()), "\r\n", "\n")
 	if uiTextAt(idDeviceMicStatus) != mic {
