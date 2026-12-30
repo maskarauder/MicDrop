@@ -219,7 +219,12 @@ final class EndedStatusTests: XCTestCase {
             input.entered = ""
             XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
         }
-        for message in [SessionLifecycle.Messages.outputReselect, "Output unavailable. Reconnect headphones."] {
+        for message in [
+            SessionLifecycle.Messages.outputReselect, "Output unavailable. Reconnect headphones.",
+            "Output unavailable. Use Reconnect if your headphones offer it.",
+            ConnectionFailure.describe(.pairing, HTTPFailure(410), action: Strings.connect),
+            ConnectionFailure.describe(.pairing, HTTPFailure(423), action: Strings.connect),
+        ] {
             let screen = PresentationFixtures.derive {
                 $0.saved = PresentationFixtures.pairedSaved
                 $0.session = end(message)

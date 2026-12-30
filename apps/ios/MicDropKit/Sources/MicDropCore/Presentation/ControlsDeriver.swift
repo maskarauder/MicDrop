@@ -373,8 +373,11 @@ public enum ControlsDeriver {
             let playbackDraft = input.saved.available && !input.entered.isEmpty && !input.showingMicrophone
             if hideFind || playbackDraft, let split = r.statusText.range(of: ". ", options: .backwards) {
                 let last = r.statusText[split.upperBound...]
-                let hideRetry = hideFind ? last.contains(Strings.findWindows) : isReconnectPrompt(last)
-                if hideRetry {
+                let action = hideFind ? Strings.findWindows : Strings.reconnect
+                let hideRetry = hideFind ? last.contains(action) : isReconnectPrompt(last)
+                if let advice = ConnectionFailure.adviceWithoutRetry(last, action: action) {
+                    r.statusText = String(r.statusText[..<split.upperBound]) + advice
+                } else if hideRetry {
                     r.statusText = String(r.statusText[...split.lowerBound])
                 }
             }
@@ -436,9 +439,6 @@ public enum ControlsDeriver {
     ]
 
     private static func isReconnectPrompt(_ sentence: Substring) -> Bool {
-        // A 409/410 includes extra link advice after the action. Device warnings like
-        // “Reconnect it or choose another output” are unrelated to the button.
-        if sentence.hasPrefix("Use \(Strings.reconnect) if ") { return true }
         let prompt = " " + String(sentence)
         return retryPrompts.contains { $0.contains(" \(Strings.reconnect)") && prompt.hasSuffix($0) }
     }

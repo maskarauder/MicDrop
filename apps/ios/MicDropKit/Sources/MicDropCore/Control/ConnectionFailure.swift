@@ -44,6 +44,25 @@ public enum ConnectionFailure {
     public static let setupFailedDetail =
         "Audio connection setup failed. Report this stage and code, and the desktop app status, without the invitation."
 
+    private static func expiredLinkAdvice(_ action: String?) -> String {
+        let replacement = "reopen the desktop app and paste a new link."
+        guard let action else { return "If the link has expired, \(replacement)" }
+        return "Use \(action) if the link is still valid; otherwise \(replacement)"
+    }
+
+    private static func activeSessionAdvice(_ action: String?) -> String {
+        let advice = "Stop a session or wait for the previous setup to finish"
+        guard let action else { return advice + "." }
+        return "\(advice), then tap \(action)."
+    }
+
+    /// Only a generated retry instruction loses its button when the action is unavailable.
+    static func adviceWithoutRetry(_ sentence: Substring, action: String) -> String? {
+        if sentence == expiredLinkAdvice(action) { return expiredLinkAdvice(nil) }
+        if sentence == activeSessionAdvice(action) { return activeSessionAdvice(nil) }
+        return nil
+    }
+
     /// HTTP detail texts (`:68-74`), verbatim; 400 is main's platform-neutral text (`:72`), which retires the
     /// adaptation for session, pairing and registration alike.
     public static func httpDetail(status: Int, action: String) -> String {
@@ -54,11 +73,10 @@ public enum ConnectionFailure {
             return
                 "This phone is not approved on your computer, or its pairing was revoked. In the desktop app, open Phones → Pair a phone and pair again."
         case 409, 410:
-            return
-                "The session or link has ended. Use \(action) if the link is still valid; otherwise reopen the desktop app and paste a new link."
+            return "The session or link has ended. \(expiredLinkAdvice(action))"
         case 423:
-            return
-                "This phone may still have an active session, or the computer has reached its 4-phone limit. Stop a session or wait for the previous setup to finish, then tap \(action)."
+            let cause = "This phone may still have an active session, or the computer has reached its 4-phone limit."
+            return "\(cause) \(activeSessionAdvice(action))"
         case 400:
             return
                 "Your computer rejected a connection request. Copy the session report and check that both apps are up to date."
