@@ -915,6 +915,12 @@ final class MicrophoneSessionController {
             return
         }
         if lifecycle.view.phase == .paused { return }
+        // An interruption can beat a delayed switch timer to the main actor. Do not
+        // turn an expired replacement into permission to reconnect on focus return.
+        if inputChange.matches(id), inputChange.expired(nowMs: dependencies.clock.nowMs()) {
+            timeOutInputChange()
+            return
+        }
         let firstPause = lifecycle.view.phase != .pausing && lifecycle.view.phase != .interrupted
         guard lifecycle.pause(id, automatic: automatic, duplex: true) else { return }
         cancelInputChange()
@@ -975,10 +981,14 @@ final class MicrophoneSessionController {
         inputChangeTimer = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(MicrophoneSessionController.inputChangeTimeoutMs))
             guard !Task.isCancelled, let self else { return }
-            self.inputChangeTimedOut = true
-            self.inputChange.cancel()
-            self.stop(.failure)
+            self.timeOutInputChange()
         }
+    }
+
+    private func timeOutInputChange() {
+        inputChangeTimedOut = true
+        inputChange.cancel()
+        stop(.failure)
     }
 
     private func cancelInputChange() {
