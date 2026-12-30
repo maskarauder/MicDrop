@@ -298,6 +298,9 @@ public enum Strings {
     // :1231
     public static let inputHelpSCO =
         "Classic Bluetooth headset mics use mono voice audio. Choose the phone mic for stereo listening."
+    public static let inputHelpMicrophoneOnly =
+        "Switching microphones briefly reconnects the stream. "
+        + "Echo reduction requires desktop audio and a microphone in the same session."
     // :1232
     public static let inputHelpDefault =
         "Switching microphones briefly reconnects the stream. Use headphones, or try echo reduction when using the speaker."
