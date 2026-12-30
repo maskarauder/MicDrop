@@ -423,11 +423,11 @@
 
         @MainActor
         func testDiscoveredFailureOffersTheRouteThatActuallyRetriesTheComputer() throws {
-            enum Route: CaseIterable { case moved, remote, unchanged, saved }
+            enum Route: CaseIterable { case moved, remote, unchanged, saved, saveFailed }
             let report = ConnectionFailure.describe(stage: .pairing, error: HTTPFailure(423))
             for route in Route.allCases {
                 let host = DiscoveredHost(host: "192.168.1.3", port: 9844, keyHint: String(repeating: "01", count: 32))
-                let original = route == .moved || route == .saved ? "192.168.1.2" : host.host
+                let original = route == .remote || route == .unchanged ? host.host : "192.168.1.2"
                 let remote = try RemoteRoute(
                     url: "https://relay.example", token: String(repeating: "A", count: 43), forceRelay: false)
                 let link = try ConnectionLink(
@@ -453,16 +453,38 @@
                 screen.confirmDiscoveredConnect(try XCTUnwrap(screen.discoveryAlert))
                 XCTAssertTrue(attempts == [try found.pairedRecord()])
                 playback.view = SessionView(phase: .connecting)
-                if route == .saved {
-                    playback.view = SessionView(phase: .playing)
+                if route == .saved || route == .saveFailed {
                     saved.view.working = true
-                    saved.record = try found.pairedRecord()
-                    var committed = SavedConnectionView.saved(found, now: 0)
-                    committed.destinationCommitted = true
-                    saved.view = committed
+                    playback.view = SessionView(phase: .playing)
+                    let receipt = "\nWindows acknowledged Stop."
+                    let paused = SessionLifecycle.Messages.paused + receipt
+                    // Queued Play still uses the live destination until the worker finishes.
+                    playback.view = SessionView(phase: .pausing, message: SessionLifecycle.Messages.paused)
+                    XCTAssertEqual(screen.render.statusText, SessionLifecycle.Messages.paused)
+                    playback.view = SessionView(phase: .paused, message: paused)
+                    XCTAssertEqual(screen.render.statusText, "Paused." + receipt)
+                    if route == .saved {
+                        saved.record = try found.pairedRecord()
+                        var committed = SavedConnectionView.saved(found, now: 0)
+                        committed.destinationCommitted = true
+                        saved.view = committed
+                        XCTAssertEqual(screen.render.statusText, Strings.statusPausedReconnect + receipt)
+                    } else {
+                        saved.view.saveFailed()
+                        let retry = "Paused. Tap \(Strings.findWindows) to listen again." + receipt
+                        XCTAssertEqual(screen.render.statusText, retry)
+                        screen.renderDiscovery(DiscoveryView(searching: true, message: Strings.Discovery.looking))
+                        XCTAssertEqual(screen.render.statusText, "Paused." + receipt)
+                        screen.renderDiscovery(DiscoveryView(message: Strings.Discovery.userStopped))
+                        screen.invitationChanged("replacement")
+                        XCTAssertEqual(screen.render.statusText, "Paused." + receipt)
+                        screen.invitationChanged("")
+                        XCTAssertEqual(screen.render.statusText, retry)
+                        XCTAssertEqual(playback.view.message, paused)
+                    }
                 }
                 playback.view = SessionView(phase: .ended, message: report, failureId: "first")
-                let needsSearch = route == .moved || route == .remote
+                let needsSearch = route == .moved || route == .remote || route == .saveFailed
                 XCTAssertTrue(screen.render.statusText.contains("4-phone limit"))
                 XCTAssertEqual(screen.render.statusText.contains(Strings.findWindows), needsSearch, "\(route)")
                 XCTAssertEqual(screen.render.statusText.contains("tap Reconnect"), !needsSearch, "\(route)")
