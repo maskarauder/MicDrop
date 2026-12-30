@@ -2874,8 +2874,12 @@ open class MainActivity : ComponentActivity() {
             failed = current.failureId != null && !savedConnections.retired(current),
         ))
         val message = current.message.takeUnless { it.contains(" snapshot:") }
-        val idleNotice = idleMessage?.let { idleStatus(it, reconnectOffered) }
         val findLabel = if (discoveryButton.isEnabled && !discoveryView.searching) getString(R.string.find_windows) else null
+        val idleNotice = idleMessage?.let { idleStatus(it, reconnectOffered) }
+            ?: if (mode == StreamMode.PLAYBACK && current.phase == SessionPhase.PAUSED &&
+                current.needsDiscovery(savedConnections.committedRevision)) {
+                message?.let { pausedStatus(it, reconnectOffered, rediscover = true, findLabel = findLabel) }
+            } else null
         val body = when {
             local -> getString(R.string.local_output_status)
             prompt != null -> prompt.body
@@ -2893,11 +2897,7 @@ open class MainActivity : ComponentActivity() {
                 },
                 hostStatusLine(current, mode, ready = outputEnabled.isEnabled && idleMessage == null),
                 current.outputPause?.takeIf { mode.playback && current.outputEnabled }?.detail,
-                idleNotice ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let {
-                    pausedStatus(it, reconnectOffered,
-                        mode == StreamMode.PLAYBACK && current.phase == SessionPhase.PAUSED &&
-                            current.needsDiscovery(savedConnections.committedRevision), findLabel)
-                })
+                idleNotice ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let { pausedStatus(it, reconnectOffered) })
                 .filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
             idleNotice != null -> idleNotice
             current.phase == SessionPhase.ENDED && !savedConnections.retired(current) ->
