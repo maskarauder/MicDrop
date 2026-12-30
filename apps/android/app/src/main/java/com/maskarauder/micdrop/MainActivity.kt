@@ -2566,6 +2566,7 @@ open class MainActivity : ComponentActivity() {
                 selection.leStereoRequested -> "LE Audio stereo playback selected. Switching mics briefly reconnects; echo reduction is off."
                 selection.kind == MicrophoneKind.LE -> "LE Audio mono playback selected. Switching mics briefly reconnects; echo reduction is off."
                 selection.kind == MicrophoneKind.SCO -> "Classic Bluetooth headset mics use mono voice audio. Choose the phone mic for stereo listening."
+                needsMicOnlyEchoHelp(mode, preferences, selection.kind) -> getString(R.string.microphone_echo_no_playback)
                 else -> "Switching microphones briefly reconnects the stream. Use headphones, or try echo reduction when using the speaker."
             } + when {
                 choices == null -> "\nCould not check microphone inputs. Tap Choose microphone input to retry."

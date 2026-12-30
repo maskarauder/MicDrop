@@ -31,6 +31,22 @@ class MainUiStateTest {
         }
     }
 
+    @Test fun echoAdviceFollowsTheActiveModeBeforeTheNextConnectionPreference() {
+        val micOnly = AudioPreferences(microphoneEnabled = true, outputEnabled = false, echoCancellation = true)
+        val duplex = micOnly.copy(outputEnabled = true)
+        for (input in listOf(MicrophoneKind.BUILT_IN, MicrophoneKind.WIRED, MicrophoneKind.USB)) {
+            assertTrue(needsMicOnlyEchoHelp(null, micOnly, input))
+            assertFalse(needsMicOnlyEchoHelp(null, duplex, input))
+            assertTrue(needsMicOnlyEchoHelp(StreamMode.MICROPHONE, duplex, input))
+            assertFalse(needsMicOnlyEchoHelp(StreamMode.DUPLEX, micOnly, input))
+            assertFalse(needsMicOnlyEchoHelp(StreamMode.PLAYBACK, micOnly, input))
+        }
+        for (input in listOf(MicrophoneKind.SCO, MicrophoneKind.LE)) {
+            assertFalse(needsMicOnlyEchoHelp(null, micOnly, input))
+            assertFalse(needsMicOnlyEchoHelp(StreamMode.MICROPHONE, duplex, input))
+        }
+    }
+
     @Test fun connectionSummaryHidesWhileExpandedAndOtherSectionsKeepTheirs() {
         assertFalse(shouldShowSectionSummary("No saved connection. Scan a QR code or paste a pairing link.", expanded = true, hideWhenExpanded = true))
         assertTrue(shouldShowSectionSummary("No saved connection. Scan a QR code or paste a pairing link.", expanded = false, hideWhenExpanded = true))

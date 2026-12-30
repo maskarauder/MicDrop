@@ -3,6 +3,7 @@
   <string name="keep_microphone_active_help">Off by default. Keeps an active mic running while muted for faster unmuting; the mic indicator stays on and battery use may increase.</string>
   <string name="keep_microphone_active_details">Optional; off by default. Keeps an already verified microphone running while transmission is muted, which may reduce unmute delays and Bluetooth route changes. The Android microphone indicator stays on and battery use may increase. Stop, pause, route loss and network recovery still release capture; it resumes only when unmuted. Applies to the next microphone or listen &amp; talk connection. This does not guarantee background survival.</string>
   <string name="microphone_echo">Reduce microphone echo (experimental)</string>
+  <string name="microphone_echo_no_playback">Switching microphones briefly reconnects the stream. Echo reduction requires desktop audio and a microphone in the same session.</string>
   <string name="microphone_noise">Reduce microphone background noise</string>
   <string name="microphone_processing_help">Choose before connecting. Applies to phone and wired/USB mics; headphones are still recommended.</string>
   <string name="microphone_processing_bluetooth">Bluetooth headset processing is managed by Android and your headset. These options still apply to phone or wired/USB mics.</string>
