@@ -96,6 +96,7 @@ type Snapshot struct {
 	removing        string // Wait for the host's saved phone list, not just the QR closing.
 	replaceOnStop   bool
 	logIncomplete   bool
+	logPruneFailed  bool
 	// The window may miss a confirmation between two clicks. Keep the
 	// controller's last confirmed preferences for rows still in flight.
 	confirmedAudio map[string]DeviceAudioState
@@ -108,8 +109,8 @@ func (s *Snapshot) hostGuidance(message string) {
 	s.replaceOnStop = true
 }
 
-// LogRetentionWarning is advisory. It may arrive from the first log cleanup
-// while the host is starting, before the LAN address is available.
+// LogRetentionWarning is advisory. Cleanup runs in the background during
+// startup and when sessions open or end.
 const LogRetentionWarning = "Some old connection logs could not be removed; audio can continue."
 
 func (s Snapshot) hasActionError() bool {
@@ -191,6 +192,9 @@ const (
 func (s Snapshot) logWarning() string {
 	if s.logIncomplete {
 		return "Log incomplete. Copy phone report."
+	}
+	if s.logPruneFailed && s.Message != LogRetentionWarning {
+		return "Could not remove some old logs."
 	}
 	return ""
 }
@@ -839,8 +843,13 @@ func (c *Controller) publish(generation uint64, e Event) {
 		c.state.Pending.deciding = false
 		c.state.Message, c.state.replaceOnStop = e.Message, false
 	case "message":
-		if c.state.Phase == "starting" && e.Message == LogRetentionWarning && c.state.hasActionError() {
-			return
+		if e.Message == LogRetentionWarning {
+			// Keep the warning beside Open logs when a more useful message
+			// wins the footer, regardless of which callback ran first.
+			c.state.logPruneFailed = true
+			if c.state.hasActionError() {
+				return
+			}
 		}
 		c.state.Message, c.state.replaceOnStop = e.Message, false
 	case "session_begin":
