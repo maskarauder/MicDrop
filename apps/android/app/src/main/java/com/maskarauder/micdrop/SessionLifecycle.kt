@@ -221,6 +221,14 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
 internal data class MediaPresentation(val visible: Boolean, val playWhenReady: Boolean,
     val buffering: Boolean, val suppressed: Boolean) {
     companion object {
+        fun of(view: SessionView, automatic: Boolean, queued: Boolean): MediaPresentation {
+            val base = of(view.phase, automatic, queued)
+            // Pausing also sets outputPaused. Only a live worker hold or a route
+            // pause should add buffering to the phase's normal media controls.
+            val held = view.outputPause != null || (view.runningWithDevices && view.audioHolds?.output == true)
+            return if (view.active && view.outputEnabled && held) base.copy(buffering = true) else base
+        }
+
         fun of(phase: SessionPhase, automatic: Boolean, queued: Boolean): MediaPresentation {
             val visible = phase !in listOf(SessionPhase.IDLE, SessionPhase.ENDED, SessionPhase.STOPPING)
             val interrupted = automatic && phase in listOf(SessionPhase.PAUSING, SessionPhase.INTERRUPTED)

@@ -331,7 +331,7 @@ internal class StreamReceiver(
         }
         if (selection.explicit) onPhase(SessionPhase.SWITCHING)
         publishOutputState()
-        onStatus("Changing playback device. Audio stays silenced until Android verifies the route…")
+        onStatus("Changing playback device. Desktop audio stays silenced until Android verifies the route…")
         synchronized(controlSignal) { controlSignal.notifyAll() }
     }
 

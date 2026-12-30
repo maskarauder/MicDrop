@@ -36,6 +36,12 @@ internal fun SessionView.withPlaybackResumeNotice(): SessionView {
     return copy(message = message.withStopHeadline(issue))
 }
 
+internal inline fun SessionView.withPlaybackAudio(enabled: Boolean, selected: OutputSelection, pause: OutputPause?,
+    recoveryMs: Int?, holds: () -> AudioHolds?): SessionView =
+    // The worker can gate or verify an output before its phase reaches the main thread.
+    copy(outputEnabled = enabled, outputSelection = selected, outputPause = pause, bluetoothRecoveryMs = recoveryMs,
+        audioHolds = if (runningWithDevices) holds() else null)
+
 // An unplugged direct port cannot return by ID alone. Keep the pause ticket,
 // but never carry a pending Play over to the user's next output choice.
 internal fun SessionLifecycle.cancelInvalidPlaybackResume(output: OutputSelection, lookup: PlaybackLookup,
@@ -618,10 +624,13 @@ class PlaybackService : MediaLibraryService() {
         controls.addLast("${SystemClock.elapsedRealtime()} ms: $event")
         while (controls.size > 32) controls.removeFirst()
     }
-    private fun shownView(): SessionView = sessionState.view.copy(outputEnabled = outputEnabled, outputSelection = outputSelection,
-        outputPause = outputPause, bluetoothRecoveryMs = receiver?.bluetoothRecoveryMs, diagnostics =
-        listOfNotNull(sessionState.view.diagnostics, controls.takeIf { it.isNotEmpty() }?.joinToString("\n", "Recent controls (phone uptime):\n"))
+    private fun shownView(): SessionView {
+        val audio = sessionState.view.withPlaybackAudio(outputEnabled, outputSelection, outputPause,
+            receiver?.bluetoothRecoveryMs) { receiver?.audioHolds() }
+        val recent = controls.takeIf { it.isNotEmpty() }?.joinToString("\n", "Recent controls (phone uptime):\n")
+        return audio.copy(diagnostics = listOfNotNull(audio.diagnostics, recent)
             .takeIf { it.isNotEmpty() }?.joinToString("\n")).withPlaybackResumeNotice()
+    }
     private fun publish() {
         val view = shownView()
         lastView = view
