@@ -92,7 +92,9 @@ final class PlaybackSessionControllerTests: XCTestCase {
 
     /// Reusing the directory with new stores models relaunch without sharing either store's in-memory cache.
     @MainActor
-    private func makeController(_ made: Made, outputEnabled: Bool = true) throws -> PlaybackSessionController {
+    private func makeController(
+        _ made: Made, outputEnabled: Bool = true, savedRecord: String? = nil
+    ) throws -> PlaybackSessionController {
         let directory =
             made.directory
             ?? FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -108,7 +110,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
                 return next
             }
         }
-        let link = try Self.pairedLink()
+        let link = try savedRecord ?? Self.pairedLink()
         made.store = store
         let tickets = PausedPlaybackStore(directory: directory)
         made.tickets = tickets
@@ -379,6 +381,69 @@ final class PlaybackSessionControllerTests: XCTestCase {
         XCTAssertEqual(controller.view.message, SessionLifecycle.Messages.outputReselect)
         XCTAssertNil(made.tickets?.ticket())
     }
+
+    #if DEBUG
+        @MainActor
+        func testRestoredPauseDoesNotPromisePlaybackAtADifferentSavedAddress() throws {
+            for moved in [false, true] {
+                var deps = ScreenshotEnvironment(
+                    launch: ScreenshotLaunch(scene: .diagnostics, readyFileName: nil)
+                ).dependencies
+                let saved = try XCTUnwrap(deps.saved.connection())
+                let link = try ConnectionLink.parse(saved)
+                let found = DiscoveredHost(
+                    host: moved ? "192.168.1.43" : ScreenshotEnvironment.hostAddress,
+                    port: ScreenshotEnvironment.hostPort, keyHint: ScreenshotEnvironment.hostKey)
+                let played = try found.connection(for: link).pairedRecord()
+                let made = Made()
+                // The fake's rememberLink does nothing. The pause ticket is written, but the
+                // saved computer retains its earlier address if the discovery write failed.
+                do {
+                    let original = try makeController(made, savedRecord: saved)
+                    original.connect(
+                        text: played, fastRecovery: true, baseline: nil, reconnect: true,
+                        outputEnabled: true, outputSelection: OutputSelection())
+                    pauseAndEnd(original, try playing(made))
+                }
+                let restored = try makeController(made, savedRecord: saved)
+                defer { restored.stop() }
+                let ticket = try XCTUnwrap(made.tickets?.ticket())
+                XCTAssertTrue(ticket.matches(played))
+                XCTAssertEqual(ticket.matches(saved), !moved)
+                deps.playback = restored
+                let screen = MainViewModel(dependencies: deps, toasts: ToastCenter(announce: { _ in }))
+                screen.scenePhaseChanged(.active)
+                XCTAssertEqual(restored.view.phase, .paused)
+                XCTAssertEqual(restored.view.message, SessionLifecycle.Messages.paused)
+                XCTAssertEqual(made.tickets?.ticket(), ticket)
+                XCTAssertEqual(made.receivers.count, 1, "Restoring a paused card must not start playback")
+                XCTAssertTrue(screen.render.connectEnabled)
+                XCTAssertEqual(screen.render.connectLabel, Strings.reconnect)
+                if moved {
+                    let hint = screen.render.statusText
+                    XCTAssertTrue(hint.hasPrefix("Paused."))
+                    XCTAssertFalse(
+                        hint.contains("Play in the media controls") || hint.contains("Play reconnects"),
+                        "Play cannot resume the moved address")
+                    XCTAssertFalse(hint.contains("Tap \(Strings.reconnect)"), "Reconnect targets the old address")
+                    XCTAssertFalse(hint.contains(Strings.findWindows))
+                } else {
+                    XCTAssertEqual(screen.render.statusText, Strings.statusPausedReconnect)
+                }
+                restored.playFromMediaControls()
+                waitUntil { !restored.view.playLookupPending }
+                if moved {
+                    XCTAssertEqual(restored.view.phase, .ended)
+                    XCTAssertEqual(made.receivers.count, 1, "Play must not substitute the old address")
+                    screen.connectTapped()
+                }
+                XCTAssertEqual(made.receivers.count, 2)
+                let next = try XCTUnwrap(made.configurations.last)
+                XCTAssertTrue(next.linkText == saved)
+                XCTAssertEqual(next.resume, moved ? nil : .manual)
+            }
+        }
+    #endif
 
     @MainActor
     func testRestoredCardProtectsTheSpeakerOnPlayAndSamePCReconnect() throws {
