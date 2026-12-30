@@ -44,6 +44,7 @@ type updateManager struct {
 	available    *updater.Release
 	checking     bool
 	manualWanted bool // A manual click joined the current automatic check.
+	reopenOffer  bool // Check for updates was pressed more recently than Later.
 	installing   bool
 	installs     uint64 // Installs begun so far; see runCheck.
 	dismissed    bool
@@ -170,45 +171,60 @@ func (m *updateManager) CheckNow() {
 		m.notifyWake()
 		return
 	}
-	go m.runCheck(true)
+	// Register the click before returning to the window. Later can be
+	// pressed before the worker starts, and its newer choice should win.
+	if check := m.beginCheck(true); check != nil {
+		go check()
+	}
 }
 
 func (m *updateManager) runCheck(manual bool) {
+	if check := m.beginCheck(manual); check != nil {
+		check()
+	}
+}
+
+func (m *updateManager) beginCheck(manual bool) func() {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.installing || m.ctx.Err() != nil || (!manual && !m.autoCheck) {
-		m.mu.Unlock()
-		return
+		return nil
+	}
+	if manual {
+		m.reopenOffer = true
 	}
 	if m.checking {
 		// Check for updates can still be enabled until the next redraw.
 		if manual && m.autoCancel != nil {
 			m.manualWanted = true
 		}
-		m.mu.Unlock()
-		return
+		return nil
 	}
-	m.runCheckLocked(manual)
+	return m.prepareCheckLocked(manual)
 }
 
-// Enter with mu held. Release it before calling the backend.
-func (m *updateManager) runCheckLocked(manual bool) {
+// Reserve the check under mu. Run the returned worker after releasing it.
+func (m *updateManager) prepareCheckLocked(manual bool) func() {
 	m.checking = true
 	if manual {
 		m.statusText = "Checking for updates…"
 	}
-	checkFn := m.backend.CheckUpdate
+	installs := m.installs
 	ctx := m.ctx
 	if !manual {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithCancel(ctx)
+		ctx, cancel := context.WithCancel(ctx)
 		m.autoCancel = cancel
-		defer cancel()
+		return func() {
+			defer cancel()
+			m.check(ctx, false, installs)
+		}
 	}
-	installs := m.installs
-	m.mu.Unlock()
-	m.notifyWake()
+	return func() { m.check(ctx, true, installs) }
+}
 
-	rel, err := checkFn(ctx, manual)
+func (m *updateManager) check(ctx context.Context, manual bool, installs uint64) {
+	m.notifyWake()
+	rel, err := m.backend.CheckUpdate(ctx, manual)
 
 	m.mu.Lock()
 	m.checking = false
@@ -239,7 +255,9 @@ func (m *updateManager) runCheckLocked(manual bool) {
 	// Share an actual response. A skipped or canceled automatic check
 	// cannot answer the click, so run just one independent manual check.
 	if joined && (ctx.Err() != nil || errors.Is(err, updater.ErrCheckSkipped)) {
-		m.runCheckLocked(true)
+		check := m.prepareCheckLocked(true)
+		m.mu.Unlock()
+		check()
 		return
 	}
 	if ctx.Err() != nil {
@@ -276,7 +294,7 @@ func (m *updateManager) runCheckLocked(manual bool) {
 		prevVer = m.available.Version
 	}
 	m.available = &copied
-	if manual || copied.Version != prevVer {
+	if (manual && m.reopenOffer) || copied.Version != prevVer {
 		m.dismissed = false
 	}
 	m.statusText = "MicDrop " + copied.Version + " is available."
@@ -295,7 +313,7 @@ func (m *updateManager) runCheckLocked(manual bool) {
 	m.notifyWake()
 }
 
-// Dismiss hides the top update banner for the remainder of this session.
+// Dismiss hides the banner until a new version or a later manual check.
 func (m *updateManager) Dismiss() {
 	if m == nil {
 		return
@@ -303,6 +321,7 @@ func (m *updateManager) Dismiss() {
 	m.mu.Lock()
 	if !m.installing {
 		m.dismissed = true
+		m.reopenOffer = false
 	}
 	m.mu.Unlock()
 	m.notifyWake()
