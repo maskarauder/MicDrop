@@ -130,6 +130,7 @@ type sessionState struct {
 type pendingDeviceAudio struct {
 	desired          DeviceAudioState
 	muteID, deafenID uint64
+	visibleFrom      uint64 // First request in the current session, zero after disconnect.
 }
 
 // Controller serializes host ownership. Stop cancels immediately, but a new
@@ -627,6 +628,9 @@ func (c *Controller) commandLocked(command Command) error {
 				}
 				applied := c.deviceAudio[command.Value]
 				pending := c.deviceAudioPending[command.Value]
+				if pending.visibleFrom == 0 {
+					pending.visibleFrom = command.RequestID
+				}
 				pending.desired = *command.Audio
 				if command.AudioOnly != DeafenOnly && (pending.muteID != 0 || pending.desired.Muted != applied.Muted) {
 					pending.muteID = command.RequestID
@@ -637,7 +641,21 @@ func (c *Controller) commandLocked(command Command) error {
 				c.deviceAudioPending[command.Value] = pending
 				c.applyDeviceAudioToRowLocked(command.Value)
 			} else {
-				delete(c.deviceAudioPending, command.Value)
+				// The offline click settles immediately. It supersedes only
+				// its own button, even if the other reply is still on its way.
+				if pending, ok := c.deviceAudioPending[command.Value]; ok {
+					if command.AudioOnly != DeafenOnly {
+						pending.muteID = 0
+					}
+					if command.AudioOnly != MuteOnly {
+						pending.deafenID = 0
+					}
+					if pending.muteID == 0 && pending.deafenID == 0 {
+						delete(c.deviceAudioPending, command.Value)
+					} else {
+						c.deviceAudioPending[command.Value] = pending
+					}
+				}
 				c.setSavedDeviceAudioLocked(command.Value, *command.Audio)
 				c.setDeviceAudioLocked(command.Value, *command.Audio)
 			}
@@ -942,7 +960,13 @@ func (c *Controller) publish(generation uint64, e Event) {
 			c.notice("Phone connection ended", body, true)
 		}
 		if sess.key != "" {
-			delete(c.deviceAudioPending, sess.key)
+			// Clear the UI targets but retain the request IDs. The worker can
+			// confirm one control after teardown while the other is queued.
+			if pending, ok := c.deviceAudioPending[sess.key]; ok {
+				pending.visibleFrom = 0
+				pending.desired = DeviceAudioState{}
+				c.deviceAudioPending[sess.key] = pending
+			}
 			setAudioMap(&c.deviceAudio, sess.key, c.savedDeviceAudio[sess.key])
 			row := c.connection(sess.key)
 			row.Session = 0
