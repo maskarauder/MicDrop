@@ -921,8 +921,10 @@ final class PlaybackSessionControllerTests: XCTestCase {
             case .keepPaused: controller.pause()
             case .permanentLoss: controller.interruptionEnded(shouldResume: false)
             case .deadline:
+                let revision = controller.pauseRevision
                 made.clock.advance(PlaybackSessionController.interruptionWindowMs)
                 XCTAssertTrue(controller.expireInterruptionIfNeeded())
+                XCTAssertEqual(controller.pauseRevision, revision, "Expiry alone is not a user Pause")
             }
             XCTAssertEqual(controller.view.phase, .paused)
             XCTAssertEqual(controller.view.message, SessionLifecycle.Messages.paused + suffix, "\(transition)")
