@@ -97,6 +97,34 @@ final class ConnectionPolicySaveTests: XCTestCase {
         XCTAssertEqual(advanced.load(), AdvancedAudioPreferences())
     }
 
+    func testRetryCanUndoAudioSavedBeforeTheConnectionWriteFailed() throws {
+        let stores = try Self.stores(self)
+        let directory = stores.directory.appendingPathComponent("unavailable", isDirectory: true)
+        let connection = ConnectionPreferencesStore(directory: directory)
+        let opened = connection.load()
+        var openedAudio = stores.advanced.load()
+        let original = openedAudio
+        let changed = try AdvancedAudioPreferences(keepMicrophoneActiveWhileMuted: false, bluetoothRecoveryMs: 7_500)
+        let shown = try ConnectionPreferences(initialOrder: .rendezvousFirst, timeouts: [:])
+
+        func save(_ audio: AdvancedAudioPreferences) throws {
+            try ConnectionPolicySave.commit(
+                connection: shown, audio: audio, opened: opened, openedAudio: openedAudio,
+                restored: false, store: connection, audioStore: stores.advanced)
+        }
+
+        XCTAssertThrowsError(try save(changed))
+        XCTAssertEqual(connection.load(), opened)
+        XCTAssertEqual(AdvancedAudioPreferencesStore(directory: stores.directory).load(), changed)
+        XCTAssertFalse(stores.advanced.liveKeepMicrophoneActive())
+
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        try save(original)
+        XCTAssertEqual(ConnectionPreferencesStore(directory: directory).load(), shown)
+        XCTAssertEqual(AdvancedAudioPreferencesStore(directory: stores.directory).load(), original)
+        XCTAssertTrue(stores.advanced.liveKeepMicrophoneActive())
+    }
+
     private struct Stores {
         let directory: URL
         let connection: ConnectionPreferencesStore
