@@ -14,7 +14,6 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
@@ -54,7 +53,17 @@ open class MainActivity : ComponentActivity() {
     private var audioMenu: AudioDeviceMenu<*>? = null
     private var voiceConfirmDialog: AlertDialog? = null
     private lateinit var audioManager: AudioManager
-    private lateinit var focusRequest: AudioFocusRequest
+    private val localFocus = LocalOutputFocus<AudioFocusRequest>(
+        create = { onLoss ->
+            AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(PlaybackEnvironment.attributes())
+                .setOnAudioFocusChangeListener({ change ->
+                    if (change != AudioManager.AUDIOFOCUS_GAIN) onLoss()
+                }, handler).build()
+        },
+        request = { audioManager.requestAudioFocus(it) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED },
+        abandon = { audioManager.abandonAudioFocusRequest(it) }
+    )
     private lateinit var scrollView: ScrollView
     private lateinit var contentLayout: LinearLayout
     private lateinit var statusCard: LinearLayout
@@ -260,7 +269,6 @@ open class MainActivity : ComponentActivity() {
     private var localBaseline: OutputSnapshot? = null
     private var latestDiagnostics: String? = null
     private val reportCopy by lazy { StoredReports.copies.Selection(StoredReports.stream(this)) }
-    private var hasFocus = false
     private var playback: PlaybackService? = null
     private var bound = false
     private var pendingConnect = false
@@ -372,13 +380,6 @@ open class MainActivity : ComponentActivity() {
         savedConnections = SavedConnections.get(applicationContext)
         lanDiscovery = LanDiscovery.get(applicationContext)
         volumeControlStream = AudioManager.STREAM_MUSIC
-        focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            .setOnAudioFocusChangeListener({ change ->
-                if (change != AudioManager.AUDIOFOCUS_GAIN) stopLocalPlayback()
-            }, handler).build()
 
         createLayout(savedInstanceState)
         VoiceSessionBridge.handoff.register(cancelVoiceSetup)
@@ -2383,9 +2384,7 @@ open class MainActivity : ComponentActivity() {
         // A second queued click must not replace the only handle to the running probe.
         if (!screenResumed || !localButton.isEnabled || localProbe != null || isFinishing || isDestroyed) return
         if (sessionView.busy || microphoneView.ownsSession || pendingMicrophoneText != null || pendingOutputPermission != null) return
-        hasFocus = requestLocalOutputFocus(sessionView.phase, {
-            audioManager.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        }) { playback?.stopFromActivity() }
+        val hasFocus = localFocus.acquire(sessionView.phase, ::stopLocalPlayback) { playback?.stopFromActivity() }
         if (!hasFocus) {
             if (sessionView.phase == SessionPhase.PAUSED) showConnectionNotice(R.string.focus_denied)
             else showConnectionFailure(getString(R.string.focus_denied))
@@ -2444,7 +2443,7 @@ open class MainActivity : ComponentActivity() {
         val hadLocalPlayback = localProbe != null
         ++generation
         localProbe?.close(); localProbe = null
-        abandonFocus()
+        localFocus.release()
         updateControls()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (hadLocalPlayback) { idleMessage = null; updateControls() }
@@ -2925,10 +2924,6 @@ open class MainActivity : ComponentActivity() {
         val details = listOfNotNull(idleMessage, message.takeIf { current.phase == SessionPhase.ENDED }, latestDiagnostics)
             .distinct().joinToString("\n\n")
         diagnosticsView.text = details.ifBlank { getString(R.string.no_report) }
-    }
-
-    private fun abandonFocus() {
-        if (hasFocus) { audioManager.abandonAudioFocusRequest(focusRequest); hasFocus = false }
     }
 
     private companion object {

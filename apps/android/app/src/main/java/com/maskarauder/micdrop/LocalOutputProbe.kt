@@ -12,13 +12,34 @@ import kotlin.math.sin
 
 internal object AudioSessionOwner { val lock = Semaphore(1) }
 
-internal inline fun requestLocalOutputFocus(
-    phase: SessionPhase, request: () -> Boolean, stopPaused: () -> Unit
-): Boolean {
-    // A paused session already released focus. Keep its resume ticket until the test can take over.
-    if (!request()) return false
-    if (phase == SessionPhase.PAUSED) stopPaused()
-    return true
+// Main thread only. Android can queue a loss by listener ID, so give each test
+// its own listener and ignore callbacks already dispatched to an old one.
+internal class LocalOutputFocus<T : Any>(
+    private val create: (onLoss: () -> Unit) -> T,
+    private val request: (T) -> Boolean,
+    private val abandon: (T) -> Unit
+) {
+    private var held: T? = null
+
+    fun acquire(phase: SessionPhase, onLoss: () -> Unit, stopPaused: () -> Unit): Boolean {
+        if (held != null) return false
+        lateinit var attempt: T
+        attempt = create { if (held === attempt) onLoss() }
+        if (!request(attempt)) {
+            abandon(attempt)
+            return false
+        }
+        held = attempt
+        // Keep the paused session's resume ticket until the test can take over.
+        if (phase == SessionPhase.PAUSED) stopPaused()
+        return true
+    }
+
+    fun release() {
+        val prior = held ?: return
+        held = null
+        abandon(prior)
+    }
 }
 
 // Audio-only baseline below WebRTC's network/decoder/jitter buffer. Matches its
