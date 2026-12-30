@@ -183,7 +183,7 @@ class MainUiStateTest {
             // A new draft or a search already in progress supersedes the named action.
             for (shown in listOf(endedStatus(ended, false, 2L, find), endedStatus(ended, true, 2L, null))) {
                 assertTrue(shown.contains("4-phone limit"))
-                assertFalse(shown.contains("tap "))
+                assertTrue(shown.endsWith("Stop a session or wait for the previous setup to finish."))
             }
             assertEquals(report, ended.message)
         }
@@ -250,10 +250,27 @@ class MainUiStateTest {
             val draft = endedStatus(ended, false, 1L, find)
             assertTrue(draft.contains("HTTP_423"))
             assertTrue(draft.contains("4-phone limit"))
-            assertFalse(draft.contains("tap "))
+            assertTrue(draft.endsWith("Stop a session or wait for the previous setup to finish."))
             assertFalse(draft.contains("acknowledged"))
             assertEquals(busy, endedStatus(ended, true, 1L, find))
             assertEquals(full, ended.message)
+        }
+    }
+
+    @Test fun hiddenPlaybackRetryKeepsTheExpiredLinkRecovery() {
+        val find = "Find computer on Wi-Fi"
+        for (code in listOf(409, 410)) {
+            for (action in listOf("Connect", "Reconnect")) {
+                val report = ConnectionFailure.describe(ConnectionStage.OFFER, HttpFailure(code), action)
+                val ended = SessionView(SessionPhase.ENDED, report, failureId = "retry", discoveryRevision = 1L)
+                val guidance = report.substringBefore('\n') + "\nThe session or link has ended. " +
+                    "If the link has expired, reopen the desktop app and paste a new link."
+                assertEquals(guidance, endedStatus(ended, true, 1L, null))
+                assertEquals(guidance, endedStatus(ended, false, 1L, find))
+                assertEquals(if (action == "Connect") report else guidance, endedStatus(ended, false, 2L, find))
+                assertEquals(report.replace("Use $action ", "Use $find "), endedStatus(ended, true, 1L, find))
+                assertEquals(report, ended.message)
+            }
         }
     }
 
@@ -269,7 +286,8 @@ class MainUiStateTest {
     @Test fun disconnectedPlaybackServiceDoesNotAskForAHiddenButton() {
         val message = "Playback service disconnected. Wait for your computer to end the session, then use Reconnect."
         val ended = SessionView(SessionPhase.ENDED, message)
-        assertEquals("Playback service disconnected.", endedStatus(ended, reconnectOffered = false))
+        assertEquals("Playback service disconnected. Wait for your computer to end the session.",
+            endedStatus(ended, reconnectOffered = false))
         assertEquals(message, endedStatus(ended, reconnectOffered = true))
         val headphones = OutputPause.BLUETOOTH.detail
         assertEquals(headphones, endedStatus(ended.copy(message = headphones), reconnectOffered = false))
