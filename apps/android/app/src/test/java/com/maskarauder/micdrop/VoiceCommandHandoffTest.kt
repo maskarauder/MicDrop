@@ -13,6 +13,28 @@ class VoiceCommandHandoffTest {
     private val paused = VoiceCommandHandoff.Target.Paused(StreamMode.DUPLEX, "paused")
     private val idle = OutputPermissionScope(null, null)
 
+    @Test fun pendingSetupFollowsDeliveryExpiryAndActivityReplacement() {
+        val id = handoff.begin(saved)
+        assertTrue(handoff.setupPending())
+        assertNotNull(handoff.take(id, connect))
+        assertFalse(handoff.setupPending())
+        val cancelOld = { false }
+        val cancelNew = { false }
+        handoff.register(cancelOld) { false }
+        handoff.register(cancelNew) { true }
+        assertTrue(handoff.setupPending())
+        handoff.unregister(cancelOld)
+        assertTrue(handoff.setupPending())
+        handoff.unregister(cancelNew)
+        assertFalse(handoff.setupPending())
+        handoff.begin(paused)
+        now += VoiceCommandHandoff.TIMEOUT_MS
+        assertFalse(handoff.setupPending())
+        handoff.begin(saved)
+        assertTrue(handoff.stop())
+        assertFalse(handoff.setupPending())
+    }
+
     @Test fun stopBeforeDeliveryCannotReopenTheSession() {
         for (target in listOf(saved, paused)) {
             val id = handoff.begin(target)

@@ -54,4 +54,34 @@ class VoiceSessionBridgeTest {
             session = SessionView(phase = SessionPhase.PLAYING), mode = StreamMode.DUPLEX, muted = false))
         assertEquals(VoiceCommandEffect.SetDeafened(false, true), restored(VoiceCommandAction.DEAFEN, duplex).effect)
     }
+
+    @Test fun pendingScreenConsentReachesAppFunctionsEvenWithNoServiceSession() {
+        val idle = VoiceCommandState(hasSavedConnection = true, preferences = AudioPreferences(
+            outputEnabled = false, microphoneEnabled = false))
+        fun request(action: VoiceCommandAction, state: VoiceCommandState = idle) =
+            VoiceSessionBridge.planForSession(action, state, restoredPlayback = false, locked = false)
+        val handoff = VoiceSessionBridge.handoff
+        var waiting = true
+        val cancel = { error("Checking consent must leave the dialog open") }
+        handoff.register(cancel) { waiting }
+        try {
+            for (action in listOf(VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME,
+                VoiceCommandAction.UNMUTE, VoiceCommandAction.UNDEAFEN)) {
+                val refused = request(action)
+                assertNull(refused.effect)
+                assertFalse(refused.outcome.performed)
+                assertTrue(refused.outcome.message.contains("setup"))
+            }
+            val sending = idle.copy(preferences = AudioPreferences(microphoneEnabled = true))
+            assertEquals(VoiceCommandEffect.UpdatePreferences(null, false), request(VoiceCommandAction.MUTE, sending).effect)
+            assertEquals(VoiceCommandEffect.UpdatePreferences(false, false), request(VoiceCommandAction.DEAFEN, sending).effect)
+            assertEquals(VoiceCommandEffect.SetOutputEnabled(true), request(VoiceCommandAction.UNDEAFEN, paused(false)).effect)
+            waiting = false
+            assertEquals(VoiceCommandEffect.ConnectSaved, request(VoiceCommandAction.CONNECT).effect)
+            waiting = true
+        } finally {
+            handoff.unregister(cancel)
+        }
+        assertEquals(VoiceCommandEffect.UpdatePreferences(null, true), request(VoiceCommandAction.UNMUTE).effect)
+    }
 }
