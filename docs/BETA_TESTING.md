@@ -99,15 +99,18 @@ developer certificate on the phone.
      then open MicDrop and allow **Local Network** access when prompted. Free Apple ID
      signatures expire after 7 days; re-sideload with the same Apple ID to keep saved
      pairings and settings.
-5. On the computer, choose **Phones → Pair a phone**. In MicDrop on your phone,
-   tap **Scan pairing QR** and scan the code on the **Phones** page.
+5. On the phone, turn on **Play desktop audio** and leave **Send microphone**
+   off. On the computer, choose **Phones → Pair a phone**. In MicDrop on your
+   phone, tap **Scan pairing QR** and scan the code on the **Phones** page.
 
    To test without camera permission, choose **Copy pairing link** below that
    code on the computer. Transfer the link privately to the phone. In
    **Connection setup**, use the field labeled **Or paste a pairing link**.
 
-   After scanning or pasting, tap **Connect** on the phone. Click **Approve**
-   on the computer only if the request IDs match. Otherwise click **Reject**.
+   After scanning or pasting, tap **Connect** on the phone. On iPhone, allow
+   local network access if prompted. Click **Approve** on the computer only if
+   the request IDs match. Otherwise click **Reject**. If the phone saved the
+   pairing but stayed idle, tap **Reconnect**.
 6. Play familiar audio on your computer and check the phone speaker. Keep
    pairing links and QR images private.
 
@@ -185,12 +188,15 @@ can add substantial delay outside MicDrop's network path.
   cable or sink on your computer, such as VB-CABLE on Windows, BlackHole 2ch on
   macOS, or a PipeWire/PulseAudio virtual sink on Linux. See the
   [virtual audio cable setup guide](https://github.com/maskarauder/MicDrop/blob/main/docs/VIRTUAL_AUDIO_CABLE.md).
-  MicDrop does not include a virtual audio driver. In MicDrop, select the cable's
-  playback endpoint (**CABLE Input** for VB-CABLE). In the receiving app, choose
-  the recording endpoint (**CABLE Output** for VB-CABLE). Enable **Send
-  microphone** on the phone and grant microphone permission there. Use
-  headphones and a private microphone test to avoid feedback or broadcasting
-  test audio.
+  MicDrop does not include a virtual audio driver. If you're listening, tap
+  **Stop** on the phone. On the computer, click **Stop host** if it's running.
+  This disconnects all phones. Click **Audio → Refresh devices** and select the
+  cable's playback endpoint (**CABLE Input** for VB-CABLE) under **Phone
+  microphone destination**. Click **Save settings**, then **Start host**.
+  In the receiving app, choose the recording endpoint (**CABLE Output** for
+  VB-CABLE). Use headphones and test privately. On the paired phone, turn on
+  **Send microphone**, tap **Reconnect** and allow microphone access if asked.
+  Your voice can reach the computer immediately.
 - Check that muting the phone's microphone and tapping **Stop** each silence
   that phone's voice. You may still hear other unmuted phones. Try the
   built-in phone microphone before a Bluetooth headset microphone.

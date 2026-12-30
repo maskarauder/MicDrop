@@ -58,10 +58,18 @@ Only one host may use the same identity store at a time.
   if it matches the ID on the phone. Otherwise choose **Reject**.
   Play audio on the PC. If the phone saved the pairing but stayed idle, tap
   **Reconnect**. Use **Reconnect** for later sessions.
-- Microphone return needs a separately installed virtual audio cable. Select its
-  playback endpoint in MicDrop (usually **CABLE Input**) and its recording
-  endpoint in the receiving app (usually **CABLE Output**). Test with headphones
-  and keep Windows input monitoring off to avoid feedback.
+- Microphone return needs a separately installed virtual audio cable. If you're
+  listening, tap **Stop** on the phone. On the PC, click **Stop host** if it's
+  running. This disconnects all phones. Click **Audio → Refresh devices**.
+  Under **Phone microphone destination**, choose the cable's playback endpoint
+  (**CABLE Input** for VB-CABLE). Keep your usual speakers or headphones as
+  **Desktop audio source**. Click **Save settings**, then **Start host**.
+  In the receiving app, select the cable's recording endpoint (**CABLE Output**
+  for VB-CABLE). Use headphones and keep Windows input monitoring off.
+  On your paired phone, turn on **Send microphone**, tap **Reconnect** and
+  allow microphone access if prompted. Your voice can reach the PC immediately.
+  To return to listening only, tap **Stop**, turn off **Send microphone**, turn on
+  **Play desktop audio** and tap **Reconnect**.
 
 Up to four paired phones may stream simultaneously (one session per phone), with
 independent per-device **Mute** and **Deafen** controls in the desktop header.
