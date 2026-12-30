@@ -170,6 +170,24 @@ class MainUiStateTest {
         }
     }
 
+    @Test fun discoveryRetryBelongsToTheAttemptAcrossRotationAndDuplexResume() {
+        val session = SessionLifecycle()
+        assertTrue(session.begin("playback", ""))
+        session.setDestination("playback", "host", 3L)
+        assertTrue(session.finish("playback", "Ended.", true))
+        assertEquals(3L, SessionLifecycle(session.view).view.discoveryRevision)
+        assertTrue(session.begin("microphone", "host", discoveryRevision = 5L))
+        assertTrue(session.update("microphone", phase = SessionPhase.PLAYING))
+        assertTrue(session.pause("microphone", automatic = false, duplex = true))
+        assertTrue(session.finish("microphone", "Paused.", false))
+        assertTrue(session.begin("resume", "host", resumingDuplex = true))
+        assertEquals(5L, session.view.discoveryRevision)
+        assertTrue(session.finish("resume", "Ended.", true))
+        assertTrue(session.begin("paste", "another computer"))
+        session.setDestination("playback", "old", 3L)
+        assertNull(session.view.discoveryRevision)
+    }
+
     @Test fun movedDiscoveryChangesOnlyTheFinalRetryAndLeavesTheReceiptAlone() {
         val find = "Find computer on Wi-Fi"
         for (action in listOf("Connect", "Reconnect")) {

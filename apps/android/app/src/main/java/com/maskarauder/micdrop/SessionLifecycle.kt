@@ -110,12 +110,13 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     var playAfterPause = false
         private set
     private var stopHeadline: String? = null
-    fun begin(id: String, destination: String, resumingDuplex: Boolean = false): Boolean {
+    fun begin(id: String, destination: String, resumingDuplex: Boolean = false, discoveryRevision: Long? = null): Boolean {
         if (view.active) return false
         duplexResumeOrigin = token.takeIf { resumingDuplex &&
             (view.phase == SessionPhase.PAUSED || view.phase == SessionPhase.INTERRUPTED) }
         resumeOnFocus = false; focusReturned = false; playAfterPause = false
-        token = id; view = SessionView(SessionPhase.CONNECTING, "Connecting securely to your computer…", destination = destination)
+        token = id; view = SessionView(SessionPhase.CONNECTING, "Connecting securely to your computer…", destination = destination,
+            discoveryRevision = if (resumingDuplex) view.discoveryRevision else discoveryRevision)
         return true
     }
     fun update(id: String, phase: SessionPhase? = null, message: String? = null, diagnostics: String? = null,
@@ -127,8 +128,8 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
             hostMuted = hostMuted ?: view.hostMuted, hostDeafened = hostDeafened ?: view.hostDeafened)
         return true
     }
-    fun setDestination(id: String, destination: String) {
-        if (token == id) view = view.copy(destination = destination)
+    fun setDestination(id: String, destination: String, discoveryRevision: Long? = null) {
+        if (token == id) view = view.copy(destination = destination, discoveryRevision = discoveryRevision)
     }
     fun switchRoute(id: String): Boolean {
         if (token != id || view.phase !in listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING)) return false

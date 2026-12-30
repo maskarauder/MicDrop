@@ -196,7 +196,7 @@ class PlaybackService : MediaLibraryService() {
 
     internal fun connectFromActivity(text: String, fastRecovery: Boolean, baseline: OutputSnapshot?, reconnect: Boolean,
         enabledOutput: Boolean = true, selectedOutput: OutputSelection = outputSelection,
-        adaptiveJitterHold: Boolean = false) {
+        adaptiveJitterHold: Boolean = false, discoveryRevision: Long? = null) {
         expireInterruptionIfNeeded()
         if (sessionState.view.busy) return
         outputPause = null
@@ -206,12 +206,13 @@ class PlaybackService : MediaLibraryService() {
         }
         record("app_connect")
         beginConnection(text, fastRecovery, baseline, false, reconnect, enabledOutput, selectedOutput,
-            adaptiveJitterHold = adaptiveJitterHold)
+            adaptiveJitterHold = adaptiveJitterHold, discoveryRevision = discoveryRevision)
     }
 
     private fun beginConnection(text: String, fastRecovery: Boolean, baseline: OutputSnapshot?, keepFocus: Boolean, reconnect: Boolean,
         enabledOutput: Boolean = outputEnabled, selectedOutput: OutputSelection = outputSelection, resume: SessionResume.Reason? = null,
-        adaptiveJitterHold: Boolean = this.adaptiveJitterHold) {
+        adaptiveJitterHold: Boolean = this.adaptiveJitterHold,
+        discoveryRevision: Long? = if (resume != null) sessionState.view.discoveryRevision else null) {
         // A retained playback card or delayed saved-link lookup cannot compete
         // with an explicit microphone/duplex session for focus or the audio ADM.
         if (MicrophoneService.lastView.ownsSession) return
@@ -236,7 +237,7 @@ class PlaybackService : MediaLibraryService() {
             PausedPlayback.clear(this)
             link = text.trim(); fast = fastRecovery; this.adaptiveJitterHold = adaptiveJitterHold
             outputEnabled = enabledOutput
-            sessionState.setDestination(id, "Computer: ${invitation.host}:${invitation.port}")
+            sessionState.setDestination(id, "Computer: ${invitation.host}:${invitation.port}", discoveryRevision)
             pending = PendingConnection(id, text, fastRecovery, adaptiveJitterHold, baseline, keepFocus, reconnect, resume)
             handler.removeCallbacks(startTimeout); handler.postDelayed(startTimeout, 10000)
             publish()

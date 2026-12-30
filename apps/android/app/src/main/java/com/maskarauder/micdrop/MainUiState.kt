@@ -150,13 +150,23 @@ private val retryPrompts = listOf(
     " Tap Connect when ready.",
     " Tap Connect to start again.",
     " Tap Connect after Windows finishes the session.",
+    " Tap Reconnect after Windows finishes the session.",
     " tap Connect again.",
     " then tap Connect.",
 )
 
-private fun retryHeadline(headline: String): String {
-    val prompt = retryPrompts.firstOrNull { headline.endsWith(it) } ?: return headline
-    return headline.removeSuffix(prompt) + prompt.replace(" Connect", " $RECONNECT_LABEL")
+private val retryAction = Regex(""" (Connect|Reconnect)(?=[ .])""")
+
+// A draft or a running search replaces the retry button. Keep the reason on the
+// card without asking the user to tap a missing button. Diagnostics stays intact.
+private fun retryLine(line: String, action: String?, headline: Boolean): String {
+    val prompt = if (headline) retryPrompts.firstOrNull { line.endsWith(it) } ?: return line else line
+    if (!retryAction.containsMatchIn(prompt)) return line
+    if (action == null) {
+        val split = line.lastIndexOf(". ")
+        return if (split >= 0) line.take(split + 1) else ""
+    }
+    return line.removeSuffix(prompt) + retryAction.replace(prompt) { " $action" }
 }
 
 // ConnectionFailure.describe emits a fixed headline and one recovery line. Only that pair
@@ -166,15 +176,18 @@ internal fun endedStatus(current: SessionView, reconnectOffered: Boolean,
     if (current.message.contains(" snapshot:")) return "Stopped."
     val lines = current.message.lineSequence().iterator()
     val headline = lines.next()
+    val moved = current.discoveryRevision != null && current.discoveryRevision == savedRevision
+    val action = if (moved) findLabel.takeIf { reconnectOffered } else RECONNECT_LABEL
+    val relabel = moved || reconnectOffered
     if (current.failureId == null || !headline.endsWith("].") || !headline.contains(" failed [") || !lines.hasNext())
-        return if (reconnectOffered) retryHeadline(headline) else headline
+        return if (relabel) retryLine(headline, action, headline = true).ifEmpty { "Stopped." } else headline
     val detail = lines.next()
     // A saved link offers Reconnect even after a microphone or duplex failure. A new
     // invitation (including the identity upgrade instructions) still requires Connect.
-    val shown = if (reconnectOffered && !headline.endsWith("[PAIRING_KEY_UPDATE]."))
-        detail.replace(" Connect ", " $RECONNECT_LABEL ").replace(" Connect.", " $RECONNECT_LABEL.")
+    val shown = if (relabel && !headline.endsWith("[PAIRING_KEY_UPDATE]."))
+        retryLine(detail, action, headline = false)
     else detail
-    return "$headline\n$shown"
+    return if (shown.isEmpty()) headline else "$headline\n$shown"
 }
 
 internal fun hostAudioNotice(

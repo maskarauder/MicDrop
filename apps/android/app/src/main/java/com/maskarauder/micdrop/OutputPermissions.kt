@@ -32,7 +32,8 @@ internal data class OutputPermissionScope(val mode: StreamMode?, val generation:
 
 // Hold the original directions and PC revision across pairing and both
 // permission prompts. Never keep the link, an Activity or a device identity.
-internal class ConnectionConsent(revision: Long, shown: AudioPreferences, voice: VoiceStart? = null) {
+internal class ConnectionConsent(revision: Long, shown: AudioPreferences, voice: VoiceStart? = null,
+    val discoveryRevision: Long? = null) {
     private val expected = voice ?: VoiceStart(revision, shown)
     private val fromVoice = voice != null
 

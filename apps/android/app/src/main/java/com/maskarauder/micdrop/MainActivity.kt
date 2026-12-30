@@ -1798,7 +1798,8 @@ open class MainActivity : ComponentActivity() {
             invitationInput.text.clear()
             reportCopy.reset()
             latestDiagnostics = null; copyButton.isEnabled = false
-            playback?.connectFromActivity(text, preferences.fastRecovery, localBaseline, reconnect, preferences.outputEnabled, selectedOutput, preferences.adaptiveJitterHold)
+            playback?.connectFromActivity(text, preferences.fastRecovery, localBaseline, reconnect,
+                preferences.outputEnabled, selectedOutput, preferences.adaptiveJitterHold, consent.discoveryRevision)
         } catch (_: RuntimeException) {
             pendingConnect = false
             showConnectionFailure(PLAYBACK_START_FAILED)
@@ -2146,7 +2147,7 @@ open class MainActivity : ComponentActivity() {
             latestDiagnostics = null; copyButton.isEnabled = false
             invitationInput.text.clear()
             microphone?.connectFromActivity(text, mode, devices, preferences.outputEnabled,
-                preferences.fastRecovery, preferences.adaptiveJitterHold)
+                preferences.fastRecovery, preferences.adaptiveJitterHold, consent.discoveryRevision)
         } catch (error: MicrophoneRouteException) {
             showConnectionFailure(error.problem.detail)
         } catch (_: Exception) {
@@ -2259,8 +2260,9 @@ open class MainActivity : ComponentActivity() {
             pendingOutputPermission != null || pendingConnect || savedState.working || playback == null) return
         if (host !in discoveryView.hosts) return
         val saved = savedConnections.connection()?.let { LanInvitation.parse(it) }
-        if (host.matches(saved)) {
-            val consent = ConnectionConsent(savedConnections.revisionForVoice(), preferences)
+        if (saved != null && host.matches(saved)) {
+            val consent = ConnectionConsent(savedConnections.revisionForVoice(), preferences,
+                discoveryRevision = host.retryRevision(saved, savedConnections.committedRevision))
             showDialog(AlertDialog.Builder(this).setTitle(R.string.discovered_connect_title)
                 .setMessage(getString(R.string.discovered_connect_message, host.host, host.port.toString()))
                 .setNegativeButton(android.R.string.cancel, null)
@@ -2893,7 +2895,9 @@ open class MainActivity : ComponentActivity() {
                 idleNotice ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let { pausedStatus(it, reconnectOffered) })
                 .filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
             idleNotice != null -> idleNotice
-            current.phase == SessionPhase.ENDED && !savedConnections.retired(current) -> endedStatus(current, reconnectOffered)
+            current.phase == SessionPhase.ENDED && !savedConnections.retired(current) ->
+                endedStatus(current, reconnectOffered, savedConnections.committedRevision,
+                    if (discoveryButton.isEnabled && !discoveryView.searching) getString(R.string.find_windows) else null)
             savedState.available -> savedState.message.lineSequence().firstOrNull().orEmpty()
             else -> getString(R.string.status_not_paired)
         }

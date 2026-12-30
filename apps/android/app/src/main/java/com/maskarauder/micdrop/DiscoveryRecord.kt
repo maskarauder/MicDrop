@@ -5,6 +5,10 @@ internal data class DiscoveredHost(val host: String, val port: Int, val keyHint:
     fun matches(saved: LanInvitation?) = saved?.version == 3 &&
         keyHint == PublicIdentity.hex(saved.fingerprint)
 
+    // Remember which saved address the user would be retrying, without retaining a link.
+    fun retryRevision(saved: LanInvitation, revision: Long): Long? =
+        revision.takeIf { host != saved.host || port != saved.port }
+
     fun connectionFor(saved: LanInvitation): LanInvitation {
         require(matches(saved))
         return LanInvitation.paired(host, port, PublicIdentity.hex(saved.fingerprint), saved.clientKey, saved.remote)

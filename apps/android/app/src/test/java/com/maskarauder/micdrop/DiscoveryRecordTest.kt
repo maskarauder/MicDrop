@@ -40,6 +40,9 @@ class DiscoveryRecordTest {
     @Test fun addressHintRetainsSavedTrustAndCannotEnrollOrDowngrade() {
         val saved = LanInvitation.paired("10.0.0.20", 9845, pin, client)
         val moved = host.connectionFor(saved)
+        assertNull(host.retryRevision(moved, 7L))
+        assertEquals(7L, host.retryRevision(moved.copy(host = "10.0.0.20"), 7L))
+        assertEquals(7L, host.retryRevision(moved.copy(port = host.port + 1), 7L))
         assertEquals(host.host, moved.host)
         assertEquals(host.port, moved.port)
         assertArrayEquals(saved.fingerprint, moved.fingerprint)
@@ -51,6 +54,7 @@ class DiscoveryRecordTest {
         val remote = RemoteConnection("https://relay.example.com", remoteToken, true)
         val savedRemote = LanInvitation.paired("10.0.0.20", 9845, pin, client, remote)
         val movedRemote = host.connectionFor(savedRemote)
+        assertNull(host.retryRevision(movedRemote, 8L))
         assertNull(moved.remote)
         assertEquals(host.host, movedRemote.host)
         assertEquals(host.port, movedRemote.port)
