@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/maskarauder/MicDrop/internal/updater"
@@ -493,6 +494,82 @@ func TestUpdateManagerFallsBackToDownloadWhenCannotInstall(t *testing.T) {
 	snap := m.Snapshot()
 	if snap.CanInstall || snap.ActionLabel != "Download update" {
 		t.Fatalf("expected Download update fallback, got %+v", snap)
+	}
+}
+
+func TestUpdateManagerManualClickDuringAutomaticCheck(t *testing.T) {
+	for _, result := range []string{"skipped", "canceled", "current", "dismissed", "install", "close"} {
+		t.Run(result, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rel := testUpdateRelease()
+				answer := make(chan struct{})
+				manualCalls := 0
+				m := newUpdateManager(Backend{
+					CheckUpdate: func(ctx context.Context, manual bool) (*updater.Release, error) {
+						if manual {
+							manualCalls++
+							return nil, ctx.Err()
+						}
+						<-answer
+						switch result {
+						case "current":
+							return nil, nil
+						case "dismissed":
+							return &rel, nil
+						case "canceled":
+							return nil, ctx.Err()
+						default:
+							return nil, updater.ErrCheckSkipped
+						}
+					},
+					InstallUpdate: func(context.Context, updater.Release, func() bool, func(string)) error { return nil },
+				})
+				defer m.Close()
+				if result == "dismissed" || result == "install" {
+					m.available = &rel
+					m.Dismiss()
+				}
+				m.SetAutoCheck(true)
+				go m.runCheck(false)
+				synctest.Wait()
+				// The button is still enabled until the window redraws.
+				m.CheckNow()
+				m.CheckNow()
+				synctest.Wait()
+				if manualCalls != 0 || !m.Snapshot().Checking {
+					t.Fatal("manual check overlapped the automatic request")
+				}
+				switch result {
+				case "canceled":
+					m.SetAutoCheck(false)
+				case "install":
+					if !m.StartInstall(rel, nil) {
+						t.Fatal("could not start simulated installation")
+					}
+					synctest.Wait()
+				case "close":
+					m.Close()
+				}
+				close(answer)
+				synctest.Wait()
+				got := m.Snapshot()
+				wantCalls := 0
+				ok := strings.Contains(got.StatusText, "up to date")
+				switch result {
+				case "skipped", "canceled":
+					wantCalls = 1
+				case "dismissed":
+					ok = got.BannerVisible
+				case "install":
+					ok = strings.Contains(got.StatusText, "Installer started")
+				case "close":
+					ok = true
+				}
+				if !ok || got.Checking || manualCalls != wantCalls {
+					t.Fatalf("manual click outcome: status=%q visible=%t checking=%t manual=%d want=%d", got.StatusText, got.BannerVisible, got.Checking, manualCalls, wantCalls)
+				}
+			})
+		})
 	}
 }
 
