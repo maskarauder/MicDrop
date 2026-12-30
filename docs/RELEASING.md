@@ -140,6 +140,10 @@ Android package name, version name/code and APK signature are inspected before
 upload. The normal CI build exercises this staging path across Windows, Linux,
 macOS, and Android without creating a release or uploading release assets.
 
+New Linux and macOS host tarballs must include the launch guide generated
+for that platform and revision. Draft staging checks the exact text.
+The standalone archive check still accepts older downloads without a guide.
+
 ### Include an optional iPhone IPA
 
 To include the optional iPhone assets in **Assemble draft release**, supply the

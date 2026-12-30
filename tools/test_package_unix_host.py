@@ -115,6 +115,12 @@ class PackageUnixHostTests(unittest.TestCase):
                 self.assertTrue((folder / library).is_file())
                 self.assertIn(library, guide)
                 self.assertIn("Quit", guide)
+                # Old cable settings may be unavailable after login. The
+                # sign-in checkbox validates routes just like Start host.
+                steps = ["Phone microphone destination", "Disabled", "Refresh devices",
+                         "Save settings", "Options", "Start host"]
+                positions = [guide.index(step) for step in steps]
+                self.assertEqual(positions, sorted(positions))
                 self.assertIn("GTK 3" if platform == "linux-x64" else "Apple Silicon", guide)
                 if os.name != "nt":
                     self.assertTrue(os.access(exe_out, os.X_OK))
@@ -141,6 +147,8 @@ class PackageUnixHostTests(unittest.TestCase):
                         with path.open("rb") as data:
                             tar.addfile(info, data)
                 package_unix_host.check_host_tarball(archive, platform=platform)
+                with self.assertRaisesRegex(ValueError, "README.txt"):
+                    package_unix_host.check_host_tarball(archive, platform=platform, require_current_guide=True)
 
     def test_rejects_non_executable_archive_entry_and_unsafe_paths(self):
         with tempfile.TemporaryDirectory() as tmp:

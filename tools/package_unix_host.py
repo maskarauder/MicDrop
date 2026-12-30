@@ -65,16 +65,19 @@ Open a terminal in this folder and run the command below to start MicDrop.
     ./micdrop-host desktop
 
 Leave the terminal open. Check the version in the window title.
-If you use automatic startup and moved folders, turn it on again in Options.
 
 Listen on your phone
 1. Use the same home network on both devices. Need the app? Scan the store
    code under "Get phone app" with your phone camera to see the price.
-2. In Audio, select the output playing your sound. In Connection, select
-   your home network adapter, then Save settings and Start host.
-3. On the phone, turn on "Play desktop audio" and leave "Send microphone"
+2. In Audio, choose the output playing your sound. If "Phone microphone destination"
+   is unavailable, choose Disabled for listening. To keep using that cable,
+   restore it and click Refresh devices.
+3. In Connection, choose your home network adapter and click Save settings.
+   If you use automatic startup and moved folders, turn it on again in Options.
+   Click Start host.
+4. On the phone, turn on "Play desktop audio" and leave "Send microphone"
    off. If already paired, tap Reconnect.
-4. For a new phone, open Phones > Pair a phone on the computer. In MicDrop
+5. For a new phone, open Phones > Pair a phone on the computer. In MicDrop
    on the phone, tap Scan pairing QR, scan the private code and tap Connect.
    Approve on the computer only if the two request IDs match. If the phone
    stays idle after pairing, tap Reconnect.
@@ -184,7 +187,7 @@ def check_stage_directory(stage_dir, *, platform, minimum_macos="14.2"):
             raise ValueError(f"Staged {notice} must not be empty")
 
 
-def check_host_tarball(tar_path, *, platform, minimum_macos="14.2"):
+def check_host_tarball(tar_path, *, platform, minimum_macos="14.2", require_current_guide=False):
     if platform not in PLATFORMS:
         raise ValueError(f"Unsupported Unix host platform: {platform!r}")
     tar_path = Path(tar_path)
@@ -236,6 +239,14 @@ def check_host_tarball(tar_path, *, platform, minimum_macos="14.2"):
         extra = sorted(set(by_name) - expected_files - {guide})
         if extra:
             raise ValueError(f"Archive contains unexpected entries: {', '.join(extra)}")
+
+        if require_current_guide:
+            expected = _launch_guide(platform, minimum_macos)
+            if guide not in by_name or by_name[guide].size != len(expected):
+                raise ValueError(f"Missing or outdated {guide}")
+            with archive.extractfile(by_name[guide]) as stream:
+                if stream.read() != expected:
+                    raise ValueError(f"{guide} differs from the generated launch guide")
 
         exe_entry = f"{top_dir}/micdrop-host"
         if (by_name[exe_entry].mode & 0o777) != 0o755:
@@ -321,7 +332,7 @@ def package_host_tarball(stage_dir, output_tar, *, platform, minimum_macos="14.2
                     archive.addfile(info, io.BytesIO(data))
 
     tmp_tar.replace(output_tar)
-    return check_host_tarball(output_tar, platform=platform, minimum_macos=minimum_macos)
+    return check_host_tarball(output_tar, platform=platform, minimum_macos=minimum_macos, require_current_guide=True)
 
 
 def main(argv=None):
