@@ -575,6 +575,56 @@ final class VoiceCommandControllerTests: XCTestCase {
         XCTAssertFalse(harness.microphone.muted)
     }
 
+    func testUndeafenHonorsNewerDuplexSilenceDuringActivation() async {
+        for mute in [false, true] {
+            let harness = Harness()
+            harness.sessionToken = "same duplex"
+            harness.microphone = MicrophoneView(
+                session: SessionView(phase: .playing, outputEnabled: !mute),
+                muted: !mute, changing: false, mode: .duplex)
+            harness.screenResumed = false
+            harness.foregroundWaitDeadlineNs = 2_000_000_000
+            var checks = 0
+            harness.onScreenCheck = { [weak harness] in
+                checks += 1
+                guard checks == 2, let harness else { return }
+                // A live Windows edit can switch off the output or request Mute
+                // before the worker acknowledges it. Neither replaces the session.
+                harness.microphone.session.outputEnabled = false
+                harness.microphone.muted = true
+                harness.microphone.changing = mute
+                harness.screenResumed = true
+            }
+            let controller = harness.makeController()
+            let stale = await controller.perform(.undeafen)
+            XCTAssertEqual(stale.message, "MicDrop command cancelled.")
+            XCTAssertTrue(harness.microphone.muted)
+            XCTAssertFalse(harness.microphone.session.outputEnabled)
+            XCTAssertFalse(harness.actions.contains("refresh"))
+
+            harness.microphone.changing = false
+            let fresh = await controller.perform(.undeafen)
+            XCTAssertTrue(fresh.performed)
+            XCTAssertTrue(harness.microphone.session.outputEnabled)
+            XCTAssertFalse(harness.microphone.muted)
+        }
+    }
+
+    func testUndeafenHonorsANewerIdleToggleDuringActivation() async {
+        for mute in [false, true] {
+            let harness = Harness()
+            harness.preferences = AudioPreferences(outputEnabled: !mute, microphoneEnabled: mute)
+            harness.onScreenCheck = { [weak harness] in
+                harness?.preferences.outputEnabled = false
+                harness?.preferences.microphoneEnabled = false
+            }
+            let outcome = await harness.makeController().perform(.undeafen)
+            XCTAssertFalse(outcome.performed)
+            XCTAssertFalse(harness.preferences.microphoneEnabled)
+            XCTAssertFalse(harness.preferences.outputEnabled)
+        }
+    }
+
     func testBackgroundSafeCommandsRunEvenWhenScreenNotResumed() async {
         let harness = Harness()
         harness.screenResumed = false
