@@ -120,10 +120,10 @@ builds retain read-only permissions.
 | `MicDrop-<version>-windows-x64-setup.exe` | Per-user Windows installer with uninstaller and maintenance helper (Authenticode-signed and timestamped when Azure signing credentials are configured; see `windows-build.json`) |
 | `MicDrop-<version>-windows-x64-portable.zip` | `MicDrop.exe` and `micdrop_rtc.dll` (Authenticode-signed when configured), required notices, README and testing guide |
 | `MicDrop-<version>-windows-build.json` | Windows source/build identity, verified Authenticode signing status/signer metadata, and package hashes |
-| `MicDrop-<version>-linux-x64-host.tar.gz` | Linux x64 CLI + GTK3 desktop host, WebRTC `.so`, and notices |
+| `MicDrop-<version>-linux-x64-host.tar.gz` | Linux x64 CLI and GTK3 desktop host, WebRTC `.so`, notices and `README.txt` with launch and upgrade steps |
 | `MicDrop-<version>-linux-build.json` | Linux source/build identity and archive hash |
 | `MicDrop-<version>-macos-arm64-app.zip` | macOS 14.2+ arm64 `MicDrop.app` desktop bundle (Developer ID signed, and Apple-notarized with stapled ticket, when Apple credentials are configured; ad-hoc signed otherwise) |
-| `MicDrop-<version>-macos-arm64-host.tar.gz` | macOS 14.2+ arm64 CLI host, WebRTC `.dylib`, and notices (Developer ID signed and Apple-notarized when configured; ad-hoc signed otherwise) |
+| `MicDrop-<version>-macos-arm64-host.tar.gz` | macOS 14.2+ arm64 CLI and desktop host, WebRTC `.dylib`, notices and `README.txt` with launch and upgrade steps. Binaries use Developer ID signing and Apple notarization when configured, otherwise ad-hoc signing. |
 | `MicDrop-<version>-macos-build.json` | macOS bundle/source identity, verified Developer ID signing and notarization status, minimum OS, and package hashes |
 | `MicDrop-<version>-android-arm64-dev.apk` | Existing development identity, with the new version code |
 | `MicDrop-<version>-android-build.json` | Android identity, public signer fingerprint and package hash |

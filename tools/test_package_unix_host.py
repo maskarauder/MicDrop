@@ -77,7 +77,7 @@ class PackageUnixHostTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unexpected files.*AppIcon\\.icns"):
                     package_unix_host.check_stage_directory(stage, platform=platform)
 
-    def test_linux_and_macos_tarballs_preserve_executable_permissions_after_chmod_strip(self):
+    def test_extracted_hosts_keep_launch_instructions_and_permissions_after_chmod_strip(self):
         for platform, top_dir in (
             ("linux-x64", "MicDrop-linux-x64-host"),
             ("macos-arm64", "MicDrop-macos-arm64-host"),
@@ -102,11 +102,45 @@ class PackageUnixHostTests(unittest.TestCase):
                     else:
                         tar.extractall(extracted)
 
-                exe_out = extracted / top_dir / "micdrop-host"
+                folder = extracted / top_dir
+                exe_out = folder / "micdrop-host"
                 self.assertTrue(exe_out.is_file())
+                guide = (folder / "README.txt").read_text(encoding="utf-8")
+                commands = [line.strip() for line in guide.splitlines() if line.strip().startswith("./")]
+                expected = ["./micdrop-host desktop"]
+                if platform == "linux-x64":
+                    expected.append("./micdrop-host desktop --install-launcher")
+                self.assertEqual(commands, expected)
+                library = "libmicdrop_rtc.so" if platform == "linux-x64" else "libmicdrop_rtc.dylib"
+                self.assertTrue((folder / library).is_file())
+                self.assertIn(library, guide)
+                self.assertIn("Quit", guide)
+                self.assertIn("GTK 3" if platform == "linux-x64" else "Apple Silicon", guide)
                 if os.name != "nt":
                     self.assertTrue(os.access(exe_out, os.X_OK))
                     self.assertEqual(exe_out.stat().st_mode & 0o777, 0o755)
+                repacked = package_unix_host.package_host_tarball(folder, archive, platform=platform)
+                self.assertEqual(repacked, digest1)
+                (folder / "README.txt").write_bytes(b"unrelated")
+                with self.assertRaisesRegex(ValueError, "README.txt"):
+                    package_unix_host.check_stage_directory(folder, platform=platform)
+
+    def test_legacy_tarballs_without_launch_help_still_verify(self):
+        for platform in ("linux-x64", "macos-arm64"):
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                stage = base / "stage"
+                self._populate_stage(stage, platform)
+                archive = base / "legacy.tar.gz"
+                top_dir = package_unix_host.PLATFORMS[platform]["top_dir"]
+                with tarfile.open(archive, "w:gz") as tar:
+                    for path in stage.iterdir():
+                        info = tarfile.TarInfo(f"{top_dir}/{path.name}")
+                        info.mode = 0o644 if path.name in CLI_HOST_NOTICES else 0o755
+                        info.size = path.stat().st_size
+                        with path.open("rb") as data:
+                            tar.addfile(info, data)
+                package_unix_host.check_host_tarball(archive, platform=platform)
 
     def test_rejects_non_executable_archive_entry_and_unsafe_paths(self):
         with tempfile.TemporaryDirectory() as tmp:

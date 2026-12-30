@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Package and verify permission-preserving Unix CLI host tarballs."""
+"""Package and verify permission-preserving Unix desktop and CLI host tarballs."""
 
 import argparse
 import gzip
@@ -36,6 +36,49 @@ PLATFORMS = {
 }
 
 REQUIRED_NOTICES = macos_app_bundle.REQUIRED_NOTICES
+LAUNCH_GUIDE = "README.txt"
+
+
+def _launch_guide(platform, minimum_macos):
+    if platform == "linux-x64":
+        requirements = """Linux x64 (experimental)
+The desktop needs GTK 3 and a graphical session. For audio, use libpulse
+with PulseAudio or PipeWire's pipewire-pulse service."""
+        launcher = """
+To add or update the Linux applications menu shortcut, quit MicDrop
+and run the following command in this folder.
+
+    ./micdrop-host desktop --install-launcher
+"""
+    else:
+        requirements = f"""macOS {minimum_macos}+ on Apple Silicon (experimental)
+Allow system audio recording when macOS prompts you on first connection.
+The separate Mac app ZIP lets you open MicDrop.app with a double click."""
+        launcher = ""
+    return f"""MicDrop for {requirements}
+
+Upgrading? Choose Quit in the old copy first. Extract the complete archive
+to an empty folder. Keep micdrop-host and {PLATFORMS[platform]['rtc_lib']} together.
+
+Open a terminal in this folder and run the command below to start MicDrop.
+
+    ./micdrop-host desktop
+
+Leave the terminal open. Check the version in the window title.
+If you use automatic startup and moved folders, turn it on again in Options.
+
+Listen on your phone
+1. Use the same home network on both devices. Need the app? Scan the store
+   code under "Get phone app" with your phone camera to see the price.
+2. In Audio, select the output playing your sound. In Connection, select
+   your home network adapter, then Save settings and Start host.
+3. On the phone, turn on "Play desktop audio" and leave "Send microphone"
+   off. If already paired, tap Reconnect.
+4. For a new phone, open Phones > Pair a phone on the computer. In MicDrop
+   on the phone, tap Scan pairing QR, scan the private code and tap Connect.
+   Approve on the computer only if the two request IDs match. If the phone
+   stays idle after pairing, tap Reconnect.
+{launcher}""".encode("utf-8")
 
 
 def reject_link(path):
@@ -77,6 +120,7 @@ def validate_binary(platform, filename, data, *, is_executable, minimum_macos="1
 
 
 def expected_filenames(platform):
+    """Required build inputs, before adding the generated launch guide."""
     if platform not in PLATFORMS:
         raise ValueError(f"Unsupported Unix host platform: {platform!r}")
     rtc_lib = PLATFORMS[platform]["rtc_lib"]
@@ -102,6 +146,13 @@ def check_stage_directory(stage_dir, *, platform, minimum_macos="14.2"):
     missing = sorted(expected - actual)
     if missing:
         raise ValueError(f"Staging directory is missing required files: {', '.join(missing)}")
+    # An extracted package can be staged again with its generated guide intact.
+    if LAUNCH_GUIDE in actual:
+        guide = stage_dir / LAUNCH_GUIDE
+        content = _launch_guide(platform, minimum_macos)
+        if guide.stat().st_size != len(content) or guide.read_bytes() != content:
+            raise ValueError(f"Staged {LAUNCH_GUIDE} differs from the generated launch guide")
+        actual.remove(LAUNCH_GUIDE)
     extra = sorted(actual - expected)
     if extra:
         raise ValueError(f"Staging directory contains unexpected files: {', '.join(extra)}")
@@ -180,7 +231,9 @@ def check_host_tarball(tar_path, *, platform, minimum_macos="14.2"):
         missing = sorted(expected_files - set(by_name))
         if missing:
             raise ValueError(f"Archive is missing required entries: {', '.join(missing)}")
-        extra = sorted(set(by_name) - expected_files)
+        # Older releases contain only the binaries and notices.
+        guide = f"{top_dir}/{LAUNCH_GUIDE}"
+        extra = sorted(set(by_name) - expected_files - {guide})
         if extra:
             raise ValueError(f"Archive contains unexpected entries: {', '.join(extra)}")
 
@@ -212,13 +265,13 @@ def check_host_tarball(tar_path, *, platform, minimum_macos="14.2"):
             minimum_macos=minimum_macos,
         )
 
-        for notice in REQUIRED_NOTICES:
-            notice_entry = f"{top_dir}/{notice}"
-            info = by_name[notice_entry]
+        for name, info in by_name.items():
+            if name in (exe_entry, lib_entry):
+                continue
             if info.size == 0:
-                raise ValueError(f"{notice_entry} must not be empty")
+                raise ValueError(f"{name} must not be empty")
             if (info.mode & 0o777) != 0o644:
-                raise ValueError(f"{notice_entry} must have mode 0644, got {info.mode:#o}")
+                raise ValueError(f"{name} must have mode 0644, got {info.mode:#o}")
 
     with tar_path.open("rb") as raw:
         return hashlib.file_digest(raw, "sha256").hexdigest()
@@ -251,9 +304,11 @@ def package_host_tarball(stage_dir, output_tar, *, platform, minimum_macos="14.2
                 dir_info.mtime = 0
                 archive.addfile(dir_info)
 
-                for filename in sorted(expected_filenames(platform)):
-                    src = stage_dir / filename
-                    data = src.read_bytes()
+                for filename in sorted((*expected_filenames(platform), LAUNCH_GUIDE)):
+                    if filename == LAUNCH_GUIDE:
+                        data = _launch_guide(platform, minimum_macos)
+                    else:
+                        data = (stage_dir / filename).read_bytes()
                     info = tarfile.TarInfo(name=f"{top_dir}/{filename}")
                     info.type = tarfile.REGTYPE
                     info.size = len(data)
