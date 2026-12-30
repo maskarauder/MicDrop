@@ -218,6 +218,7 @@ type desktopWindow struct {
 	tray                                bool
 	trayStatus                          string
 	busy, closing, destroyed, modal     bool
+	checkingInventory                   bool
 	pendingStart                        startAction
 	resumeHost                          atomic.Pointer[stoppedHost] // The running host that an install stopped.
 	updateErr                           error                       // That install's failure, until failedUpdate lets it be shown.
@@ -968,10 +969,16 @@ func (u *desktopWindow) saveSettings(s Settings) error {
 	return nil
 }
 func (u *desktopWindow) work(fn func() uiResult) {
+	// Start and sign-in only check routes in the worker. Their settings
+	// are committed by finishStart on this thread, unless we're closing.
+	u.runWork(u.pendingStart != noStart, fn)
+}
+func (u *desktopWindow) runWork(checkingInventory bool, fn func() uiResult) {
 	if u.busy || u.closing {
 		return
 	}
-	u.busy = true
+	// Remember the job even if Stop clears pendingStart before Exit.
+	u.busy, u.checkingInventory = true, checkingInventory
 	u.tick()
 	go func() {
 		result := fn()
@@ -989,8 +996,13 @@ func (u *desktopWindow) refresh() {
 	// but not as settings: u.settings stays what was saved, because Mute and
 	// Deafen save it along with the phone's audio.
 	shown := u.inventorySettings()
-	u.work(func() uiResult {
+	u.runWork(true, func() uiResult {
 		devices, err := u.backend.Devices()
+		select {
+		case <-u.closed:
+			return uiResult{}
+		default:
+		}
 		networks, netErr := u.backend.networks()
 		if err == nil {
 			err = netErr
@@ -1108,7 +1120,7 @@ func (u *desktopWindow) tick() {
 	}
 	select {
 	case r := <-u.jobs:
-		u.busy = false
+		u.busy, u.checkingInventory = false, false
 		if r.forgotRemote {
 			check(u.controls[idRemote].handle, false)
 			r.err = u.disableRemote()
@@ -1135,12 +1147,15 @@ func (u *desktopWindow) tick() {
 	}
 	state := u.controller.Snapshot()
 	u.renderConnections(state)
-	u.showStartCheck(&state)
-	stopped, ready := state.Phase == "stopped", state.Phase == "ready"
-	if u.closing && stopped && !u.busy && !u.modal {
+	// Check the real host before showing a pending Start as "starting".
+	// Exit waits for host shutdown, Import and Forget, but a read-only
+	// inventory can finish without the window. Its worker only sends to jobs.
+	if u.closing && state.Phase == "stopped" && (!u.busy || u.checkingInventory) && !u.modal {
 		destroyWindow.Call(u.hwnd)
 		return
 	}
+	u.showStartCheck(&state)
+	stopped, ready := state.Phase == "stopped", state.Phase == "ready"
 	editable := stopped && !u.busy && !u.closing
 	// Install update stopped the host but may bring it back. Keep Stop
 	// available to decline that restart without canceling the update.

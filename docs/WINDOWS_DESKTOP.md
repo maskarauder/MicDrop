@@ -102,9 +102,11 @@ keeps your selection by device ID. Check both lists before starting the host.
 
 **Stop host** stops media and closes listeners; Start stays disabled until cleanup
 releases ownership. Changes to audio/network/remote choices require stopping the
-host. **Exit** waits for that same cleanup. Closing the window keeps the tray app
-running; if the tray is unavailable, closing stops and exits rather than hiding
-an inaccessible process. Starting a second desktop instance opens the first.
+host. **Exit** waits for that same cleanup and for pending changes to remote
+configuration. It can close while Start or Refresh is still checking devices,
+without saving the unfinished Start settings. Closing the window keeps the tray
+app running. If the tray is unavailable, closing stops and exits. Starting a
+second desktop instance opens the first.
 
 **Options → Start host when I sign in to Windows** is opt-in and uses only the current user's Windows
 Run entry. It saves the chosen settings, launches in the notification area and
