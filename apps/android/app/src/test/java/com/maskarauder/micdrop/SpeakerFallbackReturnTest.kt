@@ -9,6 +9,78 @@ class SpeakerFallbackReturnTest {
     private val phone = OutputDevice(2, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, true)
     private val temporary = OutputSelection.fallbackSpeaker()
 
+    @Test fun aReturnDuringSpeakerVerificationInvalidatesTheOldResultBeforeTheNextPoll() {
+        for (binding in listOf(false, true)) for (enabled in listOf(false, true)) {
+            val inventory = BluetoothMediaInventory()
+            inventory.update(listOf(phone))
+            val baseline = inventory.generation
+            val route = OutputRouteChange(temporary)
+            val gate = AudioOutputGate(enabled, held = binding)
+            val policy = DefaultOutputPolicy(temporary)
+            val nativeCheck = route.ticket
+            if (!binding) assertTrue(route.verified(nativeCheck))
+
+            // Both callbacks run while the worker binds or verifies the old speaker.
+            inventory.update(listOf(phone, bluetooth))
+            route.acceptBluetoothReturn(inventory.generation, baseline, policy, gate)
+            inventory.update(listOf(phone))
+            assertFalse(route.acceptBluetoothReturn(inventory.generation, baseline, policy, gate))
+            assertFalse(inventory.available)
+            assertNotEquals(nativeCheck, route.ticket)
+            assertFalse(route.verified(nativeCheck))
+            assertTrue(gate.playbackHeld)
+            assertEquals(OutputSelection(), route.selection)
+            assertTrue(route.verified(route.ticket))
+            gate.verified()
+            policy.observe(listOf(OutputKind.PHONE))
+            assertEquals(OutputPause.BLUETOOTH, policy.pause)
+            policy.observe(listOf(OutputKind.BLUETOOTH))
+            assertFalse(policy.held)
+            assertEquals(!enabled, gate.muted)
+        }
+    }
+
+    @Test fun pauseBeforeTheNextWorkerPollKeepsAnObservedBluetoothReturn() {
+        val selected = requireNotNull(temporary.refresh(listOf(phone)))
+        val inventory = BluetoothMediaInventory(selected.fallbackPorts)
+        val route = OutputRouteChange(selected)
+        val policy = DefaultOutputPolicy(selected)
+        val gate = AudioOutputGate()
+        assertTrue(route.verified(route.ticket))
+        inventory.update(listOf(phone, bluetooth))
+        route.acceptBluetoothReturn(inventory.generation, 0L, policy, gate)
+        // Pause closes the worker before the service receives its selection update.
+        route.stop(); policy.stop(); gate.stop()
+        val protection = policy.protectSpeakerOnResume
+        val retained = selected.forPlaybackResume(protection)
+        assertEquals(OutputSelection(), retained)
+        val resumed = DefaultOutputPolicy(retained, protection)
+        resumed.observe(listOf(OutputKind.PHONE))
+        assertTrue(resumed.held)
+    }
+
+    @Test fun aReturnSeenOnPlayOutlastsLossButNeverOverridesAFreshChoice() {
+        val selected = requireNotNull(temporary.refresh(listOf(phone)))
+        val inventory = BluetoothMediaInventory(selected.fallbackPorts)
+        inventory.update(listOf(phone, bluetooth))
+        inventory.update(listOf(phone))
+        val route = OutputRouteChange(selected)
+        val policy = DefaultOutputPolicy(selected)
+        val gate = AudioOutputGate()
+        assertTrue(route.acceptBluetoothReturn(inventory.generation, 0L, policy, gate))
+        assertTrue(policy.protectSpeakerOnResume)
+        val baseline = inventory.generation
+        assertTrue(route.request(temporary))
+        policy.select(temporary)
+        assertFalse(route.acceptBluetoothReturn(inventory.generation, baseline, policy, gate))
+        assertFalse(policy.protectSpeakerOnResume)
+        val pin = OutputSelection.restored(OutputKind.PHONE)
+        assertTrue(route.request(pin))
+        inventory.update(listOf(phone, bluetooth))
+        assertFalse(route.acceptBluetoothReturn(inventory.generation, baseline, policy, gate))
+        assertEquals(pin, route.selection)
+    }
+
     @Test fun onlyAReturningBluetoothMediaInventoryAdvancesTheHandoff() {
         val inventory = BluetoothMediaInventory()
         inventory.update(listOf(phone, bluetooth.copy(sink = false),

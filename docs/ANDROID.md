@@ -61,6 +61,13 @@ Repeat after connecting headphones to an already playing session. Give
 MicDrop time to verify and save the route, then recreate the service
 without first pausing. Check that the restored card behaves the same way.
 
+With **Android media output**, disconnect Bluetooth headphones during playback
+and tap **Use phone speaker**. Reconnect the headphones and tap **Pause playback**
+as soon as Android reports them connected. Disconnect them again before **Play**.
+Once MicDrop has seen the headphones return, audio should stay off the speaker
+until you choose it again. Repeat with a permanent speaker choice from the
+output menu and check that it stays selected.
+
 Bluetooth media and communication routes have different limits. Classic headset
 microphone use commonly switches playback to voice quality. LE Audio, hearing
 aids, wired and USB routes require device-specific testing; an available picker

@@ -269,6 +269,7 @@ internal class StreamReceiver(
     }
 
     private fun outputDevicesChanged(bluetoothRemoved: Boolean) {
+        var returned: OutputSelection? = null
         synchronized(audioLock) {
             if (!usesMediaOutput || closed.get()) return
             if (outputRoute.selection.kind.bluetooth) {
@@ -277,9 +278,10 @@ internal class StreamReceiver(
             } else {
                 if (outputRoute.selection.explicit) {
                     if (!outputRoute.selection.temporarySpeaker) return
-                    // A temporary speaker choice keeps listening for Bluetooth
-                    // return. The worker clears the pin; callbacks do no native work.
-                    outputGate.hold()
+                    // Retire the pin before a pending native check completes.
+                    // Only the worker binds and verifies the replacement.
+                    returned = acceptBluetoothReturnLocked()
+                    if (returned == null) outputGate.hold()
                 } else {
                     if (bluetoothRemoved) defaultOutput.noisy() else defaultOutput.changing()
                     outputRestarts.newRoute()
@@ -289,6 +291,7 @@ internal class StreamReceiver(
             outputRefresh = true; outputWaitingSince = null
             outputProbeUntil = android.os.SystemClock.elapsedRealtime() + 20000
         }
+        returned?.let(::reportBluetoothReturn)
         synchronized(controlSignal) { controlSignal.notifyAll() }
     }
 
@@ -1068,25 +1071,32 @@ internal class StreamReceiver(
         updatePinnedOutput(module, connection)
     }
 
-    // A resumed temporary override may already be on its way back to media
-    // output. Apply the same post-call settle delay as an ordinary default route.
+    // A return seen in the first inventory after Play still counts if the
+    // headset disappears before the worker can bind the track.
     private fun bluetoothReturnedForSpeaker(): Boolean = outputRoute.selection.temporarySpeaker &&
-        outputDevices.bluetoothAvailable && outputDevices.bluetoothGeneration > speakerBluetoothGeneration
+        outputDevices.bluetoothGeneration > speakerBluetoothGeneration
+
+    private fun acceptBluetoothReturnLocked(): OutputSelection? {
+        if (!outputRoute.acceptBluetoothReturn(outputDevices.bluetoothGeneration, speakerBluetoothGeneration,
+                defaultOutput, outputGate)) return null
+        outputRestarts.newRoute(); outputWaitingSince = null
+        mediaRoutes.reset(); predictedOutput = emptySet(); defaultTargetMatches = null
+        outputProbeUntil = android.os.SystemClock.elapsedRealtime() + 20000
+        outputRefresh = true
+        return outputRoute.selection
+    }
 
     private fun returnToDefaultOutput(module: JavaAudioDeviceModule) {
         val returned = synchronized(audioLock) {
-            if (closed.get() || !outputRoute.returnToDefault(outputRoute.ticket, bluetoothReturnedForSpeaker())) return
-            val selected = outputRoute.selection
-            // Clearing the speaker pin is not permission for another speaker
-            // fallback. Android's actual safe default must still be verified.
-            defaultOutput.select(selected, protectSpeakerOnReturn = true)
-            outputRestarts.newRoute(); outputWaitingSince = null
-            mediaRoutes.reset(); predictedOutput = emptySet(); defaultTargetMatches = null
-            outputProbeUntil = android.os.SystemClock.elapsedRealtime() + 20000
-            outputRefresh = true
-            outputGate.hold(); module.setSpeakerMute(true)
+            if (closed.get()) return
+            val selected = acceptBluetoothReturnLocked() ?: return
+            module.setSpeakerMute(true)
             selected
         }
+        reportBluetoothReturn(returned)
+    }
+
+    private fun reportBluetoothReturn(returned: OutputSelection) {
         onOutputSelection(returned)
         publishOutputState()
         onStatus("Bluetooth output returned. Following Android media output…")
