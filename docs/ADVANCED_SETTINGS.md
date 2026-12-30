@@ -112,6 +112,11 @@ expiry, pairing approval, SDK-internal timers, initial audio verification and
 input-switch teardown remain implementation/protocol limits. They are not
 extended by these settings.
 
+When you are only listening, MicDrop can resume automatically after a
+temporary audio interruption for up to five minutes. If checking the
+output takes the rest of that time, playback stays paused. Press **Play**
+or tap **Reconnect** when you are ready.
+
 When you change microphones during a session, the previous stream has
 20 seconds to close. If a call interrupts a switch that has already timed
 out, returning to MicDrop or ending the call cannot restart that microphone.
