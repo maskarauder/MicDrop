@@ -114,7 +114,7 @@ func (s *Snapshot) hostGuidance(message string) {
 const LogRetentionWarning = "Some old connection logs could not be removed; audio can continue."
 
 func (s Snapshot) hasActionError() bool {
-	return s.Message != "" && !s.replaceOnStop && s.Message != LogRetentionWarning
+	return s.Message != "" && !s.replaceOnStop
 }
 
 // HasActiveSession reports whether any phone currently has an active or
@@ -844,12 +844,13 @@ func (c *Controller) publish(generation uint64, e Event) {
 		c.state.Message, c.state.replaceOnStop = e.Message, false
 	case "message":
 		if e.Message == LogRetentionWarning {
-			// Keep the warning beside Open logs when a more useful message
-			// wins the footer, regardless of which callback ran first.
+			// Show the full advisory only in an empty footer. Keep the
+			// shorter warning beside Open logs once other guidance appears.
 			c.state.logPruneFailed = true
-			if c.state.hasActionError() {
-				return
+			if c.state.Message == "" {
+				c.state.hostGuidance(LogRetentionWarning)
 			}
+			return
 		}
 		c.state.Message, c.state.replaceOnStop = e.Message, false
 	case "session_begin":
