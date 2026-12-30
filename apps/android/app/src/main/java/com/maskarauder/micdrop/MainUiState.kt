@@ -174,12 +174,15 @@ private val retryAction = Regex(""" (Connect|Reconnect)(?=[ .])""")
 
 // A draft or a running search replaces the retry button. Keep the reason on the
 // card without asking the user to tap a missing button. Diagnostics stays intact.
-private fun retryLine(line: String, action: String?, headline: Boolean): String {
+private fun retryLine(line: String, action: String?, moved: Boolean, headline: Boolean): String {
     val prompt = if (headline) {
         retryPrompts.firstOrNull { line.endsWith(it) } ?: return line
     } else line
-    if (!retryAction.containsMatchIn(prompt)) return line
+    val button = retryAction.find(prompt) ?: return line
     if (action == null) {
+        // Media Play can resume a saved computer behind another invitation. Its
+        // Reconnect is hidden, but Connect still applies to a fresh invitation.
+        if (!moved && button.groupValues[1] != RECONNECT_LABEL) return line
         val split = line.lastIndexOf(". ")
         return if (split >= 0) line.take(split + 1) else ""
     }
@@ -195,15 +198,18 @@ internal fun endedStatus(current: SessionView, reconnectOffered: Boolean,
     val lines = current.message.lineSequence().iterator()
     val headline = lines.next()
     val moved = current.needsDiscovery(savedRevision)
-    val action = if (moved) findLabel.takeIf { reconnectOffered } else RECONNECT_LABEL
-    val relabel = moved || reconnectOffered
+    val action = when {
+        !reconnectOffered -> null
+        moved -> findLabel
+        else -> RECONNECT_LABEL
+    }
     if (current.failureId == null || !headline.endsWith("].") || !headline.contains(" failed [") || !lines.hasNext())
-        return if (relabel) retryLine(headline, action, headline = true).ifEmpty { "Stopped." } else headline
+        return retryLine(headline, action, moved, headline = true).ifEmpty { "Stopped." }
     val detail = lines.next()
     // A saved link offers Reconnect even after a microphone or duplex failure. A new
     // invitation (including the identity upgrade instructions) still requires Connect.
-    val shown = if (relabel && !headline.endsWith("[PAIRING_KEY_UPDATE]."))
-        retryLine(detail, action, headline = false)
+    val shown = if (!headline.endsWith("[PAIRING_KEY_UPDATE]."))
+        retryLine(detail, action, moved, headline = false)
     else detail
     return if (shown.isEmpty()) headline else "$headline\n$shown"
 }
