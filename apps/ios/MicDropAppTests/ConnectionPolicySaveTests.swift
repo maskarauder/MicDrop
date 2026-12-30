@@ -92,7 +92,7 @@ final class ConnectionPolicySaveTests: XCTestCase {
             try ConnectionPolicySave.commit(
                 connection: shown, audio: try AdvancedAudioPreferences(bluetoothRecoveryMs: 7_500),
                 opened: ConnectionPreferences(), openedAudio: AdvancedAudioPreferences(), restored: false,
-                store: connection, audioStore: advanced))
+                store: connection, audioStore: advanced, audioSaved: { _ in XCTFail("Audio write failed") }))
         XCTAssertEqual(connection.load(), ConnectionPreferences())
         XCTAssertEqual(advanced.load(), AdvancedAudioPreferences())
     }
@@ -110,7 +110,8 @@ final class ConnectionPolicySaveTests: XCTestCase {
         func save(_ audio: AdvancedAudioPreferences) throws {
             try ConnectionPolicySave.commit(
                 connection: shown, audio: audio, opened: opened, openedAudio: openedAudio,
-                restored: false, store: connection, audioStore: stores.advanced)
+                restored: false, store: connection, audioStore: stores.advanced
+            ) { openedAudio = $0 }
         }
 
         XCTAssertThrowsError(try save(changed))
@@ -122,6 +123,35 @@ final class ConnectionPolicySaveTests: XCTestCase {
         try save(original)
         XCTAssertEqual(ConnectionPreferencesStore(directory: directory).load(), shown)
         XCTAssertEqual(AdvancedAudioPreferencesStore(directory: stores.directory).load(), original)
+        XCTAssertTrue(stores.advanced.liveKeepMicrophoneActive())
+    }
+
+    func testRetryKeepsWindowsAudioEditsBeforeAndAfterTheFailure() throws {
+        let stores = try Self.stores(self)
+        let directory = stores.directory.appendingPathComponent("unavailable", isDirectory: true)
+        let connection = ConnectionPreferencesStore(directory: directory)
+        let opened = connection.load()
+        var openedAudio = stores.advanced.load()
+        let shown = try AdvancedAudioPreferences(bluetoothRecoveryMs: 7_500)
+
+        func save() throws {
+            try ConnectionPolicySave.commit(
+                connection: opened, audio: shown, opened: opened, openedAudio: openedAudio,
+                restored: false, store: connection, audioStore: stores.advanced
+            ) { openedAudio = $0 }
+        }
+
+        try stores.advanced.saveForNextConnection(try AdvancedAudioPreferences(keepMicrophoneActiveWhileMuted: false))
+        XCTAssertThrowsError(try save())
+        XCTAssertEqual(openedAudio, shown)
+        XCTAssertFalse(stores.advanced.load().keepMicrophoneActiveWhileMuted)
+        XCTAssertTrue(stores.advanced.liveKeepMicrophoneActive())
+
+        let desktop = try AdvancedAudioPreferences(keepMicrophoneActiveWhileMuted: false, bluetoothRecoveryMs: 90_000)
+        try stores.advanced.saveForNextConnection(desktop)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        try save()
+        XCTAssertEqual(AdvancedAudioPreferencesStore(directory: stores.directory).load(), desktop)
         XCTAssertTrue(stores.advanced.liveKeepMicrophoneActive())
     }
 

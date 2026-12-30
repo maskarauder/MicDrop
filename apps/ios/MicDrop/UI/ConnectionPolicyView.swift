@@ -16,7 +16,8 @@ struct ConnectionPolicyView: View {
     @State private var bluetoothRecoverySeconds: String
     @State private var keepMicrophoneActive: Bool
     @State private var saveFailed = false
-    /// The values loaded when the sheet opened; `State`, so a re-render of the presenting view keeps them.
+    @State private var savedAudioChanges = false
+    /// Each file's baseline starts at the values shown when the sheet opened and advances on a successful write.
     @State private var opened: ConnectionPreferences
     @State private var openedAudio: AdvancedAudioPreferences
     /// **Restore defaults** was used: Save then writes every shown value.
@@ -92,7 +93,6 @@ struct ConnectionPolicyView: View {
                 backgroundMicrophoneSection
                 Section {
                     Button("Restore defaults") { restoreDefaults() }
-                    if saveFailed { Text("Could not save settings. Try again.").foregroundStyle(.red) }
                 }
             }
             .navigationTitle(Strings.connectionSettings)
@@ -101,6 +101,15 @@ struct ConnectionPolicyView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }.disabled(preferences == nil || audioPreferences == nil)
+                }
+            }
+            .alert("Could not save all settings", isPresented: $saveFailed) {
+                Button(Strings.ok, role: .cancel) {}
+            } message: {
+                if savedAudioChanges {
+                    Text("Audio changes are saved, even if you cancel. Tap Save to retry the connection settings.")
+                } else {
+                    Text("Try again.")
                 }
             }
         }
@@ -201,7 +210,11 @@ struct ConnectionPolicyView: View {
         do {
             try ConnectionPolicySave.commit(
                 connection: preferences, audio: audioPreferences, opened: opened, openedAudio: openedAudio,
-                restored: restored, store: store, audioStore: audioStore)
+                restored: restored, store: store, audioStore: audioStore
+            ) { saved in
+                if restored || saved != openedAudio { savedAudioChanges = true }
+                openedAudio = saved
+            }
             dismiss()
         } catch { saveFailed = true }
     }
@@ -231,7 +244,7 @@ struct ConnectionPolicyView: View {
 ///
 /// The sheet edits values it loaded when it opened, while a Windows edit (phone settings exchange v1) can save a
 /// connection or Advanced audio value at any time (`PhoneControlAdapter`). So Save writes only what the user
-/// changed: every shown value that differs from the opened one replaces that value of the store's current
+/// changed: every shown value that differs from its baseline replaces that value of the store's current
 /// preferences, and every other value keeps the current one (`merged(onto:since:)`). After **Restore defaults**
 /// every shown value is written, as the user asked for all defaults.
 enum ConnectionPolicySave {
@@ -243,7 +256,7 @@ enum ConnectionPolicySave {
     static func commit(
         connection: ConnectionPreferences, audio: AdvancedAudioPreferences, opened: ConnectionPreferences,
         openedAudio: AdvancedAudioPreferences, restored: Bool, store: ConnectionPreferencesStore,
-        audioStore: AdvancedAudioPreferencesStore
+        audioStore: AdvancedAudioPreferencesStore, audioSaved: (AdvancedAudioPreferences) -> Void = { _ in }
     ) throws {
         let keepAliveChosen =
             restored || audio.keepMicrophoneActiveWhileMuted != openedAudio.keepMicrophoneActiveWhileMuted
@@ -253,6 +266,8 @@ enum ConnectionPolicySave {
         } else {
             try audioStore.saveForNextConnection(audioValue)
         }
+        // A retry must compare with the last saved controls, excluding any Windows edits the user never saw.
+        audioSaved(audio)
         try store.save(restored ? connection : connection.merged(onto: store.load(), since: opened))
     }
 }
