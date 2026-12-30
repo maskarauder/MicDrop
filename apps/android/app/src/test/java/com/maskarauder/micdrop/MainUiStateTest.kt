@@ -18,12 +18,16 @@ class MainUiStateTest {
     }
 
     @Test fun aConnectWarningForTheMicrophoneNeedsItsReturnOrAChangeToListening() {
-        for (mode in StreamMode.entries) {
-            assertFalse(inputWarningResolved(false, mode, inputReady = true))
-            assertFalse(inputWarningResolved(false, mode, inputReady = false))
-            assertTrue(inputWarningResolved(true, mode, inputReady = true))
-            assertEquals(mode == StreamMode.PLAYBACK, inputWarningResolved(true, mode, inputReady = false))
+        val reselect = "Choose your microphone input again before connecting."
+        for (message in listOf(MicrophoneRouteProblem.UNAVAILABLE.detail, reselect)) {
+            for (mode in StreamMode.entries) {
+                assertFalse(inputWarningResolved(false, mode, true, message, reselect))
+                assertFalse(inputWarningResolved(false, mode, false, message, reselect))
+                assertEquals(mode == StreamMode.PLAYBACK, inputWarningResolved(true, mode, false, message, reselect))
+                assertTrue(inputWarningResolved(true, mode, true, message, reselect))
+            }
         }
+        assertFalse(inputWarningResolved(true, StreamMode.PLAYBACK, true, MicrophonePermissions.DENIED, reselect))
     }
 
     @Test fun onlyTheOutputBlockingConnectCanRecoverOnRefresh() {

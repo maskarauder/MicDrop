@@ -57,7 +57,10 @@ internal fun inputWarningResolved(
     blockedConnect: Boolean,
     mode: StreamMode,
     inputReady: Boolean,
-): Boolean = blockedConnect && (inputReady || !mode.microphone)
+    message: String?,
+    reselectMessage: String,
+): Boolean = blockedConnect && (inputReady || !mode.microphone) &&
+    message == MicrophoneRouteProblem.UNAVAILABLE.detail
 
 // Only advise raising the phone's media volume when nothing else is holding playback.
 internal fun mediaVolumeHint(

@@ -2560,8 +2560,8 @@ open class MainActivity : ComponentActivity() {
             val inputTitle = listed?.title ?: selection.kind.label
             val inputReady = !inputNeedsSelection &&
                 (microphoneView.ownsSession || MicrophoneRouting.available(this, selection))
-            if (loadingChoices && idleMessage == MicrophoneRouteProblem.UNAVAILABLE.detail &&
-                inputWarningResolved(routeBlockedConnect, preferences.connectionMode, inputReady && listed != null)) {
+            if (loadingChoices && inputWarningResolved(routeBlockedConnect, preferences.connectionMode,
+                    inputReady && listed != null, idleMessage, getString(R.string.microphone_reselect))) {
                 idleMessage = null
                 routeBlockedConnect = false
             }
