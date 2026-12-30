@@ -35,6 +35,24 @@ type UpdateSnapshot struct {
 	CanInstall    bool
 }
 
+// A check can replace even a same-version installer between a redraw and
+// a click. Keep only the release and action, independent of check progress.
+type updateOffer struct {
+	release    updater.Release
+	canInstall bool
+}
+
+func (s UpdateSnapshot) offer() updateOffer {
+	if !s.BannerVisible || s.Available == nil {
+		return updateOffer{}
+	}
+	return updateOffer{release: *s.Available, canInstall: s.CanInstall}
+}
+
+func (shown updateOffer) matches(s UpdateSnapshot) bool {
+	return shown.release.Version != "" && !s.Installing && shown == s.offer()
+}
+
 type updateManager struct {
 	mu           sync.Mutex
 	backend      Backend

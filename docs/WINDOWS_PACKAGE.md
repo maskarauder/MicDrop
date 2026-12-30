@@ -89,6 +89,9 @@ You can still choose **Options → Check for updates** to check manually.
 in progress finds it again. Choose **Check for updates** afterward to see
 the offer again if it's still available. A new version gets its own banner.
 
+If the offer changes just as you click **Install update** or **Download update**,
+MicDrop refreshes the banner. Review it and click again to proceed.
+
 - **Install update** can appear on signed Windows installations. Tap **Stop**
   on each phone still connecting or streaming, then click **Install update**
   and confirm. If a phone reconnects during confirmation, stop its session

@@ -280,6 +280,57 @@ func TestUpdateManagerAsksAboutTheHostWhenTheInstallerStarts(t *testing.T) {
 	}
 }
 
+func TestUpdateBannerActionRequiresDisplayedOffer(t *testing.T) {
+	first := testUpdateRelease()
+	current := &first
+	m := newUpdateManager(Backend{
+		CanInstall:    true,
+		CheckUpdate:   func(context.Context, bool) (*updater.Release, error) { return current, nil },
+		InstallUpdate: func(context.Context, updater.Release, func() bool, func(string)) error { return nil },
+	})
+	defer m.Close()
+	m.runCheck(true)
+	shown := m.Snapshot().offer()
+	rebuilt := first
+	rebuilt.AssetBytes++
+	pageOnly := updater.Release{Version: first.Version, PageURL: first.PageURL}
+	for _, tc := range []struct {
+		name string
+		next *updater.Release
+		want bool
+	}{
+		{"rebuilt installer", &rebuilt, false},
+		{"page instead of installer", &pageOnly, false},
+		{"withdrawn", nil, false},
+		{"identical after another check", &first, true},
+	} {
+		current = tc.next
+		m.runCheck(true)
+		if got := shown.matches(m.Snapshot()); got != tc.want {
+			t.Errorf("%s: matches = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	snap := m.Snapshot()
+	snap.Checking = true
+	snap.StatusText = "Checking for updates…"
+	if !shown.matches(snap) {
+		t.Error("checking disabled the displayed offer")
+	}
+	snap.Installing = true
+	if shown.matches(snap) {
+		t.Error("a running install was still actionable")
+	}
+	snap = m.Snapshot()
+	snap.CanInstall = false
+	if shown.matches(snap) {
+		t.Error("Install changed to Download without a redraw")
+	}
+	m.Dismiss(first.Version)
+	if shown.matches(m.Snapshot()) {
+		t.Error("a dismissed offer was still actionable")
+	}
+}
+
 // The user confirms one release. A check can end while they are being asked,
 // and what they confirmed must not go to the installer if it is no longer the
 // release on offer.
