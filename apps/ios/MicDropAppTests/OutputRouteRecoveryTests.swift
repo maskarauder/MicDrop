@@ -383,8 +383,10 @@ final class OutputRouteRecoveryTests: XCTestCase {
         let output = harness.output
         defer { output.stopObservers() }
 
-        // Worker runs before the first playout frame arrives: audio stays muted and probing is not armed yet.
+        // Worker runs after the initial observer probe window has elapsed and before the first playout frame arrives:
+        // audio stays muted and probing is no longer active.
         output.startObservers()
+        harness.clock.advance(OutputRouteController.probeWindowMs)
         output.markMediaReady()
         output.step()
         XCTAssertTrue(harness.muted)
