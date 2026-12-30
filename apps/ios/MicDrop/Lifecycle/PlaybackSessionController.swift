@@ -522,7 +522,7 @@ final class PlaybackSessionController {
 
     // MARK: - Connection
 
-    /// `beginConnection`: ignored while the microphone owns audio or a session is active; new token; parse + expiry
+    /// `beginConnection`: ignored while the microphone owns audio or a session is active; parse + expiry
     /// check; output preflight (`needsOutputSelection`, availability, refresh) → `output_reselect` failure; clears the
     /// ticket; stores the trimmed link; pending + 10 s start timeout; publish (begins the setup lease);
     /// `arbiter.prepare(playbackPlan)`. `resume` is non-nil only for the media-Play lookup (`.manual`),
@@ -533,34 +533,29 @@ final class PlaybackSessionController {
         reconnect: Bool, enabledOutput: Bool? = nil, selectedOutput: OutputSelection? = nil,
         resume: SessionResume.Reason? = nil
     ) {
-        if microphoneOwnsSession() { return }
+        if microphoneOwnsSession() || lifecycle.view.active { return }
+        let parsed = (try? ConnectionLink.parse(text)).flatMap { $0.isExpired() ? nil : $0 }
+        let selected = selectedOutput ?? outputSelection
+        let refreshed = parsed == nil ? nil : verifiedOutput(selected)
+        // Route queries can block the main actor. Keep the interrupted token and
+        // its Stop confirmation until automatic playback is still allowed.
+        if resume == .focusRegain {
+            if expireInterruptionIfNeeded() { return }
+            record(ControlEventLog.Event.focusResume)
+            cancelInterruptionDeadline()
+        }
         let id = UUID().uuidString
         guard lifecycle.begin(id, destination: "") else { return }
         cancelLookups()
         link = nil
         resumable = false
-        let parsed: ConnectionLink
-        do {
-            parsed = try ConnectionLink.parse(text)
-            guard !parsed.isExpired() else {
-                finish(id, message: SessionLifecycle.Messages.linkUnavailable, failed: true)
-                return
-            }
-        } catch {
+        guard let parsed else {
             finish(id, message: SessionLifecycle.Messages.linkUnavailable, failed: true)
             return
         }
-        let selected = selectedOutput ?? outputSelection
         outputSelection = selected
         outputPause = selected.explicit ? nil : .route
-        // Android Nearby-permission denial has no iOS equivalent.
-        if dependencies.preferences.load().needsOutputSelection(outputSelection)
-            || !dependencies.outputAvailable(outputSelection)
-        {
-            finish(id, message: SessionLifecycle.Messages.outputReselect, failed: true)
-            return
-        }
-        guard let refreshed = dependencies.outputRefresh(outputSelection) else {
+        guard let refreshed else {
             finish(id, message: SessionLifecycle.Messages.outputReselect, failed: true)
             return
         }
@@ -580,6 +575,13 @@ final class PlaybackSessionController {
         dependencies.prepareAudio(dependencies.playbackPlan) { [weak self] result in
             self?.audioPrepared(id, result)
         }
+    }
+
+    private func verifiedOutput(_ selection: OutputSelection) -> OutputSelection? {
+        guard !dependencies.preferences.load().needsOutputSelection(selection),
+            dependencies.outputAvailable(selection)
+        else { return nil }
+        return dependencies.outputRefresh(selection)
     }
 
     /// Arbiter completion (`audioPrepared`): stale results release their activation; success → keep the activation
@@ -848,8 +850,10 @@ final class PlaybackSessionController {
         // Publishing the interrupted card runs observers synchronously. A queued focus gain
         // may have expired since the worker finished.
         if !userRequested && expireInterruptionIfNeeded() { return }
-        record(userRequested ? ControlEventLog.Event.manualResume : ControlEventLog.Event.focusResume)
-        cancelInterruptionDeadline()
+        if userRequested {
+            record(ControlEventLog.Event.manualResume)
+            cancelInterruptionDeadline()
+        }
         beginConnection(
             text, fastRecovery: fast, baseline: nil, keepFocus: !userRequested, reconnect: true,
             resume: SessionResume.resumed(userRequested: userRequested))
