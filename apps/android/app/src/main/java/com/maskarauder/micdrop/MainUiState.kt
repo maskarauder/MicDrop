@@ -206,6 +206,7 @@ internal fun hostStatusLine(current: SessionView, mode: StreamMode, ready: Boole
 // Listen-only Media3 metadata. A cached computer flag must not describe a
 // paused, reconnecting or restored card, or override local route guidance.
 internal fun playbackArtist(view: SessionView?): String {
+    view?.playbackResumeIssue?.let { return it }
     // The switch can be turned off on either device. A route change or PC
     // Undeafen cannot restore sound until the switch is turned on again.
     if (view?.phase == SessionPhase.PLAYING && !view.outputEnabled) return "Play desktop audio is off"

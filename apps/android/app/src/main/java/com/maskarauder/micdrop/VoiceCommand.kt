@@ -180,6 +180,7 @@ internal object VoiceCommandPlanner {
         if (!state.microphone.ownsSession && state.session.retained &&
             state.session.phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED, SessionPhase.PAUSING)
         ) {
+            state.session.playbackResumeIssue?.let { return VoiceCommandPlan(null, VoiceCommandOutcome(false, it)) }
             return VoiceCommandPlan(
                 VoiceCommandEffect.ResumePlayback,
                 VoiceCommandOutcome(true, "Resuming MicDrop.")

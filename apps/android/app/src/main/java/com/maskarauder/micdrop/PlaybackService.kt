@@ -26,6 +26,28 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import java.util.UUID
 
+internal val SessionView.playbackResumeIssue: String? get() =
+    if (canSetOutput && !runningWithDevices && outputSelection.requiresReselection)
+        "Paused. Choose an audio output in MicDrop before pressing Play."
+    else null
+
+internal fun SessionView.withPlaybackResumeNotice(): SessionView {
+    val issue = playbackResumeIssue ?: return this
+    return copy(message = message.withStopHeadline(issue))
+}
+
+// An unplugged direct port cannot return by ID alone. Keep the pause ticket,
+// but never carry a pending Play over to the user's next output choice.
+internal fun SessionLifecycle.cancelInvalidPlaybackResume(output: OutputSelection, lookup: PlaybackLookup,
+    handoff: VoiceCommandHandoff): Boolean {
+    val id = token ?: return false
+    if (view.copy(outputSelection = output).playbackResumeIssue == null) return false
+    handoff.cancelPlaybackResume(id)
+    if (view.phase != SessionPhase.PAUSED) pause(id, automatic = false)
+    lookup.clear()
+    return true
+}
+
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 class PlaybackService : MediaLibraryService() {
     private val handler = Handler(Looper.getMainLooper())
@@ -127,7 +149,12 @@ class PlaybackService : MediaLibraryService() {
         val id = sessionState.token ?: return
         if (destroyed || !sessionState.view.canSetOutput || !outputSelection.lostPort(removed)) return
         outputSelection = outputSelection.afterRemoval(removed)
-        if (sessionState.view.runningWithDevices) stopSession(id, StopReason.OUTPUT) else publish()
+        if (sessionState.view.runningWithDevices) stopSession(id, StopReason.OUTPUT)
+        else if (sessionState.cancelInvalidPlaybackResume(outputSelection, playLookup, VoiceSessionBridge.handoff)) {
+            cancelInterruption()
+            abandonFocus()
+            if (receiver == null && link != null) completePause() else publish()
+        }
     }
 
     override fun onCreate() {
@@ -377,6 +404,7 @@ class PlaybackService : MediaLibraryService() {
         if (MicrophoneService.lastView.ownsSession) return
         expireInterruptionIfNeeded()
         val id = sessionState.token ?: return
+        if (outputSelection.requiresReselection) return
         record("media_play")
         if (sessionState.queuePlay(id)) {
             cancelInterruption()
@@ -593,7 +621,7 @@ class PlaybackService : MediaLibraryService() {
     private fun shownView(): SessionView = sessionState.view.copy(outputEnabled = outputEnabled, outputSelection = outputSelection,
         outputPause = outputPause, diagnostics =
         listOfNotNull(sessionState.view.diagnostics, controls.takeIf { it.isNotEmpty() }?.joinToString("\n", "Recent controls (phone uptime):\n"))
-            .takeIf { it.isNotEmpty() }?.joinToString("\n"))
+            .takeIf { it.isNotEmpty() }?.joinToString("\n")).withPlaybackResumeNotice()
     private fun publish() {
         val view = shownView()
         lastView = view

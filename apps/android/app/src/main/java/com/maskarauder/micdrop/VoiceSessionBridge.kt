@@ -175,8 +175,9 @@ internal object VoiceSessionBridge {
     private fun restoredPausedSession(context: Context, ticket: ResumeTicket?): SessionView {
         if (ticket == null) return SessionView()
         val lifecycle = SessionLifecycle()
-        ticket.restorePause(lifecycle, AppAudioSettings.output(context))
-        return lifecycle.view.copy(outputEnabled = AppAudioSettings.load(context).outputEnabled)
+        val output = AppAudioSettings.output(context)
+        ticket.restorePause(lifecycle, output)
+        return lifecycle.view.copy(outputEnabled = AppAudioSettings.load(context).outputEnabled, outputSelection = output)
     }
 
     private fun unlockRequired() = VoiceCommandOutcome(false, "Unlock your phone first.")

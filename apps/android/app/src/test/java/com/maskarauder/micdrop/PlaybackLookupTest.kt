@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 package com.maskarauder.micdrop
 
+import android.media.AudioDeviceInfo
 import com.google.common.util.concurrent.SettableFuture
 import org.junit.Assert.*
 import org.junit.Test
@@ -14,6 +15,54 @@ class PlaybackLookupTest {
 
     private fun play() = SettableFuture.create<String>().also { future ->
         lookup.start(executor, { future }) { results.add(it) }
+    }
+
+    private val usb = OutputSelection(OutputKind.USB, 7, AudioDeviceInfo.TYPE_USB_HEADSET)
+    private val unplugged = usb.afterRemoval(listOf(RemovedAudioPort(7, usb.deviceType, source = false, sink = true)))
+
+    @Test fun unplugCancelsPlayOrFocusReturnWithoutLosingThePauseOrWindowsReceipt() {
+        for (event in listOf("queued", "focus", "interrupted", "lookup")) {
+            val session = SessionLifecycle()
+            val handoff = VoiceCommandHandoff { 0L }
+            val receipt = "\nWindows acknowledged Stop."
+            assertTrue(session.begin("saved", "host"))
+            assertTrue(session.pause("saved", automatic = event != "lookup"))
+            if (event == "queued") assertTrue(session.queuePlay("saved"))
+            if (event == "focus") assertFalse(session.focusGained())
+            if (event == "interrupted" || event == "lookup") assertTrue(session.finish("saved", "Stopped." + receipt))
+            if (event == "lookup") assertTrue(play().set("stale"))
+            val id = handoff.begin(VoiceCommandHandoff.Target.Paused(StreamMode.PLAYBACK, "saved"))
+            val voice = requireNotNull(handoff.take(id, VoiceCommandAction.RESUME))
+            assertFalse(session.cancelInvalidPlaybackResume(usb, lookup, handoff))
+            assertFalse(voice.expired())
+            assertTrue(session.cancelInvalidPlaybackResume(unplugged, lookup, handoff))
+            if (event == "lookup") queue.removeFirst().run()
+            assertTrue(results.isEmpty())
+            assertTrue(voice.expired())
+            if (session.view.phase == SessionPhase.PAUSING) assertTrue(session.finish("saved", "Stopped." + receipt))
+            assertFalse(lookup.playQueued(session) || session.resumeOnFocus || session.focusReturned || session.focusGained())
+            assertEquals(SessionPhase.PAUSED, session.view.phase)
+            assertEquals("saved", session.token)
+            val shown = session.view.copy(outputSelection = unplugged).withPlaybackResumeNotice()
+            assertEquals(playbackArtist(shown) + receipt, shown.message)
+            assertEquals(PAUSED_MESSAGE + receipt, session.view.copy(outputSelection = usb).withPlaybackResumeNotice().message)
+        }
+    }
+
+    @Test fun voiceAndMediaWaitForAChoiceAfterTheSelectedOutputIsUnplugged() {
+        for (phase in listOf(SessionPhase.PAUSING, SessionPhase.INTERRUPTED, SessionPhase.PAUSED)) {
+            val paused = SessionView(phase, outputSelection = unplugged)
+            for (action in listOf(VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME)) {
+                val voice = VoiceCommandPlanner.plan(action, VoiceCommandState(session = paused, hasSavedConnection = true))
+                assertNull(voice.effect)
+                assertFalse(voice.outcome.performed)
+                assertTrue(voice.outcome.message.contains("output"))
+                assertEquals(voice.outcome.message, playbackArtist(paused))
+                val ready = paused.copy(outputSelection = usb)
+                assertEquals(VoiceCommandEffect.ResumePlayback,
+                    VoiceCommandPlanner.plan(action, VoiceCommandState(session = ready)).effect)
+            }
+        }
     }
 
     @Test fun secondMediaToggleCancelsPlayBeforeOrAfterTheLinkLoads() {
