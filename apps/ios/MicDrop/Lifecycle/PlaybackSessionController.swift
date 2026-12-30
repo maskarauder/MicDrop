@@ -47,6 +47,7 @@ final class PlaybackSessionController {
         /// `OutputRouteProviding.refresh(_:)`; nil = unavailable or not pinnable (iOS addition: a permanent PHONE pin
         /// is refused while `speakerPinnable == false`).
         var outputRefresh: @MainActor (OutputSelection) -> OutputSelection?
+        var bluetoothMediaInRoute: @MainActor () -> Bool
         /// Media-Play lookup (`loadSaved`): waits until the saved store is not working (timeout 10 000 ms → error),
         /// then returns `connection()` (nil = none/expired/forgotten). Production:
         /// `SavedConnectionStore.shared.awaitLoaded(timeout: .seconds(10))`.
@@ -71,6 +72,7 @@ final class PlaybackSessionController {
             makeReceiver: @escaping ReceiverFactory,
             outputAvailable: @escaping @MainActor (OutputSelection) -> Bool,
             outputRefresh: @escaping @MainActor (OutputSelection) -> OutputSelection?,
+            bluetoothMediaInRoute: @escaping @MainActor () -> Bool = { false },
             loadSavedLink: @escaping @MainActor () async throws -> String?,
             rememberLink: @escaping @MainActor (String) -> Void,
             makeLease:
@@ -96,6 +98,7 @@ final class PlaybackSessionController {
             self.makeReceiver = makeReceiver
             self.outputAvailable = outputAvailable
             self.outputRefresh = outputRefresh
+            self.bluetoothMediaInRoute = bluetoothMediaInRoute
             self.loadSavedLink = loadSavedLink
             self.rememberLink = rememberLink
             self.makeLease = makeLease
@@ -345,6 +348,7 @@ final class PlaybackSessionController {
                 guard !self.terminating, self.lifecycle.token == id, self.lifecycle.view.phase == .paused else {
                     return
                 }
+                self.acceptBluetoothReturn()
                 self.beginConnection(
                     text, fastRecovery: ticket.fast, baseline: nil, keepFocus: false, reconnect: true,
                     resume: .manual)
@@ -410,6 +414,23 @@ final class PlaybackSessionController {
     }
 
     // MARK: - Coordinator entry points
+
+    /// A paused worker no longer watches the route. Only a Bluetooth media output on the
+    /// actual route retires the temporary speaker. Keep protection if it leaves before activation.
+    @discardableResult
+    private func acceptBluetoothReturn() -> Bool {
+        guard !terminating, receiver == nil, outputSelection.temporarySpeaker,
+            lifecycle.view.phase == .paused || lifecycle.view.phase == .interrupted,
+            dependencies.bluetoothMediaInRoute()
+        else { return false }
+        rememberOutputProtection(true)
+        updateTicketProtection()
+        return true
+    }
+
+    func refreshPausedOutput() {
+        if acceptBluetoothReturn() { publish() }
+    }
 
     /// Interruption `.began` (focus loss, row 1): busy → `focus_loss_transient` + `pauseSession(id, automatic: true,
     /// .focusTransient)`. A pending media Play is cancelled, leaving its ticket paused.
@@ -845,6 +866,7 @@ final class PlaybackSessionController {
     /// !userRequested, reconnect: true, resume: SessionResume.resumed(userRequested:))` (`PlaybackService.kt:372`).
     private func resumeInterrupted(userRequested: Bool) {
         guard lifecycle.view.phase == .interrupted, let text = link else { return }
+        acceptBluetoothReturn()
         // Publishing the interrupted card runs observers synchronously. A queued focus gain
         // may have expired since the worker finished.
         if !userRequested && expireInterruptionIfNeeded() { return }
@@ -917,6 +939,7 @@ final class PlaybackSessionController {
         link = nil
         resumable = false
         if queued {
+            acceptBluetoothReturn()
             beginConnection(
                 text, fastRecovery: recovery, baseline: nil, keepFocus: false, reconnect: true, resume: .manual)
         } else {

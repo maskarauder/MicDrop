@@ -150,6 +150,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
             let routes = inspector.routes
             dependencies.outputAvailable = { routes.available($0) }
             dependencies.outputRefresh = { routes.refresh($0) }
+            dependencies.bluetoothMediaInRoute = { inspector.bluetoothMediaInRoute }
         }
         return PlaybackSessionController(dependencies: dependencies)
     }
@@ -454,7 +455,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
         @MainActor
         func testBluetoothReturnAfterPauseUsesSystemOutputOnTheNextStart() throws {
             enum Action: CaseIterable {
-                case play, reconnect, focus, muted, permanentPin, noReturn, wired
+                case play, reconnect, focus, muted, permanentPin, noReturn, wired, queued, lostAgain, newerPin
             }
             for action in Action.allCases {
                 let inspector = ReturningRoute()
@@ -491,16 +492,27 @@ final class PlaybackSessionControllerTests: XCTestCase {
                     controller.interruptionBegan()
                     worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
                     XCTAssertEqual(controller.view.phase, .interrupted)
+                } else if action == .queued {
+                    controller.pause()
+                    controller.playFromMediaControls()
                 } else {
                     pauseAndEnd(controller, worker)
                 }
+                if action == .newerPin { made.store?.rememberOutput(Self.pin) }
                 if action != .noReturn {
                     inspector.port =
                         action == .wired ? RouteOutput.PortType.headphones : RouteOutput.PortType.bluetoothA2DP
-                    routeChanged?(.routeChanged(oldDeviceUnavailable: false))
+                    // A route notification can be delayed until after Play or focus gain.
+                    if action == .lostAgain {
+                        routeChanged?(.routeChanged(oldDeviceUnavailable: false))
+                        inspector.port = RouteOutput.PortType.builtInSpeaker
+                        XCTAssertEqual(made.tickets?.ticket()?.protectDefaultSpeaker, true)
+                    }
                 }
                 XCTAssertEqual(made.configurations.count, 1)
                 switch action {
+                case .queued:
+                    worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
                 case .reconnect:
                     XCTAssertTrue(screen.render.connectEnabled)
                     screen.connect(try Self.pairedLink(), reconnect: true)
@@ -510,7 +522,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
                     controller.playFromMediaControls()
                     waitUntil { !controller.view.playLookupPending }
                 }
-                if action == .permanentPin || action == .wired {
+                if action == .permanentPin || action == .wired || action == .newerPin {
                     XCTAssertEqual(made.configurations.count, 1)
                     XCTAssertEqual(controller.view.message, SessionLifecycle.Messages.outputReselect)
                     continue

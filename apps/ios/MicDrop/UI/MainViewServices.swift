@@ -62,6 +62,10 @@ final class ObservationToken: @unchecked Sendable {
 
 // MARK: - Session controllers
 
+extension PlaybackSessionControlling {
+    func refreshPausedOutput() {}
+}
+
 /// The playback-only controller (Android `PlaybackService` as seen by `MainActivity`). Live conformance:
 /// `PlaybackSessionController`.
 ///
@@ -83,6 +87,7 @@ protocol PlaybackSessionControlling: AnyObject {
         outputEnabled: Bool, outputSelection: OutputSelection) throws
     /// Manual pause; while INTERRUPTED it converts the automatic interruption to a manual pause ("Keep paused").
     func pause()
+    func refreshPausedOutput()
     /// `stop(.user)`; also used to drop a PAUSED session before pairing, address change, Forget,
     /// local tools and microphone sessions.
     func stop()

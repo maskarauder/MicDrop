@@ -983,6 +983,7 @@ final class MainViewModel {
             stopLocalPlayback()
         case .routeChanged(let oldDeviceUnavailable):
             if oldDeviceUnavailable { stopLocalPlayback() }
+            playback.refreshPausedOutput()
             if screenVisible { derive() }
         }
     }
@@ -1186,6 +1187,7 @@ final class MainViewModel {
         }
         prefs = settings.load()
         let mode = prefs.connectionMode
+        if mode == .playback && sessionView.phase == .paused { playback.refreshPausedOutput() }
         if mode.hasPlayback && (!prefs.microphoneEnabled || !selectedMicrophone.kind.isBluetooth)
             && !checkOutputChoice()
         {
