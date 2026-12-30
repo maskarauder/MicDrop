@@ -15,7 +15,7 @@ adb shell mkdir -p /data/local/tmp/micdrop-screenshots
 ./gradlew --no-daemon \
   -PmicdropEmulatorScreenshots=true \
   :app:connectedDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.class=com.maskarauder.micdrop.PlayStoreScreenshotsTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.maskarauder.micdrop.SetupGuideRecreationTest,com.maskarauder.micdrop.PlayStoreScreenshotsTest \
   -Pandroid.testInstrumentationRunnerArguments.micdropScreenshots=true
 
 RAW_DIR="${RUNNER_TEMP:-/tmp}/raw-screenshots"

@@ -5,6 +5,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MainUiStateTest {
+    @Test fun microphoneInventoryRetryRequiresAnEnabledPicker() {
+        assertEquals(R.string.microphone_inputs_retry, microphoneInputNotice(null, canChoose = true))
+        assertEquals(R.string.microphone_inputs_unknown, microphoneInputNotice(null, canChoose = false))
+        val phone = MicrophoneChoice(MicrophoneSelection(), "Phone")
+        val le = MicrophoneChoice(MicrophoneSelection(kind = MicrophoneKind.LE), "Headset")
+        for (canChoose in listOf(true, false)) {
+            assertNull(microphoneInputNotice(emptyList(), canChoose))
+            assertNull(microphoneInputNotice(listOf(phone), canChoose))
+            assertEquals(R.string.microphone_le_available, microphoneInputNotice(listOf(phone, le), canChoose))
+        }
+    }
+
     @Test fun aConnectWarningForTheMicrophoneNeedsItsReturnOrAChangeToListening() {
         for (mode in StreamMode.entries) {
             assertFalse(inputWarningResolved(false, mode, inputReady = true))

@@ -65,6 +65,9 @@
   <string name="volume_unavailable">Android volume is unavailable. Check the volume on your device.</string>
   <string name="volume_fixed">Android keeps the playback volume fixed on this device.</string>
   <string name="microphone_input">Choose microphone input</string>
+  <string name="microphone_inputs_unknown">Could not check microphone inputs.</string>
+  <string name="microphone_inputs_retry">Could not check microphone inputs. Tap the microphone input button above to try again.</string>
+  <string name="microphone_le_available">LE Audio microphone available.</string>
   <string name="selected_microphone">Microphone input: %1$s</string>
   <string name="le_stereo">LE Audio stereo playback (experimental)</string>
   <string name="build_label">Build %1$s</string>

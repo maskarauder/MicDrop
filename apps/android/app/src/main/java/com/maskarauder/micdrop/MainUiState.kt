@@ -47,6 +47,12 @@ internal fun outputWarningResolved(
     outputReady: Boolean,
 ): Boolean = blockedConnect && (outputReady || !mode.usesMediaOutput(input))
 
+internal fun microphoneInputNotice(choices: List<MicrophoneChoice>?, canChoose: Boolean): Int? = when {
+    choices == null -> if (canChoose) R.string.microphone_inputs_retry else R.string.microphone_inputs_unknown
+    choices.any { it.selection.kind == MicrophoneKind.LE } -> R.string.microphone_le_available
+    else -> null
+}
+
 internal fun inputWarningResolved(
     blockedConnect: Boolean,
     mode: StreamMode,

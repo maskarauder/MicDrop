@@ -29,6 +29,11 @@ desktop host must approve new pairings. Discovery locates hosts; it does not
 establish trust or start audio. Camera permission is optional when using a
 pasted invitation.
 
+The listening guide in **Connection setup** and the guide in **Microphone**
+work offline. They share your language choice. If you rotate the phone while
+reading, each guide stays open or closed as you left it. Opening a guide
+doesn’t connect to a computer or turn on the microphone.
+
 Choose the intended output and microphone input before connecting. Microphone
 permission is requested for microphone use; playback alone does not need it.
 The desktop host must have microphone return enabled with a suitable
