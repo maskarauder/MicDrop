@@ -18,8 +18,8 @@ public struct SessionLifecycle: Equatable, Sendable {
     public private(set) var focusReturned = false
     /// A Play arrived during PAUSING; reconnect once the previous worker has ended.
     public private(set) var playAfterPause = false
-    /// A worker already closing for Pause will still return its original reason after a later Stop.
-    private var stopDuringPause: StopReason?
+    /// A worker can still report Pause after a full Stop. Preserve its receipt but correct the headline.
+    private var terminalOverride: StopReason?
 
     public init(initial: SessionView = SessionView()) {
         view = initial
@@ -80,7 +80,12 @@ public struct SessionLifecycle: Equatable, Sendable {
     public mutating func stopping(_ id: String, reason: StopReason? = nil) -> Bool {
         guard token == id, view.retained, view.phase != .stopping else { return false }
         clearIntent()
-        if view.phase == .pausing { stopDuringPause = reason }
+        // Before playback becomes resumable, a Pause or interruption goes straight to Stop.
+        // No Play action survives, and the saved computer may belong to an earlier session.
+        switch reason {
+        case .pause, .focusTransient, .focusPermanent: terminalOverride = reason
+        default: if view.phase == .pausing { terminalOverride = reason }
+        }
         view.phase = .stopping
         view.message = Messages.stopping
         return true
@@ -104,13 +109,19 @@ public struct SessionLifecycle: Equatable, Sendable {
             view.message = message
         } else {
             view.phase = .ended
-            if let stopDuringPause, !failed {
-                view.message = stopDuringPause.message + Self.confirmationSuffix(message)
+            if let terminalOverride, !failed {
+                let headline: String
+                switch terminalOverride {
+                case .pause: headline = "Stopped. Playback could not be paused."
+                case .focusTransient, .focusPermanent: headline = "Stopped after an audio interruption."
+                default: headline = terminalOverride.message
+                }
+                view.message = headline + Self.confirmationSuffix(message)
             } else {
                 view.message = message
             }
             // A reset can supersede a worker already closing successfully for Pause.
-            view.failureId = failed || stopDuringPause == .failure ? id : nil
+            view.failureId = failed || terminalOverride == .failure ? id : nil
             token = nil
             clearIntent()
         }
@@ -193,7 +204,7 @@ public struct SessionLifecycle: Equatable, Sendable {
     }
 
     private mutating func clearIntent() {
-        stopDuringPause = nil
+        terminalOverride = nil
         resumeOnFocus = false
         focusReturned = false
         playAfterPause = false

@@ -223,6 +223,24 @@ final class SessionLifecycleTests: XCTestCase {
         }
     }
 
+    func testStopBeforePlaybackIsResumableKeepsTheReceiptAndResetsForTheNextAttempt() {
+        var session = SessionLifecycle()
+        let receipt = ReportText.StopConfirmation.watchdog.suffix
+        for reason in [StopReason.pause, .focusTransient, .focusPermanent] {
+            session.begin("first", destination: "host")
+            XCTAssertTrue(session.stopping("first", reason: reason))
+            session.finish("first", message: reason.message + receipt)
+            let headline =
+                reason == .pause ? "Stopped. Playback could not be paused." : "Stopped after an audio interruption."
+            XCTAssertEqual(session.view.message, headline + receipt)
+            XCTAssertNil(session.view.failureId)
+            XCTAssertNil(session.token)
+            session.begin("next", destination: "host")
+            session.finish("next", message: StopReason.output.message)
+            XCTAssertEqual(session.view.message, StopReason.output.message)
+        }
+    }
+
     func testStopDuringPauseReplacesOnlyTheHeadlineAndOnlyForThatSession() {
         var session = SessionLifecycle()
         let suffix = ReportText.StopConfirmation.watchdog.suffix
