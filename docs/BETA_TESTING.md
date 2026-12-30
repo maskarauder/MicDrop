@@ -171,6 +171,7 @@ rather than splitting all coverage between them.
 | Phone-speaker playback for 10 minutes | Dropouts, distortion, or noticeable delay |
 | Headphone playback | Model, connection type, sound quality, and delay compared with the speaker |
 | Pause playback, resume, Stop, and reconnect | With output enabled, check that Listen and its accessibility value say paused. Verify in-app Reconnect and media Play separately. With output disabled, Listen should stay off. |
+| Try the local output test in Diagnostics while listen-only playback is paused | If the phone denies audio access, check that the paused media card stays available and Play still works once audio is available. Pause again and start the test twice quickly. Expect one test, no paused card and a working Stop button. |
 | Interrupt a listen & talk session | During a full pause, verify the microphone shows paused or muted and keeps your mute choice on resume. A playback-only route hold can leave the microphone live. |
 | Background and locked screen for 20–30 minutes | Battery/power settings, interruptions, and whether returning to the app changes playback |
 | Brief Wi-Fi interruption, then restore it | Recovery message, audio recovery, or whether explicit reconnect is needed |
