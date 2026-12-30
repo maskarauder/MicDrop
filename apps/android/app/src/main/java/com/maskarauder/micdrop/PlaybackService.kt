@@ -237,7 +237,8 @@ class PlaybackService : MediaLibraryService() {
             PausedPlayback.clear(this)
             link = text.trim(); fast = fastRecovery; this.adaptiveJitterHold = adaptiveJitterHold
             outputEnabled = enabledOutput
-            sessionState.setDestination(id, "Computer: ${invitation.host}:${invitation.port}", discoveryRevision)
+            sessionState.setDestination(id, "Computer: ${invitation.host}:${invitation.port}", discoveryRevision,
+                savedPlayback = reconnect)
             pending = PendingConnection(id, text, fastRecovery, adaptiveJitterHold, baseline, keepFocus, reconnect, resume)
             handler.removeCallbacks(startTimeout); handler.postDelayed(startTimeout, 10000)
             publish()

@@ -59,6 +59,8 @@ internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val message: String = "Ready. Choose your output in Android’s media controls.",
     val diagnostics: String? = null, val destination: String = "", val failureId: String? = null,
     val discoveryRevision: Long? = null,
+    // Playback retry advice only. No playback destination was set for microphone or duplex.
+    val savedPlayback: Boolean? = null,
     val outputEnabled: Boolean = true, val outputSelection: OutputSelection = OutputSelection(),
     val outputPause: OutputPause? = null, val networkStatus: String = "",
     val hostMuted: Boolean = false, val hostDeafened: Boolean = false,
@@ -128,8 +130,9 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
             hostMuted = hostMuted ?: view.hostMuted, hostDeafened = hostDeafened ?: view.hostDeafened)
         return true
     }
-    fun setDestination(id: String, destination: String, discoveryRevision: Long? = null) {
-        if (token == id) view = view.copy(destination = destination, discoveryRevision = discoveryRevision)
+    fun setDestination(id: String, destination: String, discoveryRevision: Long? = null, savedPlayback: Boolean? = null) {
+        if (token == id) view = view.copy(destination = destination, discoveryRevision = discoveryRevision,
+            savedPlayback = savedPlayback)
     }
     fun switchRoute(id: String): Boolean {
         if (token != id || view.phase !in listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING)) return false

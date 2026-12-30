@@ -207,6 +207,22 @@ class MainUiStateTest {
         assertNull(session.view.discoveryRevision)
     }
 
+    @Test fun playbackDestinationSurvivesTheEndCardOnlyForItsOwnAttempt() {
+        val session = SessionLifecycle()
+        assertTrue(session.begin("play", ""))
+        session.setDestination("play", "computer A", savedPlayback = true)
+        assertTrue(session.finish("play", "Output unavailable.", failed = true))
+        assertEquals(true, SessionLifecycle(session.view).view.savedPlayback)
+        assertTrue(session.begin("paste", ""))
+        assertNull(session.view.savedPlayback)
+        session.setDestination("paste", "computer B", savedPlayback = false)
+        session.setDestination("play", "computer A", savedPlayback = true)
+        assertTrue(session.finish("paste", "Output unavailable.", failed = true))
+        assertEquals(false, session.view.savedPlayback)
+        assertTrue(session.begin("duplex", "computer C"))
+        assertNull(session.view.savedPlayback)
+    }
+
     @Test fun movedDiscoveryChangesOnlyTheFinalRetryAndLeavesTheReceiptAlone() {
         val find = "Find computer on Wi-Fi"
         for (action in listOf("Connect", "Reconnect")) {
