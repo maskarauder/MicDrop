@@ -266,6 +266,15 @@ class MainUiStateTest {
         assertEquals(fresh, endedStatus(ended.copy(message = fresh), false, 1L))
     }
 
+    @Test fun disconnectedPlaybackServiceDoesNotAskForAHiddenButton() {
+        val message = "Playback service disconnected. Wait for your computer to end the session, then use Reconnect."
+        val ended = SessionView(SessionPhase.ENDED, message)
+        assertEquals("Playback service disconnected.", endedStatus(ended, reconnectOffered = false))
+        assertEquals(message, endedStatus(ended, reconnectOffered = true))
+        val headphones = OutputPause.BLUETOOTH.detail
+        assertEquals(headphones, endedStatus(ended.copy(message = headphones), reconnectOffered = false))
+    }
+
     @Test fun failedDuplexNamesTheAvailableReconnectActionAndPreservesTheReport() {
         val described = ConnectionFailure.describe(ConnectionStage.OFFER, HttpFailure(423), StreamMode.DUPLEX.reconnectAction)
         val view = SessionView(SessionPhase.ENDED, described, failureId = "call")
