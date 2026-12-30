@@ -17,6 +17,8 @@
 #define MD_OBJC_RELEASE(expr) [(expr) release]
 #endif
 
+int micdrop_macos_tap_auto_start_enabled(void);
+
 OSStatus micdrop_macos_create_tap_aggregate(
     const char* device_uid_utf8,
     AudioObjectID* out_tap,
@@ -68,7 +70,7 @@ OSStatus micdrop_macos_create_tap_aggregate(
           @kAudioSubTapUIDKey : tap_uid,
           @kAudioSubTapDriftCompensationKey : @YES,
         } ],
-        @kAudioAggregateDeviceTapAutoStartKey : @YES,
+        @kAudioAggregateDeviceTapAutoStartKey : micdrop_macos_tap_auto_start_enabled() ? @YES : @NO,
         @kAudioAggregateDeviceIsPrivateKey : @YES,
       };
 
@@ -86,6 +88,13 @@ OSStatus micdrop_macos_create_tap_aggregate(
     }
     return kAudioHardwareUnsupportedOperationError;
   }
+}
+
+int micdrop_macos_tap_auto_start_enabled(void) {
+  // Keep the aggregate IOProc running while the selected output is idle.
+  // Auto-start waits for a tapped writer, so a silent Mac delivers no packets
+  // and live capture fails closed after two seconds with a permission error.
+  return 0;
 }
 
 void micdrop_macos_destroy_tap_aggregate(AudioObjectID tap_id, AudioObjectID aggregate_id) {
