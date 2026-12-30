@@ -619,7 +619,7 @@ class PlaybackService : MediaLibraryService() {
         while (controls.size > 32) controls.removeFirst()
     }
     private fun shownView(): SessionView = sessionState.view.copy(outputEnabled = outputEnabled, outputSelection = outputSelection,
-        outputPause = outputPause, diagnostics =
+        outputPause = outputPause, bluetoothRecoveryMs = receiver?.bluetoothRecoveryMs, diagnostics =
         listOfNotNull(sessionState.view.diagnostics, controls.takeIf { it.isNotEmpty() }?.joinToString("\n", "Recent controls (phone uptime):\n"))
             .takeIf { it.isNotEmpty() }?.joinToString("\n")).withPlaybackResumeNotice()
     private fun publish() {

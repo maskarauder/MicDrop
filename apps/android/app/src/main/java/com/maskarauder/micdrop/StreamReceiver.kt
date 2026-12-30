@@ -64,7 +64,8 @@ internal class StreamReceiver(
     private val audioLock = Any()
     private val outputGate = AudioOutputGate(initiallyOutputEnabled && mode.playback,
         held = mode.playback && ((mode.microphone && microphoneSelection.kind.bluetooth) || outputSelection.explicit))
-    private val bluetoothRecoveryMs = connectionPreferences[ConnectionTimeout.BLUETOOTH_RECOVERY]
+    // The UI and copied report use the same window as this worker, even after a settings edit.
+    val bluetoothRecoveryMs = connectionPreferences[ConnectionTimeout.BLUETOOTH_RECOVERY]
     private val bluetoothRecoverySeconds = ConnectionTimeout.seconds(bluetoothRecoveryMs)
     private val outputRoute = OutputRouteChange(outputSelection, bluetoothRecoveryMs = bluetoothRecoveryMs.toLong())
     private val outputRouting = WebRtcOutputRouting()
@@ -868,7 +869,8 @@ internal class StreamReceiver(
                         "\nLast local output baseline (phone uptime ${it.capturedUptimeMs} ms):\n${it.text()}"
                     } ?: "")
                 lastDiagnostics = diagnostic +
-                    (playbackPaused()?.let { "\n${it.detail}" } ?: "") + "\n${connectionSnapshot.text()}\n${lanRecovery.text().replace("LAN media recovery", "Media recovery")}" +
+                    (playbackPaused()?.let { "\n${it.detail(bluetoothRecoveryMs)}" } ?: "") +
+                    "\n${connectionSnapshot.text()}\n${lanRecovery.text().replace("LAN media recovery", "Media recovery")}" +
                     (if (mode.playback) "\nApp output selection: " + (if (!usesMediaOutput) "selected headset microphone"
                         else synchronized(audioLock) { "${outputRoute.selection.kind.label} · ${if (outputRoute.recovering) "restoring selected output" else if (outputRoute.pending) "verifying" else if (outputRoute.selection.explicit) "verified" else "Android routing"}" }) else "") +
                     (if (usesMediaOutput && synchronized(audioLock) { outputRoute.selection.kind.bluetooth })

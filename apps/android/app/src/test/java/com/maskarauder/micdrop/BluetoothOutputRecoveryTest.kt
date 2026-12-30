@@ -8,6 +8,50 @@ class BluetoothOutputRecoveryTest {
     private val selected = OutputSelection(OutputKind.BLUETOOTH, 40,
         AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, "AA:BB:CC:DD:EE:10")
 
+    @Test fun aHoldWithoutAKnownDurationDoesNotPromiseTheDefaultWindow() {
+        val view = SessionView(SessionPhase.PLAYING, outputSelection = selected,
+            outputPause = OutputPause.SELECTED_BLUETOOTH)
+        assertEquals("Playback paused while restoring the selected Bluetooth output.", playbackArtist(view))
+    }
+
+    @Test fun playbackDuplexAndReportUseTheSameRecoveryWindowAsTheSelectedRoute() {
+        val timeout = ConnectionTimeout.BLUETOOTH_RECOVERY
+        for ((ms, seconds) in listOf(timeout.minimumMs to "5", timeout.defaultMs to "20",
+            60500 to "60.5", timeout.maximumMs to "120")) {
+            val sessionMs = ConnectionPreferences(timeouts = mapOf(timeout to ms))[timeout]
+            val route = OutputRouteChange(selected, bluetoothRecoveryMs = sessionMs.toLong())
+            assertTrue(route.verified(route.ticket))
+            assertTrue(route.recoverBluetooth(route.ticket, 1000))
+            assertFalse(route.expired(1000L + ms - 1))
+            assertTrue(route.expired(1000L + ms))
+
+            val view = SessionView(SessionPhase.PLAYING, outputSelection = selected,
+                outputPause = OutputPause.SELECTED_BLUETOOTH, bluetoothRecoveryMs = sessionMs)
+            val expected = "Playback paused while restoring the selected Bluetooth output (up to $seconds seconds)."
+            assertEquals(expected, OutputPause.SELECTED_BLUETOOTH.detail(sessionMs))
+            assertEquals(expected, view.outputPauseDetail)
+            assertEquals(expected, playbackArtist(view))
+            assertEquals("Play desktop audio is off", playbackArtist(view.copy(outputEnabled = false)))
+            val duplex = MicrophoneView(view.copy(phase = SessionPhase.RECOVERING), mode = StreamMode.DUPLEX)
+            assertEquals(expected, duplex.session.outputPauseDetail)
+            assertNull(view.copy(phase = SessionPhase.PAUSED).outputPauseDetail)
+            assertNull(view.copy(outputPause = null).outputPauseDetail)
+            for (other in OutputPause.entries.filter { it != OutputPause.SELECTED_BLUETOOTH })
+                assertEquals(other.detail, view.copy(outputPause = other).outputPauseDetail)
+        }
+    }
+
+    @Test fun mediaCardStopsAdvertisingRouteWorkAfterClosingPlayback() {
+        for (phase in listOf(SessionPhase.PAUSING, SessionPhase.PAUSED, SessionPhase.INTERRUPTED,
+            SessionPhase.STOPPING, SessionPhase.ENDED)) {
+            val held = SessionView(phase, outputSelection = selected, outputPause = OutputPause.SELECTED_BLUETOOTH)
+            assertEquals(phase.name, "Windows audio", playbackArtist(held))
+            assertEquals(phase.name, "Windows audio", playbackArtist(SessionView(phase, outputPause = OutputPause.ROUTE)))
+        }
+        val speakerHold = SessionView(SessionPhase.PAUSED, outputPause = OutputPause.BLUETOOTH)
+        assertEquals(OutputPause.BLUETOOTH.detail, playbackArtist(speakerHold))
+    }
+
     @Test fun customRecoveryDeadlineSurvivesRebindingButDoesNotExtendNewSelectionVerification() {
         val route = OutputRouteChange(selected, bluetoothRecoveryMs = 60500)
         route.verified(route.ticket)

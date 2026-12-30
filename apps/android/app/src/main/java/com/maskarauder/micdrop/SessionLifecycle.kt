@@ -61,7 +61,7 @@ internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val outputEnabled: Boolean = true, val outputSelection: OutputSelection = OutputSelection(),
     val outputPause: OutputPause? = null, val networkStatus: String = "",
     val hostMuted: Boolean = false, val hostDeafened: Boolean = false,
-    val audioHolds: AudioHolds? = null) {
+    val audioHolds: AudioHolds? = null, val bluetoothRecoveryMs: Int? = null) {
     val active: Boolean get() = phase in listOf(SessionPhase.CONNECTING, SessionPhase.PLAYING,
         SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.SWITCHING, SessionPhase.PAUSING, SessionPhase.STOPPING)
     val busy: Boolean get() = active || phase == SessionPhase.INTERRUPTED
@@ -78,6 +78,12 @@ internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val recoveringAudio: Boolean get() = recovering && microphoneHeld && outputHeld
     val outputPaused: Boolean get() = outputEnabled && (outputPause != null || outputHeld ||
         phase == SessionPhase.PAUSING || phase == SessionPhase.PAUSED || phase == SessionPhase.INTERRUPTED)
+    val outputPauseDetail: String? get() {
+        val pause = outputPause ?: return null
+        // Closing the worker ends route checks. Keep any speaker protection warning on the paused card.
+        if (!runningWithDevices && (pause == OutputPause.SELECTED_BLUETOOTH || pause == OutputPause.ROUTE)) return null
+        return pause.detail(bluetoothRecoveryMs)
+    }
     // Speaker fallback is a temporary hold, not a change to the user's audio
     // request. Only an explicit choice on a live default-output session may
     // override it; a stale button cannot resume a stopped or paused session.

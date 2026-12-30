@@ -210,7 +210,7 @@ internal fun playbackArtist(view: SessionView?): String {
     // The switch can be turned off on either device. A route change or PC
     // Undeafen cannot restore sound until the switch is turned on again.
     if (view?.phase == SessionPhase.PLAYING && !view.outputEnabled) return "Play desktop audio is off"
-    view?.outputPause?.let { return it.detail }
+    view?.outputPauseDetail?.let { return it }
     if (view != null && view.phase == SessionPhase.PLAYING && !view.outputPaused) {
         hostAudioNotice(view.hostMuted, view.hostDeafened,
             playbackActive = view.outputEnabled, microphoneActive = false)?.let { return it }

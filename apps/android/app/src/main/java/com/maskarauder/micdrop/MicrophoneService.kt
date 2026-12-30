@@ -661,7 +661,7 @@ class MicrophoneService : Service() {
         publish(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
     }
     private fun currentView() = MicrophoneView(state.view.copy(outputEnabled = outputEnabled,
-        outputSelection = outputSelection, outputPause = outputPause,
+        outputSelection = outputSelection, outputPause = outputPause, bluetoothRecoveryMs = receiver?.bluetoothRecoveryMs,
         audioHolds = when (state.view.phase) {
             SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.PLAYING -> receiver?.audioHolds()
             // An explicit output change can mask RECOVERING. Only an input replacement closes the old worker.

@@ -2501,7 +2501,7 @@ open class MainActivity : ComponentActivity() {
                 mode?.microphone == true && selection.kind.bluetooth -> R.string.headset_output_help
                 else -> R.string.output_help
             }
-            outputHelp.text = (current.outputPause?.takeIf { mode?.playback == true && current.outputEnabled }?.detail?.plus("\n\n") ?: "") + getString(helpResource)
+            outputHelp.text = (current.outputPauseDetail?.takeIf { mode?.playback == true && current.outputEnabled }?.plus("\n\n") ?: "") + getString(helpResource)
             outputSettingsButton.isEnabled = idle
             outputDeviceButton.isEnabled = !setupPending && (idle || (mode?.playback == true && current.phase in
                 listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING,
@@ -2891,7 +2891,7 @@ open class MainActivity : ComponentActivity() {
                     !audioManager.isVolumeFixed && audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
                 },
                 hostStatusLine(current, mode, ready = outputEnabled.isEnabled && idleMessage == null),
-                current.outputPause?.takeIf { mode.playback && current.outputEnabled }?.detail,
+                current.outputPauseDetail?.takeIf { mode.playback && current.outputEnabled },
                 idleNotice ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let { pausedStatus(it, reconnectOffered) })
                 .filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
             idleNotice != null -> idleNotice
