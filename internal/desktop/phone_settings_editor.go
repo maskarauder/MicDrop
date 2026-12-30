@@ -2,11 +2,16 @@
 
 package desktop
 
-import "github.com/maskarauder/MicDrop/internal/phonecontrol"
+import (
+	"encoding/json"
+	"errors"
+
+	"github.com/maskarauder/MicDrop/internal/phonecontrol"
+)
 
 type phoneSettingsEditor struct {
 	key, group, field, errorMessage, validationMessage string
-	session                                            uint64
+	session, settingsOptOut                            uint64
 	snapshot                                           *phonecontrol.Snapshot
 	indices                                            []int
 	awaiting, stale                                    bool
@@ -40,6 +45,7 @@ func (e *phoneSettingsEditor) load(device DeviceConnection) {
 	e.awaiting = device.SettingsPending
 	e.snapshot = phonecontrol.CloneSnapshot(device.Settings)
 	e.session = device.Session
+	e.settingsOptOut = device.settingsOptOut
 	e.stale = e.snapshot != nil && device.needsSettingsReload()
 	e.errorMessage = ""
 	e.validationMessage = ""
@@ -58,15 +64,42 @@ func (e *phoneSettingsEditor) canLoadFirstReport(device DeviceConnection) bool {
 // A row reopened during a timeout can have no cached fields at all.
 // Refreshing the fields keeps pending edits and any required Reload intact.
 func (e *phoneSettingsEditor) refreshReadOnly(device DeviceConnection) bool {
-	if device.Settings == nil || device.Settings.Enabled ||
+	if device.Settings == nil ||
 		device.Session == 0 || e.session != device.Session || e.key != device.Key {
 		return false
 	}
-	if e.snapshot != nil && !e.snapshot.Enabled && e.snapshot.Revision == device.Settings.Revision {
+	if device.Settings.Enabled {
+		if e.snapshot == nil || !e.snapshot.Enabled || e.settingsOptOut == device.settingsOptOut {
+			return false
+		}
+		// The editor missed the read-only report. Replace its unsent draft
+		// with the latest values but require Reload before editing again.
+		e.stale = true
+	} else if e.snapshot != nil && !e.snapshot.Enabled && e.snapshot.Revision == device.Settings.Revision {
 		return false
 	}
 	e.snapshot = phonecontrol.CloneSnapshot(device.Settings)
+	e.settingsOptOut = device.settingsOptOut
 	return true
+}
+
+// An opt-out can arrive after Apply reads the controls. Compare against the
+// live row under the same lock as command validation and enqueueing.
+func (c *Controller) applyPhoneDraft(e *phoneSettingsEditor, key string, value json.RawMessage) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e.stale || e.snapshot == nil || e.settingsOptOut != c.connections[e.key].settingsOptOut {
+		return errors.New("reload the phone's settings before making another change")
+	}
+	return c.commandLocked(Command{
+		Action:  "phone_settings",
+		Value:   e.key,
+		Session: e.session,
+		Settings: &phonecontrol.Edit{
+			BaseRevision: e.snapshot.Revision,
+			Changes:      map[string]json.RawMessage{key: value},
+		},
+	})
 }
 
 // finishEdit returns true when the editor can load the phone's response.
@@ -104,6 +137,7 @@ func (e *phoneSettingsEditor) finishEdit(device DeviceConnection) bool {
 // staleness always take priority.
 func (e *phoneSettingsEditor) statusMessage(device DeviceConnection, available bool, unavailable string) (message string, stale bool) {
 	stale = e.stale || device.needsSettingsReload() || device.Session == 0 || e.session != device.Session ||
+		e.settingsOptOut != device.settingsOptOut ||
 		e.snapshot == nil || device.Settings == nil || device.Settings.Revision != e.snapshot.Revision
 	message = "Only this setting is sent; mic consent and phone permissions stay on the phone."
 	switch {

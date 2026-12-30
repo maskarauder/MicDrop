@@ -745,6 +745,12 @@ func (c *Controller) publish(generation uint64, e Event) {
 		}
 		row.Name, row.State, row.Session = previous.Name, previous.State, e.Session
 		row.settingsReloaded = previous.settingsReloaded
+		// Off and back on can restore the same revision between UI updates.
+		// Remember an observed opt-out even while media is reconnecting.
+		row.settingsOptOut = previous.settingsOptOut
+		if row.Settings != nil && !row.Settings.Enabled && (previous.Settings == nil || previous.Settings.Enabled) {
+			row.settingsOptOut++
+		}
 		// Keep controller's applied and pending deviceAudio authoritative so
 		// an in-flight watchdog snapshot cannot flicker or clear pending state.
 		row = c.applyDeviceAudioFields(row.Key, row)
@@ -825,6 +831,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 			row := c.connection(e.PhoneKey)
 			row.Session = e.Session
 			row.State = "connecting"
+			row.settingsOptOut = 0
 			row.clearSettingsCommand()
 			// The last session's report does not describe this one: settings
 			// and statistics wait for the phone's first report on it, and
