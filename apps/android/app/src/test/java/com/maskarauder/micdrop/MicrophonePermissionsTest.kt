@@ -57,6 +57,7 @@ class MicrophonePermissionsTest {
         for (retry in MicrophoneRetry.entries) {
             val reminder = retry.guidance(talk) { false }
             assertEquals(reminder, MicrophonePermissions.afterDeviceChoice(reminder, retry))
+            assertNull(MicrophonePermissions.afterDeviceChoice("Other problem. " + retry.instruction, retry))
             assertNull(MicrophonePermissions.afterDeviceChoice(reminder, null))
         }
         val switchFailure = MicrophonePermissions.inputDenial(MicrophoneKind.BUILT_IN) { false }

@@ -1968,7 +1968,10 @@ open class MainActivity : ComponentActivity() {
         }
         val missing = OutputPermissions.missing(pending.selection.kind, ::permissionGranted)
         if (missing.isEmpty()) return false
-        pendingOutputPermission = pending; outputPermissionReady = false; idleMessage = null
+        pendingOutputPermission = pending; outputPermissionReady = false
+        // Nearby devices access can be requested before a Bluetooth choice is applied.
+        idleMessage = if (pending.action == OutputPermissionAction.SELECT)
+            MicrophonePermissions.afterDeviceChoice(idleMessage, microphoneRetry) else null
         outputSection.expand(true); updateControls()
         outputPermission.launch(missing.toTypedArray())
         return true
