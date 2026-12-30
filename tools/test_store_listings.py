@@ -8,10 +8,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_setup_guides  # noqa: E402
 import store_listings as listings  # noqa: E402
 
 
@@ -74,6 +76,21 @@ class StoreListingsTests(unittest.TestCase):
                             self.assertNotEqual(run.returncode, 0)
                             self.assertIn(member, run.stderr)
                             self.assertNotIn("Traceback", run.stderr)
+
+    def test_new_build_cannot_drop_the_share_label_from_both_source_and_package(self):
+        # Reverting just the JSON keeps all the picker names, but both current
+        # phone apps discard every guide if the sharing label is missing.
+        old = [{k: v for k, v in g.items() if k != "shareDesktopApp"} for g in self.guides]
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "micdrop-setup.json"
+            source.write_text(json.dumps(old), encoding="utf-8")
+            package = Path(tmp) / "candidate.aab"
+            with ZipFile(package, "w") as archive:
+                archive.write(source, "base/assets/micdrop-setup.json")
+            listings.check_package(package, "play", ["en-US"])
+            with patch.object(check_setup_guides, "SETUP_GUIDES", source):
+                with self.assertRaisesRegex(ValueError, "shareDesktopApp"):
+                    check_setup_guides.check_guides(package)
 
     def test_older_build_keeps_its_original_guides_but_cannot_advertise_new_ones(self):
         with tempfile.TemporaryDirectory() as tmp:
