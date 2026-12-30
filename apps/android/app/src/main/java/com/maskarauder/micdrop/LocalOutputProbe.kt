@@ -12,6 +12,15 @@ import kotlin.math.sin
 
 internal object AudioSessionOwner { val lock = Semaphore(1) }
 
+internal inline fun requestLocalOutputFocus(
+    phase: SessionPhase, request: () -> Boolean, stopPaused: () -> Unit
+): Boolean {
+    // A paused session already released focus. Keep its resume ticket until the test can take over.
+    if (!request()) return false
+    if (phase == SessionPhase.PAUSED) stopPaused()
+    return true
+}
+
 // Audio-only baseline below WebRTC's network/decoder/jitter buffer. Matches its
 // PCM16 / 48 kHz / stereo / MEDIA-MUSIC / low-latency AudioTrack and 10 ms writes,
 // including the same adaptive buffer manager from the pinned AAR.

@@ -2363,10 +2363,17 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun startLocalOutput() {
+        // A second queued click must not replace the only handle to the running probe.
+        if (!screenResumed || !localButton.isEnabled || localProbe != null || isFinishing || isDestroyed) return
         if (sessionView.busy || microphoneView.ownsSession || pendingMicrophoneText != null || pendingOutputPermission != null) return
-        if (sessionView.phase == SessionPhase.PAUSED) playback?.stopFromActivity()
-        hasFocus = audioManager.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        if (!hasFocus) { showConnectionFailure(getString(R.string.focus_denied)); return }
+        hasFocus = requestLocalOutputFocus(sessionView.phase, {
+            audioManager.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }) { playback?.stopFromActivity() }
+        if (!hasFocus) {
+            if (sessionView.phase == SessionPhase.PAUSED) showConnectionNotice(R.string.focus_denied)
+            else showConnectionFailure(getString(R.string.focus_denied))
+            return
+        }
         val current = ++generation
         connectButton.isEnabled = false; localButton.isEnabled = false
         fastRecovery.isEnabled = false; adaptiveJitterHold.isEnabled = false; keepMicrophoneActive.isEnabled = false
