@@ -288,6 +288,42 @@
         }
 
         @MainActor
+        func testLocalTestAfterAPairedStreamKeepsTheDisplayedReportAndCopyTogether() {
+            var deps = ScreenshotEnvironment(
+                launch: ScreenshotLaunch(scene: .connection, readyFileName: nil)
+            ).dependencies
+            let playback = Playback()
+            let old = SessionView(phase: .ended, message: "Stopped.", diagnostics: "Old report")
+            playback.view = old
+            deps.playback = playback
+            var copied = ""
+            deps.copyToPasteboard = { copied = $0 }
+            let screen = MainViewModel(dependencies: deps)
+            screen.scenePhaseChanged(.active)
+            XCTAssertTrue(screen.render.diagnosticsText.contains("Old report"))
+            XCTAssertEqual(screen.render.copyLabel, Strings.copyDiagnostics)
+            screen.localOutputTestTapped()
+            screen.copyReportTapped()
+            XCTAssertTrue(copied.contains("Actual iOS audio route: phone speaker"))
+            XCTAssertEqual(screen.render.diagnosticsText, copied)
+            screen.stopTapped()
+            screen.scenePhaseChanged(.background)
+            screen.scenePhaseChanged(.active)
+            playback.view = old
+            screen.copyReportTapped()
+            XCTAssertEqual(screen.render.copyLabel, "Copy local test report")
+            XCTAssertTrue(copied.contains("Actual iOS audio route: phone speaker"))
+            XCTAssertEqual(screen.render.diagnosticsText, copied)
+
+            deps.streamCopies.publish(Data("New journal".utf8))
+            playback.view = old
+            screen.copyReportTapped()
+            XCTAssertEqual(copied, "New journal")
+            XCTAssertEqual(screen.render.copyLabel, Strings.copyDiagnostics)
+            XCTAssertEqual(screen.render.diagnosticsText, copied)
+        }
+
+        @MainActor
         func testSavedDestinationChangeRetiresOnlyThePreviousFailure() {
             enum Operation: CaseIterable {
                 case approved, sameServer, forgotten, address, cancelled, failed, writeFailed, lateWrite

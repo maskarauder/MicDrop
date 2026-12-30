@@ -17,7 +17,7 @@ struct DiagnosticsSectionView: View {
             // 2. "Build <revision>" (lowercase hex or "local").
             HelpText(render.buildLabel)
             // 3-4. Copy reports (local-only pasteboard).
-            diagnosticsButton(Strings.copyDiagnostics, enabled: render.copyEnabled) { model.copyReportTapped() }
+            diagnosticsButton(render.copyLabel, enabled: render.copyEnabled) { model.copyReportTapped() }
             diagnosticsButton(Strings.copyCrashDiagnostics, enabled: render.copyCrashEnabled) {
                 model.copyCrashReportTapped()
             }

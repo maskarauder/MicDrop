@@ -862,7 +862,7 @@ final class MainViewModel {
         localGeneration &+= 1
         let generation = localGeneration
         localBaseline = nil
-        reportCopy.reset()
+        reportCopy.reset(localTest: true)
         latestDiagnostics = nil
         setIdleTimerDisabled(true)
         idleMessage = nil
@@ -874,7 +874,6 @@ final class MainViewModel {
                     Strings.localOutputBaselineHeader(uptimeMs: snapshot.capturedUptimeMs) + "\n"
                     + Strings.localOutputInstructions + "\n" + snapshot.text()
                 self.reportCopy.probe(report)
-                self.latestDiagnostics = report
                 self.derive()
             },
             onEnded: { [weak self] message in
@@ -1060,6 +1059,9 @@ final class MainViewModel {
         let localNetworkBlocked =
             !savedView.pairing && (idleMessage ?? current.message).contains(Self.localNetworkMarker)
         let capabilities = inputs.processingCapabilities
+        // A replayed Stop can carry the previous stream's diagnostics while
+        // the user is looking at the output test that replaced it.
+        let report = reportCopy.selected
         let input = ControlsInput(
             prefs: prefs,
             session: sessionView,
@@ -1081,7 +1083,8 @@ final class MainViewModel {
             selectedMicrophone: selectedMicrophone,
             entered: ConnectionLink.trimmed(invitationText),
             scanPreview: scanPreview,
-            latestDiagnostics: latestDiagnostics,
+            latestDiagnostics: reportCopy.showSelected ? report.text : latestDiagnostics,
+            includeSessionEndInDiagnostics: !reportCopy.showSelected,
             idleMessage: idleMessage,
             outputChoices: try? outputs.choices(),
             inputChoices: inputChoices,
@@ -1108,7 +1111,8 @@ final class MainViewModel {
                     savedView.available ? ControlsDeriver.firstLine(savedView.message) : Strings.statusNotPaired
             }
         }
-        next.copyEnabled = reportCopy.text != nil
+        next.copyEnabled = report.text != nil
+        next.copyLabel = report.localTest ? Strings.copyLocalReport : Strings.copyDiagnostics
         // A withdrawn result cannot be confirmed if it later reappears. Stop and
         // timeout keep the current rows, so their prompts remain valid.
         if let discoveryPrompt, !next.discoveryEnabled || !discoveryView.hosts.contains(discoveryPrompt.host) {

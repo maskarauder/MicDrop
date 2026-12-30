@@ -85,6 +85,8 @@ public struct ControlsInput: Equatable {
     public var entered: String
     public var scanPreview: ScanPreview?
     public var latestDiagnostics: String?
+    /// A local output test supersedes the last stream even after the probe has stopped.
+    public var includeSessionEndInDiagnostics: Bool
     public var idleMessage: String?
     /// `OutputRouteProviding.choices()`; nil if listing threw.
     public var outputChoices: [OutputChoice]?
@@ -136,6 +138,7 @@ public struct ControlsInput: Equatable {
         entered: String = "",
         scanPreview: ScanPreview? = nil,
         latestDiagnostics: String? = nil,
+        includeSessionEndInDiagnostics: Bool = true,
         idleMessage: String? = nil,
         outputChoices: [OutputChoice]? = [],
         inputChoices: [MicrophoneChoice]? = [],
@@ -169,6 +172,7 @@ public struct ControlsInput: Equatable {
         self.entered = entered
         self.scanPreview = scanPreview
         self.latestDiagnostics = latestDiagnostics
+        self.includeSessionEndInDiagnostics = includeSessionEndInDiagnostics
         self.idleMessage = idleMessage
         self.outputChoices = outputChoices
         self.inputChoices = inputChoices

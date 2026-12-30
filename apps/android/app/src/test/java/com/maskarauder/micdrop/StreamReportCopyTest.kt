@@ -56,6 +56,49 @@ class StreamReportCopyTest {
         assertNull(screen.text)
     }
 
+    @Test fun aStoppedLocalTestSurvivesServiceRebindingUntilTheNextConnection() {
+        val copies = StreamReportCopies()
+        copies.save("previous stream") {}
+        val screen = copies.Selection(null)
+        screen.reset(localTest = true)
+        screen.probe("local baseline")
+        // The service immediately sends its cached ended view when the screen returns.
+        val old = "previous stream\nRecent controls"
+        val local = screen.panel(null, "Stopped.", old)
+        assertEquals("local baseline", local.details)
+        assertEquals("local baseline", screen.text)
+        assertTrue(local.localTest && local.canCopy)
+        assertEquals("New warning\n\nlocal baseline", screen.panel("New warning", null, old).details)
+
+        screen.reset()
+        assertNull(screen.text)
+        val failed = screen.panel(null, "New connection failed", null)
+        assertFalse(failed.localTest)
+        assertFalse(failed.canCopy)
+        assertEquals("New connection failed", failed.details)
+        copies.save("new stream") {}
+        assertEquals("new stream\nRecent controls", screen.panel(null, null, "new stream\nRecent controls").details)
+        assertEquals("new stream", screen.text)
+    }
+
+    @Test fun aPendingLocalTestHidesOldErrorsAndYieldsToANewerJournal() {
+        val copies = StreamReportCopies()
+        val screen = copies.Selection("old stream")
+        screen.reset(localTest = true)
+        val pending = screen.panel(null, "Old failure", "old stream")
+        assertEquals("", pending.details)
+        assertFalse(pending.canCopy)
+        assertEquals("Test failed", screen.panel("Test failed", "Old failure", "old stream").details)
+        assertNull(screen.text)
+        copies.save("new stream") {}
+        screen.probe("late baseline")
+        val latest = screen.panel(null, "Old failure", "old stream")
+        assertFalse(latest.localTest)
+        assertTrue(latest.canCopy)
+        assertEquals("new stream", latest.details)
+        assertEquals("new stream", screen.text)
+    }
+
     @Test fun clipboardAndDiskHaveTheSameByteCapWithoutPartialScalars() {
         val copies = StreamReportCopies()
         val limit = StoredReports.LIMIT

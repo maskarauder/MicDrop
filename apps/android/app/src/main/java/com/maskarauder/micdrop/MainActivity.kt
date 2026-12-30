@@ -1596,7 +1596,7 @@ open class MainActivity : ComponentActivity() {
         showingMicrophone = false
         localBaseline = null
         latestDiagnostics = null
-        reportCopy.reset()
+        reportCopy.reset(localTest = scene == "diagnostics")
         discoveryView = DiscoveryView()
         setStatusNote(discoveryStatusView, "")
         discoveryButton.setText(R.string.find_windows)
@@ -2372,7 +2372,7 @@ open class MainActivity : ComponentActivity() {
         fastRecovery.isEnabled = false; adaptiveJitterHold.isEnabled = false; keepMicrophoneActive.isEnabled = false
         invitationInput.isEnabled = false; stopButton.isEnabled = true
         clickButton.isEnabled = true
-        reportCopy.reset()
+        reportCopy.reset(localTest = true)
         localBaseline = null; latestDiagnostics = null; copyButton.isEnabled = false
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         idleMessage = null
@@ -2382,7 +2382,7 @@ open class MainActivity : ComponentActivity() {
                 val report = "Local output baseline · phone uptime ${snapshot.capturedUptimeMs} ms\n" +
                     getString(R.string.local_output_instructions) + "\n" + snapshot.text()
                 reportCopy.probe(report)
-                latestDiagnostics = report; updateControls()
+                updateControls()
             }
         } }, { message -> handler.post {
             if (current == generation) { stopPlayback(); showConnectionFailure(message) }
@@ -2653,7 +2653,6 @@ open class MainActivity : ComponentActivity() {
             invitationInput.isEnabled = idle
             clickButton.isEnabled = localProbe != null
             clickButton.visibility = if (localProbe != null) View.VISIBLE else View.GONE
-            copyButton.isEnabled = reportCopy.text != null
             val canPause = !microphoneView.ownsSession && !pendingConnect && playback != null && sessionView.phase in
                 listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.SWITCHING, SessionPhase.INTERRUPTED, SessionPhase.PAUSING)
             pauseButton.visibility = if (canPause) View.VISIBLE else View.GONE
@@ -2898,9 +2897,10 @@ open class MainActivity : ComponentActivity() {
             else -> getString(R.string.status_not_paired)
         }
         setStatusBody(body)
-        val details = listOfNotNull(idleMessage, message.takeIf { current.phase == SessionPhase.ENDED }, latestDiagnostics)
-            .distinct().joinToString("\n\n")
-        diagnosticsView.text = details.ifBlank { getString(R.string.no_report) }
+        val panel = reportCopy.panel(idleMessage, message.takeIf { current.phase == SessionPhase.ENDED }, latestDiagnostics)
+        copyButton.isEnabled = panel.canCopy
+        copyButton.setText(if (panel.localTest) R.string.copy_local_report else R.string.copy_diagnostics)
+        diagnosticsView.text = panel.details.ifBlank { getString(R.string.no_report) }
     }
 
     private fun abandonFocus() {

@@ -23,19 +23,25 @@ final class StreamReportCopies {
         private let copies: StreamReportCopies
         private var revision: UInt64 = 0
         private var local: String?
+        /// After a local test, show the selected report until the next Connect.
+        /// A journal write may replace that report before a service callback.
+        private(set) var showSelected = false
 
         init(_ copies: StreamReportCopies, saved: String?) {
             self.copies = copies
             local = saved.flatMap { StreamReportCopies.clean(StoredReports.boundedUTF8($0)) }
         }
 
-        var text: String? {
+        var text: String? { selected.text }
+
+        var selected: (text: String?, localTest: Bool) {
             let snapshot = copies.lock.withLock { copies.current }
-            return snapshot.revision == revision ? local : snapshot.text
+            return snapshot.revision == revision ? (local, showSelected) : (snapshot.text, false)
         }
 
-        func reset() {
+        func reset(localTest: Bool = false) {
             revision = copies.lock.withLock { copies.current.revision }
+            showSelected = localTest
             local = nil
         }
 
