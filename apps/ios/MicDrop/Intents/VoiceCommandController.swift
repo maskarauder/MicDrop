@@ -127,6 +127,7 @@ final class VoiceCommandController {
             break
         }
         let token = dependencies.sessionToken()
+        let pauseRevision = dependencies.playbackPauseRevision()
         let cancelled = VoiceCommandOutcome(performed: false, message: "MicDrop command cancelled.")
         var savedLink: String?
         var savedRevision: Int64?
@@ -204,6 +205,8 @@ final class VoiceCommandController {
             }
             return refreshedPlan.outcome
         case .resumePlayback:
+            // Keep paused or a headset Pause during either wait wins, even on the same ticket.
+            guard pauseRevision == dependencies.playbackPauseRevision() else { return cancelled }
             dependencies.resumePlayback()
             dependencies.refreshUI()
             return resumeOutcome(refreshedPlan.outcome, session: dependencies.sessionView())
