@@ -573,6 +573,59 @@ func TestUpdateManagerManualClickDuringAutomaticCheck(t *testing.T) {
 	}
 }
 
+func TestUpdateManagerLaterDuringCheck(t *testing.T) {
+	for _, result := range []string{"manual", "joined", "skipped", "canceled", "new version", "check again"} {
+		t.Run(result, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				offered := testUpdateRelease()
+				latest := offered
+				if result == "new version" {
+					latest.Version = "0.3.0"
+				}
+				answer := make(chan struct{})
+				m := newUpdateManager(Backend{
+					CheckUpdate: func(ctx context.Context, manual bool) (*updater.Release, error) {
+						<-answer
+						if !manual && result == "skipped" {
+							return nil, updater.ErrCheckSkipped
+						}
+						if ctx.Err() != nil {
+							return nil, ctx.Err()
+						}
+						return &latest, nil
+					},
+				})
+				defer m.Close()
+				m.available = &offered
+				m.notifiedVer = offered.Version
+				if result != "manual" {
+					m.SetAutoCheck(true)
+					go m.runCheck(false)
+					synctest.Wait()
+				}
+				m.CheckNow()
+				// Later remains enabled while checking. It can be pressed
+				// even before the manual check's worker gets to run.
+				m.Dismiss()
+				if result == "check again" {
+					m.CheckNow()
+				}
+				synctest.Wait()
+				if result == "canceled" {
+					m.SetAutoCheck(false)
+				}
+				close(answer)
+				synctest.Wait()
+				got := m.Snapshot()
+				show := result == "new version" || result == "check again"
+				if got.Checking || got.Available == nil || *got.Available != latest || got.BannerVisible != show {
+					t.Fatalf("after Later: visible=%t want=%t checking=%t offer=%+v", got.BannerVisible, show, got.Checking, got.Available)
+				}
+			})
+		})
+	}
+}
+
 func TestUpdateManagerKeepsCheckingWhileRunning(t *testing.T) {
 	var auto, manual atomic.Int32
 	m := newUpdateManager(Backend{
