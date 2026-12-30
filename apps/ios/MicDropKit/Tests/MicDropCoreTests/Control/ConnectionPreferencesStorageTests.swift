@@ -51,6 +51,21 @@ final class ConnectionPreferencesStorageTests: XCTestCase {
         }
     }
 
+    func testTypedTimeoutsAcceptDecimalDigitsButNeverGroupingOrOtherNumericSymbols() {
+        let arabic = Locale(identifier: "ar_EG@numbers=arab")
+        let probe = ConnectionPreferences.Timeout.lanProbe
+        XCTAssertEqual(arabic.decimalSeparator, "٫")
+        XCTAssertEqual(probe.parseUserSeconds(" ١٫٢٥٠ ", locale: arabic), 1_250)
+        XCTAssertEqual(probe.parseUserSeconds("١.٢٥", locale: arabic), 1_250)
+        XCTAssertEqual(probe.parseUserSeconds("０.２５０", locale: Locale(identifier: "ja_JP")), 250)
+        XCTAssertEqual(probe.parseUserSeconds("१,००१", locale: Locale(identifier: "es_AR")), 1_001)
+        for text in ["١٬٢٥٠", "١٫٢.٥", "١٫٢٣٤٥", "٠٫٢٤٩", "٥٫٠٠١", "²", "①", "一", "1️⃣"] {
+            XCTAssertNil(probe.parseUserSeconds(text, locale: arabic), text)
+            XCTAssertNil(probe.parseSeconds(text), text)
+        }
+        XCTAssertNil(probe.parseSeconds("١.٢٥"))
+    }
+
     func testJSONRoundTripPreservesAllChoicesWithoutCredentials() throws {
         let values = Dictionary(
             uniqueKeysWithValues: ConnectionPreferences.Timeout.allCases.map { ($0, $0.limits.minimumMs) })

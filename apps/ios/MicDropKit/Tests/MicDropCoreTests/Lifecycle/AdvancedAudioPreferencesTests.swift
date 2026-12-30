@@ -49,6 +49,9 @@ final class AdvancedAudioPreferencesTests: XCTestCase {
         XCTAssertEqual(parse("45.125"), 45_125)
         XCTAssertEqual(parse("120"), 120_000)
         XCTAssertEqual(parse("7,5", german), 7_500)
+        XCTAssertEqual(parse("٧٫٥", Locale(identifier: "ar_EG@numbers=arab")), 7_500)
+        XCTAssertEqual(parse("७.५", Locale(identifier: "hi_IN")), 7_500)
+        XCTAssertNil(parse("٧٫٥", english))
         XCTAssertNil(parse("7,5"))
         for invalid in ["", "4.999", "120.001", "0", "-5", "+5", "5.", ".5", "5.0001", "1e2", "abc", "20 s"] {
             XCTAssertNil(parse(invalid), invalid)
