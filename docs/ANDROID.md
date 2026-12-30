@@ -51,6 +51,12 @@ and while changing between a USB and built-in microphone in Listen & Talk.
 Check that audio stays off the phone speaker until you explicitly choose it.
 Reconnecting headphones should restore playback while preserving microphone mute.
 
+In Listen & Talk with the built-in microphone, let another app take audio
+focus until the MicDrop notification offers **Resume audio**. This retries
+playback without changing your saved audio settings. Turn **Play desktop
+audio** off and check that **Resume audio** disappears. If a previous
+notification remains visible briefly, tapping it should leave playback off.
+
 For playback alone, also try a temporary interruption from another app.
 While MicDrop waits for audio focus, let Android recreate the playback service
 and disconnect the headphones. The restored media card should stay paused.

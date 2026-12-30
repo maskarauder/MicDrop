@@ -105,4 +105,6 @@ internal class MediaOutputFocus {
         return true
     }
     fun granted() { pause = null }
+    fun canResumeFromNotification(outputEnabled: Boolean, hasLiveOutput: Boolean): Boolean =
+        pause == OutputPause.FOCUS_MANUAL && outputEnabled && hasLiveOutput
 }

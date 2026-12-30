@@ -499,6 +499,9 @@ class MicrophoneService : Service() {
         receiver?.setOutputEnabled(enabled)
         publish()
     }
+    private fun canResumeOutputFocus() = mediaFocus.canResumeFromNotification(
+        outputEnabled, usesMediaOutput && state.view.runningWithDevices && receiver != null && supersededReceiver == null)
+
     private fun resumeOutputFocus() {
         val request = focus ?: return
         if (getSystemService(AudioManager::class.java).requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
@@ -619,7 +622,9 @@ class MicrophoneService : Service() {
                 ACTION_MUTE -> setMuted(true)
                 ACTION_UNMUTE -> setMuted(false)
                 ACTION_RESUME -> resumeFromActivity()
-                ACTION_RESUME_AUDIO -> setOutputEnabled(true)
+                // The notification may predate a phone or desktop toggle. Only
+                // retry focus, without changing the live switch or saving it.
+                ACTION_RESUME_AUDIO -> if (canResumeOutputFocus()) resumeOutputFocus()
             }
         }
         if (id == null) stopSelf()
@@ -704,7 +709,7 @@ class MicrophoneService : Service() {
         }
         if (view.canResume)
             builder.addAction(Notification.Action.Builder(null, "Resume listen & talk", action(id, ACTION_RESUME, 207)).build())
-        if (state.view.active && outputFocusPause == OutputPause.FOCUS_MANUAL)
+        if (canResumeOutputFocus())
             builder.addAction(Notification.Action.Builder(null, "Resume audio", action(id, ACTION_RESUME_AUDIO, 208)).build())
         builder.addAction(Notification.Action.Builder(null, "Stop", action(id, ACTION_STOP, 206)).build())
         return builder.build()
