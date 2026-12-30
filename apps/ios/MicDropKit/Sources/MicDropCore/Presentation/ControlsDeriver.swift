@@ -357,11 +357,19 @@ public enum ControlsDeriver {
             r.statusText = idleNotice
         } else if current.phase == .ended {
             // Discovery can try a new LAN address without replacing the saved route.
-            let retry = reconnectOffered ? (input.rediscoverOnRetry ? Strings.findWindows : Strings.reconnect) : nil
+            let retry = input.rediscoverOnRetry ? Strings.findWindows : (reconnectOffered ? Strings.reconnect : nil)
             r.statusText =
                 message.map {
                     endedStatus($0, failed: current.failureId != nil, retry: retry)
                 } ?? Strings.statusStopped
+            // During a new search or draft, keep the cause but omit the old action sentence.
+            // The original worker text remains available for Diagnostics and a later retry.
+            if input.rediscoverOnRetry, input.discovery.searching || !reconnectOffered,
+                let split = r.statusText.range(of: ". ", options: .backwards),
+                r.statusText[split.upperBound...].contains(Strings.findWindows)
+            {
+                r.statusText = String(r.statusText[...split.lowerBound])
+            }
         } else if input.saved.available {
             r.statusText = firstLine(input.saved.message)
         } else {
@@ -410,6 +418,7 @@ public enum ControlsDeriver {
         " Tap Connect when ready.",
         " Tap Connect to start again.",
         " Tap Connect after Windows finishes the session.",
+        " Tap Reconnect after Windows finishes the session.",
         " tap Connect again.",
         " then tap Connect.",
         " Use Reconnect when ready.",
