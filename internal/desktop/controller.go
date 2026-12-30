@@ -472,6 +472,9 @@ func (c *Controller) Start(settings Settings) error {
 		// Unlisted sessions also block updates until backend cleanup ends.
 		clear(c.unlisted)
 		c.disconnectAll()
+		// The host can fail between UI ticks. Retire queued connection
+		// and recovery announcements, but keep any session warnings.
+		c.notices = slices.DeleteFunc(c.notices, func(n Notice) bool { return !n.Warning })
 		c.state.Revision++
 		if c.state.Failed {
 			c.state.Message = pairingSaveFailure

@@ -340,6 +340,8 @@ discovered desktop updates (once per version). Connecting alone
 is not a success. Repeated status polls and intermediate recovery failures do not
 produce repeated notices; each interrupted episode can produce one restoration
 notice. Intentional phone Stop, host Stop, revocation and Exit are quiet.
+If the host fails before MicDrop sends a connection or recovery notice,
+MicDrop drops that notice and keeps the failure warnings.
 
 Session notifications may include the saved paired phone's label, while pending
 approval notices omit unverified phone names; notifications never contain
