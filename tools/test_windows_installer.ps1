@@ -17,6 +17,9 @@ if (-not $IsWindows -or $PSVersionTable.PSVersion.Major -lt 7 -or [IntPtr]::Size
 }
 
 $payload = (Resolve-Path -LiteralPath $PayloadDirectory).ProviderPath
+$payloadPolicy = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'windows_payload.json') -Raw | ConvertFrom-Json
+[string[]]$portableFiles = $payloadPolicy.portable.PSObject.Properties.Name
+[string[]]$installedFiles = $portableFiles + $payloadPolicy.installer_only
 $compiler = (Resolve-Path -LiteralPath $CompilerPath).ProviderPath
 $workBase = (Resolve-Path -LiteralPath $WorkDirectory).ProviderPath
 $reportRoot = [IO.Path]::GetFullPath($ReportDirectory)
@@ -144,24 +147,33 @@ function Assert-InstalledPayload([string] $Version, [string] $Revision, [string]
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
     Assert-True ($manifest.schema -eq 1 -and $manifest.platform -eq 'windows-x64') 'Unexpected installed manifest schema/platform.'
     Assert-True ($manifest.app_version -eq $Version -and $manifest.build_revision -eq $Revision) 'Installed build identity is stale.'
-    Assert-True (@($manifest.files).Count -gt 3) 'The payload manifest contains too few files.'
+    # A manifest can be internally consistent and still omit a helper or notice.
+    $missing = [Collections.Generic.HashSet[string]]::new($installedFiles, [StringComparer]::Ordinal)
     foreach ($entry in $manifest.files) {
         $relative = [string]$entry.path
         Assert-True ($relative -ne '' -and -not [IO.Path]::IsPathRooted($relative) -and
             $relative -notmatch '(^|[/\\])\.\.([/\\]|$)' -and $relative -notmatch ':') 'Unsafe manifest path.'
+        Assert-True ($missing.Remove($relative)) "Unexpected or repeated payload file: $relative"
         $path = Join-Path $appRoot $relative
         Assert-True (Test-Path -LiteralPath $path -PathType Leaf) "Installed payload file is missing: $relative"
         Assert-True ((Get-Item -LiteralPath $path).Length -eq $entry.size) "Installed file size differs: $relative"
         Assert-True ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -eq $entry.sha256) "Installed file hash differs: $relative"
     }
-    # Cross-check manifest claims against independent input bytes, including the
-    # changed guide. A self-consistent stale manifest must not pass an upgrade.
-    foreach ($name in @('MicDrop.exe', 'micdrop_rtc.dll', 'README.md', 'BETA_TESTING.md', 'LICENSE', 'NOTICE')) {
+    Assert-True ($missing.Count -eq 0) "Missing payload files: $($missing -join ', ')"
+    # Compare every shared file with its input, including notices that change on upgrade.
+    foreach ($name in $portableFiles) {
         Assert-True ((Get-FileHash -LiteralPath (Join-Path $appRoot $name)).Hash -eq
             (Get-FileHash -LiteralPath (Join-Path $Source $name)).Hash) "Wrong source payload installed: $name"
     }
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $appRoot 'windows-host.exe'))) 'The development console host was installed.'
     Assert-Registered $Version
+}
+
+function Assert-PayloadRemoved {
+    # Check only known package paths. A user file can keep the install directory alive.
+    foreach ($name in $installedFiles + @('windows-host.exe', 'payload-manifest.json')) {
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $appRoot $name))) "Uninstall left owned file $name."
+    }
 }
 
 function Wait-UninstallCleanup([string] $Executable) {
@@ -309,6 +321,7 @@ try {
     $source1 = Join-Path $testRoot 'payload-after'
     Copy-Item -LiteralPath $payload -Destination $source0 -Recurse
     Copy-Item -LiteralPath $payload -Destination $source1 -Recurse
+    Add-Content -LiteralPath (Join-Path $source0 'WEBRTC-VERSIONS.txt') -Value "`nPrevious dependency fixture $testId"
     Add-Content -LiteralPath (Join-Path $source1 'README.md') -Value "`nInstaller upgrade fixture $testId"
     $revision0 = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
     $revision1 = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
@@ -322,7 +335,7 @@ try {
     try {
         Assert-True $created 'The isolated GUI mutex already exists.'
         Invoke-Installer 'fresh-install-gui-running' $setup0 $false
-        Assert-True (-not (Test-Path -LiteralPath (Join-Path $appRoot 'MicDrop.exe'))) 'Blocked fresh install wrote application files.'
+        Assert-PayloadRemoved
         Assert-Unregistered
     } finally { $mutex.Dispose() }
     Invoke-Installer 'fresh-install' $setup0 $true
@@ -447,9 +460,7 @@ try {
 
     Invoke-Installer 'uninstall-preserve-data' $uninstaller $true
     Assert-Unregistered
-    foreach ($name in @('MicDrop.exe', 'windows-host.exe', 'micdrop_rtc.dll', 'payload-manifest.json', 'LICENSE', 'NOTICE')) {
-        Assert-True (-not (Test-Path -LiteralPath (Join-Path $appRoot $name))) "Uninstall left owned file $name."
-    }
+    Assert-PayloadRemoved
     Assert-True ((Get-TreeFingerprint $dataRoot) -eq $dataBefore) 'Uninstall removed or changed personal data.'
     Assert-True ((Get-FileHash -LiteralPath $extraFile).Hash -eq $extraBefore) 'Uninstall removed an unmanaged file.'
     Assert-True ($null -eq (Get-RunValue)) 'Uninstall left startup pointing at the removed application.'
@@ -469,7 +480,8 @@ try {
     Assert-Unregistered
     Assert-True ((Get-RunValue) -eq $foreignStartup) 'Uninstall removed a different portable application startup entry.'
     Assert-True ((Get-TreeFingerprint $dataRoot) -eq $dataBefore) 'Final uninstall changed retained personal data.'
-    Assert-True (-not (Test-Path -LiteralPath (Join-Path $appRoot 'MicDrop.exe'))) 'Maintenance uninstall reinstalled the application.'
+    Assert-PayloadRemoved
+    Assert-True ((Get-FileHash -LiteralPath $extraFile).Hash -eq $extraBefore) 'Maintenance uninstall changed an unmanaged file.'
     Assert-True (-not $unrelated.HasExited) 'Maintenance uninstall stopped the unrelated fixture.'
     $checks.Add('Reinstall preserves data; setup maintenance uninstall removes the app while preserving unrelated portable startup')
     $report.result = 'passed'

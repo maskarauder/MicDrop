@@ -145,9 +145,12 @@ Uninstall itself never performs that reset.
 
 `tools/test_windows_installer.ps1` builds an isolated test product and exercises
 fresh install, blocked file replacement, upgrade, repair, shortcuts, automatic
-shutdown, removal of old package files, startup migration, and uninstall. It
-checks that personal data and unrelated files/processes survive. These tests do
-not use real pairing credentials or stop the developer's normal host.
+shutdown, removal of old package files, startup migration, and uninstall.
+It checks the installed manifest against the shared file list and compares
+every portable file with the input to setup, including the guide and WebRTC
+version file that change between fixtures. Both uninstall paths must remove
+all packaged files and leave the user's own file and personal data intact.
+These checks use disposable host processes and synthetic data.
 
 Before distributing a candidate, test the exact setup under a normal Windows
 account with the usual Defender protection enabled: fresh install, upgrade with
