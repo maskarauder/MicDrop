@@ -123,6 +123,41 @@ func (f *failedInstall) confirmInstall() {
 	f.u.stopForUpdate(f.phase())
 }
 
+// A phone can start between the last idle snapshot and stopping the host.
+// Replay that order synchronously with the real controller and no installer.
+func TestInstallGuardAtHostStop(t *testing.T) {
+	for _, stage := range []string{"connecting", "connected", "unlisted", "withdrawn"} {
+		t.Run(stage, func(t *testing.T) {
+			f := newFailedInstall(t)
+			c := f.u.controller
+			rel := *f.u.updates.Snapshot().Available
+			before := c.Snapshot()
+			if before.HasActiveSession() || before.Phase != "ready" {
+				t.Fatal("expected idle host before confirmation")
+			}
+			if stage == "withdrawn" {
+				rel.Version = "0.1.1"
+			} else {
+				if stage == "unlisted" {
+					c.publish(1, Event{Kind: "phones"})
+				}
+				c.publish(1, Event{Kind: "session_begin", Session: 5, PhoneKey: "phone"})
+				if stage == "connected" {
+					c.publish(1, Event{Kind: "session_status", Session: 5, State: stage})
+				}
+			}
+			if f.u.updates.StartInstall(rel, f.u.resumeAfterUpdate) {
+				f.u.stopForUpdate(before.Phase)
+			}
+			got := c.Snapshot()
+			if got.Phase != "ready" || got.HasActiveSession() != (stage != "withdrawn") ||
+				f.u.updates.Snapshot().Installing || f.u.resumeHost.Load() != nil {
+				t.Fatalf("install interrupted %s: phase=%s session=%t installing=%t", stage, got.Phase, got.HasActiveSession(), f.u.updates.Snapshot().Installing)
+			}
+		})
+	}
+}
+
 func (f *failedInstall) stopped() {
 	f.t.Helper()
 	f.finishCleanup()
