@@ -432,6 +432,52 @@ final class PlaybackSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testBluetoothReturnBeforePauseRetiresOnlyTheTemporarySpeaker() throws {
+        enum Event: CaseIterable { case play, focusReturn, relaunch, stillOnSpeaker, pinnedSpeaker }
+        for event in Event.allCases {
+            let made = Made()
+            let controller = try connectedController(made)
+            let worker = try playing(made)
+            let speaker: OutputSelection = event == .pinnedSpeaker ? .restored(.phone) : .fallbackSpeaker()
+            XCTAssertTrue(controller.setOutputSelection(speaker))
+
+            // Bluetooth returned on the worker, but Pause can run before the selection callback.
+            let route = OutputRouteChange(speaker)
+            let policy = DefaultOutputPolicy(speaker)
+            if route.returnToDefault(route.ticket, bluetoothReturned: event != .stillOnSpeaker) {
+                policy.select(route.selection, protectSpeakerOnReturn: true)
+            }
+            worker.protectSpeakerOnResume = policy.protectSpeakerOnResume
+            if event == .focusReturn {
+                controller.interruptionBegan()
+            } else {
+                controller.pause()
+            }
+            worker.callbacks.onOutputSelection(route.selection)
+            worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
+            let returned = event != .pinnedSpeaker && event != .stillOnSpeaker
+            XCTAssertEqual(made.tickets?.ticket()?.protectDefaultSpeaker, returned, "\(event)")
+            XCTAssertEqual(controller.view.outputSelection, route.selection, "\(event)")
+
+            let resumed = event == .relaunch ? try makeController(made) : controller
+            defer { resumed.stop() }
+            if event == .focusReturn {
+                resumed.interruptionEnded(shouldResume: true)
+            } else {
+                resumed.playFromMediaControls()
+                waitUntil { made.configurations.count == 2 }
+            }
+            let next = try XCTUnwrap(made.configurations.last)
+            XCTAssertEqual(next.outputSelection, route.selection, "\(event)")
+            let guardPolicy = DefaultOutputPolicy(next.outputSelection, protectedSpeaker: next.protectedDefaultSpeaker)
+            guardPolicy.observe([.phone])
+            XCTAssertEqual(guardPolicy.held, returned, "\(event)")
+            guardPolicy.observe([.bluetooth])
+            XCTAssertFalse(guardPolicy.held)
+        }
+    }
+
+    @MainActor
     func testPauseBeforeQueuedRouteCallbackUsesTheLastWorkerRoute() throws {
         let made = Made()
         let controller = try connectedController(made)

@@ -1387,6 +1387,37 @@ final class MicrophoneSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testBluetoothReturnBeforeDuplexCloseRetiresTheTemporarySpeaker() throws {
+        for switchingInput in [false, true] {
+            for returned in [false, true] {
+                let made = Made()
+                let controller = try makeController(made)
+                let worker = try connectPlaying(controller, made, mode: .duplex)
+                controller.setMuted(true)
+                worker.callbacks.onMicrophoneState(true, false)
+                XCTAssertTrue(controller.setOutputSelection(.fallbackSpeaker()))
+                // The worker returns to protected default before its callback reaches the main actor.
+                worker.protectSpeakerOnResume = returned
+                if switchingInput {
+                    let token = try XCTUnwrap(controller.inputActionToken())
+                    XCTAssertTrue(controller.switchInput(.builtIn, expectedToken: token))
+                } else {
+                    controller.handleInterruption(began: true, shouldResume: false)
+                }
+                if returned { worker.callbacks.onOutputSelection(.default) }
+                worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
+                if !switchingInput { controller.handleInterruption(began: false, shouldResume: true) }
+                XCTAssertEqual(made.configurations.count, 2)
+                let next = try XCTUnwrap(made.configurations.last)
+                XCTAssertTrue(next.initiallyMicrophoneMuted)
+                XCTAssertEqual(next.outputSelection, returned ? .default : .fallbackSpeaker())
+                XCTAssertEqual(next.protectedDefaultSpeaker, returned)
+                controller.stop()
+            }
+        }
+    }
+
+    @MainActor
     func testHeadphoneProtectionDoesNotAuthorizeDuplexResume() throws {
         for revoked in [false, true] {
             let made = Made()
