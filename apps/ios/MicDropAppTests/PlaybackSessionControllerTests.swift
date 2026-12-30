@@ -64,6 +64,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
         /// The provider refresh accepts the iPhone speaker pin only while this is true (the playback plan's
         /// `speakerPinnable`); every other output always refreshes.
         var speakerPinnable = true
+        var inspector: ReturningRoute?
     }
 
     /// The live settings of a playback session: "Play desktop audio" and its output, which applies live.
@@ -118,7 +119,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
                 made.expireLease = expire
                 return 1
             }, end: { _ in made.expireLease = nil })
-        let dependencies = PlaybackSessionController.Dependencies(
+        var dependencies = PlaybackSessionController.Dependencies(
             arbiter: AudioSessionArbiter(owner: AudioSessionOwner()),
             preferences: store,
             pausedPlayback: tickets,
@@ -145,6 +146,11 @@ final class PlaybackSessionControllerTests: XCTestCase {
                 completion(.success(AudioSessionArbiter.Activation(id: .max, plan: plan)))
             },
             advancedAudio: { AdvancedAudioPreferences() })
+        if let inspector = made.inspector {
+            let routes = inspector.routes
+            dependencies.outputAvailable = { routes.available($0) }
+            dependencies.outputRefresh = { routes.refresh($0) }
+        }
         return PlaybackSessionController(dependencies: dependencies)
     }
 
@@ -430,6 +436,101 @@ final class PlaybackSessionControllerTests: XCTestCase {
             }
         }
     }
+
+    private final class ReturningRoute: AudioRouteInspecting, @unchecked Sendable {
+        var port = RouteOutput.PortType.builtInSpeaker
+        @MainActor var routes: OutputChoices {
+            OutputChoices(inspector: self, pinContext: { .init(plan: .playback(), input: nil) })
+        }
+        var speakerOverrideSupported: Bool { false }
+        func currentOutputs() -> [RouteOutputInfo] {
+            [RouteOutputInfo(output: RouteOutput(portType: port, uid: "test"), name: "", channels: 2)]
+        }
+        func overrideToSpeaker() throws { XCTFail("playback never overrides the route") }
+        func clearSpeakerOverride() throws { XCTFail("no override") }
+    }
+
+    #if DEBUG
+        @MainActor
+        func testBluetoothReturnAfterPauseUsesSystemOutputOnTheNextStart() throws {
+            enum Action: CaseIterable {
+                case play, reconnect, focus, muted, permanentPin, noReturn, wired
+            }
+            for action in Action.allCases {
+                let inspector = ReturningRoute()
+                var deps = ScreenshotEnvironment(
+                    launch: ScreenshotLaunch(scene: .diagnostics, readyFileName: nil)
+                ).dependencies
+                let made = Made()
+                made.inspector = inspector
+                let controller = try connectedController(made)
+                defer { controller.stop() }
+                deps.playback = controller
+                deps.outputs = inspector.routes
+                var routeChanged: (@MainActor (MainViewAudioEvent) -> Void)?
+                deps.subscribeAudioEvents = { callback in
+                    routeChanged = callback
+                    return ObservationToken {}
+                }
+                let screen = MainViewModel(dependencies: deps, toasts: ToastCenter(announce: { _ in }))
+                screen.scenePhaseChanged(.active)
+                let worker = try playing(made)
+                worker.protectSpeakerOnResume = true
+                worker.callbacks.onOutputState(.bluetooth, true)
+                XCTAssertTrue(screen.render.outputActionEnabled)
+                if action == .permanentPin {
+                    XCTAssertTrue(controller.setOutputSelection(.restored(.phone)))
+                } else {
+                    screen.statusOutputActionTapped()
+                    XCTAssertEqual(controller.view.outputSelection, .fallbackSpeaker())
+                }
+                worker.protectSpeakerOnResume = false
+                worker.callbacks.onOutputState(nil, false)
+                if action == .muted { controller.setOutputEnabled(false) }
+                if action == .focus {
+                    controller.interruptionBegan()
+                    worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                    XCTAssertEqual(controller.view.phase, .interrupted)
+                } else {
+                    pauseAndEnd(controller, worker)
+                }
+                if action != .noReturn {
+                    inspector.port =
+                        action == .wired ? RouteOutput.PortType.headphones : RouteOutput.PortType.bluetoothA2DP
+                    routeChanged?(.routeChanged(oldDeviceUnavailable: false))
+                }
+                XCTAssertEqual(made.configurations.count, 1)
+                switch action {
+                case .reconnect:
+                    XCTAssertTrue(screen.render.connectEnabled)
+                    screen.connect(try Self.pairedLink(), reconnect: true)
+                case .focus:
+                    controller.interruptionEnded(shouldResume: true)
+                default:
+                    controller.playFromMediaControls()
+                    waitUntil { !controller.view.playLookupPending }
+                }
+                if action == .permanentPin || action == .wired {
+                    XCTAssertEqual(made.configurations.count, 1)
+                    XCTAssertEqual(controller.view.message, SessionLifecycle.Messages.outputReselect)
+                    continue
+                }
+                guard made.configurations.count == 2 else {
+                    XCTFail("Temporary speaker blocked \(action) after return, phase \(controller.view.phase)")
+                    continue
+                }
+                let next = made.configurations[1]
+                XCTAssertEqual(next.outputSelection, action == .noReturn ? .fallbackSpeaker() : .default)
+                XCTAssertEqual(next.initiallyOutputEnabled, action != .muted)
+                let policy = DefaultOutputPolicy(
+                    next.outputSelection, protectedSpeaker: next.protectedDefaultSpeaker)
+                policy.observe([.phone])
+                XCTAssertEqual(policy.held, action != .noReturn)
+                policy.observe([.bluetooth])
+                XCTAssertFalse(policy.held)
+            }
+        }
+    #endif
 
     @MainActor
     func testBluetoothReturnBeforePauseRetiresOnlyTheTemporarySpeaker() throws {
