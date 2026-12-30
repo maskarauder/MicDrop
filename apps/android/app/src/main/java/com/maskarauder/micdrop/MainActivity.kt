@@ -522,7 +522,9 @@ open class MainActivity : ComponentActivity() {
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { bottomMargin = dp(10) })
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         connectButton = button(R.string.connect) { connectSelected() }.also { stylePrimaryButton(it) }
-        stopButton = button(R.string.stop) { stopPlayback() }.also { styleDestructiveButton(it) }
+        // The button can be enabled for a voice start before either service has bound.
+        stopButton = button(R.string.stop) { VoiceSessionBridge.executeFromAppFunction(this, VoiceCommandAction.STOP) }
+            .also { styleDestructiveButton(it) }
         actions.addView(connectButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
         actions.addView(stopButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
         actionBar.addView(actions)
@@ -1364,8 +1366,8 @@ open class MainActivity : ComponentActivity() {
                         showVoiceFeedback(idleMessage ?: confirmationMessage)
                     }
                     VoiceCommandEffect.ResumePlayback -> {
-                        if (outputPermissionScope() != expectedScope) {
-                            showVoiceFeedback("The MicDrop session or saved computer changed. Try again.")
+                        sessionView.playbackConfirmationIssue(expectedScope, outputPermissionScope())?.let {
+                            showVoiceFeedback(it)
                             return@setPositiveButton
                         }
                         playback?.resumeFromVoice()

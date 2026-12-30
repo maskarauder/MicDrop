@@ -56,6 +56,15 @@ internal object VoiceSessionBridge {
         return plan
     }
 
+    // A cold Stop may have no service yet. Discard only the paused ticket, never the saved computer.
+    internal fun stopRetainedSession(state: VoiceCommandState, stopPlayback: (() -> Unit)?,
+        stopMicrophone: (() -> Unit)?, clearTicket: () -> Unit) {
+        when {
+            state.microphone.ownsSession && stopMicrophone != null -> stopMicrophone()
+            state.session.retained -> if (stopPlayback != null) stopPlayback() else clearTicket()
+        }
+    }
+
     fun executeFromAppFunction(context: Context, action: VoiceCommandAction): VoiceCommandOutcome {
         val appContext = context.applicationContext ?: context
         val locked = deviceLockedCheck(appContext)
@@ -124,11 +133,8 @@ internal object VoiceSessionBridge {
                 }
             }
             VoiceCommandEffect.Stop -> {
-                when {
-                    micView.ownsSession && microphone != null -> microphone.stopFromActivity()
-                    playback != null && session.retained -> playback.stopFromActivity()
-                    session.retained -> PausedPlayback.clear(appContext)
-                }
+                stopRetainedSession(state, playback?.let { it::stopFromActivity },
+                    microphone?.let { it::stopFromActivity }) { PausedPlayback.clear(appContext) }
                 plan.outcome
             }
             is VoiceCommandEffect.SetMicrophoneMuted -> {

@@ -65,6 +65,17 @@ class PlaybackLookupTest {
         }
     }
 
+    @Test fun shortcutConfirmationRechecksTheOutputEvenIfThePauseTicketHasNotChanged() {
+        val paused = SessionView(SessionPhase.PAUSED, outputSelection = usb)
+        val plan = VoiceCommandPlanner.plan(VoiceCommandAction.CONNECT, VoiceCommandState(session = paused))
+        assertEquals(VoiceCommandEffect.ResumePlayback, plan.effect)
+        val expected = OutputPermissionScope(StreamMode.PLAYBACK, "paused")
+        val lost = paused.copy(outputSelection = unplugged)
+        assertEquals(playbackArtist(lost), lost.playbackConfirmationIssue(expected, expected))
+        assertTrue(lost.playbackConfirmationIssue(expected, expected.copy(generation = "new"))!!.contains("changed"))
+        assertNull(paused.playbackConfirmationIssue(expected, expected))
+    }
+
     @Test fun secondMediaToggleCancelsPlayBeforeOrAfterTheLinkLoads() {
         for (alreadyLoaded in listOf(false, true)) {
             val session = SessionLifecycle().apply { restorePause("saved") }
