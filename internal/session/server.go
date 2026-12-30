@@ -53,6 +53,8 @@ type Server struct {
 	recorder                     *diagnostics.Log
 	lastReport                   uint64
 	lastReportDigest             [32]byte
+	lastReportHasPhone           bool
+	lastReportPhoneDigest        [32]byte
 	lastReportLog                string
 	disconnectedAt               time.Time
 	endReason                    string
@@ -136,6 +138,10 @@ func (s *Server) prepareReply(w http.ResponseWriter, r *http.Request) *sessionRe
 // Recheck the deadline after body reads and native operations before
 // committing a new heartbeat.
 func (s *Server) sessionExpired(w http.ResponseWriter, now time.Time) bool {
+	if s.stopped || s.retiring.Load() {
+		http.Error(w, "Session ended", http.StatusGone)
+		return true
+	}
 	switch {
 	case s.heartbeatExpired(now):
 		s.stop("receiver_timeout")
@@ -484,11 +490,18 @@ func (s *Server) serveLocked(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		status = s.recoveryStatus(status)
+		var phoneDigest [32]byte
 		if incomingPhone != nil {
-			s.phoneSettings.Receive(incomingPhone, now)
+			canonicalPhone, _ := json.Marshal(incomingPhone)
+			phoneDigest = sha256.Sum256(canonicalPhone)
 		}
 		// An exact retry can recover a lost acknowledgment, but cannot keep an
-		// abandoned session alive or write the same snapshot twice.
+		// abandoned session alive, resurrect expired phone settings, or write
+		// the same snapshot twice.
+		duplicatePhone := duplicate && incomingPhone != nil && s.lastReportHasPhone && phoneDigest == s.lastReportPhoneDigest
+		if incomingPhone != nil && !duplicatePhone {
+			s.phoneSettings.Receive(incomingPhone, now)
+		}
 		if !duplicate {
 			s.lastSeen = now
 		}
@@ -501,6 +514,8 @@ func (s *Server) serveLocked(w http.ResponseWriter, r *http.Request) {
 			} else {
 				s.lastReport = report.Sequence
 				s.lastReportDigest = digest
+				s.lastReportHasPhone = incomingPhone != nil
+				s.lastReportPhoneDigest = phoneDigest
 				s.phoneReport = clonePhoneReport(report)
 				s.phoneReportAt = now
 				logState = s.recorder.Playback(status, report)
@@ -607,7 +622,7 @@ func (s *Server) hasSession(auth string) bool {
 func (s *Server) applyInitialDesktopMute() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped || !s.hostDeafened || (s.microphone && !s.duplex) {
+	if s.stopped || s.retiring.Load() || !s.hostDeafened || (s.microphone && !s.duplex) {
 		return nil
 	}
 	if dp, ok := s.peer.(rtc.DesktopPeer); ok {
@@ -619,20 +634,25 @@ func (s *Server) applyInitialDesktopMute() error {
 // Native audio and ICE calls hold s.mu, keeping the watchdog out. Check
 // between operations as well as before acknowledging success.
 func (s *Server) nativeWorkExpired(now time.Time) bool {
-	if s.stopped || !s.answered {
-		return s.stopped
+	if s.stopped {
+		return true
 	}
-	switch {
-	case s.heartbeatExpired(now):
-		s.stop("receiver_timeout")
-	case s.recoveryElapsed(now):
-		s.stop("audio_session_lost")
-	default:
-		return false
+	if !s.retiring.Load() {
+		if !s.answered {
+			return false
+		}
+		switch {
+		case s.heartbeatExpired(now):
+			s.stop("receiver_timeout")
+		case s.recoveryElapsed(now):
+			s.stop("audio_session_lost")
+		default:
+			return false
+		}
 	}
 	// A gate may already have opened inside a call we couldn't cancel.
 	// Silence open paths before asynchronous teardown. Even if a mute
-	// fails, the session stays stopped and Host.finish closes the peer.
+	// fails, the session stays stopped or retiring and Host.finish closes the peer.
 	if s.microphone && !s.appliedMicMuted {
 		_ = s.applyMicrophoneMute(true)
 	}
@@ -675,7 +695,7 @@ func (s *Server) applyHostAudioMute(gen uint64, muted, deafened bool) (applied H
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if gen != 0 && gen < s.hostAudioGen {
-		return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, s.stopped, true, nil
+		return HostAudioState{Muted: s.hostMuted, Deafened: s.hostDeafened}, s.stopped || s.retiring.Load(), true, nil
 	}
 	s.hostAudioGen = gen
 	// The UI can race the watchdog. Keep offline preferences, but never
@@ -742,7 +762,7 @@ func respond(w http.ResponseWriter, value any) {
 func (s *Server) Check() (*rtc.Status, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped {
+	if s.stopped || s.retiring.Load() {
 		return nil, errors.New("session ended")
 	}
 	if !s.claimed && !s.now().Before(s.expires) {
@@ -761,6 +781,9 @@ func (s *Server) Check() (*rtc.Status, error) {
 		return nil, errors.New("receiver stopped responding")
 	}
 	status, err := s.peer.Status()
+	if s.stopped || s.retiring.Load() {
+		return nil, errors.New("session ended")
+	}
 	if err != nil {
 		s.stop("statistics_unavailable")
 		return nil, err

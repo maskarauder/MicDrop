@@ -78,6 +78,9 @@ func (s *Server) recoverOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status, err := s.peer.Status()
+	if s.sessionExpired(w, s.now()) || s.recoveryExpired(w) {
+		return
+	}
 	if err != nil {
 		s.stop("statistics_unavailable")
 		http.Error(w, "Statistics unavailable", 500)
@@ -178,6 +181,10 @@ func (s *Server) recoverAnswer(w http.ResponseWriter, r *http.Request) {
 	respond(w, map[string]any{"ok": true, "generation": request.Generation})
 }
 func (s *Server) recoveryExpired(w http.ResponseWriter) bool {
+	if s.stopped || s.retiring.Load() {
+		http.Error(w, "Session ended", http.StatusGone)
+		return true
+	}
 	if s.recoveryElapsed(s.now()) {
 		s.stop("audio_session_lost")
 		http.Error(w, "Recovery expired", 410)
