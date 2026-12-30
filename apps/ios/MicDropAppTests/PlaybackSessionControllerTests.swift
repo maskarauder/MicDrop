@@ -439,6 +439,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
     }
 
     private final class ReturningRoute: AudioRouteInspecting, @unchecked Sendable {
+        var bluetoothGeneration: UInt64 = 0
         var port = RouteOutput.PortType.builtInSpeaker
         @MainActor var routes: OutputChoices {
             OutputChoices(inspector: self, pinContext: { .init(plan: .playback(), input: nil) })
@@ -553,6 +554,49 @@ final class PlaybackSessionControllerTests: XCTestCase {
             }
         }
     #endif
+
+    @MainActor
+    func testBluetoothReturnAfterPauseSurvivesTwoEventsBeforeMainDelivery() throws {
+        enum Order: CaseIterable { case beforeChoice, afterChoice, afterPause, beforePlay, newerChoice }
+        for order in Order.allCases {
+            let inspector = ReturningRoute()
+            let made = Made()
+            made.inspector = inspector
+            let controller = try connectedController(made)
+            defer { controller.stop() }
+            let worker = try playing(made)
+            // The monitor has already captured a Bluetooth route followed by the speaker.
+            // Neither main-queue callback has run, so a fresh currentRoute sees only the speaker.
+            func roundTrip() {
+                inspector.port = RouteOutput.PortType.bluetoothA2DP
+                inspector.bluetoothGeneration &+= 1
+                inspector.port = RouteOutput.PortType.builtInSpeaker
+            }
+            if order == .beforeChoice { roundTrip() }
+            XCTAssertTrue(controller.setOutputSelection(.fallbackSpeaker()))
+            if order == .afterChoice || order == .newerChoice {
+                roundTrip()
+                if order == .newerChoice { XCTAssertTrue(controller.setOutputSelection(.fallbackSpeaker())) }
+            }
+            pauseAndEnd(controller, worker)
+            if order == .afterPause || order == .beforePlay { roundTrip() }
+            if order != .beforePlay {
+                controller.refreshPausedOutput()
+                controller.outputDeviceUnavailable()
+                controller.refreshPausedOutput()
+            }
+            XCTAssertEqual(made.configurations.count, 1)
+            controller.playFromMediaControls()
+            waitUntil { !controller.view.playLookupPending }
+            XCTAssertEqual(made.configurations.count, 2)
+            let next = try XCTUnwrap(made.configurations.last)
+            let returned = order != .beforeChoice && order != .newerChoice
+            XCTAssertEqual(next.outputSelection, returned ? .default : .fallbackSpeaker(), "\(order)")
+            let policy = DefaultOutputPolicy(next.outputSelection, protectedSpeaker: next.protectedDefaultSpeaker)
+            policy.observe([.phone])
+            XCTAssertEqual(policy.held, returned, "\(order)")
+        }
+    }
 
     @MainActor
     func testBluetoothReturnBeforePauseRetiresOnlyTheTemporarySpeaker() throws {
