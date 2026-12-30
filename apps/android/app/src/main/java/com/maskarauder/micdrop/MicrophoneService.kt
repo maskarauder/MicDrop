@@ -99,8 +99,12 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
 
 internal inline fun SessionView.withMicrophoneAudio(enabled: Boolean, selected: OutputSelection, pause: OutputPause?,
     recoveryMs: Int?, replacingInput: Boolean, holds: () -> AudioHolds?): SessionView {
-    // Input replacement closes the receiver. Playback stays gated, but its Bluetooth timer has ended.
-    val held = if (replacingInput && pause == OutputPause.SELECTED_BLUETOOTH) OutputPause.ROUTE else pause
+    // The closed receiver can no longer restore Bluetooth or resume playback
+    // independently. Keep the gate visible without overriding duplex resume advice.
+    val held = if (!replacingInput) pause else when (pause) {
+        OutputPause.SELECTED_BLUETOOTH, OutputPause.FOCUS, OutputPause.FOCUS_MANUAL -> OutputPause.ROUTE
+        else -> pause
+    }
     return copy(outputEnabled = enabled, outputSelection = selected, outputPause = held,
         bluetoothRecoveryMs = if (replacingInput) null else recoveryMs,
         audioHolds = when (phase) {
