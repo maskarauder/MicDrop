@@ -1284,18 +1284,23 @@ type stoppedHost struct {
 	valid    bool     // and whether that could have been saved.
 }
 
-// stopForUpdate stops a running host for an install that has just begun. Setup
-// closes MicDrop once it runs; failedUpdate deals with the other outcome.
-func (u *desktopWindow) stopForUpdate(phase string) {
-	u.cancelStart()
-	u.updateErr = nil // An earlier install's failure is out of date now.
-	if phase == "ready" || phase == "starting" {
-		u.syncConfirmedDeviceAudio(u.controller.Snapshot())
-		shown, err := u.preferences()
-		u.resumeHost.Store(&stoppedHost{u.settings.Clone(), shown.Clone(), err == nil})
-		u.controller.Stop()
+// Read the controls before taking the update and controller locks. The
+// installer may ask about resuming as soon as its worker starts.
+func (u *desktopWindow) installUpdate(rel updater.Release) error {
+	shown, readErr := u.preferences()
+	err := u.updates.startInstall(rel, u.resumeAfterUpdate, func() error {
+		stopped, err := u.controller.stopForUpdate()
+		if stopped {
+			u.resumeHost.Store(&stoppedHost{u.settings.Clone(), shown.Clone(), readErr == nil})
+		}
+		return err
+	})
+	if err == nil {
+		u.cancelStart()
+		u.updateErr = nil // An earlier install's failure is out of date now.
 		u.syncConfirmedDeviceAudio(u.controller.Snapshot())
 	}
+	return err
 }
 
 // resumeAfterUpdate reports whether the update is interrupting a running host,
@@ -1506,7 +1511,7 @@ func (u *desktopWindow) action(id int) {
 		}
 		if snap.CanInstall {
 			if state.HasActiveSession() {
-				u.showErr(errors.New("disconnect or stop the active phone session before installing an update"))
+				u.showErr(errActivePhone)
 				return
 			}
 			if !u.askConfirm("Download and install MicDrop " + snap.Available.Version + "?\r\n\r\nMicDrop will verify the installer's SHA-256 checksum and code signature before launching it. Settings and paired phones are preserved.") {
@@ -1515,16 +1520,7 @@ func (u *desktopWindow) action(id int) {
 			if u.closing || u.destroyed {
 				return
 			}
-			state = u.controller.Snapshot()
-			if state.HasActiveSession() {
-				u.showErr(errors.New("disconnect or stop the active phone session before installing an update"))
-				return
-			}
-			if u.updates.StartInstall(*snap.Available, u.resumeAfterUpdate) {
-				u.stopForUpdate(state.Phase)
-			} else {
-				u.showErr(errors.New("the update on offer changed while you were deciding, so nothing was installed"))
-			}
+			u.showErr(u.installUpdate(*snap.Available))
 		} else {
 			if err := updater.ValidateReleaseURL(snap.Available.PageURL); err != nil {
 				u.showErr(err)

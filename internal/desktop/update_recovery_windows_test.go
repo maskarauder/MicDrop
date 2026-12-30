@@ -117,10 +117,9 @@ func (f *failedInstall) nextRun(port int) {
 // answered Yes.
 func (f *failedInstall) confirmInstall() {
 	f.t.Helper()
-	if !f.u.updates.StartInstall(testUpdateRelease(), f.u.resumeAfterUpdate) {
-		f.t.Fatal("the install did not start")
+	if err := f.u.installUpdate(testUpdateRelease()); err != nil {
+		f.t.Fatal("the install did not start", err)
 	}
-	f.u.stopForUpdate(f.phase())
 }
 
 // A phone can start between the last idle snapshot and stopping the host.
@@ -135,8 +134,10 @@ func TestInstallGuardAtHostStop(t *testing.T) {
 			if before.HasActiveSession() || before.Phase != "ready" {
 				t.Fatal("expected idle host before confirmation")
 			}
+			want := errActivePhone
 			if stage == "withdrawn" {
 				rel.Version = "0.1.1"
+				want = errUpdateChanged
 			} else {
 				if stage == "unlisted" {
 					c.publish(1, Event{Kind: "phones"})
@@ -146,8 +147,8 @@ func TestInstallGuardAtHostStop(t *testing.T) {
 					c.publish(1, Event{Kind: "session_status", Session: 5, State: stage})
 				}
 			}
-			if f.u.updates.StartInstall(rel, f.u.resumeAfterUpdate) {
-				f.u.stopForUpdate(before.Phase)
+			if err := f.u.installUpdate(rel); !errors.Is(err, want) {
+				t.Fatalf("install = %v, want %v", err, want)
 			}
 			got := c.Snapshot()
 			if got.Phase != "ready" || got.HasActiveSession() != (stage != "withdrawn") ||
@@ -354,6 +355,7 @@ func TestConfirmedDeviceAudioPersistsBeforeTickOnStopExitCrashAndUpdate(t *testi
 		f, emit, cmds := makeFixture(t)
 		want := DeviceAudioState{Muted: true, Deafened: true}
 		confirmLiveAudio(t, f, emit, cmds, want)
+		emit(Event{Kind: "session_end", Session: 1, Message: "receiver_stop"})
 		f.confirmInstall()
 		f.finishCleanup()
 		f.stopped()

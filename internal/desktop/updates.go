@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -290,8 +291,16 @@ func (m *updateManager) Dismiss() {
 // The installer asks resumeHost from this install's goroutine, just before it starts, whether
 // it should offer to start the host again at its end; nil means no.
 func (m *updateManager) StartInstall(rel updater.Release, resumeHost func() bool) bool {
+	return m.startInstall(rel, resumeHost, nil) == nil
+}
+
+var errUpdateChanged = errors.New("the update on offer changed while you were deciding, so nothing was installed")
+
+// The offer must still match when the host stops. The guard runs under the
+// manager lock, before any download, and must not call back into the manager.
+func (m *updateManager) startInstall(rel updater.Release, resumeHost func() bool, guard func() error) error {
 	if m == nil || m.backend.InstallUpdate == nil {
-		return false
+		return errUpdateChanged
 	}
 	if resumeHost == nil {
 		resumeHost = func() bool { return false }
@@ -299,7 +308,13 @@ func (m *updateManager) StartInstall(rel updater.Release, resumeHost func() bool
 	m.mu.Lock()
 	if m.installing || m.ctx.Err() != nil || m.available == nil || *m.available != rel {
 		m.mu.Unlock()
-		return false
+		return errUpdateChanged
+	}
+	if guard != nil {
+		if err := guard(); err != nil {
+			m.mu.Unlock()
+			return err
+		}
 	}
 	m.installing = true
 	m.installs++
@@ -342,7 +357,7 @@ func (m *updateManager) StartInstall(rel updater.Release, resumeHost func() bool
 		m.mu.Unlock()
 		m.notifyWake()
 	}()
-	return true
+	return nil
 }
 
 func (m *updateManager) canInstallLocked(rel *updater.Release) bool {
