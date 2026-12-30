@@ -28,6 +28,9 @@ internal object OutputPermissions {
 // action. Playback-only permission actions never authorize microphone capture.
 internal data class OutputPermissionScope(val mode: StreamMode?, val generation: String?) {
     fun matches(current: OutputPermissionScope) = this == current
+
+    fun denialMessage(denial: String, pickerOnly: Boolean, message: String?, retry: MicrophoneRetry?): String? =
+        denial
 }
 
 // Hold the original directions and PC revision across pairing and both

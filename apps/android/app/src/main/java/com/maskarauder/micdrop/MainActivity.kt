@@ -241,7 +241,7 @@ open class MainActivity : ComponentActivity() {
         val denial = OutputPermissions.denial(pending.selection.kind, ::permissionGranted)
         if (denial != null) {
             pendingOutputPermission = null; outputPermissionReady = false
-            showConnectionFailure(denial); updateControls()
+            showOutputDenial(pending, denial)
         } else { outputPermissionReady = true; consumeOutputPermission() }
     }
     private val inputChoicePermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -1976,6 +1976,12 @@ open class MainActivity : ComponentActivity() {
         outputPermission.launch(missing.toTypedArray())
         return true
     }
+    private fun showOutputDenial(pending: PendingOutputPermission, denial: String) {
+        val message = pending.scope.denialMessage(denial, pending.action == OutputPermissionAction.SELECT,
+            idleMessage, microphoneRetry)
+        if (message != null) showConnectionFailure(message)
+        updateControls()
+    }
     private fun consumeOutputPermission() {
         val pending = pendingOutputPermission ?: return
         if (!outputPermissionReady || !screenResumed || !screenVisible || playback == null ||
@@ -1994,7 +2000,7 @@ open class MainActivity : ComponentActivity() {
             return
         }
         OutputPermissions.denial(pending.selection.kind, ::permissionGranted)?.let {
-            showConnectionFailure(it); updateControls(); return
+            showOutputDenial(pending, it); return
         }
         val selected = OutputDevices.refresh(this, pending.selection, revealAddress = true)
             ?: run {
