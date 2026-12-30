@@ -14,6 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 POLICY = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
 PORTABLE = POLICY["portable"]
 INSTALLER_ONLY = set(POLICY["installer_only"])
+# The draft job checks out the build's source but has neither its compiled
+# binaries nor its downloaded WebRTC tree. Compare the checked-in files only.
+SOURCE_FILES = {name: source for name, source in PORTABLE.items()
+                if not source.startswith(("build/", ".deps/"))}
+SOURCE_FILES["INNOSETUP-NOTICE.txt"] = "third_party/INNOSETUP-NOTICE.txt"
 
 
 def prepare(root=ROOT):
@@ -25,6 +30,8 @@ def prepare(root=ROOT):
         reject_links(output / name, stop=root_parent)
         if not (root / source).is_file():
             raise ValueError(f"Missing Windows package input: {source}")
+        if (root / source).stat().st_size == 0:
+            raise ValueError(f"Empty Windows package input: {source}")
     output.mkdir(parents=True, exist_ok=True)
     for name, source in PORTABLE.items():
         if (root / source).resolve() != (output / name).resolve():

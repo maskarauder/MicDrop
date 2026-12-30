@@ -21,6 +21,7 @@ import store_artifact
 from test_ios_bundle import APP, entries as ios_entries, info_plist as ios_info_plist
 import test_macos_app_bundle
 import test_package_unix_host
+import windows_payload
 
 SHA = "a" * 40
 IDENTITY = {"version": "0.1.0-beta.1", "android_version_code": 2}
@@ -182,12 +183,18 @@ class DraftReleaseTests(unittest.TestCase):
         with patch.dict(os.environ, {"GITHUB_SHA": SHA}):
             return store_artifact.store(self.workspace, self.artifacts, name, "42", "1", name + "/**/*")
 
-    def windows(self, change=None):
+    def windows(self, change=None, *, replace=None):
         files = {name: name.encode() for name in release.PORTABLE}
+        for name in ("README.md", "BETA_TESTING.md", "LICENSE", "NOTICE", "QR-CODE-NOTICE.txt",
+                     "DISCOVERY-NOTICES.txt", "WEBSOCKET-NOTICE.txt"):
+            files[name] = (release.ROOT / release.PORTABLE[name]).read_bytes()
+        if replace:
+            files.update(replace)
         self.retain("windows-x64-harness", {**files, "windows-host.exe": b"cli",
             "M3_CLOSEOUT.md": b"internal history", "not-for-distribution.dpapi": b"unrelated"})
+        files["INNOSETUP-NOTICE.txt"] = (release.ROOT / "third_party/INNOSETUP-NOTICE.txt").read_bytes()
+        files["MicDrop-maintenance.exe"] = b"helper"
         entries = [{"path": name, "size": len(data), "sha256": release.hashlib.sha256(data).hexdigest()} for name, data in files.items()]
-        entries.extend({"path": name, "size": 6, "sha256": "b" * 64} for name in release.INSTALLER_ONLY)
         if change:
             change(entries)
         self.retain("windows-x64-installer", {f"MicDrop-0.1.0-beta.1-{SHA}-windows-x64-setup.exe": b"setup",
@@ -213,6 +220,42 @@ class DraftReleaseTests(unittest.TestCase):
             self.assertEqual(set(archive.namelist()), {"MicDrop.exe", "micdrop_rtc.dll", "README.md", "BETA_TESTING.md",
                 "LICENSE", "NOTICE", "WEBRTC-NOTICE.txt", "WEBRTC-VERSIONS.txt",
                 "QR-CODE-NOTICE.txt", "DISCOVERY-NOTICES.txt", "WEBSOCKET-NOTICE.txt"})
+            for name in ("README.md", "BETA_TESTING.md", "LICENSE", "NOTICE"):
+                self.assertEqual(archive.read(name), (release.ROOT / release.PORTABLE[name]).read_bytes())
+
+    def test_windows_preparation_rejects_empty_input_before_copying(self):
+        for source in release.PORTABLE.values():
+            path = self.workspace / source
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"input")
+        (self.workspace / release.PORTABLE["BETA_TESTING.md"]).write_bytes(b"")
+        with self.assertRaisesRegex(ValueError, "BETA_TESTING.md"):
+            windows_payload.prepare(self.workspace)
+        self.assertFalse((self.workspace / "build/host/micdrop_rtc.dll").exists())
+
+    def test_rejects_stale_guide_even_when_both_windows_packages_agree(self):
+        self.windows(replace={"README.md": b"Instructions from a previous release"})
+        with self.assertRaisesRegex(ValueError, "README.md"):
+            release.stage("windows", self.artifacts, self.root / "out", 42, 1, SHA, IDENTITY, self.windows_command)
+
+    def test_rejects_empty_webrtc_notice_even_when_both_windows_packages_agree(self):
+        self.windows(replace={"WEBRTC-NOTICE.txt": b""})
+        with self.assertRaisesRegex(ValueError, "WEBRTC-NOTICE.txt"):
+            release.stage("windows", self.artifacts, self.root / "out", 42, 1, SHA, IDENTITY, self.windows_command)
+
+    def test_rejects_stale_installer_notice(self):
+        self.windows(lambda entries: next(e for e in entries if e["path"] == "INNOSETUP-NOTICE.txt").update(sha256="0" * 64))
+        with self.assertRaisesRegex(ValueError, "INNOSETUP-NOTICE.txt"):
+            release.stage("windows", self.artifacts, self.root / "out", 42, 1, SHA, IDENTITY, self.windows_command)
+
+    def test_rejects_empty_installer_helper(self):
+        def empty_helper(entries):
+            helper = next(e for e in entries if e["path"] == "MicDrop-maintenance.exe")
+            helper.update(size=0, sha256=hashlib.sha256(b"").hexdigest())
+
+        self.windows(empty_helper)
+        with self.assertRaisesRegex(ValueError, "MicDrop-maintenance.exe"):
+            release.stage("windows", self.artifacts, self.root / "out", 42, 1, SHA, IDENTITY, self.windows_command)
 
     def test_quick_start_runs_the_host_from_each_extracted_folder(self):
         # Release filenames include the version, but the folders inside

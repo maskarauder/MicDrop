@@ -197,6 +197,10 @@ identity and hashes for [draft release assembly](RELEASING.md). Pull-request
 runs skip artifact upload.
 
 The shared allowlist in `tools/windows_payload.json` controls installer and
-portable contents. The installer adds its helper and Inno notice; release
-staging rejects missing, duplicate or unexpected manifest entries. Existing
-released/draft assets are immutable; build a new version for the cleaned package.
+portable contents. The installer adds its helper and Inno notice. Draft
+staging rejects missing, duplicate or unexpected entries and empty files.
+It compares the guides, license and checked-in notices with the source
+revision selected for the build, even when setup and the ZIP agree. The
+WebRTC files come from the downloaded dependency and are checked against
+the installer manifest. Build a new version to correct a published package
+or a draft with existing assets.
