@@ -116,6 +116,12 @@ internal const val PAUSED_RECONNECT_STATUS = "Paused. Tap $RECONNECT_LABEL here 
 internal const val EXPIRED_CONNECTION_LINK = "That connection link expired. Reopen the desktop app and paste a new link."
 internal const val INVALID_PAIRING_LINK = "Paste the pairing invitation from the MicDrop desktop app."
 
+// Media Play uses the saved computer without editing a rejected paste. A lookup
+// can be cancelled while still paused. A failed preflight can skip Connecting.
+internal fun SessionView.replacesInvitationWarning(previous: SessionView): Boolean =
+    (phase == SessionPhase.CONNECTING && previous.phase != phase) ||
+        (failureId != null && failureId != previous.failureId)
+
 // Only the four immediate validation messages describe the previous field contents.
 // A pairing result, permission denial or device warning still applies after an edit.
 internal fun idleMessageAfterInvitationEdit(message: String?, string: (Int) -> String): String? = when (message) {

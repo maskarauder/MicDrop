@@ -427,13 +427,7 @@ final class MainViewModel {
                 clearMicrophoneRetry()
             }
             resetScan()
-            // The status and toast can be replaced separately. A playback failure
-            // can even use exactly the same short notice as a rejected paste.
-            if let warning = pasteWarning {
-                pasteWarning = nil
-                if idleMessage == warning.message { idleMessage = nil }
-                if let id = warning.noticeID, toasts.current?.id == id { toasts.cancel() }
-            }
+            clearPasteWarning()
             invitationText = limited
             if !invitationPrompt.isEmpty, !ConnectionLink.trimmed(limited).isEmpty {
                 invitationPrompt = ""
@@ -947,6 +941,9 @@ final class MainViewModel {
     /// (`PhoneControlBinding.changed` republishes), so the derive below refreshes the Advanced summary.
     private func playbackChanged(_ view: SessionView) {
         let newFailure = view.failureId != nil && view.failureId != sessionView.failureId
+        // Media Play bypasses Connect. Keep the draft during lookup, but let a real start or
+        // preflight failure report its own status even when the user never edits the paste.
+        if view.phase == .connecting || newFailure { clearPasteWarning() }
         sessionView = view
         pendingConnect = false
         if view.retained && !micView.ownsSession { selectedOutput = view.outputSelection }
@@ -1281,6 +1278,15 @@ final class MainViewModel {
     private func showInvitationFailure(_ message: String, notice: String = Strings.defaultFailureNotice) {
         showConnectionFailure(message, notice: notice)
         pasteWarning = invitationText.isEmpty ? nil : (message, toasts.current?.id)
+    }
+
+    // The status and toast can be replaced separately. A playback failure
+    // can even use exactly the same short notice as a rejected paste.
+    private func clearPasteWarning() {
+        guard let warning = pasteWarning else { return }
+        pasteWarning = nil
+        if idleMessage == warning.message { idleMessage = nil }
+        if let id = warning.noticeID, toasts.current?.id == id { toasts.cancel() }
     }
 
     /// `consumeApprovedPairing` (`MainActivity.kt:975-990`).

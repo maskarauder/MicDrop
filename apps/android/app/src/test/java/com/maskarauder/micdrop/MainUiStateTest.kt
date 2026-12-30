@@ -82,6 +82,22 @@ class MainUiStateTest {
         assertTrue(canConnectFromIdle(idle = true, entered = "micdrop://pair/v1/example", savedAvailable = false, microphoneEnabled = true, microphoneReady = false))
     }
 
+    @Test fun mediaPlayReplacesThePasteWarningOnlyOnStartOrANewFailure() {
+        val playback = SessionLifecycle()
+        playback.restorePause("saved")
+        val paused = playback.view
+        assertFalse(paused.copy(message = "Checking saved computer").replacesInvitationWarning(paused))
+        assertTrue(playback.begin("play", ""))
+        val connecting = playback.view
+        assertTrue(connecting.replacesInvitationWarning(paused))
+        assertFalse(connecting.replacesInvitationWarning(connecting))
+        assertTrue(playback.finish("play", "Choose an output", failed = true))
+        val failed = playback.view
+        assertTrue(failed.replacesInvitationWarning(paused))
+        assertFalse(failed.replacesInvitationWarning(failed))
+        assertFalse(failed.copy(failureId = null).replacesInvitationWarning(paused))
+    }
+
     @Test fun replacingOrClearingAnInvitationRetiresOnlyThePreviousInputError() {
         val invalid = "Incomplete link"
         val expired = "Expired pairing invitation"

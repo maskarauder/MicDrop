@@ -524,6 +524,60 @@ final class PlaybackSessionControllerTests: XCTestCase {
         }
 
         @MainActor
+        func testMediaPlayRetiresOnlyTheRejectedPasteWarningWhenResuming() throws {
+            enum Result: CaseIterable { case playing, newerNotice, missingOutput, activationDenied }
+            for result in Result.allCases {
+                let made = Made()
+                let controller = try connectedController(made)
+                defer { controller.stop() }
+                let receiver = try playing(made)
+                if result == .missingOutput { XCTAssertTrue(controller.setOutputSelection(Self.pin)) }
+                pauseAndEnd(controller, receiver)
+                var deps = ScreenshotEnvironment(
+                    launch: ScreenshotLaunch(scene: .diagnostics, readyFileName: nil)
+                ).dependencies
+                deps.playback = controller
+                let toasts = ToastCenter(announce: { _ in })
+                let screen = MainViewModel(dependencies: deps, toasts: toasts)
+                screen.scenePhaseChanged(.active)
+                let draft = "incomplete invitation"
+                screen.invitationChanged(draft)
+                screen.connectTapped()
+                let warning = try XCTUnwrap(toasts.current)
+                XCTAssertTrue(screen.render.statusText.contains(Strings.invalidInvitation))
+
+                // Keep paused cancels the lookup. The draft still owns the next Connect.
+                controller.playFromMediaControls()
+                screen.pauseTapped()
+                XCTAssertEqual(controller.view.phase, .paused)
+                XCTAssertEqual(toasts.current, warning)
+                XCTAssertTrue(screen.render.statusText.contains(Strings.invalidInvitation))
+
+                if result == .activationDenied { made.denyBackgroundStart = true }
+                if result == .missingOutput { made.unavailableOutput = Self.pin }
+                if result == .newerNotice { toasts.show(Strings.defaultFailureNotice) }
+                let previous = toasts.current
+                controller.playFromMediaControls()
+                waitUntil { !controller.view.playLookupPending }
+                switch result {
+                case .playing, .newerNotice:
+                    XCTAssertEqual(made.configurations.last?.resume, .manual)
+                    XCTAssertEqual(toasts.current, result == .newerNotice ? previous : nil)
+                    _ = try playing(made)
+                    XCTAssertEqual(screen.render.statusTitle, Strings.statusConnected)
+                    XCTAssertFalse(screen.render.invitationEnabled)
+                case .missingOutput, .activationDenied:
+                    XCTAssertEqual(controller.view.phase, .ended)
+                    XCTAssertEqual(screen.render.statusText, controller.view.message)
+                    XCTAssertNotNil(toasts.current)
+                    XCTAssertNotEqual(toasts.current?.id, warning.id)
+                }
+                XCTAssertFalse(screen.render.statusText.contains(Strings.invalidInvitation))
+                XCTAssertEqual(screen.invitationText, draft)
+            }
+        }
+
+        @MainActor
         func testDeniedLocalOutputTestKeepsPausedPlaybackUntilPlayOrRetry() throws {
             for retry in [false, true] {
                 let made = Made()

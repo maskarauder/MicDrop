@@ -269,10 +269,12 @@ open class MainActivity : ComponentActivity() {
     private var receivedSessionView = false
     private var screenVisible = false
     private var connectionToast: Toast? = null
+    private var invitationToast: Toast? = null
     private var generation = 0
 
     private val sessionObserver: (SessionView) -> Unit = { view ->
         val newFailure = receivedSessionView && view.failureId != null && view.failureId != sessionView.failureId
+        if (view.replacesInvitationWarning(sessionView)) clearInvitationWarning()
         receivedSessionView = true
         sessionView = view; pendingConnect = false
         if (view.retained && !microphoneView.ownsSession) {
@@ -584,7 +586,7 @@ open class MainActivity : ComponentActivity() {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                     if (before != 0 || count != 0) {
-                        idleMessage = idleMessageAfterInvitationEdit(idleMessage, ::getString)
+                        clearInvitationWarning()
                     }
                     // Manual edits supersede a scan, even if the user then deletes the edit.
                     if (before != 0 || count != 0) {
@@ -1775,11 +1777,11 @@ open class MainActivity : ComponentActivity() {
         if (PairingInvitation.isPairingLink(text)) { pairWithWindows(text); return }
         try {
             if (LanInvitation.parse(text).expired()) {
-                showConnectionFailure(EXPIRED_CONNECTION_LINK, R.string.connection_link_expired)
+                showInvitationFailure(EXPIRED_CONNECTION_LINK, R.string.connection_link_expired)
                 return
             }
         }
-        catch (_: Exception) { showConnectionFailure(getString(R.string.invalid_invitation)); return }
+        catch (_: Exception) { showInvitationFailure(getString(R.string.invalid_invitation)); return }
         if (preferences.connectionMode.playback && (!preferences.microphoneEnabled || !selectedMicrophone.kind.bluetooth) &&
             requestOutputConsent(PendingOutputPermission(selectedOutput, outputPermissionScope(),
                 OutputPermissionAction.CONNECT, text, reconnect, consent))) return
@@ -2160,7 +2162,7 @@ open class MainActivity : ComponentActivity() {
             pendingOutputPermission != null || pendingConnect || savedState.working) return
         try {
             if (PairingInvitation.parse(text).expired()) {
-                showConnectionFailure(getString(R.string.pairing_invitation_expired), R.string.connection_link_expired)
+                showInvitationFailure(getString(R.string.pairing_invitation_expired), R.string.connection_link_expired)
                 return
             }
             if (sessionView.phase == SessionPhase.PAUSED) playback?.stopFromActivity()
@@ -2173,7 +2175,7 @@ open class MainActivity : ComponentActivity() {
             invitationInput.text.clear()
             updateControls()
         } catch (_: Exception) {
-            showConnectionFailure(INVALID_PAIRING_LINK)
+            showInvitationFailure(INVALID_PAIRING_LINK)
         }
     }
 
@@ -2191,6 +2193,20 @@ open class MainActivity : ComponentActivity() {
         idleMessage = null
         // The pairing operation is also the revision of its saved computer.
         connect(text, true, consent = pairingConsent ?: return)
+    }
+
+    private fun clearInvitationWarning() {
+        idleMessage = idleMessageAfterInvitationEdit(idleMessage, ::getString)
+        if (connectionToast === invitationToast) {
+            invitationToast?.cancel()
+            connectionToast = null
+        }
+        invitationToast = null
+    }
+
+    private fun showInvitationFailure(detail: String, notice: Int = R.string.connection_failed) {
+        showConnectionFailure(detail, notice)
+        invitationToast = connectionToast
     }
 
     private fun showConnectionFailure(detail: String, notice: Int = R.string.connection_failed, routeBlocked: Boolean = false) {
@@ -2213,6 +2229,7 @@ open class MainActivity : ComponentActivity() {
         toast.addCallback(object : Toast.Callback() {
             override fun onToastHidden() {
                 if (connectionToast === toast) connectionToast = null
+                if (invitationToast === toast) invitationToast = null
                 if (scanResultToast === toast) scanResultToast = null
             }
         })
