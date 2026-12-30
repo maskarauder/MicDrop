@@ -118,6 +118,25 @@ class MainUiStateTest {
         assertEquals("Stopped.", pausedStatus("Stopped.", reconnectOffered = true))
     }
 
+    @Test fun pauseAfterAFailedSaveDoesNotOfferTheOldComputerOrAnUnusablePlayTicket() {
+        val session = SessionLifecycle()
+        val find = "Find computer on Wi-Fi"
+        val receipt = "\nWindows acknowledged Stop."
+        val saved = SavedConnectionView(available = true, paired = true).saveFailed()
+        assertTrue(session.begin("play", "host", discoveryRevision = 0L))
+        assertTrue(session.update("play", SessionPhase.PLAYING))
+        assertTrue(session.pause("play", false))
+        assertTrue(session.finish("play", "Paused.$receipt"))
+        val paused = session.view
+        assertEquals(SessionPhase.PAUSED, paused.phase)
+        assertEquals("Paused. Tap $find to listen again.$receipt",
+            pausedStatus(paused.message, saved.available, paused.discoveryRevision == 0L, find))
+        assertEquals("Paused.$receipt", pausedStatus(paused.message, true, true, null))
+        assertEquals("Paused.$receipt", pausedStatus(paused.message, false, true, find))
+        assertEquals(PAUSED_RECONNECT_STATUS + receipt, pausedStatus(paused.message, true, false, find))
+        assertEquals(PAUSED_MESSAGE + receipt, paused.message)
+    }
+
     @Test fun aManualOrRestoredPauseUsesTheTextTheStatusRuleLooksFor() {
         val manual = SessionLifecycle()
         manual.begin("first", "host")

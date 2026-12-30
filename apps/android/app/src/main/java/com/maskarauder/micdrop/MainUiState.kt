@@ -127,7 +127,8 @@ internal fun idleMessageAfterInvitationEdit(message: String?, string: (Int) -> S
 // A paused playback session says that Play reconnects. Play is a media control; in the app the action
 // that reconnects is the Reconnect button, so the status names it while that button is offered. Lines
 // after the first, such as the computer's acknowledgement, are kept.
-internal fun pausedStatus(message: String, reconnectOffered: Boolean): String =
+internal fun pausedStatus(message: String, reconnectOffered: Boolean,
+    rediscover: Boolean = false, findLabel: String? = null): String =
     if (reconnectOffered && message.startsWith(PAUSED_MESSAGE)) PAUSED_RECONNECT_STATUS + message.removePrefix(PAUSED_MESSAGE)
     else message
 
