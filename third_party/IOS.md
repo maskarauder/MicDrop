@@ -13,12 +13,12 @@ WebRTC is recorded in [WEBRTC.md](WEBRTC.md).
 
 | Component | Pinned source / package | License and packaging |
 | --- | --- | --- |
-| SwiftNIO | [swift-nio 2.106.0](https://github.com/apple/swift-nio/tree/2.106.0), revision `7934ad32eaff7925ae07ec4eb1b06e7cfaabd0c8` | Apache-2.0, with embedded llhttp (MIT), FreeBSD `sha1.c` (BSD-3-Clause) and uSHET `cpp_magic.h` (MIT); linked into the app (NIOCore, NIOPosix, NIOHTTP1, NIOWebSocket) |
-| SwiftNIO SSL | [swift-nio-ssl 2.38.1](https://github.com/apple/swift-nio-ssl/tree/2.38.1), revision `ed3f2e75492a4a9349119cfab0a9d3d8121b18f2` | Apache-2.0, with vendored BoringSSL `f4fa657fc07c4a3741fc0bfd03905d7c84d147af` (Apache-2.0; own license text); linked |
-| SwiftNIO Transport Services | [swift-nio-transport-services 1.28.0](https://github.com/apple/swift-nio-transport-services/tree/1.28.0), revision `67787bb645a5e67d2edcdfbe48a216cc549222d5` | Apache-2.0; linked on Apple platforms only |
-| Swift Certificates | [swift-certificates 1.22.0](https://github.com/apple/swift-certificates/tree/1.22.0), revision `64101f4859486cba9480e325a1faeac9343a1300` | Apache-2.0, with musl-derived time conversion (MIT); linked (X509) |
-| Swift Crypto | [swift-crypto 5.2.0](https://github.com/apple/swift-crypto/tree/5.2.0), revision `b0b1963823fe828065ef49c09c8c9489f43cf7be` | Apache-2.0, with vendored BoringSSL `0226f30467f540a3f62ef48d453f93927da199b6`; linked (`Crypto` re-exports CryptoKit on Apple platforms; `CryptoExtras` links BoringSSL) |
-| Swift ASN.1 | [swift-asn1 1.7.6](https://github.com/apple/swift-asn1/tree/1.7.6), revision `811e7af3a1829600a9bc34e03ff70d2e849c28c7` | Apache-2.0; linked |
+| SwiftNIO | [swift-nio 2.106.1](https://github.com/apple/swift-nio/tree/2.106.1), revision `ba59188d8fe2b3ae302e70d8836c62a0d50fc38d` | Apache-2.0, with embedded llhttp (MIT), FreeBSD `sha1.c` (BSD-3-Clause) and uSHET `cpp_magic.h` (MIT); linked into the app (NIOCore, NIOPosix, NIOHTTP1, NIOWebSocket) |
+| SwiftNIO SSL | [swift-nio-ssl 2.39.1](https://github.com/apple/swift-nio-ssl/tree/2.39.1), revision `9a4d939cb1e6870fcf16a0d447e243b0aaf9aa60` | Apache-2.0, with vendored BoringSSL `f4fa657fc07c4a3741fc0bfd03905d7c84d147af` (Apache-2.0; own license text); linked |
+| SwiftNIO Transport Services | [swift-nio-transport-services 1.28.1](https://github.com/apple/swift-nio-transport-services/tree/1.28.1), revision `5a9a588ad2b5cb6d563e97ba5640b0ef817eb911` | Apache-2.0; linked on Apple platforms only |
+| Swift Certificates | [swift-certificates 1.23.1](https://github.com/apple/swift-certificates/tree/1.23.1), revision `a102c24bf341dccda049ee9123036bd6331c30c4` | Apache-2.0, with musl-derived time conversion (MIT); linked (X509) |
+| Swift Crypto | [swift-crypto 5.4.0](https://github.com/apple/swift-crypto/tree/5.4.0), revision `df01f95c89b1e93435419ed15ffd51c9d98293db` | Apache-2.0, with vendored BoringSSL `d6467d0883ec51ec0a1f91736b0fb45c7ae7268f`; linked (`Crypto` re-exports CryptoKit on Apple platforms; `CryptoExtras` links BoringSSL) |
+| Swift ASN.1 | [swift-asn1 1.8.1](https://github.com/apple/swift-asn1/tree/1.8.1), revision `298eca20ac3bff311aea140d21ee221f1cc04460` | Apache-2.0; linked |
 | Swift Atomics | [swift-atomics 1.3.1](https://github.com/apple/swift-atomics/tree/1.3.1), revision `0442cb5a3f98ab802acb777929fdb446bda11a34` | Apache-2.0 with the Swift Runtime Library Exception; linked through SwiftNIO |
 | Swift Collections | [swift-collections 1.7.1](https://github.com/apple/swift-collections/tree/1.7.1), revision `98ef3c98609a1e31b7e157b5b619579001a789d6` | Apache-2.0 with the Swift Runtime Library Exception; linked through SwiftNIO |
 | Swift System | [swift-system 1.8.1](https://github.com/apple/swift-system/tree/1.8.1), revision `869129b7bf4ecc57b97d0193ad29690ca2134750` | Apache-2.0 with the Swift Runtime Library Exception; linked through SwiftNIO |
@@ -26,9 +26,12 @@ WebRTC is recorded in [WEBRTC.md](WEBRTC.md).
 | Swift toolchain, Linux (build tool) | `swift:6.3.3-noble@sha256:cd45c27b3abc42310c33cfaf3008b18156cbdc9187834c9617e8f43a26d2675c` | build-time only |
 | Xcode (build tool) | Xcode 27+ with iOS 27+ SDK on GitHub-hosted `xcode-27` (required by App Store Connect ITMS-90725) | build-time only |
 
-The December 24, 2026 update pins SwiftNIO, SwiftNIO SSL and Swift Certificates
-to releases published on December 9, 2026. Swift Certificates now uses the
-`CryptoExtras` product of Swift Crypto 5.2.0. The other six pins are unchanged.
+The December 31, 2026 update pins all six direct Apple Swift packages
+(`swift-nio 2.106.1`, `swift-nio-ssl 2.39.1`, `swift-nio-transport-services
+1.28.1`, `swift-certificates 1.23.1`, `swift-crypto 5.4.0`, and `swift-asn1
+1.8.1`), updating `swift-crypto`'s vendored BoringSSL revision and clearing
+`GHSA-48h7-29r9-gqp4` in `swift-certificates`. The three transitive pins
+(`swift-atomics`, `swift-collections`, `swift-system`) are unchanged.
 
 No package is modified. The six direct dependencies are declared with `exact:`
 versions in `apps/ios/MicDropKit/Package.swift`; transitive versions (swift-atomics,
