@@ -172,7 +172,6 @@ final class OutputRouteController: @unchecked Sendable {
     private var outputFocus: OutputPause?
     private var outputRefresh = false
     private var outputWaitingSince: Int64?
-    private var speakerBluetoothGeneration: Int64 = 0
     private var outputProbeUntil: Int64 = 0
     private var publishedOutput: PublishedState?
     /// `restartPlayout()` calls actually made (`output_control.playout_recreations`).
@@ -341,7 +340,6 @@ final class OutputRouteController: @unchecked Sendable {
         let now = clock.nowMs()
         let accepted: Bool = withAudioLock {
             guard !isClosedLocked, route.request(s) else { return false }
-            speakerBluetoothGeneration = inventory.generation
             defaultOutput.select(s)
             restarts.newRoute()
             outputWaitingSince = nil
@@ -448,32 +446,31 @@ final class OutputRouteController: @unchecked Sendable {
         return true
     }
 
-    /// `OutputDeviceWatch.refresh` semantics (rule 2): updates the Bluetooth inventory (`bluetoothAdded` may advance
-    /// its generation) and calls `outputDevicesChanged(bluetoothRemoved:)` iff the known-kind output set changed, or
-    /// `bluetoothRemoved || bluetoothAdded`.
+    /// Watch refresh (rule 2). Record a Bluetooth return under the same lock as the inventory update:
+    /// it may leave again before the worker runs, or Pause may close the gates first. Only the worker
+    /// binds and verifies the new route.
     func outputDevicesObserved(_ current: [RouteOutput], bluetoothRemoved: Bool, bluetoothAdded: Bool) {
-        let changed: Bool = withAudioLock {
-            let latest = Set(current.filter { $0.kind != nil })
-            inventory.update(current, bluetoothAdded: bluetoothAdded)
-            let differs = latest != watchedPorts || bluetoothRemoved || bluetoothAdded
-            watchedPorts = latest
-            return differs
-        }
-        if changed { outputDevicesChanged(bluetoothRemoved: bluetoothRemoved) }
-    }
-
-    /// Device inventory changed (`StreamReceiver.kt:227-249`).
-    func outputDevicesChanged(bluetoothRemoved: Bool) {
         guard usesMediaOutput else { return }
         let now = clock.nowMs()
+        var returned = false
         let woke: Bool = withAudioLock {
             guard !isClosedLocked else { return false }
+            let latest = Set(current.filter { $0.kind != nil })
+            let previous = inventory.generation
+            inventory.update(current, bluetoothAdded: bluetoothAdded)
+            guard latest != watchedPorts || bluetoothRemoved || bluetoothAdded else { return false }
+            watchedPorts = latest
+
             if route.selection.kind.isBluetooth {
                 if mediaReady { holdSelectedBluetoothOutputLocked(now) } else { outputRefresh = true }
             } else if route.selection.explicit {
-                // "A temporary speaker choice keeps listening for Bluetooth return. The worker clears
-                // the pin; callbacks do no native work." A pinned non-Bluetooth output ignores inventory.
                 guard route.selection.temporarySpeaker else { return false }
+                // Retire the temporary ticket before any in-flight speaker bind can release the gate.
+                if route.returnToDefault(route.ticket, bluetoothReturned: inventory.generation != previous) {
+                    defaultOutput.select(.default, protectSpeakerOnReturn: true)
+                    restarts.newRoute()
+                    returned = true
+                }
                 gate.hold()
             } else {
                 if bluetoothRemoved { defaultOutput.noisy() } else { defaultOutput.changing() }
@@ -484,6 +481,11 @@ final class OutputRouteController: @unchecked Sendable {
             outputWaitingSince = nil
             outputProbeUntil = now + OutputRouteController.probeWindowMs
             return true
+        }
+        if returned && matchesOutputSelection(.default) {
+            host?.outputSelectionChanged(.default)
+            publishOutputState()
+            host?.publishStatus(OutputRouteChange.Text.bluetoothReturned)
         }
         if woke { host?.wakeWorker() }
     }
@@ -633,13 +635,12 @@ final class OutputRouteController: @unchecked Sendable {
     }
 
     /// `updateOutputRoute()` (`StreamReceiver.kt:885-919`); call every worker iteration. Dispatcher:
-    /// `returnToDefaultOutput()`; DEFAULT → `updateDefaultOutput()`; Bluetooth pin → `updateBluetoothOutput()`; other
+    /// DEFAULT → `updateDefaultOutput()`; Bluetooth pin → `updateBluetoothOutput()`; other
     /// pins: invalid → `close(reason: .output)`; verified steady state → release the temporary hold if the route still
     /// verifies, else `outputRouteChanged` + invalid check; pending → `updatePinnedOutput()`. While interrupted the
     /// pinned verification branches are skipped.
     func step() {
         guard usesMediaOutput, !isClosed else { return }
-        returnToDefaultOutput()
         let kind: (explicit: Bool, bluetooth: Bool) = withAudioLock {
             (route.selection.explicit, route.selection.kind.isBluetooth)
         }
@@ -960,29 +961,6 @@ final class OutputRouteController: @unchecked Sendable {
     }
 
     // MARK: - Private: worker steps
-
-    /// `returnToDefaultOutput()` (`StreamReceiver.kt:921-940`).
-    private func returnToDefaultOutput() {
-        let returned: OutputSelection? = withAudioLock {
-            let bluetoothReturned = inventory.available && inventory.generation > speakerBluetoothGeneration
-            guard !isClosedLocked, route.returnToDefault(route.ticket, bluetoothReturned: bluetoothReturned) else {
-                return nil
-            }
-            let selected = route.selection
-            defaultOutput.select(selected, protectSpeakerOnReturn: true)
-            restarts.newRoute()
-            outputWaitingSince = nil
-            outputProbeUntil = clock.nowMs() + Self.probeWindowMs
-            outputRefresh = true
-            gate.hold()
-            muteLocked()
-            return selected
-        }
-        guard let returned else { return }
-        host?.outputSelectionChanged(returned)
-        publishOutputState()
-        host?.publishStatus(OutputRouteChange.Text.bluetoothReturned)
-    }
 
     /// `updateDefaultOutput()` (`StreamReceiver.kt:1093-1153`).
     private func updateDefaultOutput() {

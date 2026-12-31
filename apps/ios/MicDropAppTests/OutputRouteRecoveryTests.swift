@@ -30,8 +30,10 @@ final class OutputRouteRecoveryTests: XCTestCase {
     /// and a PHONE pin verifies only while the route already is the speaker.
     private final class Inspector: AudioRouteInspecting, @unchecked Sendable {
         let route = Locked<[RouteOutput]>([])
+        let beforeNextRead = Locked<(() -> Void)?>(nil)
         func currentOutputs() -> [RouteOutputInfo] {
-            route.value.map { RouteOutputInfo(output: $0, name: "", channels: 2) }
+            beforeNextRead.exchange(nil)?()
+            return route.value.map { RouteOutputInfo(output: $0, name: "", channels: 2) }
         }
         var speakerOverrideSupported: Bool { false }
         func overrideToSpeaker() throws { XCTFail("the playback category cannot force the speaker") }
@@ -326,6 +328,86 @@ final class OutputRouteRecoveryTests: XCTestCase {
         XCTAssertEqual(harness.host.messages, [OutputRouteChange.Text.bluetoothRestoreTimeout(seconds: "7.5")])
         XCTAssertTrue(harness.muted)
         XCTAssertEqual(harness.host.selections.last, Self.pinA, "B was never reported as verified")
+    }
+
+    func testTemporarySpeakerReturnAndLossBetweenStepsKeepsTheSpeakerMuted() {
+        for mode in [StreamMode.playback, .duplex] {
+            let harness = Harness(selection: .fallbackSpeaker(), route: [Self.speaker], mode: mode)
+            let output = harness.output
+            defer { output.stopObservers() }
+            harness.start()
+            XCTAssertFalse(harness.muted)
+
+            // Both callbacks arrive while the worker is busy. Its next route read sees only the speaker.
+            harness.routeChanged(.newDeviceAvailable, to: [Self.headsetA])
+            XCTAssertTrue(harness.muted)
+            harness.routeChanged(.oldDeviceUnavailable, to: [Self.speaker])
+            output.step()
+            XCTAssertTrue(harness.muted)
+            XCTAssertEqual(output.selection, .default)
+            XCTAssertEqual(output.currentPause(), .bluetooth)
+            XCTAssertTrue(output.outputEnabled(), "the hold must preserve the user's request")
+
+            harness.routeChanged(.newDeviceAvailable, to: [Self.headsetB])
+            XCTAssertTrue(harness.muted, "wait for the worker to verify the actual route")
+            output.step()
+            XCTAssertFalse(harness.muted)
+            XCTAssertNil(output.currentPause())
+        }
+    }
+
+    func testTemporarySpeakerReturnProtectsResumeBeforeNextStep() {
+        for returnedBeforeClose in [false, true] {
+            let harness = Harness(selection: .fallbackSpeaker(), route: [Self.speaker])
+            let output = harness.output
+            defer { output.stopObservers() }
+            harness.start()
+            if returnedBeforeClose { harness.routeChanged(.newDeviceAvailable, to: [Self.headsetA]) }
+            // Pause reads the worker's speaker protection immediately after closing its gates.
+            harness.host.close(reason: .pause)
+            XCTAssertEqual(output.protectSpeakerOnResume, returnedBeforeClose)
+            harness.routeChanged(.newDeviceAvailable, to: [Self.headsetB])
+            harness.routeChanged(.oldDeviceUnavailable, to: [Self.speaker])
+            XCTAssertEqual(output.protectSpeakerOnResume, returnedBeforeClose, "late events cannot change the snapshot")
+            XCTAssertTrue(harness.muted)
+        }
+    }
+
+    func testTemporarySpeakerReturnDuringBindCancelsTheStaleRequest() {
+        for lostAgain in [false, true] {
+            let harness = Harness(selection: .default, route: [Self.speaker])
+            let output = harness.output
+            defer { output.stopObservers() }
+            harness.start()
+            output.setOutputSelection(.fallbackSpeaker())
+            // The worker has captured the temporary ticket but is still reading the route in bind().
+            harness.inspector.beforeNextRead.value = {
+                harness.routeChanged(.newDeviceAvailable, to: [Self.headsetA])
+                if lostAgain { harness.routeChanged(.oldDeviceUnavailable, to: [Self.speaker]) }
+            }
+            output.step()
+            XCTAssertTrue(harness.host.failures.isEmpty, "the old speaker request can no longer fail this session")
+            XCTAssertTrue(harness.muted, "the old request can no longer release the gate")
+            XCTAssertFalse(harness.host.selections.contains(.fallbackSpeaker()))
+            output.step()
+            XCTAssertEqual(harness.muted, lostAgain, "only the verified headset may play")
+        }
+    }
+
+    func testTemporarySpeakerReturnPreservesANewerChoiceOrPermanentPin() {
+        for choice in [OutputSelection.fallbackSpeaker(), Self.phone] {
+            let harness = Harness(selection: choice, route: [Self.speaker])
+            let output = harness.output
+            defer { output.stopObservers() }
+            harness.start()
+            harness.routeChanged(.newDeviceAvailable, to: [Self.headsetA])
+            harness.routeChanged(.oldDeviceUnavailable, to: [Self.speaker])
+            if choice.temporarySpeaker { output.setOutputSelection(choice) }
+            output.step()
+            XCTAssertEqual(output.selection, choice)
+            XCTAssertFalse(output.protectSpeakerOnResume)
+            XCTAssertFalse(harness.muted)
+        }
     }
 
     func testOnlyThePlaybackCardRemembersTheLastVerifiedWiredRoute() {
