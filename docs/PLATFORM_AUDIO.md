@@ -79,8 +79,10 @@ return, without kernel extensions:
   and private aggregate device (`AudioHardwareCreateAggregateDevice` +
   `AudioHardwareCreateProcessTap`), and pulls non-allocating `Float32`
   frames on a real-time CoreAudio IOProc (`AudioDeviceCreateIOProcID` /
-  `AudioDeviceStart`). macOS prompts for System Audio Recording permission on
-  first capture.
+  `AudioDeviceStart`). The aggregate keeps that IOProc running while the
+  selected output is idle, so a silent Mac still delivers silence frames
+  and a phone can start listening before desktop playback begins. macOS
+  prompts for System Audio Recording permission on first capture.
 - **Microphone return cable:** Renders returned `Float32` PCM through an output
   `HALOutput` AudioUnit (`kAudioUnitSubType_HALOutput`) into an explicitly
   selected output device UID (for example a user-space CoreAudio AudioServerPlugIn
