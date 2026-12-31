@@ -104,6 +104,8 @@ const bannerFitHeight = 684
 // area is about 633 high.
 const minWindowWidth, minWindowHeight = 720, 672
 
+const stopHostCaption = "S&top host"
+
 // A client area less than this high, in 96 DPI units, gets the compact chrome.
 // Every page then still ends on the content card with the update banner
 // showing, down to the smallest window. Windows of 700 and more (a client of
@@ -201,6 +203,7 @@ type desktopWindow struct {
 	controller                          *Controller
 	updates                             *updateManager
 	updateBannerVisible                 bool
+	updateBannerOffer                   updateOffer
 	shortLayout, compact                bool
 	settings                            Settings
 	directory                           string
@@ -215,6 +218,7 @@ type desktopWindow struct {
 	tray                                bool
 	trayStatus                          string
 	busy, closing, destroyed, modal     bool
+	checkingInventory                   bool
 	pendingStart                        startAction
 	resumeHost                          atomic.Pointer[stoppedHost] // The running host that an install stopped.
 	updateErr                           error                       // That install's failure, until failedUpdate lets it be shown.
@@ -571,7 +575,7 @@ func (u *desktopWindow) build() error {
 	add(idDeviceMetrics, "STATIC", "Select a phone to view its connection.", 0, -1, 188, 96, -268, 38)
 	u.setLabelRole(idDeviceMetrics, labelRoleHint)
 	button(idStart, "Start &host", buttonRolePrimary, -1, -252, 20, 106)
-	button(idStop, "S&top host", buttonRoleDestructive, -1, -136, 20, 106)
+	button(idStop, stopHostCaption, buttonRoleDestructive, -1, -136, 20, 106)
 	button(idDeviceSettings, "Device settings…", buttonRoleDefault, -1, -252, 58, 222)
 	button(idDeviceMute, "Mute", buttonRoleDefault, -1, -252, 96, 106)
 	button(idDeviceDeafen, "Deafen", buttonRoleDefault, -1, -136, 96, 106)
@@ -966,10 +970,16 @@ func (u *desktopWindow) saveSettings(s Settings) error {
 	return nil
 }
 func (u *desktopWindow) work(fn func() uiResult) {
+	// Start and sign-in only check routes in the worker. Their settings
+	// are committed by finishStart on this thread, unless we're closing.
+	u.runWork(u.pendingStart != noStart, fn)
+}
+func (u *desktopWindow) runWork(checkingInventory bool, fn func() uiResult) {
 	if u.busy || u.closing {
 		return
 	}
-	u.busy = true
+	// Remember the job even if Stop clears pendingStart before Exit.
+	u.busy, u.checkingInventory = true, checkingInventory
 	u.tick()
 	go func() {
 		result := fn()
@@ -987,8 +997,13 @@ func (u *desktopWindow) refresh() {
 	// but not as settings: u.settings stays what was saved, because Mute and
 	// Deafen save it along with the phone's audio.
 	shown := u.inventorySettings()
-	u.work(func() uiResult {
+	u.runWork(true, func() uiResult {
 		devices, err := u.backend.Devices()
+		select {
+		case <-u.closed:
+			return uiResult{}
+		default:
+		}
 		networks, netErr := u.backend.networks()
 		if err == nil {
 			err = netErr
@@ -1106,7 +1121,7 @@ func (u *desktopWindow) tick() {
 	}
 	select {
 	case r := <-u.jobs:
-		u.busy = false
+		u.busy, u.checkingInventory = false, false
 		if r.forgotRemote {
 			check(u.controls[idRemote].handle, false)
 			r.err = u.disableRemote()
@@ -1133,14 +1148,21 @@ func (u *desktopWindow) tick() {
 	}
 	state := u.controller.Snapshot()
 	u.renderConnections(state)
-	u.showStartCheck(&state)
-	stopped, ready := state.Phase == "stopped", state.Phase == "ready"
-	if u.closing && stopped && !u.busy && !u.modal {
+	// Check the real host before showing a pending Start as "starting".
+	// Exit waits for host shutdown, Import and Forget, but a read-only
+	// inventory can finish without the window. Its worker only sends to jobs.
+	if u.closing && state.Phase == "stopped" && (!u.busy || u.checkingInventory) && !u.modal {
 		destroyWindow.Call(u.hwnd)
 		return
 	}
+	u.showStartCheck(&state)
+	stopped, ready := state.Phase == "stopped", state.Phase == "ready"
 	editable := stopped && !u.busy && !u.closing
-	stopEnabled := !stopped && state.Phase != "stopping" && !u.closing
+	// Install update stopped the host but may bring it back. Keep Stop
+	// available to decline that restart without canceling the update.
+	canStop := !stopped && state.Phase != "stopping"
+	restartPending := u.resumeHost.Load() != nil
+	stopEnabled := !u.closing && (canStop || restartPending)
 	// Disabling the focused button clears keyboard focus.
 	if !u.closing && !u.modal {
 		focus, _, _ := getFocus.Call()
@@ -1164,7 +1186,15 @@ func (u *desktopWindow) tick() {
 	// during a session; a disabled native EDIT forces Windows' gray text color.
 	readOnly(u.controls[idPort].handle, !editable)
 	readOnly(u.controls[idLogRetention].handle, !editable || !checked(u.controls[idSaveLogs].handle))
-	enabled(u.controls[idStop].handle, stopEnabled)
+	stop := u.controls[idStop].handle
+	caption := stopHostCaption
+	if !canStop && restartPending {
+		caption = "S&tay off"
+	}
+	if textAt(stop) != caption {
+		setText(stop, caption)
+	}
+	enabled(stop, stopEnabled)
 	enabled(u.controls[idStartup].handle, !u.closing)
 	pending := u.pairingDetails(state, "\r\n", time.Now())
 	if textAt(u.controls[idPending].handle) != pending {
@@ -1250,6 +1280,7 @@ func (u *desktopWindow) syncUpdate() {
 		setText(u.controls[idUpdateStatus].handle, snap.StatusText)
 	}
 	enabled(u.controls[idCheckUpdatesNow].handle, !u.closing && !snap.Checking && !snap.Installing)
+	u.updateBannerOffer = snap.offer()
 	if snap.BannerVisible {
 		if textAt(u.controls[idUpdateBannerText].handle) != snap.BannerText {
 			setText(u.controls[idUpdateBannerText].handle, snap.BannerText)
@@ -1285,18 +1316,23 @@ type stoppedHost struct {
 	valid    bool     // and whether that could have been saved.
 }
 
-// stopForUpdate stops a running host for an install that has just begun. Setup
-// closes MicDrop once it runs; failedUpdate deals with the other outcome.
-func (u *desktopWindow) stopForUpdate(phase string) {
-	u.cancelStart()
-	u.updateErr = nil // An earlier install's failure is out of date now.
-	if phase == "ready" || phase == "starting" {
-		u.syncConfirmedDeviceAudio(u.controller.Snapshot())
-		shown, err := u.preferences()
-		u.resumeHost.Store(&stoppedHost{u.settings.Clone(), shown.Clone(), err == nil})
-		u.controller.Stop()
+// Read the controls before taking the update and controller locks. The
+// installer may ask about resuming as soon as its worker starts.
+func (u *desktopWindow) installUpdate(rel updater.Release) error {
+	shown, readErr := u.preferences()
+	err := u.updates.startInstall(rel, u.resumeAfterUpdate, func() error {
+		stopped, err := u.controller.stopForUpdate()
+		if stopped {
+			u.resumeHost.Store(&stoppedHost{u.settings.Clone(), shown.Clone(), readErr == nil})
+		}
+		return err
+	})
+	if err == nil {
+		u.cancelStart()
+		u.updateErr = nil // An earlier install's failure is out of date now.
 		u.syncConfirmedDeviceAudio(u.controller.Snapshot())
 	}
+	return err
 }
 
 // resumeAfterUpdate reports whether the update is interrupting a running host,
@@ -1495,19 +1531,19 @@ func (u *desktopWindow) action(id int) {
 		}
 	case idUpdateBannerDismiss:
 		if u.updates != nil {
-			u.updates.Dismiss()
+			u.updates.Dismiss(u.updateBannerOffer.release.Version)
 		}
 	case idUpdateBannerAction:
 		if u.updates == nil {
 			return
 		}
 		snap := u.updates.Snapshot()
-		if snap.Available == nil || snap.Installing {
-			return
+		if !u.updateBannerOffer.matches(snap) {
+			break // Refresh the banner before acting on a different offer.
 		}
 		if snap.CanInstall {
 			if state.HasActiveSession() {
-				u.showErr(errors.New("disconnect or stop the active phone session before installing an update"))
+				u.showErr(errActivePhone)
 				return
 			}
 			if !u.askConfirm("Download and install MicDrop " + snap.Available.Version + "?\r\n\r\nMicDrop will verify the installer's SHA-256 checksum and code signature before launching it. Settings and paired phones are preserved.") {
@@ -1516,16 +1552,7 @@ func (u *desktopWindow) action(id int) {
 			if u.closing || u.destroyed {
 				return
 			}
-			state = u.controller.Snapshot()
-			if state.HasActiveSession() {
-				u.showErr(errors.New("disconnect or stop the active phone session before installing an update"))
-				return
-			}
-			if u.updates.StartInstall(*snap.Available, u.resumeAfterUpdate) {
-				u.stopForUpdate(state.Phase)
-			} else {
-				u.showErr(errors.New("the update on offer changed while you were deciding, so nothing was installed"))
-			}
+			u.showErr(u.installUpdate(*snap.Available))
 		} else {
 			if err := updater.ValidateReleaseURL(snap.Available.PageURL); err != nil {
 				u.showErr(err)

@@ -35,6 +35,33 @@ func testController(t *testing.T, cleanup <-chan struct{}) (*Controller, func(Ev
 	})
 	return c, emit, input
 }
+
+// A phone that reaches setup first must keep the host. If the update wins,
+// the new callback cannot revive a stopping host.
+func TestUpdateStopRacesPhoneSetup(t *testing.T) {
+	cleanup := make(chan struct{})
+	c, emit, _ := testController(t, cleanup)
+	defer close(cleanup)
+	start := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		<-start
+		emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "phone"})
+	}()
+	close(start)
+	stopped, err := c.stopForUpdate()
+	<-done
+	got := c.Snapshot()
+	if stopped {
+		if err != nil || got.Phase != "stopping" || got.HasActiveSession() {
+			t.Fatalf("setup after update stop: phase=%s session=%t err=%v", got.Phase, got.HasActiveSession(), err)
+		}
+	} else if !errors.Is(err, errActivePhone) || got.Phase != "ready" || got.Session != 1 {
+		t.Fatalf("update after setup: phase=%s session=%d err=%v", got.Phase, got.Session, err)
+	}
+}
+
 func TestStopOwnsCleanupAndRejectsLateEvents(t *testing.T) {
 	cleanup := make(chan struct{})
 	c, emit, _ := testController(t, cleanup)

@@ -256,11 +256,16 @@ with private information removed can help explain unclear wording or layout.
 
 ## Updates, removal, and source
 
+Desktop hosts check GitHub Releases for updates. If the Windows banner offers
+**Install update**, tap **Stop** on each phone still connecting or streaming
+before you click it. If a phone reconnects, stop its session and try again.
+**Download update** opens the release page on Windows, macOS and Linux.
+For a manual update, choose **Exit** in the old Windows copy or **Quit** on
+Mac or Linux, then follow step 1 under **Install and pair**.
+
 Google Play and Apple App Store installations receive signed automatic updates
-through their respective stores. Desktop hosts check GitHub Releases for a newer
-version and show an update banner: an installed Windows copy can install the
-update from it, and other copies open the download page. Sideloaded mobile
-development builds update manually: download the Android `.dev` APK, or
+through their respective stores. To update a sideloaded development build,
+download the Android `.dev` APK or
 re-sideload the matching iPhone IPA with the same Apple ID, from
 [GitHub Releases](https://github.com/maskarauder/MicDrop/releases).
 Keep both apps up to date. The iPhone App Store and GitHub can show

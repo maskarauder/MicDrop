@@ -117,10 +117,46 @@ func (f *failedInstall) nextRun(port int) {
 // answered Yes.
 func (f *failedInstall) confirmInstall() {
 	f.t.Helper()
-	if !f.u.updates.StartInstall(testUpdateRelease(), f.u.resumeAfterUpdate) {
-		f.t.Fatal("the install did not start")
+	if err := f.u.installUpdate(testUpdateRelease()); err != nil {
+		f.t.Fatal("the install did not start", err)
 	}
-	f.u.stopForUpdate(f.phase())
+}
+
+// A phone can start between the last idle snapshot and stopping the host.
+// Replay that order synchronously with the real controller and no installer.
+func TestInstallGuardAtHostStop(t *testing.T) {
+	for _, stage := range []string{"connecting", "connected", "unlisted", "withdrawn"} {
+		t.Run(stage, func(t *testing.T) {
+			f := newFailedInstall(t)
+			c := f.u.controller
+			rel := *f.u.updates.Snapshot().Available
+			before := c.Snapshot()
+			if before.HasActiveSession() || before.Phase != "ready" {
+				t.Fatal("expected idle host before confirmation")
+			}
+			want := errActivePhone
+			if stage == "withdrawn" {
+				rel.Version = "0.1.1"
+				want = errUpdateChanged
+			} else {
+				if stage == "unlisted" {
+					c.publish(1, Event{Kind: "phones"})
+				}
+				c.publish(1, Event{Kind: "session_begin", Session: 5, PhoneKey: "phone"})
+				if stage == "connected" {
+					c.publish(1, Event{Kind: "session_status", Session: 5, State: stage})
+				}
+			}
+			if err := f.u.installUpdate(rel); !errors.Is(err, want) {
+				t.Fatalf("install = %v, want %v", err, want)
+			}
+			got := c.Snapshot()
+			if got.Phase != "ready" || got.HasActiveSession() != (stage != "withdrawn") ||
+				f.u.updates.Snapshot().Installing || f.u.resumeHost.Load() != nil {
+				t.Fatalf("install interrupted %s: phase=%s session=%t installing=%t", stage, got.Phase, got.HasActiveSession(), f.u.updates.Snapshot().Installing)
+			}
+		})
+	}
 }
 
 func (f *failedInstall) stopped() {
@@ -319,6 +355,7 @@ func TestConfirmedDeviceAudioPersistsBeforeTickOnStopExitCrashAndUpdate(t *testi
 		f, emit, cmds := makeFixture(t)
 		want := DeviceAudioState{Muted: true, Deafened: true}
 		confirmLiveAudio(t, f, emit, cmds, want)
+		emit(Event{Kind: "session_end", Session: 1, Message: "receiver_stop"})
 		f.confirmInstall()
 		f.finishCleanup()
 		f.stopped()
@@ -901,6 +938,43 @@ func TestWindowsFailedInstallRecovery(t *testing.T) {
 			t.Fatalf("Start ran the host on port %d, want %d", again.Port, w.first.Port)
 		}
 		w.status("Ready for a paired phone")
+	}
+}
+
+// Exercise the native button. Sending WM_COMMAND straight to the window would
+// also reach the handler when Stop is disabled and the user cannot press it.
+func TestWindowsStayStoppedDuringUpdate(t *testing.T) {
+	w := newInstallWindow(t)
+	w.press(w.askToInstall(), boxYes)
+	w.status("Stopped")
+	start, stop := w.child(idStart), w.child(idStop)
+	w.wait("a pending update with Start available", func() bool {
+		return w.installs.Load() == 1 && themeEnabled(start)
+	})
+	if !themeEnabled(stop) {
+		t.Fatal("Stop is disabled while an update restart is pending")
+	}
+	if got := textAt(stop); got != "S&tay off" {
+		t.Fatalf("Stop caption = %q, want Stay off with Alt+T", got)
+	}
+	send(stop, 0xF5, 0, 0) // BM_CLICK
+	if themeEnabled(stop) || textAt(stop) != "S&top host" || !themeEnabled(start) {
+		t.Fatal("canceling the restart should restore the ordinary stopped controls")
+	}
+	w.failInstall()
+	w.press(w.box(w.failure.Error()), boxDismiss)
+	w.noRun("the user chose Stay off")
+	if saved, err := LoadSettings(w.directory); err != nil || !saved.Equal(w.first) {
+		t.Fatalf("Stay off changed the saved settings: %+v, %v", saved, err)
+	}
+
+	send(start, 0xF5, 0, 0)
+	w.nextRun()
+	w.status("Ready for a paired phone")
+	send(stop, 0xF5, 0, 0)
+	w.status("Stopped")
+	if themeEnabled(stop) {
+		t.Fatal("a normal Stop should leave no restart to cancel")
 	}
 }
 

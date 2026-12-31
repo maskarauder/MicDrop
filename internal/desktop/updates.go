@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -34,6 +35,24 @@ type UpdateSnapshot struct {
 	CanInstall    bool
 }
 
+// A check can replace even a same-version installer between a redraw and
+// a click. Keep only the release and action, independent of check progress.
+type updateOffer struct {
+	release    updater.Release
+	canInstall bool
+}
+
+func (s UpdateSnapshot) offer() updateOffer {
+	if !s.BannerVisible || s.Available == nil {
+		return updateOffer{}
+	}
+	return updateOffer{release: *s.Available, canInstall: s.CanInstall}
+}
+
+func (shown updateOffer) matches(s UpdateSnapshot) bool {
+	return shown.release.Version != "" && !s.Installing && shown == s.offer()
+}
+
 type updateManager struct {
 	mu           sync.Mutex
 	backend      Backend
@@ -42,8 +61,11 @@ type updateManager struct {
 	currentVer   string
 	available    *updater.Release
 	checking     bool
+	manualWanted bool // A manual click joined the current automatic check.
+	reopenOffer  bool // Check for updates was pressed more recently than Later.
 	installing   bool
-	installs     uint64 // Installs begun so far; see runCheck.
+	installs     uint64 // Installs begun so far.
+	checkStart   uint64 // Value of installs when the in-flight check began.
 	dismissed    bool
 	progressText string
 	statusText   string
@@ -168,41 +190,74 @@ func (m *updateManager) CheckNow() {
 		m.notifyWake()
 		return
 	}
-	go m.runCheck(true)
+	// Register the click before returning to the window. Later can be
+	// pressed before the worker starts, and its newer choice should win.
+	if check := m.beginCheck(true); check != nil {
+		go check()
+	}
 }
 
 func (m *updateManager) runCheck(manual bool) {
-	m.mu.Lock()
-	if m.checking || m.installing || m.ctx.Err() != nil || (!manual && !m.autoCheck) {
-		m.mu.Unlock()
-		return
+	if check := m.beginCheck(manual); check != nil {
+		check()
 	}
-	m.checking = true
+}
+
+func (m *updateManager) beginCheck(manual bool) func() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.installing || m.ctx.Err() != nil || (!manual && !m.autoCheck) {
+		return nil
+	}
+	// Setup may have already finished while an older check drains.
+	// That check cannot answer a click or replace the install status.
+	if m.checking && m.checkStart != m.installs {
+		return nil
+	}
 	if manual {
+		m.reopenOffer = true
 		m.statusText = "Checking for updates…"
 	}
-	checkFn := m.backend.CheckUpdate
+	if m.checking {
+		// Check for updates can still be enabled until the next redraw.
+		if manual && m.autoCancel != nil {
+			m.manualWanted = true
+		}
+		return nil
+	}
+	return m.prepareCheckLocked(manual)
+}
+
+// Reserve the check under mu. Run the returned worker after releasing it.
+func (m *updateManager) prepareCheckLocked(manual bool) func() {
+	m.checking = true
+	m.checkStart = m.installs
 	ctx := m.ctx
 	if !manual {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithCancel(ctx)
+		ctx, cancel := context.WithCancel(ctx)
 		m.autoCancel = cancel
-		defer cancel()
+		return func() {
+			defer cancel()
+			m.check(ctx, false)
+		}
 	}
-	installs := m.installs
-	m.mu.Unlock()
-	m.notifyWake()
+	return func() { m.check(ctx, true) }
+}
 
-	rel, err := checkFn(ctx, manual)
+func (m *updateManager) check(ctx context.Context, manual bool) {
+	m.notifyWake()
+	rel, err := m.backend.CheckUpdate(ctx, manual)
 
 	m.mu.Lock()
 	m.checking = false
 	m.autoCancel = nil
+	joined := m.manualWanted
+	m.manualWanted = false
 	if m.ctx.Err() != nil {
 		m.mu.Unlock()
 		return
 	}
-	if m.installs != installs {
+	if m.installs != m.checkStart {
 		// Only a check started after a confirmed install can replace
 		// the banner and status showing its progress or outcome.
 		m.mu.Unlock()
@@ -216,12 +271,25 @@ func (m *updateManager) runCheck(manual bool) {
 			m.available = nil
 			m.pendingNote = nil
 			m.dismissed = false
-			m.statusText = "Current version: " + m.currentVer
+			if !joined {
+				m.statusText = "Current version: " + m.currentVer
+			}
 		}
+	}
+	// Share an actual response. A skipped or canceled automatic check
+	// cannot answer the click, so run just one independent manual check.
+	if joined && (ctx.Err() != nil || errors.Is(err, updater.ErrCheckSkipped)) {
+		check := m.prepareCheckLocked(true)
+		m.mu.Unlock()
+		check()
+		return
+	}
+	if ctx.Err() != nil {
 		m.mu.Unlock()
 		m.notifyWake()
 		return
 	}
+	manual = manual || joined
 	if err != nil {
 		if manual {
 			m.statusText = "Update check failed: " + err.Error()
@@ -250,7 +318,7 @@ func (m *updateManager) runCheck(manual bool) {
 		prevVer = m.available.Version
 	}
 	m.available = &copied
-	if manual || copied.Version != prevVer {
+	if (manual && m.reopenOffer) || copied.Version != prevVer {
 		m.dismissed = false
 	}
 	m.statusText = "MicDrop " + copied.Version + " is available."
@@ -269,14 +337,16 @@ func (m *updateManager) runCheck(manual bool) {
 	m.notifyWake()
 }
 
-// Dismiss hides the top update banner for the remainder of this session.
-func (m *updateManager) Dismiss() {
+// Dismiss hides only the version shown when Later was pressed. A check
+// can replace the offer before the window redraws.
+func (m *updateManager) Dismiss(shownVersion string) {
 	if m == nil {
 		return
 	}
 	m.mu.Lock()
-	if !m.installing {
+	if !m.installing && m.available != nil && m.available.Version == shownVersion {
 		m.dismissed = true
+		m.reopenOffer = false
 	}
 	m.mu.Unlock()
 	m.notifyWake()
@@ -290,8 +360,16 @@ func (m *updateManager) Dismiss() {
 // The installer asks resumeHost from this install's goroutine, just before it starts, whether
 // it should offer to start the host again at its end; nil means no.
 func (m *updateManager) StartInstall(rel updater.Release, resumeHost func() bool) bool {
+	return m.startInstall(rel, resumeHost, nil) == nil
+}
+
+var errUpdateChanged = errors.New("the update on offer changed while you were deciding, so nothing was installed")
+
+// The offer must still match when the host stops. The guard runs under the
+// manager lock, before any download, and must not call back into the manager.
+func (m *updateManager) startInstall(rel updater.Release, resumeHost func() bool, guard func() error) error {
 	if m == nil || m.backend.InstallUpdate == nil {
-		return false
+		return errUpdateChanged
 	}
 	if resumeHost == nil {
 		resumeHost = func() bool { return false }
@@ -299,7 +377,13 @@ func (m *updateManager) StartInstall(rel updater.Release, resumeHost func() bool
 	m.mu.Lock()
 	if m.installing || m.ctx.Err() != nil || m.available == nil || *m.available != rel {
 		m.mu.Unlock()
-		return false
+		return errUpdateChanged
+	}
+	if guard != nil {
+		if err := guard(); err != nil {
+			m.mu.Unlock()
+			return err
+		}
 	}
 	m.installing = true
 	m.installs++
@@ -342,7 +426,7 @@ func (m *updateManager) StartInstall(rel updater.Release, resumeHost func() bool
 		m.mu.Unlock()
 		m.notifyWake()
 	}()
-	return true
+	return nil
 }
 
 func (m *updateManager) canInstallLocked(rel *updater.Release) bool {

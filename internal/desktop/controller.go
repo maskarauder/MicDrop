@@ -228,6 +228,10 @@ func (c *Controller) expireInvitationLocked() {
 func (c *Controller) Snapshot() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.snapshotLocked()
+}
+
+func (c *Controller) snapshotLocked() Snapshot {
 	c.expireInvitationLocked()
 	s := c.state
 	// Revoking any phone also closes enrollment. Hide the outgoing code
@@ -521,6 +525,24 @@ func (c *Controller) Stop() <-chan struct{} {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.stopLocked()
+}
+
+var errActivePhone = errors.New("disconnect or stop the active phone session before installing an update")
+
+// A saved phone can reconnect while the window confirms an update. Check
+// and stop under the same lock that publishes new sessions. Report whether
+// this install actually interrupted a running host.
+func (c *Controller) stopForUpdate() (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.snapshotLocked().HasActiveSession() {
+		return false, errActivePhone
+	}
+	if c.state.Phase != "ready" && c.state.Phase != "starting" {
+		return false, nil
+	}
+	c.stopLocked()
+	return true, nil
 }
 
 func (c *Controller) stopLocked() <-chan struct{} {

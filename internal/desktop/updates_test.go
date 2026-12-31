@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/maskarauder/MicDrop/internal/updater"
@@ -70,7 +71,7 @@ func TestUpdateManagerLifecycleBannerAndDeduplicatedNotice(t *testing.T) {
 	}
 
 	// Dismiss hides the banner; manual check brings it back without repeating the toast.
-	m.Dismiss()
+	m.Dismiss(snap.Available.Version)
 	if m.Snapshot().BannerVisible {
 		t.Fatal("Dismiss did not hide banner")
 	}
@@ -276,6 +277,57 @@ func TestUpdateManagerAsksAboutTheHostWhenTheInstallerStarts(t *testing.T) {
 				t.Fatal("the installer never asked")
 			}
 		})
+	}
+}
+
+func TestUpdateBannerActionRequiresDisplayedOffer(t *testing.T) {
+	first := testUpdateRelease()
+	current := &first
+	m := newUpdateManager(Backend{
+		CanInstall:    true,
+		CheckUpdate:   func(context.Context, bool) (*updater.Release, error) { return current, nil },
+		InstallUpdate: func(context.Context, updater.Release, func() bool, func(string)) error { return nil },
+	})
+	defer m.Close()
+	m.runCheck(true)
+	shown := m.Snapshot().offer()
+	rebuilt := first
+	rebuilt.AssetBytes++
+	pageOnly := updater.Release{Version: first.Version, PageURL: first.PageURL}
+	for _, tc := range []struct {
+		name string
+		next *updater.Release
+		want bool
+	}{
+		{"rebuilt installer", &rebuilt, false},
+		{"page instead of installer", &pageOnly, false},
+		{"withdrawn", nil, false},
+		{"identical after another check", &first, true},
+	} {
+		current = tc.next
+		m.runCheck(true)
+		if got := shown.matches(m.Snapshot()); got != tc.want {
+			t.Errorf("%s: matches = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	snap := m.Snapshot()
+	snap.Checking = true
+	snap.StatusText = "Checking for updates…"
+	if !shown.matches(snap) {
+		t.Error("checking disabled the displayed offer")
+	}
+	snap.Installing = true
+	if shown.matches(snap) {
+		t.Error("a running install was still actionable")
+	}
+	snap = m.Snapshot()
+	snap.CanInstall = false
+	if shown.matches(snap) {
+		t.Error("Install changed to Download without a redraw")
+	}
+	m.Dismiss(first.Version)
+	if shown.matches(m.Snapshot()) {
+		t.Error("a dismissed offer was still actionable")
 	}
 }
 
@@ -493,6 +545,166 @@ func TestUpdateManagerFallsBackToDownloadWhenCannotInstall(t *testing.T) {
 	snap := m.Snapshot()
 	if snap.CanInstall || snap.ActionLabel != "Download update" {
 		t.Fatalf("expected Download update fallback, got %+v", snap)
+	}
+}
+
+func TestUpdateManagerManualClickDuringAutomaticCheck(t *testing.T) {
+	for _, result := range []string{"skipped", "canceled", "current", "dismissed", "install", "close"} {
+		t.Run(result, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rel := testUpdateRelease()
+				answer := make(chan struct{})
+				manualCalls := 0
+				m := newUpdateManager(Backend{
+					CheckUpdate: func(ctx context.Context, manual bool) (*updater.Release, error) {
+						if manual {
+							manualCalls++
+							return nil, ctx.Err()
+						}
+						<-answer
+						switch result {
+						case "current":
+							return nil, nil
+						case "dismissed":
+							return &rel, nil
+						case "canceled":
+							return nil, ctx.Err()
+						default:
+							return nil, updater.ErrCheckSkipped
+						}
+					},
+					InstallUpdate: func(context.Context, updater.Release, func() bool, func(string)) error { return nil },
+				})
+				defer m.Close()
+				if result == "dismissed" || result == "install" {
+					m.available = &rel
+					m.Dismiss(rel.Version)
+				}
+				m.SetAutoCheck(true)
+				go m.runCheck(false)
+				synctest.Wait()
+				// The button is still enabled until the window redraws.
+				m.CheckNow()
+				m.CheckNow()
+				if got := m.Snapshot().StatusText; got != "Checking for updates…" {
+					t.Errorf("joining the check kept stale status %q", got)
+				}
+				synctest.Wait()
+				if manualCalls != 0 || !m.Snapshot().Checking {
+					t.Fatal("manual check overlapped the automatic request")
+				}
+				switch result {
+				case "canceled":
+					m.SetAutoCheck(false)
+				case "install":
+					if !m.StartInstall(rel, nil) {
+						t.Fatal("could not start simulated installation")
+					}
+					synctest.Wait()
+					// The older automatic reply still has to drain. A
+					// delayed click must not replace the install outcome.
+					m.CheckNow()
+					synctest.Wait()
+				case "close":
+					m.Close()
+				}
+				close(answer)
+				synctest.Wait()
+				got := m.Snapshot()
+				wantCalls := 0
+				ok := strings.Contains(got.StatusText, "up to date")
+				switch result {
+				case "skipped", "canceled":
+					wantCalls = 1
+				case "dismissed":
+					ok = got.BannerVisible
+				case "install":
+					ok = strings.Contains(got.StatusText, "Installer started")
+				case "close":
+					ok = true
+				}
+				if !ok || got.Checking || manualCalls != wantCalls {
+					t.Fatalf("manual click outcome: status=%q visible=%t checking=%t manual=%d want=%d", got.StatusText, got.BannerVisible, got.Checking, manualCalls, wantCalls)
+				}
+			})
+		})
+	}
+}
+
+func TestUpdateManagerLaterBeforeRedraw(t *testing.T) {
+	first := testUpdateRelease()
+	next := first
+	next.Version = "0.3.0"
+	m := newUpdateManager(Backend{
+		CheckUpdate: func(context.Context, bool) (*updater.Release, error) { return &next, nil },
+	})
+	defer m.Close()
+	m.available = &first
+	shown := m.Snapshot().Available.Version
+	m.SetAutoCheck(true)
+	m.runCheck(false)
+	// The window still shows the first version until the next redraw.
+	m.Dismiss(shown)
+	got := m.Snapshot()
+	if !got.BannerVisible || got.Available == nil || *got.Available != next {
+		t.Fatalf("Later on %s hid the unseen %s offer", shown, next.Version)
+	}
+	m.Dismiss(got.Available.Version)
+	if m.Snapshot().BannerVisible {
+		t.Fatal("Later no longer hid the displayed update")
+	}
+}
+
+func TestUpdateManagerLaterDuringCheck(t *testing.T) {
+	for _, result := range []string{"manual", "joined", "skipped", "canceled", "new version", "check again"} {
+		t.Run(result, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				offered := testUpdateRelease()
+				latest := offered
+				if result == "new version" {
+					latest.Version = "0.3.0"
+				}
+				answer := make(chan struct{})
+				m := newUpdateManager(Backend{
+					CheckUpdate: func(ctx context.Context, manual bool) (*updater.Release, error) {
+						<-answer
+						if !manual && result == "skipped" {
+							return nil, updater.ErrCheckSkipped
+						}
+						if ctx.Err() != nil {
+							return nil, ctx.Err()
+						}
+						return &latest, nil
+					},
+				})
+				defer m.Close()
+				m.available = &offered
+				m.notifiedVer = offered.Version
+				if result != "manual" {
+					m.SetAutoCheck(true)
+					go m.runCheck(false)
+					synctest.Wait()
+				}
+				m.CheckNow()
+				// Later remains enabled while checking. It can be pressed
+				// even before the manual check's worker gets to run.
+				m.Dismiss(offered.Version)
+				if result == "check again" {
+					m.CheckNow()
+				}
+				synctest.Wait()
+				if result == "canceled" {
+					m.SetAutoCheck(false)
+				}
+				close(answer)
+				synctest.Wait()
+				got := m.Snapshot()
+				show := result == "new version" || result == "check again"
+				if got.Checking || got.Available == nil || *got.Available != latest || got.BannerVisible != show {
+					t.Fatalf("after Later: visible=%t want=%t checking=%t offer=%+v", got.BannerVisible, show, got.Checking, got.Available)
+				}
+			})
+		})
 	}
 }
 

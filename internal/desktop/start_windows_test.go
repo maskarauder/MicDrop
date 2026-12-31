@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // The default preview was valid when the window opened. Selecting the same
@@ -103,6 +104,95 @@ func testWindowsCancelDeviceCheck(t *testing.T, logoff bool) {
 	w.noRun("Stop canceled a pending device check")
 	if got, err := LoadSettings(w.directory); err != nil || !got.Equal(w.first) || textAt(w.child(idPort)) != "9876" {
 		t.Fatalf("canceled Start changed settings or lost draft: %+v, %v", got, err)
+	}
+}
+
+// Setup uses the same Exit command as the tray. Once the host has stopped,
+// neither should wait for an audio driver to finish listing its devices.
+func TestWindowsExitDuringInventory(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		action int
+		stop   bool
+	}{
+		{"start", idStart, false},
+		{"canceled start", idStart, true},
+		{"refresh", idRefreshAudio, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var hold atomic.Bool
+			entered, release := make(chan struct{}), make(chan struct{})
+			w := installWindowWithDevices(t, func() ([]AudioDevice, error) {
+				if hold.Load() {
+					close(entered)
+					<-release
+				}
+				return []AudioDevice{{ID: "speaker", Name: "Speakers", Default: true}}, nil
+			})
+			defer close(release)
+			send(w.hwnd, 0x111, uintptr(idStop), 0)
+			w.wait("editable host settings", func() bool { return themeEnabled(w.child(idStart)) })
+			setText(w.child(idPort), "9876")
+			hold.Store(true)
+			send(w.hwnd, 0x111, uintptr(tc.action), 0)
+			select {
+			case <-entered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("device check never started")
+			}
+			if tc.stop {
+				send(w.hwnd, 0x111, uintptr(idStop), 0)
+			}
+			postMessage.Call(w.hwnd, 0x111, uintptr(idExit), 0)
+			select {
+			case err := <-w.finished:
+				w.finished <- err // The fixture's cleanup also waits for Exit.
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("Exit waited for a read-only device check")
+			}
+			if len(w.runs) != 0 {
+				t.Fatal("Exit started a host")
+			}
+			if got, err := LoadSettings(w.directory); err != nil || !got.Equal(w.first) {
+				t.Fatalf("Exit saved the draft: %+v, %v", got, err)
+			}
+		})
+	}
+}
+
+// Forget still has a UI-thread save to make after its worker returns.
+func TestWindowsExitDrainsPreferenceChanges(t *testing.T) {
+	u := newWindowsTestWindow(t)
+	u.jobs = make(chan uiResult, 1)
+	u.settings.Remote = true
+	u.backend.RemoteStatus = func() (string, error) { return "No remote configuration imported", nil }
+	if err := SaveSettings(u.directory, u.settings); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	u.backend.ForgetRemote = func() error { <-release; return nil }
+	u.work(u.forgetRemote)
+	u.action(idExit)
+	close(release)
+	if u.destroyed || !u.closing {
+		t.Fatal("Exit skipped a pending settings change")
+	}
+	u.modal = true
+	select {
+	case result := <-u.jobs:
+		u.jobs <- result
+	case <-time.After(5 * time.Second):
+		t.Fatal("Forget never finished")
+	}
+	u.tick()
+	if u.destroyed || u.busy {
+		t.Fatal("Exit must finish the change and wait for the open dialog")
+	}
+	if got, err := LoadSettings(u.directory); err != nil || got.Remote {
+		t.Fatalf("Exit lost the LAN-only preference: %+v, %v", got, err)
 	}
 }
 
