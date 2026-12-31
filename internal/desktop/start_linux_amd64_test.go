@@ -62,3 +62,57 @@ func TestManualStartKeepsOfflineAudioChanges(t *testing.T) {
 		})
 	}
 }
+
+func TestLinuxQuitDuringStartChecks(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		action startAction
+		stop   bool
+	}{
+		{"start", startNow, false},
+		{"canceled start", startNow, true},
+		{"sign-in", startAtSignIn, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			release := make(chan struct{})
+			b := Backend{
+				Networks: testLAN,
+				Devices: func() ([]AudioDevice, error) {
+					<-release
+					return []AudioDevice{{ID: "speaker", Default: true}}, nil
+				},
+			}
+			u := desktopWindow{controller: NewController(b), backend: b, directory: t.TempDir(),
+				settings: Defaults(), headlessTest: true, jobs: make(chan uiResult, 1)}
+			if err := SaveSettings(u.directory, u.settings); err != nil {
+				t.Fatal(err)
+			}
+			draft := u.settings.Clone()
+			draft.Interface, draft.Port = "Test LAN", 9876
+			u.pendingStart = tc.action
+			u.work(func() uiResult { return b.checkRoutes(draft) })
+			if tc.stop {
+				u.action(idStop)
+			}
+			u.action(idExit)
+			close(release)
+			if !u.destroyed {
+				t.Error("Quit waited for a read-only start check")
+			}
+			select {
+			case result := <-u.jobs:
+				if result.err != nil {
+					t.Fatal(result.err)
+				}
+				u.jobs <- result
+			case <-time.After(5 * time.Second):
+				t.Fatal("start check never finished")
+			}
+			u.tick()
+			if got, err := LoadSettings(u.directory); err != nil || !got.Equal(Defaults()) {
+				t.Fatalf("Quit saved the draft: %+v, %v", got, err)
+			}
+		})
+	}
+}

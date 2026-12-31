@@ -1229,6 +1229,8 @@ func TestLinuxDesktopGracefulQuitWaitsForControllerStop(t *testing.T) {
 	releaseStop := sync.OnceFunc(func() { close(allowStop) })
 	defer releaseStop()
 	finished := make(chan error, 1)
+	// Hold the window's initial inventory independently of host shutdown.
+	checking, allowDevices := make(chan struct{}), make(chan struct{})
 
 	backend := Backend{
 		Run: func(ctx context.Context, _ Settings, _ <-chan Command, emit func(Event)) error {
@@ -1239,7 +1241,10 @@ func TestLinuxDesktopGracefulQuitWaitsForControllerStop(t *testing.T) {
 			<-allowStop
 			return nil
 		},
+		Networks: testLAN,
 		Devices: func() ([]AudioDevice, error) {
+			close(checking)
+			<-allowDevices
 			return []AudioDevice{{ID: "speaker", Name: "PipeWire Output (test fixture)", Default: true}}, nil
 		},
 		RemoteStatus: func() (string, error) { return "No remote configuration imported", nil },
@@ -1276,6 +1281,7 @@ func TestLinuxDesktopGracefulQuitWaitsForControllerStop(t *testing.T) {
 	defer func() {
 		releaseStop()
 		if exited {
+			close(allowDevices)
 			return
 		}
 		uiDo(func() {
@@ -1284,6 +1290,7 @@ func TestLinuxDesktopGracefulQuitWaitsForControllerStop(t *testing.T) {
 				activeWindow.tick()
 			}
 		})
+		close(allowDevices)
 		select {
 		case <-finished:
 		case <-time.After(10 * time.Second):
@@ -1298,6 +1305,11 @@ func TestLinuxDesktopGracefulQuitWaitsForControllerStop(t *testing.T) {
 		t.Fatalf("Linux desktop window did not start: %v", err)
 	case <-time.After(linuxWindowStartupTimeout):
 		t.Fatal("Linux desktop startup timed out")
+	}
+	select {
+	case <-checking:
+	case <-time.After(5 * time.Second):
+		t.Fatal("device check never started")
 	}
 
 	uiDo(func() {
@@ -1328,7 +1340,7 @@ func TestLinuxDesktopGracefulQuitWaitsForControllerStop(t *testing.T) {
 			t.Fatalf("unexpected error from runWindow: %v", err)
 		}
 	case <-time.After(10 * time.Second):
-		t.Fatal("runWindow did not finish after controller stopped")
+		t.Fatal("Quit waited for the device list after the host stopped")
 	}
 
 	lockFile, already, err := acquireInstanceLock(directory)

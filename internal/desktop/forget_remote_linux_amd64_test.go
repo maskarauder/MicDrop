@@ -99,3 +99,33 @@ func TestForgetRemotePreservesLANProfile(t *testing.T) {
 		})
 	}
 }
+
+func TestLinuxQuitDrainsForgetRemote(t *testing.T) {
+	release := make(chan struct{})
+	b := Backend{
+		ForgetRemote: func() error { <-release; return nil },
+		RemoteStatus: func() (string, error) { return "No remote configuration imported", nil },
+	}
+	u := desktopWindow{controller: NewController(b), backend: b, directory: t.TempDir(),
+		settings: Defaults(), headlessTest: true, jobs: make(chan uiResult, 1)}
+	u.settings.Remote = true
+	if err := SaveSettings(u.directory, u.settings); err != nil {
+		t.Fatal(err)
+	}
+	u.work(u.forgetRemote)
+	u.action(idExit)
+	close(release)
+	if u.destroyed || !u.closing {
+		t.Fatal("Quit skipped a pending settings change")
+	}
+	select {
+	case result := <-u.jobs:
+		u.jobs <- result
+	case <-time.After(5 * time.Second):
+		t.Fatal("Forget never finished")
+	}
+	u.tick()
+	if got, err := LoadSettings(u.directory); err != nil || got.Remote || !u.destroyed {
+		t.Fatalf("Quit must save LAN-only mode before closing: %+v, closed=%v, err=%v", got, u.destroyed, err)
+	}
+}

@@ -32,6 +32,7 @@ since that release.
   - Respects Linux `HighContrast` / `HighContrastInverse` accessibility themes automatically.
   - Tells screen readers which page is open: **Audio**, **Connection**, **Phones**, **Options** and **Get phone app** are toggle buttons, and the one for the open page is reported as pressed.
   - Launching a second desktop instance signals the active instance (`desktop.lock` + `SIGUSR1`) to raise and focus the existing window.
+  - **Quit MicDrop** can skip a device check during Refresh or before the host starts. Draft settings stay unsaved and a pending request to enable startup is canceled. Quit still waits for pending remote configuration changes and for the host to finish stopping, including any device checks the host itself started.
 
 ## Files and State Locations
 

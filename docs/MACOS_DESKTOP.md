@@ -64,6 +64,7 @@ since that release.
 - **App Bundle Icon & Menu Bar (`NSStatusItem`):**
   - Bundles `AppIcon.icns` (`apps/windows-host/resources/AppIcon.icns`, verified by `tools/generate_apple_icons.py check`) as `Contents/Resources/AppIcon.icns` for Finder and Dock, while the menu bar `NSStatusItem` uses standard macOS SF Symbols (`mic`, `mic.fill`, `waveform`) in template mode with `Open MicDrop`, `Start host` / `Stop host`, and `Quit MicDrop`.
   - Closing the window hides it to the menu bar while `NSStatusItem` is active; clicking `MicDrop` in Finder/Dock or launching a second instance brings the existing window forward (`desktop.lock` + `SIGUSR1` / `applicationShouldHandleReopen:`). Quitting via **Quit MicDrop**, `Cmd+Q`, Dock Quit, system logout/restart (`applicationShouldTerminate:`), or `SIGINT`/`SIGTERM`/`SIGHUP` dismisses any open modal dialog cleanly (`stopModalWithCode:`), stops the host gracefully, and releases `desktop.lock` before exiting.
+  - **Quit MicDrop** can skip a device check during Refresh or before the host starts. Draft settings stay unsaved and a pending request to enable startup is canceled. Quit still waits for pending remote configuration changes and for the host to finish stopping, including any device checks the host itself started.
 
 If two outputs would look the same in the default preview, **Audio** adds
 numbers such as **Device 1 — USB Audio**.

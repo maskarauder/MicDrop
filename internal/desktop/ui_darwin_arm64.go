@@ -110,6 +110,7 @@ type desktopWindow struct {
 	trayRunning, trayConnected bool
 	trayStatus                 string
 	busy, closing, destroyed   bool
+	checkingInventory          bool
 	pendingStart               startAction
 	modal                      bool
 	requestShow                atomic.Bool
@@ -317,6 +318,9 @@ func runWindow(backend Backend, directory string, background bool, headlessTest 
 	u.selectPage(0)
 	u.trayUpdate("Stopped", false, false)
 	u.refresh()
+	if u.closing {
+		return nil // The initial tick handled a quit request before startup.
+	}
 	u.updates.StartAutoCheck(settings.CheckUpdates, updateAutoCheckDelay)
 
 	if background {
@@ -705,40 +709,7 @@ func (u *desktopWindow) commitPreferences(s Settings) error {
 	return nil
 }
 
-func (u *desktopWindow) work(fn func() uiResult) {
-	if u.busy || u.closing {
-		return
-	}
-	u.busy = true
-	u.tick()
-	go func() {
-		result := fn()
-		select {
-		case u.jobs <- result:
-			C.md_app_dispatch_wake()
-		case <-u.closed:
-		}
-	}()
-}
-
-func (u *desktopWindow) refresh() {
-	if u.busy {
-		return
-	}
-	// Keep the user's choices on screen while refreshing device inventories,
-	// but not as settings: u.settings stays what was saved, because Mute and
-	// Deafen save it along with the phone's audio.
-	shown := u.inventorySettings()
-	u.work(func() uiResult {
-		devices, err := u.backend.Devices()
-		networks, netErr := u.backend.networks()
-		if err == nil {
-			err = netErr
-		}
-		remote, _ := u.backend.RemoteStatus()
-		return uiResult{devices: devices, networks: networks, remote: remote, err: err, refresh: true, shown: shown}
-	})
-}
+func wakeAfterWork() { C.md_app_dispatch_wake() }
 
 func (u *desktopWindow) inventory(r uiResult) {
 	u.audioInventory(r, "Default macOS output", uiComboItems)
@@ -849,7 +820,7 @@ func (u *desktopWindow) tick() {
 	}
 	select {
 	case r := <-u.jobs:
-		u.busy = false
+		u.busy, u.checkingInventory = false, false
 		if r.forgotRemote {
 			uiCheck(idRemote, false)
 			r.err = u.disableRemote()
@@ -877,12 +848,10 @@ func (u *desktopWindow) tick() {
 
 	state := u.controller.Snapshot()
 	u.renderConnections(state)
-	u.showStartCheck(&state)
-	stopped, ready := state.Phase == "stopped", state.Phase == "ready"
 	// Under NSTerminateLater, -[NSApplication terminate:] blocks on top of an
 	// active modal until replyToApplicationShouldTerminate: is called, so
 	// u.modal cannot unwind until md_app_stop_loop() approves termination.
-	if u.closing && stopped && !u.busy && (!u.modal || C.md_app_pending_system_terminate() != 0) {
+	if u.readyToQuit(state) && (!u.modal || C.md_app_pending_system_terminate() != 0) {
 		u.destroyed = true
 		<-u.controller.Stop()
 		if u.releaseLock != nil {
@@ -892,6 +861,8 @@ func (u *desktopWindow) tick() {
 		return
 	}
 
+	u.showStartCheck(&state)
+	stopped, ready := state.Phase == "stopped", state.Phase == "ready"
 	editable := stopped && !u.busy && !u.closing
 	for _, id := range []int{
 		idStart, idSave, idCapture, idMicrophone, idRefreshAudio,
