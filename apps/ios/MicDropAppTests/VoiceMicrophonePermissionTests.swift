@@ -372,7 +372,10 @@
                     XCTAssertFalse(f.model.isConnectPending)
                     XCTAssertTrue(f.microphone.starts.isEmpty)
                     XCTAssertEqual(f.saved.record, try saved.pairedRecord())
-                    f.model.invitationChanged(pasted ? "" : try saved.pairedRecord())
+                    if grantedInSettings {
+                        XCTAssertTrue(f.model.invitationText.isEmpty)
+                    }
+                    f.model.invitationChanged(pasted && !grantedInSettings ? "" : try saved.pairedRecord())
                     XCTAssertFalse(f.model.render.statusText.contains(Strings.findWindows))
                 }
             }

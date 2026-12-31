@@ -54,7 +54,11 @@ class RemoteTunnelDraftTest {
         }
         assertEquals(2, aborted)
         draft.reset()
-        draft.processFrame(socket, binary(16, fin = true))
+        // Completing the open continuous frame confirms exceeded cleared on reset(),
+        // and copyInstance() starts clean for a fresh connection.
+        draft.processFrame(socket, continuation(16, fin = true))
+        val fresh = draft.copyInstance() as RemoteTunnel.BoundedDraft
+        fresh.processFrame(newSocket(fresh), binary(16, fin = true))
     }
 
     @Test fun rejectsExcessiveContinuationFragments() {

@@ -320,6 +320,12 @@ final class MainViewModel {
             if !invitationText.isEmpty {
                 invitationText = ""
                 clearPasteWarning()
+                // Backgrounding clears private pasted links; never tell someone to clear an empty field.
+                if microphoneRetry == .clearPasted {
+                    microphoneRetry = nil
+                    idleMessage = MicrophonePermissions.deniedText
+                    failureNeedsSettings = true
+                }
             }
             invitationPrompt = ""
             derive()
