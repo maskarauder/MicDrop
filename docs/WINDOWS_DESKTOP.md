@@ -144,6 +144,11 @@ skips pruning. Save changes with the host stopped; they apply on the next Start.
 A recovery belongs to the same connection log, while an explicit new connection
 creates another. The CLI supports `--log-retention N` and `--no-log`.
 
+If cleanup fails, **Could not remove some old logs** appears beside
+**Open logs** when the main message shows something else, such as how
+to restore a missing audio output. The warning clears at the next Start.
+**Log incomplete** takes priority in that space.
+
 **Log incomplete** appears beside **Open logs** if the desktop cannot create
 or finish a log, reaches the size limit, or drops records while the disk
 queue is full. Later records can still be saved if the writer catches up.
@@ -357,6 +362,9 @@ discovered desktop updates (once per version). Connecting alone
 is not a success. Repeated status polls and intermediate recovery failures do not
 produce repeated notices; each interrupted episode can produce one restoration
 notice. Intentional phone Stop, host Stop, revocation and Exit are quiet.
+If a connection changes again before MicDrop sends a connection or recovery
+notice, only the latest success for a still-connected session is sent.
+Failure warnings remain available even if the host stops unexpectedly.
 
 Session notifications may include the saved paired phone's label, while pending
 approval notices omit unverified phone names; notifications never contain

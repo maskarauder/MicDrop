@@ -80,6 +80,9 @@ func TestLogWarningSurvivesPhoneChangesWithoutReplacingErrors(t *testing.T) {
 	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
 	emit(Event{Kind: "session_begin", Session: 2, PhoneKey: "b"})
 	emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+	if notices := c.Notices(); len(notices) != 2 || notices[0].Warning || notices[1].Warning {
+		t.Fatal("unexpected notification", notices)
+	}
 	emit(Event{Kind: "session_end", Session: 1, Message: "receiver_pause"})
 	emit(Event{Kind: "message", Message: "Another operation failed."})
 	before := c.Snapshot()
@@ -89,8 +92,8 @@ func TestLogWarningSurvivesPhoneChangesWithoutReplacingErrors(t *testing.T) {
 		got.Message != "Another operation failed." || got.Revision != before.Revision {
 		t.Fatal("log warning was lost, repeated or interfered with the host", got)
 	}
-	if notices := c.Notices(); len(notices) != 2 || notices[0].Warning || notices[1].Warning {
-		t.Fatal("unexpected notification", notices)
+	if notices := c.Notices(); len(notices) != 0 {
+		t.Fatal("pause or repeated log warning raised a notice", notices)
 	}
 }
 
@@ -110,6 +113,178 @@ func TestLogWarningDuringStopBelongsToOneRun(t *testing.T) {
 	emit(Event{Kind: "log_incomplete"})
 	if c.Snapshot().logWarning() != "" {
 		t.Fatal("previous log failure carried into a new host run")
+	}
+}
+
+func TestLogRetentionOnEmptyFooterExpiresOnStop(t *testing.T) {
+	c, emit, _ := testController(t, nil)
+	emit(Event{Kind: "message", Message: LogRetentionWarning})
+	if got := c.Snapshot(); got.Message != LogRetentionWarning || got.logWarning() != "" {
+		t.Fatalf("expected one cleanup warning, got %q and %q", got.Message, got.logWarning())
+	}
+	<-c.Stop()
+	if got := c.Snapshot(); got.Message != "Start the host to pair or reconnect a phone." || got.logWarning() != "Could not remove some old logs." {
+		t.Fatalf("after Stop got %q and %q", got.Message, got.logWarning())
+	}
+}
+
+func TestLogRetentionPreservesPhonePauseGuidance(t *testing.T) {
+	c, emit, _ := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: "a"}}})
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+	emit(Event{Kind: "session_end", Session: 1, Message: "receiver_pause"})
+	emit(Event{Kind: "message", Message: LogRetentionWarning})
+	if got := c.Snapshot(); got.Message != "Paused on the phone. Resume playback there." || got.logWarning() != "Could not remove some old logs." {
+		t.Fatalf("after pause got %q and %q", got.Message, got.logWarning())
+	}
+}
+
+func TestLogRetentionAfterReadyPreservesAudioRecovery(t *testing.T) {
+	s := Defaults()
+	s.CaptureDevice = "unplugged"
+	_, err := ResolveSessionCapture(s, []AudioDevice{{ID: "speaker", Default: true}}, true, false)
+	if err == nil {
+		t.Fatal("expected the selected output to be unavailable")
+	}
+	cause := SessionSetupMessage(err)
+	const hint = "Could not remove some old logs."
+	for _, order := range []string{"cleanup first", "cleanup last"} {
+		t.Run(order, func(t *testing.T) {
+			c, emit, _ := testController(t, nil)
+			emit(Event{Kind: "phones", Phones: []Phone{{Key: "a"}}})
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+			// Session end requests background log cleanup. Its warning can
+			// reach the window on either side of the audio setup failure.
+			warning := Event{Kind: "message", Message: LogRetentionWarning}
+			if order == "cleanup first" {
+				emit(warning)
+				if got := c.Snapshot(); got.Message != "Connecting to the phone…" || got.logWarning() != hint {
+					t.Errorf("while connecting got %q and %q", got.Message, got.logWarning())
+				}
+			}
+			emit(Event{Kind: "session_end", Session: 1, Message: "session_initialization_failed"})
+			emit(Event{Kind: "message", Message: cause})
+			if order == "cleanup last" {
+				emit(warning)
+			}
+			if got := c.Snapshot(); got.Message != cause || got.logWarning() != hint {
+				t.Errorf("after setup got %q and %q, want %q and %q", got.Message, got.logWarning(), cause, hint)
+			}
+			<-c.Stop()
+			if got := c.Snapshot(); got.Message != cause || got.logWarning() != hint {
+				t.Errorf("after Stop got %q and %q, want %q and %q", got.Message, got.logWarning(), cause, hint)
+			}
+			if err := c.Start(Defaults()); err != nil {
+				t.Fatal(err)
+			}
+			emit(warning) // Late callback from the previous host.
+			if got := c.Snapshot(); got.logWarning() != "" || got.Message == LogRetentionWarning {
+				t.Errorf("cleanup warning carried into a new host run: %q and %q", got.Message, got.logWarning())
+			}
+		})
+	}
+}
+
+func TestLogIncompleteTakesPriorityOverCleanupWarning(t *testing.T) {
+	c, emit, _ := testController(t, nil)
+	emit(Event{Kind: "log_incomplete"})
+	emit(Event{Kind: "message", Message: LogRetentionWarning})
+	emit(Event{Kind: "message", Message: "Mute failed."})
+	if got := c.Snapshot(); got.Message != "Mute failed." || got.logWarning() != "Log incomplete. Copy phone report." {
+		t.Fatalf("lost action error or incomplete log warning: %q and %q", got.Message, got.logWarning())
+	}
+}
+
+func TestReadyAfterEarlyPhoneOffers(t *testing.T) {
+	const address = "LAN control: 192.168.1.99:9844"
+	const warning = "LAN listener unavailable; remote configured. Stop and check the adapter/port."
+	retention := Event{Kind: "message", Message: "Some old connection logs could not be removed; audio can continue."}
+	_, err := ResolveSessionCapture(Defaults(), nil, true, false)
+	if err == nil {
+		t.Fatal("expected a setup error without a default output")
+	}
+	cause := SessionSetupMessage(err)
+	for _, tc := range []struct {
+		name              string
+		connecting, fails bool
+		ready, want       string
+	}{
+		{"connecting", true, false, address, address},
+		{"log retention warning", false, false, address, address},
+		{"setup failure", false, true, address, cause},
+		{"another phone failed", true, true, address, cause},
+		{"listener failed", true, true, warning, warning},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			events := make(chan func(Event), 1)
+			c := NewController(Backend{Run: func(ctx context.Context, _ Settings, _ <-chan Command, emit func(Event)) error {
+				events <- emit
+				<-ctx.Done()
+				return ctx.Err()
+			}})
+			start := func() func(Event) {
+				t.Helper()
+				if err := c.Start(Defaults()); err != nil {
+					t.Fatal(err)
+				}
+				return <-events
+			}
+			defer func() { <-c.Stop() }()
+			emit := start()
+			// The listener serves saved phones while discovery is still starting.
+			if !tc.connecting {
+				emit(retention)
+				if c.Snapshot().Message != retention.Message {
+					t.Error("lost the initial retention warning")
+				}
+			}
+			if tc.connecting {
+				emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+			}
+			if tc.fails {
+				emit(Event{Kind: "session_begin", Session: 2, PhoneKey: "b"})
+				emit(Event{Kind: "session_end", Session: 2, Message: "session_initialization_failed"})
+				emit(Event{Kind: "message", Message: cause})
+				if tc.connecting {
+					emit(retention)
+				}
+			}
+			emit(Event{Kind: "ready", Message: tc.ready})
+			emit(Event{Kind: "phones", Phones: []Phone{{Key: "a"}, {Key: "b"}}})
+			s := c.Snapshot()
+			if s.Phase != "ready" || !s.PhonesLoaded || s.Message != tc.want {
+				t.Errorf("after ready: phase=%q loaded=%v message=%q, want %q", s.Phase, s.PhonesLoaded, s.Message, tc.want)
+			}
+			if (!tc.connecting || tc.fails) && s.logWarning() == "" {
+				t.Error("the cleanup warning disappeared behind the startup message")
+			}
+			if tc.connecting && (s.Status != "Phone connecting…" || s.SessionState != "connecting" || s.PhoneKey != "a") {
+				t.Errorf("lost connecting phone: status=%q state=%q key=%q", s.Status, s.SessionState, s.PhoneKey)
+			}
+			<-c.Stop()
+			emit = start()
+			emit(Event{Kind: "ready", Message: address})
+			if s := c.Snapshot(); s.Status != "Ready for a paired phone" || s.Message != address || s.logWarning() != "" {
+				t.Errorf("stale guidance after restart: %q / %q / %q", s.Status, s.Message, s.logWarning())
+			}
+			emit(retention)
+			if got := c.Snapshot(); got.Message != address || got.logWarning() != "Could not remove some old logs." {
+				t.Errorf("after ready got %q and %q, want address and cleanup warning", got.Message, got.logWarning())
+			}
+		})
+	}
+}
+
+func TestReadyRefreshesPreviousHostMessage(t *testing.T) {
+	c, emit, _ := testController(t, nil)
+	emit(Event{Kind: "ready", Message: "LAN control ready (test host)"})
+	// The native first-phone checks refresh the host message before the list.
+	const address = "LAN control: 192.168.1.41:9844"
+	emit(Event{Kind: "ready", Message: address})
+	emit(Event{Kind: "phones"})
+	if s := c.Snapshot(); s.Message != address || !s.replaceOnStop || !s.PhonesLoaded {
+		t.Fatalf("ready refresh kept %q instead of %q", s.Message, address)
 	}
 }
 
@@ -138,6 +313,43 @@ func TestStopReplacesHostGuidanceButKeepsErrors(t *testing.T) {
 			<-c.Stop()
 			if got := c.Snapshot().Message; got != tc.want {
 				t.Errorf("after Stop got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestStopClearsPhoneIndicatorsBeforeCleanupFinishes(t *testing.T) {
+	for _, state := range []string{"connecting", "connected", "reconnecting", "paused", "interrupted"} {
+		t.Run(state, func(t *testing.T) {
+			cleanup := make(chan struct{})
+			c, emit, _ := testController(t, cleanup)
+			defer close(cleanup)
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "phone"})
+			if state != "connecting" {
+				emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			}
+			switch state {
+			case "reconnecting":
+				emit(Event{Kind: "session_status", Session: 1, State: "checking"})
+			case "paused":
+				emit(Event{Kind: "session_end", Session: 1, Message: "receiver_pause"})
+			case "interrupted":
+				emit(Event{Kind: "session_end", Session: 1, Message: "receiver_focus_lost"})
+			}
+			before := c.Snapshot()
+			if before.SessionState != state {
+				t.Fatal("unexpected starting state", before.SessionState)
+			}
+			c.Stop()
+			got := c.Snapshot()
+			if got.Phase != "stopping" || len(got.Connections) != 1 || got.Connections[0].State != "disconnected" {
+				t.Fatal("expected an offline row during cleanup", got)
+			}
+			if got.SessionState != "" || hostStatusTone(got) != statusToneNeutral {
+				t.Errorf("offline row still has phone indicator %q, tone %d", got.SessionState, hostStatusTone(got))
+			}
+			if got.HasActiveSession() != before.HasActiveSession() {
+				t.Error("changed the update guard before cleanup finished")
 			}
 		})
 	}
@@ -267,6 +479,130 @@ func TestInvitationExpiresOnceAndKeepsNewerMessages(t *testing.T) {
 				}
 			} else if len(notices) != 0 {
 				t.Error("stale approval notice", notices)
+			}
+		})
+	}
+}
+
+func TestUndeliveredSuccessBelongsToOneSession(t *testing.T) {
+	for _, change := range []string{"receiver_stop", "receiver_pause", "receiver_focus_lost", "removed", "replaced", "checking"} {
+		t.Run(change, func(t *testing.T) {
+			c, emit, _ := testController(t, nil)
+			other := Phone{Name: "Phone", Key: "b"}
+			emit(Event{Kind: "phones", Phones: []Phone{{Name: "Phone", Key: "a"}, other}})
+			// Both phones have the same label. A's recovery and B's first
+			// connection are waiting when A changes state before the next tick.
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			c.Notices()
+			emit(Event{Kind: "session_status", Session: 1, State: "checking"})
+			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			emit(Event{Kind: "session_begin", Session: 2, PhoneKey: "b"})
+			emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+			switch change {
+			case "removed":
+				emit(Event{Kind: "phones", Phones: []Phone{other}})
+			case "replaced":
+				emit(Event{Kind: "session_begin", Session: 3, PhoneKey: "a"})
+				emit(Event{Kind: "session_end", Session: 1, Message: "receiver_stop"})
+			case "checking":
+				emit(Event{Kind: "session_status", Session: 1, State: "checking"})
+			default:
+				emit(Event{Kind: "session_end", Session: 1, Message: change})
+			}
+			if notes := c.Notices(); len(notes) != 1 || notes[0].Title != "Phone connected" {
+				t.Errorf("expected only the other phone's notification: %+v", notes)
+			}
+			switch change {
+			case "checking":
+				emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+				if notes := c.Notices(); len(notes) != 1 || notes[0].Title != "Connection restored" {
+					t.Fatal("lost the next recovery", notes)
+				}
+			case "replaced":
+				emit(Event{Kind: "session_status", Session: 3, State: "connected"})
+				if notes := c.Notices(); len(notes) != 1 || notes[0].Title != "Phone connected" {
+					t.Fatal("lost the replacement connection", notes)
+				}
+			}
+		})
+	}
+}
+
+func TestConnectionFlapsKeepEarlierWarningAndLatestSuccess(t *testing.T) {
+	c, emit, _ := testController(t, nil)
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+	emit(Event{Kind: "session_end", Session: 1, Message: "receiver_failure"})
+	emit(Event{Kind: "session_begin", Session: 2, PhoneKey: "a"})
+	emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+	// More recoveries than fit in the queue, without a UI poll.
+	for range 10 {
+		emit(Event{Kind: "session_status", Session: 2, State: "disconnected"})
+		emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+	}
+	notes := c.Notices()
+	if len(notes) != 2 || notes[0].Title != "Phone connection ended" || !notes[0].Warning ||
+		notes[1].Title != "Connection restored" || notes[1].Warning {
+		t.Fatalf("wrong undelivered transitions: %+v", notes)
+	}
+}
+
+func TestHostFailureRetiresUndeliveredConnectionNotices(t *testing.T) {
+	for _, restored := range []bool{false, true} {
+		name := "connected"
+		if restored {
+			name = "restored"
+		}
+		t.Run(name, func(t *testing.T) {
+			callbacks := make(chan func(Event), 1)
+			crash := make(chan struct{}, 1)
+			c := NewController(Backend{Run: func(ctx context.Context, _ Settings, _ <-chan Command, emit func(Event)) error {
+				emit(Event{Kind: "ready"})
+				callbacks <- emit
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-crash:
+					// The listener closes its sessions before Run returns.
+					emit(Event{Kind: "session_end", Session: 1, Message: "listener_stopped"})
+					return errors.New("control listener stopped")
+				}
+			}})
+			defer func() { <-c.Stop() }()
+			start := func() func(Event) {
+				t.Helper()
+				if err := c.Start(Defaults()); err != nil {
+					t.Fatal(err)
+				}
+				return <-callbacks
+			}
+			emit := start()
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			if restored {
+				if notes := c.Notices(); len(notes) != 1 || notes[0].Title != "Phone connected" {
+					t.Fatal(notes)
+				}
+				emit(Event{Kind: "session_status", Session: 1, State: "checking"})
+				emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			}
+			// The UI next checks notices after the host has already exited.
+			crash <- struct{}{}
+			<-c.done
+			if s := c.Snapshot(); s.Phase != "stopped" || !s.Failed || s.HasActiveSession() {
+				t.Fatalf("unexpected final host status: %+v", s)
+			}
+			if notes := c.Notices(); len(notes) != 2 || !notes[0].Warning || !notes[1].Warning ||
+				notes[0].Title != "Phone connection ended" || notes[1].Title != "MicDrop could not start or continue" {
+				t.Errorf("unexpected notifications after host failure: %+v", notes)
+			}
+			next := start()
+			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			next(Event{Kind: "session_begin", Session: 2, PhoneKey: "a"})
+			next(Event{Kind: "session_status", Session: 2, State: "connected"})
+			if notes := c.Notices(); len(notes) != 1 || notes[0].Title != "Phone connected" {
+				t.Fatal("next connection notification missing or duplicated", notes)
 			}
 		})
 	}

@@ -72,6 +72,10 @@ type Notice struct {
 	Title, Message string
 	Warning        bool
 }
+type queuedNotice struct {
+	Notice
+	session uint64 // Only connection and recovery notices require a live session.
+}
 type Snapshot struct {
 	Phase        string
 	Status       string
@@ -92,6 +96,7 @@ type Snapshot struct {
 	removing        string // Wait for the host's saved phone list, not just the QR closing.
 	replaceOnStop   bool
 	logIncomplete   bool
+	logPruneFailed  bool
 	// The window may miss a confirmation between two clicks. Keep the
 	// controller's last confirmed preferences for rows still in flight.
 	confirmedAudio map[string]DeviceAudioState
@@ -102,6 +107,14 @@ type Snapshot struct {
 func (s *Snapshot) hostGuidance(message string) {
 	s.Message = message
 	s.replaceOnStop = true
+}
+
+// LogRetentionWarning is advisory. Cleanup runs in the background during
+// startup and when sessions open or end.
+const LogRetentionWarning = "Some old connection logs could not be removed; audio can continue."
+
+func (s Snapshot) hasActionError() bool {
+	return s.Message != "" && !s.replaceOnStop
 }
 
 // HasActiveSession reports whether any phone currently has an active or
@@ -145,7 +158,7 @@ type Controller struct {
 	cancel             context.CancelFunc
 	done               chan struct{}
 	commands           chan Command
-	notices            []Notice
+	notices            []queuedNotice
 	sessions           map[uint64]*sessionState
 	unlisted           map[uint64]string // Session to pending phone key, or "" for cleanup only.
 	paused             map[string]bool
@@ -181,6 +194,9 @@ func (s Snapshot) logWarning() string {
 	if s.logIncomplete {
 		return "Log incomplete. Copy phone report."
 	}
+	if s.logPruneFailed && s.Message != LogRetentionWarning {
+		return "Could not remove some old logs."
+	}
 	return ""
 }
 
@@ -193,7 +209,7 @@ func (c *Controller) closeInvitationLocked() {
 }
 
 func (c *Controller) clearApprovalNoticeLocked() {
-	c.notices = slices.DeleteFunc(c.notices, func(n Notice) bool { return n.Title == approvalTitle })
+	c.notices = slices.DeleteFunc(c.notices, func(n queuedNotice) bool { return n.Title == approvalTitle })
 }
 
 // Expiry has no backend event. Retire the invitation once so all desktop
@@ -255,15 +271,33 @@ func (c *Controller) Notices() []Notice {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.expireInvitationLocked()
-	result := c.notices
+	c.pruneConnectionNotices(0)
+	var result []Notice
+	for _, n := range c.notices {
+		result = append(result, n.Notice)
+	}
 	c.notices = nil
 	return result
 }
-func (c *Controller) notice(title, message string, warning bool) {
+
+// Only announce a connection that is still up when the UI polls. Also
+// prune before enqueueing so repeated recoveries cannot crowd out warnings.
+func (c *Controller) pruneConnectionNotices(replacing uint64) {
+	c.notices = slices.DeleteFunc(c.notices, func(n queuedNotice) bool {
+		if n.session == 0 {
+			return false
+		}
+		s := c.sessions[n.session]
+		return s == nil || s.state != "connected" || n.session == replacing
+	})
+}
+
+func (c *Controller) notice(session uint64, title, message string, warning bool) {
+	c.pruneConnectionNotices(session)
 	if len(c.notices) >= 8 {
 		c.notices = c.notices[1:]
 	}
-	c.notices = append(c.notices, Notice{title, message, warning})
+	c.notices = append(c.notices, queuedNotice{Notice{title, message, warning}, session})
 }
 func setAudioMap(m *map[string]DeviceAudioState, key string, audio DeviceAudioState) {
 	if key == "" {
@@ -462,15 +496,17 @@ func (c *Controller) Start(settings Settings) error {
 		c.state.Session = 0
 		c.state.PhoneKey = ""
 		c.state.SessionState = ""
+		// Unlisted sessions also block updates until backend cleanup ends.
+		clear(c.unlisted)
 		c.disconnectAll()
 		c.state.Revision++
 		if c.state.Failed {
 			c.state.Message = pairingSaveFailure
-			c.notice("MicDrop stopped", pairingSaveFailure, true)
+			c.notice(0, "MicDrop stopped", pairingSaveFailure, true)
 		} else if err != nil && !stopping {
 			c.state.Message = err.Error()
 			c.state.Failed = true
-			c.notice("MicDrop could not start or continue", "Open MicDrop for details. Your saved pairing is unchanged.", true)
+			c.notice(0, "MicDrop could not start or continue", "Open MicDrop for details. Your saved pairing is unchanged.", true)
 		} else if c.state.replaceOnStop {
 			c.state.Message = "Start the host to pair or reconnect a phone."
 		}
@@ -494,6 +530,9 @@ func (c *Controller) stopLocked() <-chan struct{} {
 	if c.cancel != nil {
 		c.state.Phase = "stopping"
 		c.state.Status = "Stopping…"
+		// Clear the header and tray indicators with the rows. Keep Session
+		// for the update guard until the backend finishes cleaning up.
+		c.state.SessionState = ""
 		if c.state.replaceOnStop {
 			c.state.Message = "Wait for the host to stop before starting it again."
 		}
@@ -705,10 +744,18 @@ func (c *Controller) publish(generation uint64, e Event) {
 	c.state.Revision++
 	switch e.Kind {
 	case "ready":
+		starting := c.state.Phase == "starting"
 		c.state.Phase = "ready"
-		c.state.Status = "Ready for a paired phone"
-		// A ready host may instead report that the LAN listener failed.
-		c.state.Message, c.state.replaceOnStop = e.Message, strings.HasPrefix(e.Message, "LAN control: ")
+		// Saved phones can reach the listener while discovery is starting.
+		// Keep their status and any setup failure ahead of a routine address.
+		if !starting || c.state.SessionState == "" {
+			c.state.Status = "Ready for a paired phone"
+		}
+		address := strings.HasPrefix(e.Message, "LAN control: ")
+		if !starting || !c.state.hasActionError() || (e.Message != "" && !address) {
+			// A failed LAN listener still takes precedence.
+			c.state.Message, c.state.replaceOnStop = e.Message, address
+		}
 	case "phones":
 		c.state.Phones = append([]Phone(nil), e.Phones...)
 		c.state.PhonesLoaded = true
@@ -799,9 +846,9 @@ func (c *Controller) publish(generation uint64, e Event) {
 			break
 		}
 		if c.state.needsPairingSlot() {
-			c.notice(approvalTitle, "The paired phone list is full. Open MicDrop to review it.", false)
+			c.notice(0, approvalTitle, "The paired phone list is full. Open MicDrop to review it.", false)
 		} else {
-			c.notice(approvalTitle, "Open MicDrop and compare the request ID shown on your phone.", false)
+			c.notice(0, approvalTitle, "Open MicDrop and compare the request ID shown on your phone.", false)
 		}
 	case "pairing_closed":
 		c.closeInvitationLocked()
@@ -810,6 +857,15 @@ func (c *Controller) publish(generation uint64, e Event) {
 		c.state.Pending.deciding = false
 		c.state.Message, c.state.replaceOnStop = e.Message, false
 	case "message":
+		if e.Message == LogRetentionWarning {
+			// Show the full advisory only in an empty footer. Keep the
+			// shorter warning beside Open logs once other guidance appears.
+			c.state.logPruneFailed = true
+			if c.state.Message == "" {
+				c.state.hostGuidance(LogRetentionWarning)
+			}
+			return
+		}
 		c.state.Message, c.state.replaceOnStop = e.Message, false
 	case "session_begin":
 		if e.Session == 0 {
@@ -885,13 +941,13 @@ func (c *Controller) publish(generation uint64, e Event) {
 				if name := c.phoneName(sess.key); name != "" {
 					body = name + " is connected to MicDrop."
 				}
-				c.notice("Phone connected", body, false)
+				c.notice(e.Session, "Phone connected", body, false)
 			} else if sess.connected && sess.interrupted {
 				body := "The phone connection has recovered."
 				if name := c.phoneName(sess.key); name != "" {
 					body = name + " has reconnected."
 				}
-				c.notice("Connection restored", body, false)
+				c.notice(e.Session, "Connection restored", body, false)
 			}
 			sess.resuming = false
 			sess.connected = true
@@ -954,7 +1010,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 			if name := c.phoneName(sess.key); name != "" {
 				body = name + ": " + body
 			}
-			c.notice("Phone connection ended", body, true)
+			c.notice(0, "Phone connection ended", body, true)
 		}
 		if sess.key != "" {
 			// Clear the UI targets but retain the request IDs. The worker can

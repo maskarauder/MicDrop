@@ -183,7 +183,6 @@ func (c *Controller) reloadPhoneSettings(key string) (DeviceConnection, bool) {
 
 func (c *Controller) disconnectAll() {
 	c.sessions = make(map[uint64]*sessionState)
-	clear(c.unlisted)
 	c.paused = make(map[string]bool)
 	clear(c.deviceAudioPending)
 	clear(c.deviceAudioLatest)

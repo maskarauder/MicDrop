@@ -282,7 +282,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 	var retention *diagnostics.Retention
 	if !*noLog && *logRetention > 0 {
 		retention = diagnostics.NewRetention(streamContext, *logDirectory, *logRetention, func(err error) {
-			message := "Some old connection logs could not be removed; audio can continue."
+			message := desktop.LogRetentionWarning
 			fmt.Fprintln(stderr, message)
 			ui.emit(desktop.Event{Kind: "message", Message: message})
 		})
