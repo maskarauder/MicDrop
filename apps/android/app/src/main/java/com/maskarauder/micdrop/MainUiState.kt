@@ -170,6 +170,12 @@ internal const val PAUSED_RECONNECT_STATUS = "Paused. Tap $RECONNECT_LABEL here 
 internal const val EXPIRED_CONNECTION_LINK = "That connection link expired. Reopen the desktop app and paste a new link."
 internal const val INVALID_PAIRING_LINK = "Paste the pairing invitation from the MicDrop desktop app."
 
+// Media Play uses the saved computer without editing a rejected paste. A lookup
+// can be cancelled while still paused. A failed preflight can skip Connecting.
+internal fun SessionView.replacesInvitationWarning(previous: SessionView): Boolean =
+    (phase == SessionPhase.CONNECTING && previous.phase != phase) ||
+        (failureId != null && failureId != previous.failureId)
+
 // Only the four immediate validation messages describe the previous field contents.
 // A pairing result, permission denial or device warning still applies after an edit.
 internal fun idleMessageAfterInvitationEdit(message: String?, string: (Int) -> String): String? = when (message) {
@@ -212,8 +218,7 @@ internal const val PLAYBACK_START_FAILED = "Android could not start playback. Ke
 
 // A new invitation still requires Connect even if another link is saved.
 internal fun idleStatus(message: String, reconnectOffered: Boolean): String = when {
-    message == MicrophonePermissions.DENIED || message == MicrophonePermissions.HEADSET_DENIED ||
-        message == MicrophonePermissions.LISTENING_STEP -> {
+    MicrophonePermissions.isStartGuidance(message) -> {
         val action = if (reconnectOffered) RECONNECT_LABEL else "Connect"
         "${MicrophonePermissions.guidance(message)} Then tap $action."
     }
@@ -335,6 +340,17 @@ internal fun playbackArtist(view: SessionView?): String {
             playbackActive = view.outputEnabled, microphoneActive = false)?.let { return it }
     }
     return "Windows audio"
+}
+
+internal const val LOCAL_OUTPUT_BUSY =
+    "Local output test could not start. Audio is busy. Try again after other playback stops."
+internal const val LOCAL_OUTPUT_FAILED =
+    "Local output test failed. Check your phone’s audio output, then start the test again."
+
+// A stream can also lose audio focus. Only the local test's own notices use this title.
+internal fun idleFailureTitle(detail: String?): String = when (detail) {
+    LOCAL_OUTPUT_BUSY, LOCAL_OUTPUT_FAILED -> "Local audio test"
+    else -> "Connection needs attention"
 }
 
 internal fun statusTone(

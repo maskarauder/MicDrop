@@ -443,13 +443,7 @@ final class MainViewModel {
                 clearMicrophoneRetry()
             }
             resetScan()
-            // The status and toast can be replaced separately. A playback failure
-            // can even use exactly the same short notice as a rejected paste.
-            if let warning = pasteWarning {
-                pasteWarning = nil
-                if idleMessage == warning.message { idleMessage = nil }
-                if let id = warning.noticeID, toasts.current?.id == id { toasts.cancel() }
-            }
+            clearPasteWarning()
             invitationText = limited
             if !invitationPrompt.isEmpty, !ConnectionLink.trimmed(limited).isEmpty {
                 invitationPrompt = ""
@@ -879,11 +873,16 @@ final class MainViewModel {
     func localOutputTestTapped() {
         guard screenResumed, render.localTestEnabled else { return }
         guard !sessionView.busy, !micView.ownsSession, pendingMicrophone == nil else { return }
-        if sessionView.phase == .paused { playback.stop() }
         guard tools.acquire() else {
-            showConnectionFailure(Strings.focusDenied)
+            if sessionView.phase == .paused {
+                // Keep the media card and its resume ticket. A persistent error would outlive headset Play.
+                showConnectionNotice(Strings.focusDenied)
+            } else {
+                showConnectionFailure(Strings.localOutputBusy, notice: Strings.focusDenied)
+            }
             return
         }
+        if sessionView.phase == .paused { playback.stop() }
         localAudioHeld = true
         localGeneration &+= 1
         let generation = localGeneration
@@ -905,7 +904,7 @@ final class MainViewModel {
             onEnded: { [weak self] message in
                 guard let self, self.localGeneration == generation else { return }
                 self.stopPlayback()
-                self.showConnectionFailure(message)
+                self.showConnectionFailure(message, notice: Strings.localOutputFailedNotice)
             })
         derive()
     }
@@ -987,6 +986,9 @@ final class MainViewModel {
     private func playbackChanged(_ view: SessionView) {
         retireOutputWarning(for: playback, view: view)
         let newFailure = view.failureId != nil && view.failureId != sessionView.failureId
+        // Media Play bypasses Connect. Keep the draft during lookup, but let a real start or
+        // preflight failure report its own status even when the user never edits the paste.
+        if view.phase == .connecting || newFailure { clearPasteWarning() }
         sessionView = view
         pendingConnect = false
         refreshRestoredPause()
@@ -1059,9 +1061,7 @@ final class MainViewModel {
                 }
                 failureNeedsSettings = denied
             }
-        } else if (failureNeedsSettings && idleMessage == MicrophonePermissions.deniedText)
-            || idleMessage == MicrophonePermissions.listeningStep
-        {
+        } else if showingMicrophoneGuidance {
             let hasTarget = savedView.available || !ConnectionLink.trimmed(invitationText).isEmpty
             // Clearing the last pasted link also removes the Connect action. A live input
             // change can still need Settings independently of that action.
@@ -1349,6 +1349,15 @@ final class MainViewModel {
         pasteWarning = invitationText.isEmpty ? nil : (message, toasts.current?.id)
     }
 
+    // The status and toast can be replaced separately. A playback failure
+    // can even use exactly the same short notice as a rejected paste.
+    private func clearPasteWarning() {
+        guard let warning = pasteWarning else { return }
+        pasteWarning = nil
+        if idleMessage == warning.message { idleMessage = nil }
+        if let id = warning.noticeID, toasts.current?.id == id { toasts.cancel() }
+    }
+
     /// `consumeApprovedPairing` (`MainActivity.kt:975-990`).
     private func consumeApprovedPairing() {
         guard pairingIntent.pending else { return }
@@ -1479,6 +1488,11 @@ final class MainViewModel {
         derive()
     }
 
+    private var showingMicrophoneGuidance: Bool {
+        (failureNeedsSettings && idleMessage == MicrophonePermissions.deniedText)
+            || idleMessage == MicrophonePermissions.listeningStep
+    }
+
     private func clearMicrophoneRetry() {
         guard microphoneRetry != nil else { return }
         microphoneRetry = nil
@@ -1506,6 +1520,11 @@ final class MainViewModel {
 
     // MARK: Output / input selection helpers
 
+    /// Choosing a device neither grants microphone permission nor changes which computer Connect targets.
+    private func clearDeviceWarning() {
+        if microphoneRetry == nil && !showingMicrophoneGuidance { idleMessage = nil }
+    }
+
     /// `applyOutputChoice` (`MainActivity.kt:855-866`).
     private func applyOutputChoice(_ choice: OutputSelection) {
         guard let selected = outputs.refresh(choice) else {
@@ -1523,7 +1542,7 @@ final class MainViewModel {
         }
         if accepted {
             selectedOutput = selected
-            idleMessage = nil
+            clearDeviceWarning()
             derive()
         } else {
             showConnectionFailure(Strings.outputChangeUnavailable, outputPicker: true)
@@ -1544,7 +1563,7 @@ final class MainViewModel {
             }
             selectedMicrophone = selection
             settings.rememberInput(selection)
-            idleMessage = nil
+            clearDeviceWarning()
             derive()
             return
         }

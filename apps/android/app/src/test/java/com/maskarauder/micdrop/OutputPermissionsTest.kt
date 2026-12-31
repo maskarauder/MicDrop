@@ -49,6 +49,25 @@ class OutputPermissionsTest {
         }
     }
 
+    @Test fun decliningNearbyInTheIdleOutputPickerKeepsTheUnresolvedStartStep() {
+        val idle = OutputPermissionScope(null, null)
+        val active = OutputPermissionScope(StreamMode.PLAYBACK, "playing")
+        val denial = requireNotNull(OutputPermissions.denial(OutputKind.BLUETOOTH) { false })
+        val mic = MicrophonePermissions.DENIED
+        for (retry in MicrophoneRetry.entries) {
+            val guidance = retry.guidance(AudioPreferences(microphoneEnabled = true)) { false }
+            assertNull(idle.denialMessage(denial, true, guidance, retry))
+            assertEquals(denial, idle.denialMessage(denial, true, guidance, null))
+            assertEquals(denial, idle.denialMessage(denial, true, "Other problem. " + retry.instruction, retry))
+        }
+        for (step in listOf(mic, MicrophonePermissions.HEADSET_DENIED, MicrophonePermissions.LISTENING_STEP)) {
+            assertNull(idle.denialMessage(denial, true, step, null))
+            assertEquals(denial, idle.denialMessage(denial, false, step, null))
+            assertEquals(denial, active.denialMessage(denial, true, step, null))
+        }
+        assertEquals(denial, idle.denialMessage(denial, true, null, null))
+    }
+
     @Test fun returningFromSettingsOnlyClearsTheResolvedOutputDenial() {
         for (kind in listOf(OutputKind.BLUETOOTH, OutputKind.LE, OutputKind.HEARING_AID)) {
             val warning = requireNotNull(OutputPermissions.denial(kind) { false })

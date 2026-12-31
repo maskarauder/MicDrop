@@ -236,8 +236,8 @@ protocol LocalAudioTools: AnyObject {
     func acquire() -> Bool
     /// Releases what `acquire()` took (deactivate, then release the permit). Idempotent.
     func release()
-    /// Starts the local output probe: snapshots every 500 ms; `onEnded` with
-    /// `Local output test stopped.` / `Local output test failed. Stop and choose the output again.`.
+    /// Starts the local output probe. Snapshots arrive every 500 ms and `onEnded` reports
+    /// `LocalOutputProbe.stoppedMessage` or `Strings.localOutputFailed`.
     func startProbe(
         onSnapshot: @escaping (OutputSnapshot) -> Void,
         onEnded: @escaping (String) -> Void

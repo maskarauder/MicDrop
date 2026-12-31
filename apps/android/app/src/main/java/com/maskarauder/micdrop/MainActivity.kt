@@ -14,7 +14,6 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
@@ -54,7 +53,17 @@ open class MainActivity : ComponentActivity() {
     private var audioMenu: AudioDeviceMenu<*>? = null
     private var voiceConfirmDialog: AlertDialog? = null
     private lateinit var audioManager: AudioManager
-    private lateinit var focusRequest: AudioFocusRequest
+    private val localFocus = LocalOutputFocus<AudioFocusRequest>(
+        create = { onLoss ->
+            AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(PlaybackEnvironment.attributes())
+                .setOnAudioFocusChangeListener({ change ->
+                    if (change != AudioManager.AUDIOFOCUS_GAIN) onLoss()
+                }, handler).build()
+        },
+        request = { audioManager.requestAudioFocus(it) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED },
+        abandon = { audioManager.abandonAudioFocusRequest(it) }
+    )
     private lateinit var scrollView: ScrollView
     private lateinit var contentLayout: LinearLayout
     private lateinit var statusCard: LinearLayout
@@ -223,8 +232,6 @@ open class MainActivity : ComponentActivity() {
     private var pendingMicrophoneConsent: ConnectionConsent? = null
     private var microphoneRetry: MicrophoneRetry? = null
     private var microphonePermissionReady = false
-    private data class PendingInputChoice(val generation: String, val selection: MicrophoneSelection,
-        val originalOutput: OutputSelection, val outputRemoved: Boolean = false)
     private var pendingInputChoice: PendingInputChoice? = null
     private var inputChoiceReady = false
     private enum class OutputPermissionAction { SELECT, CONNECT, RESUME_DUPLEX }
@@ -238,17 +245,17 @@ open class MainActivity : ComponentActivity() {
         val denial = OutputPermissions.denial(pending.selection.kind, ::permissionGranted)
         if (denial != null) {
             pendingOutputPermission = null; outputPermissionReady = false
-            showConnectionFailure(denial); updateControls()
+            showOutputDenial(pending, denial)
         } else { outputPermissionReady = true; consumeOutputPermission() }
     }
     private val inputChoicePermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val pending = pendingInputChoice ?: return@registerForActivityResult
-        val denial = MicrophonePermissions.inputDenial(pending.selection.kind, ::permissionGranted)
-            ?: if (microphoneView.mode.playback && !pending.selection.kind.bluetooth)
-                OutputPermissions.denial(selectedOutput.kind, ::permissionGranted) else null
+        val denial = pending.denial(microphoneView.mode, selectedOutput.kind, ::permissionGranted)
         if (denial != null) {
             pendingInputChoice = null; inputChoiceReady = false
-            showConnectionFailure(denial); updateControls()
+            // Stop or input loss can end the session behind the permission dialog.
+            if (pending.matches(microphone?.inputActionToken())) showConnectionFailure(denial)
+            updateControls()
         } else { inputChoiceReady = true; consumeInputChoice() }
     }
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -266,7 +273,6 @@ open class MainActivity : ComponentActivity() {
     private var localBaseline: OutputSnapshot? = null
     private var latestDiagnostics: String? = null
     private val reportCopy by lazy { StoredReports.copies.Selection(StoredReports.stream(this)) }
-    private var hasFocus = false
     private var playback: PlaybackService? = null
     private var bound = false
     private var pendingConnect = false
@@ -278,10 +284,12 @@ open class MainActivity : ComponentActivity() {
     private var receivedSessionView = false
     private var screenVisible = false
     private var connectionToast: Toast? = null
+    private var invitationToast: Toast? = null
     private var generation = 0
 
     private val sessionObserver: (SessionView) -> Unit = { view ->
         val newFailure = receivedSessionView && view.failureId != null && view.failureId != sessionView.failureId
+        if (view.replacesInvitationWarning(sessionView)) clearInvitationWarning()
         receivedSessionView = true
         sessionView = view; pendingConnect = false
         restoredMatch = playback?.restoredPlaybackMatch(savedState)
@@ -377,13 +385,6 @@ open class MainActivity : ComponentActivity() {
         savedConnections = SavedConnections.get(applicationContext)
         lanDiscovery = LanDiscovery.get(applicationContext)
         volumeControlStream = AudioManager.STREAM_MUSIC
-        focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            .setOnAudioFocusChangeListener({ change ->
-                if (change != AudioManager.AUDIOFOCUS_GAIN) stopLocalPlayback()
-            }, handler).build()
 
         createLayout(savedInstanceState)
         VoiceSessionBridge.handoff.register(cancelVoiceSetup, localOutputTest = { localProbe != null }) {
@@ -595,7 +596,7 @@ open class MainActivity : ComponentActivity() {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                     if (before != 0 || count != 0) {
-                        idleMessage = idleMessageAfterInvitationEdit(idleMessage, ::getString)
+                        clearInvitationWarning()
                     }
                     // Manual edits supersede a scan, even if the user then deletes the edit.
                     if (before != 0 || count != 0) {
@@ -1802,11 +1803,11 @@ open class MainActivity : ComponentActivity() {
         if (PairingInvitation.isPairingLink(text)) { pairWithWindows(text); return }
         try {
             if (LanInvitation.parse(text).expired()) {
-                showConnectionFailure(EXPIRED_CONNECTION_LINK, R.string.connection_link_expired)
+                showInvitationFailure(EXPIRED_CONNECTION_LINK, R.string.connection_link_expired)
                 return
             }
         }
-        catch (_: Exception) { showConnectionFailure(getString(R.string.invalid_invitation)); return }
+        catch (_: Exception) { showInvitationFailure(getString(R.string.invalid_invitation)); return }
         if (preferences.connectionMode.playback && (!preferences.microphoneEnabled || !selectedMicrophone.kind.bluetooth) &&
             requestOutputConsent(PendingOutputPermission(selectedOutput, outputPermissionScope(),
                 OutputPermissionAction.CONNECT, text, reconnect, consent))) return
@@ -1869,7 +1870,7 @@ open class MainActivity : ComponentActivity() {
         if (!microphoneView.ownsSession) {
             selectedMicrophone = selection; rememberedInput = selection
             preferences = AppAudioSettings.selectInput(this, selection)
-            if (microphoneRetry == null) idleMessage = null
+            idleMessage = MicrophonePermissions.afterDeviceChoice(idleMessage, microphoneRetry)
             updateControls()
             return
         }
@@ -1887,7 +1888,7 @@ open class MainActivity : ComponentActivity() {
         val pending = pendingInputChoice ?: return
         if (!inputChoiceReady || !screenResumed || !screenVisible || microphone == null) return
         pendingInputChoice = null; inputChoiceReady = false
-        if (microphone?.inputActionToken() != pending.generation) { updateControls(); return }
+        if (!pending.matches(microphone?.inputActionToken())) { updateControls(); return }
         MicrophonePermissions.inputDenial(pending.selection.kind, ::permissionGranted)?.let {
             showConnectionFailure(it); updateControls(); return
         }
@@ -1998,10 +1999,23 @@ open class MainActivity : ComponentActivity() {
         }
         val missing = OutputPermissions.missing(pending.selection.kind, ::permissionGranted)
         if (missing.isEmpty()) return false
-        pendingOutputPermission = pending; outputPermissionReady = false; idleMessage = null
+        pendingOutputPermission = pending; outputPermissionReady = false
+        // Nearby devices access can be requested before a Bluetooth choice is applied.
+        idleMessage = if (pending.action == OutputPermissionAction.SELECT)
+            MicrophonePermissions.afterDeviceChoice(idleMessage, microphoneRetry) else null
         outputSection.expand(true); updateControls()
         outputPermission.launch(missing.toTypedArray())
         return true
+    }
+    private fun showOutputDenial(pending: PendingOutputPermission, denial: String) {
+        val pickerOnly = pending.action == OutputPermissionAction.SELECT
+        if (pickerOnly && !pending.scope.matches(outputPermissionScope())) {
+            updateControls(); return
+        }
+        val message = pending.scope.denialMessage(denial, pickerOnly, idleMessage, microphoneRetry)
+        if (message != null) showConnectionFailure(message)
+        else showConnectionNotice(R.string.bluetooth_choice_unknown)
+        updateControls()
     }
     private fun consumeOutputPermission() {
         val pending = pendingOutputPermission ?: return
@@ -2021,7 +2035,7 @@ open class MainActivity : ComponentActivity() {
             return
         }
         OutputPermissions.denial(pending.selection.kind, ::permissionGranted)?.let {
-            showConnectionFailure(it); updateControls(); return
+            showOutputDenial(pending, it); return
         }
         val selected = OutputDevices.refresh(this, pending.selection, revealAddress = true)
             ?: run {
@@ -2065,7 +2079,7 @@ open class MainActivity : ComponentActivity() {
         }
         if (accepted) {
             selectedOutput = selected; rememberedOutput = selected
-            if (microphoneRetry == null) idleMessage = null
+            idleMessage = MicrophonePermissions.afterDeviceChoice(idleMessage, microphoneRetry)
         }
         // The setter can expire a paused session and publish its ending before it returns.
         else if (microphoneView.ownsSession || sessionView.retained)
@@ -2194,7 +2208,7 @@ open class MainActivity : ComponentActivity() {
             pendingOutputPermission != null || pendingConnect || savedState.working) return
         try {
             if (PairingInvitation.parse(text).expired()) {
-                showConnectionFailure(getString(R.string.pairing_invitation_expired), R.string.connection_link_expired)
+                showInvitationFailure(getString(R.string.pairing_invitation_expired), R.string.connection_link_expired)
                 return
             }
             if (sessionView.phase == SessionPhase.PAUSED) playback?.stopFromActivity()
@@ -2207,7 +2221,7 @@ open class MainActivity : ComponentActivity() {
             invitationInput.text.clear()
             updateControls()
         } catch (_: Exception) {
-            showConnectionFailure(INVALID_PAIRING_LINK)
+            showInvitationFailure(INVALID_PAIRING_LINK)
         }
     }
 
@@ -2227,12 +2241,26 @@ open class MainActivity : ComponentActivity() {
         connect(text, true, consent = pairingConsent ?: return)
     }
 
+    private fun clearInvitationWarning() {
+        idleMessage = idleMessageAfterInvitationEdit(idleMessage, ::getString)
+        if (connectionToast === invitationToast) {
+            invitationToast?.cancel()
+            connectionToast = null
+        }
+        invitationToast = null
+    }
+
+    private fun showInvitationFailure(detail: String, notice: Int = R.string.connection_failed) {
+        showConnectionFailure(detail, notice)
+        invitationToast = connectionToast
+    }
+
     private fun showConnectionFailure(detail: String, notice: Int = R.string.connection_failed, routeBlocked: Boolean = false) {
         routeBlockedConnect = routeBlocked
         liveOutputWarning = null
         idleMessage = detail
         setStatusBody(detail)
-        statusTitle.text = "Connection needs attention"
+        statusTitle.text = idleFailureTitle(detail)
         applyStatusTone(StatusTone.ATTENTION)
         showConnectionNotice(notice)
     }
@@ -2248,6 +2276,7 @@ open class MainActivity : ComponentActivity() {
         toast.addCallback(object : Toast.Callback() {
             override fun onToastHidden() {
                 if (connectionToast === toast) connectionToast = null
+                if (invitationToast === toast) invitationToast = null
                 if (scanResultToast === toast) scanResultToast = null
             }
         })
@@ -2399,10 +2428,15 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun startLocalOutput() {
+        // A second queued click must not replace the only handle to the running probe.
+        if (!screenResumed || !localButton.isEnabled || localProbe != null || isFinishing || isDestroyed) return
         if (sessionView.busy || microphoneView.ownsSession || pendingMicrophoneText != null || pendingOutputPermission != null) return
-        if (sessionView.phase == SessionPhase.PAUSED) playback?.stopFromActivity()
-        hasFocus = audioManager.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        if (!hasFocus) { showConnectionFailure(getString(R.string.focus_denied)); return }
+        val hasFocus = localFocus.acquire(sessionView.phase, ::stopLocalPlayback) { playback?.stopFromActivity() }
+        if (!hasFocus) {
+            if (sessionView.phase == SessionPhase.PAUSED) showConnectionNotice(R.string.focus_denied)
+            else showConnectionFailure(LOCAL_OUTPUT_BUSY, R.string.focus_denied)
+            return
+        }
         val current = ++generation
         connectButton.isEnabled = false; localButton.isEnabled = false
         fastRecovery.isEnabled = false; adaptiveJitterHold.isEnabled = false; keepMicrophoneActive.isEnabled = false
@@ -2421,7 +2455,10 @@ open class MainActivity : ComponentActivity() {
                 updateControls()
             }
         } }, { message -> handler.post {
-            if (current == generation) { stopPlayback(); showConnectionFailure(message) }
+            if (current == generation) {
+                stopPlayback()
+                showConnectionFailure(message, R.string.local_output_failed)
+            }
         } })
         localProbe?.start()
         updateControls()
@@ -2463,7 +2500,7 @@ open class MainActivity : ComponentActivity() {
         val hadLocalPlayback = localProbe != null
         ++generation
         localProbe?.close(); localProbe = null
-        abandonFocus()
+        localFocus.release()
         updateControls()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (hadLocalPlayback) { idleMessage = null; updateControls() }
@@ -2904,7 +2941,8 @@ open class MainActivity : ComponentActivity() {
             mode != null && idleMessage != null -> "Device selection needs attention"
             mode != null && current.phase == SessionPhase.PLAYING -> "Connected"
             mode != null -> current.phase.label
-            idleMessage != null || current.failureId != null && !savedConnections.retired(current) -> "Connection needs attention"
+            idleMessage != null || current.failureId != null && !savedConnections.retired(current) ->
+                idleFailureTitle(idleMessage)
             current.phase == SessionPhase.ENDED && !savedConnections.retired(current) -> current.phase.label
             else -> "Ready"
         }
@@ -2956,10 +2994,6 @@ open class MainActivity : ComponentActivity() {
         copyButton.isEnabled = panel.canCopy
         copyButton.setText(if (panel.localTest) R.string.copy_local_report else R.string.copy_diagnostics)
         diagnosticsView.text = panel.details.ifBlank { getString(R.string.no_report) }
-    }
-
-    private fun abandonFocus() {
-        if (hasFocus) { audioManager.abandonAudioFocusRequest(focusRequest); hasFocus = false }
     }
 
     private companion object {

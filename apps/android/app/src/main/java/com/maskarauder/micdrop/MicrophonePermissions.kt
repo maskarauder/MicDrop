@@ -29,6 +29,16 @@ internal enum class MicrophoneRetry(val instruction: String) {
     }
 }
 
+// Both the result notice and the input change belong to the original session.
+internal data class PendingInputChoice(val generation: String, val selection: MicrophoneSelection,
+    val originalOutput: OutputSelection, val outputRemoved: Boolean = false) {
+    fun matches(current: String?) = generation == current
+
+    fun denial(mode: StreamMode, output: OutputKind, granted: (String) -> Boolean): String? =
+        MicrophonePermissions.inputDenial(selection.kind, granted)
+            ?: if (mode.usesMediaOutput(selection.kind)) OutputPermissions.denial(output, granted) else null
+}
+
 internal object MicrophonePermissions {
     const val DENIED = "Microphone permission was denied."
     const val HEADSET_DENIED = "Nearby devices access is needed for the selected headset microphone."
@@ -86,13 +96,21 @@ internal object MicrophonePermissions {
             else -> reason
         }
 
+    fun isStartGuidance(message: String?): Boolean =
+        message == DENIED || message == HEADSET_DENIED || message == LISTENING_STEP
+
+    // A device choice can resolve a route warning. Keep permission and target
+    // guidance for the next render to recheck against the new device and grants.
+    fun afterDeviceChoice(message: String?, retry: MicrophoneRetry?): String? =
+        message?.takeIf { isStartGuidance(it) || retry?.owns(it) == true }
+
     // Recheck on a settings change or a return from Android Settings. Clearing
     // a resolved notice never changes the saved choices or retries capture.
     fun idleMessage(
         message: String?, options: AudioPreferences, hasTarget: Boolean = true, granted: (String) -> Boolean,
     ): String? = when {
         message == INPUT_DENIED -> message.takeUnless { granted(Manifest.permission.RECORD_AUDIO) }
-        message != DENIED && message != HEADSET_DENIED && message != LISTENING_STEP -> message
+        !isStartGuidance(message) -> message
         !hasTarget -> null
         options.microphoneEnabled -> startDenial(options.preferredInputKind ?: MicrophoneKind.BUILT_IN, granted)
         !options.outputEnabled -> LISTENING_STEP

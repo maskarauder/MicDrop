@@ -125,6 +125,22 @@ class MainUiStateTest {
         assertTrue(canConnectFromIdle(idle = true, entered = "micdrop://pair/v1/example", savedAvailable = false, microphoneEnabled = true, microphoneReady = false))
     }
 
+    @Test fun mediaPlayReplacesThePasteWarningOnlyOnStartOrANewFailure() {
+        val playback = SessionLifecycle()
+        playback.restorePause("saved")
+        val paused = playback.view
+        assertFalse(paused.copy(message = "Checking saved computer").replacesInvitationWarning(paused))
+        assertTrue(playback.begin("play", ""))
+        val connecting = playback.view
+        assertTrue(connecting.replacesInvitationWarning(paused))
+        assertFalse(connecting.replacesInvitationWarning(connecting))
+        assertTrue(playback.finish("play", "Choose an output", failed = true))
+        val failed = playback.view
+        assertTrue(failed.replacesInvitationWarning(paused))
+        assertFalse(failed.replacesInvitationWarning(failed))
+        assertFalse(failed.copy(failureId = null).replacesInvitationWarning(paused))
+    }
+
     @Test fun replacingOrClearingAnInvitationRetiresOnlyThePreviousInputError() {
         val invalid = "Incomplete link"
         val expired = "Expired pairing invitation"
@@ -549,6 +565,21 @@ class MainUiStateTest {
             assertEquals(phase.name, "Windows audio", playbackArtist(off.copy(phase = phase)))
         }
         assertEquals("Windows audio", playbackArtist(off.copy(outputEnabled = true)))
+    }
+
+    @Test fun onlyLocalOutputFailuresCarryTheTestTitleAfterTheProbeHasEnded() {
+        for (detail in listOf(LOCAL_OUTPUT_FAILED, LOCAL_OUTPUT_BUSY)) {
+            assertEquals("Local audio test", idleFailureTitle(detail))
+            assertEquals(detail, idleStatus(detail, reconnectOffered = true))
+            assertEquals(StatusTone.ATTENTION, statusTone(
+                local = false, pendingConnect = false, pendingPermission = false, pairing = false,
+                hasSession = false, phase = SessionPhase.IDLE, idleMessage = detail))
+        }
+        assertTrue(LOCAL_OUTPUT_FAILED.contains("start the test again"))
+        assertFalse(LOCAL_OUTPUT_FAILED.contains("Stop"))
+        for (detail in listOf(null, PLAYBACK_START_FAILED, "Audio is busy. Try again after other playback stops.")) {
+            assertEquals("Connection needs attention", idleFailureTitle(detail))
+        }
     }
 
     @Test fun statusToneDifferentiatesReadyConnectedAndAttention() {

@@ -517,6 +517,9 @@ public enum ControlsDeriver {
         if mode != nil && input.idleMessage != nil { return Strings.statusDeviceAttention }
         if mode != nil && current.phase == .playing { return Strings.statusConnected }
         if mode != nil { return current.phase.label }
+        if input.idleMessage == Strings.localOutputFailed || input.idleMessage == Strings.localOutputBusy {
+            return Strings.statusLocalTest
+        }
         if input.idleMessage != nil || current.failureId != nil { return Strings.connectionNeedsAttention }
         if current.phase == .ended { return current.phase.label }
         return Strings.statusReady

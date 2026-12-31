@@ -41,6 +41,30 @@ class MicrophonePermissionsTest {
         }
     }
 
+    @Test fun pickingADeviceKeepsTheRemainingMicrophoneStepsForTheSameComputer() {
+        val talk = AudioPreferences(microphoneEnabled = true)
+        fun after(message: String?, options: AudioPreferences, granted: (String) -> Boolean) =
+            MicrophonePermissions.idleMessage(MicrophonePermissions.afterDeviceChoice(message, null), options, granted = granted)
+        val denied = MicrophonePermissions.DENIED
+        val headset = talk.copy(preferredInputKind = MicrophoneKind.SCO)
+        assertEquals(denied, after(denied, talk) { false })
+        val nearbyStep = after(denied, headset) { it == microphone }
+        assertEquals(MicrophonePermissions.HEADSET_DENIED, nearbyStep)
+        assertNull(after(nearbyStep, talk) { it == microphone })
+        assertNull(after(denied, AudioPreferences()) { false })
+        val silent = AudioPreferences(outputEnabled = false)
+        assertEquals(MicrophonePermissions.LISTENING_STEP, after(MicrophonePermissions.LISTENING_STEP, silent) { false })
+        for (retry in MicrophoneRetry.entries) {
+            val reminder = retry.guidance(talk) { false }
+            assertEquals(reminder, MicrophonePermissions.afterDeviceChoice(reminder, retry))
+            assertNull(MicrophonePermissions.afterDeviceChoice("Other problem. " + retry.instruction, retry))
+            assertNull(MicrophonePermissions.afterDeviceChoice(reminder, null))
+        }
+        val switchFailure = MicrophonePermissions.inputDenial(MicrophoneKind.BUILT_IN) { false }
+        assertNull(MicrophonePermissions.afterDeviceChoice(switchFailure, null))
+        assertNull(MicrophonePermissions.afterDeviceChoice(MicrophoneRouteProblem.UNAVAILABLE.detail, null))
+    }
+
     @Test fun declinedMicrophoneShowsHowToListenOrAllowAccessAndNamesTheAvailableAction() {
         val denied = checkNotNull(MicrophonePermissions.denial(MicrophoneKind.BUILT_IN) { false })
         val fresh = idleStatus(denied, reconnectOffered = false)
@@ -153,6 +177,34 @@ class MicrophonePermissionsTest {
         assertEquals(MicrophoneRouteProblem.BLUETOOTH_PERMISSION.detail,
             MicrophonePermissions.inputDenial(MicrophoneKind.LE) { it == microphone })
         assertNull(MicrophonePermissions.inputDenial(MicrophoneKind.LE) { true })
+    }
+
+    @Test fun anInputPermissionResultBelongsOnlyToTheSessionThatOpenedThePrompt() {
+        val session = SessionLifecycle()
+        assertTrue(session.begin("first", ""))
+        assertTrue(session.update("first", phase = SessionPhase.PLAYING))
+        val pending = PendingInputChoice(checkNotNull(session.token), MicrophoneSelection(MicrophoneKind.SCO), OutputSelection())
+        assertTrue(pending.matches(session.token))
+        assertEquals(MicrophoneRouteProblem.BLUETOOTH_PERMISSION.detail,
+            pending.denial(StreamMode.MICROPHONE, OutputKind.DEFAULT) { it == microphone })
+        assertTrue(session.finish("first", "The selected microphone was disconnected.", failed = true))
+        assertFalse(pending.matches(session.token))
+        assertTrue(session.begin("second", ""))
+        assertTrue(session.update("second", phase = SessionPhase.PLAYING))
+        assertFalse(pending.matches(session.token))
+    }
+
+    @Test fun inputSwitchReportsMissingMicrophoneBeforeIndependentDuplexOutputPermission() {
+        val pending = PendingInputChoice("first", MicrophoneSelection(), OutputSelection(OutputKind.BLUETOOTH))
+        val output = pending.originalOutput.kind
+        assertEquals(MicrophonePermissions.inputDenial(MicrophoneKind.BUILT_IN) { false },
+            pending.denial(StreamMode.DUPLEX, output) { false })
+        assertEquals(OutputPermissions.denial(output) { false },
+            pending.denial(StreamMode.DUPLEX, output) { it == microphone })
+        assertNull(pending.denial(StreamMode.MICROPHONE, output) { it == microphone })
+        assertNull(pending.denial(StreamMode.DUPLEX, output) { true })
+        val headset = pending.copy(selection = MicrophoneSelection(MicrophoneKind.SCO))
+        assertNull(headset.denial(StreamMode.DUPLEX, output) { it == microphone || it == nearby })
     }
 
     @Test fun phoneAndDirectInputsNeverRequestNearbyDevices() {

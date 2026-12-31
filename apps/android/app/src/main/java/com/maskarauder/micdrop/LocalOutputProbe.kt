@@ -12,6 +12,36 @@ import kotlin.math.sin
 
 internal object AudioSessionOwner { val lock = Semaphore(1) }
 
+// Main thread only. Android can queue a loss by listener ID, so give each test
+// its own listener and ignore callbacks already dispatched to an old one.
+internal class LocalOutputFocus<T : Any>(
+    private val create: (onLoss: () -> Unit) -> T,
+    private val request: (T) -> Boolean,
+    private val abandon: (T) -> Unit
+) {
+    private var held: T? = null
+
+    fun acquire(phase: SessionPhase, onLoss: () -> Unit, stopPaused: () -> Unit): Boolean {
+        if (held != null) return false
+        lateinit var attempt: T
+        attempt = create { if (held === attempt) onLoss() }
+        if (!request(attempt)) {
+            abandon(attempt)
+            return false
+        }
+        held = attempt
+        // Keep the paused session's resume ticket until the test can take over.
+        if (phase == SessionPhase.PAUSED) stopPaused()
+        return true
+    }
+
+    fun release() {
+        val prior = held ?: return
+        held = null
+        abandon(prior)
+    }
+}
+
 // Audio-only baseline below WebRTC's network/decoder/jitter buffer. Matches its
 // PCM16 / 48 kHz / stereo / MEDIA-MUSIC / low-latency AudioTrack and 10 ms writes,
 // including the same adaptive buffer manager from the pinned AAR.
@@ -89,7 +119,7 @@ internal class LocalOutputProbe(private val onSnapshot: (OutputSnapshot) -> Unit
         } catch (_: InterruptedException) {
             // Stop, focus loss, rotation and a noisy route all end the probe.
         } catch (_: Exception) {
-            message = "Local output test failed. Stop and choose the output again."
+            message = LOCAL_OUTPUT_FAILED
         } finally {
             Thread.interrupted()
             synchronized(trackLock) {

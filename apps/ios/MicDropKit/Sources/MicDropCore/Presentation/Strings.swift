@@ -237,6 +237,10 @@ public enum Strings {
     public static let stop = "Stop"  // (87) stop, formerly stop_tone; strings.xml:103
     /// `focus_denied` (89); also the local-tool `AudioSessionOwner.tryAcquire()` failure.
     public static let focusDenied = "Audio is busy. Try again after other playback stops."
+    public static let localOutputBusy = "Local output test could not start. " + focusDenied
+    public static let localOutputFailedNotice = "Local output test failed."
+    public static let localOutputFailed =
+        localOutputFailedNotice + " Check your phone’s audio output, then start the test again."
     public static let microphoneEcho = "Reduce microphone echo (experimental)"  // (2)
     public static let microphoneNoise = "Reduce microphone background noise"  // (3)
     // (4)
