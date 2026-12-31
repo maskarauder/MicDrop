@@ -116,6 +116,7 @@ class PlaybackService : MediaLibraryService() {
         }
         if (selected.explicit) outputPause = null
         AppAudioSettings.selectOutput(this, refreshed)
+        sessionState.acceptOutputChoice()
         record("output_selected_${selected.kind.name.lowercase()}")
         receiver?.setOutputSelection(refreshed)
         publish()

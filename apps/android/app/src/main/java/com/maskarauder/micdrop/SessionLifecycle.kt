@@ -60,6 +60,7 @@ internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val diagnostics: String? = null, val destination: String = "", val failureId: String? = null,
     val outputEnabled: Boolean = true, val outputSelection: OutputSelection = OutputSelection(),
     val outputPause: OutputPause? = null, val networkStatus: String = "",
+    val outputChoiceRevision: Long = 0,
     val hostMuted: Boolean = false, val hostDeafened: Boolean = false,
     val audioHolds: AudioHolds? = null) {
     val active: Boolean get() = phase in listOf(SessionPhase.CONNECTING, SessionPhase.PLAYING,
@@ -95,7 +96,17 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     var view = if (initial.phase == SessionPhase.PAUSED) {
         initial.copy(phase = SessionPhase.ENDED, message = initial.message.withStopHeadline(StopReason.USER.message))
     } else initial
-        private set
+        private set(next) {
+            // A replacement after focus returns creates a new view. Keep the
+            // last accepted choice until another one or a terminal result.
+            field = when {
+                next.phase == SessionPhase.ENDED && field.retained ->
+                    next.copy(outputChoiceRevision = field.outputChoiceRevision + 1)
+                next.phase == SessionPhase.CONNECTING && !field.active && field.outputChoiceRevision != 0L ->
+                    next.copy(outputChoiceRevision = field.outputChoiceRevision)
+                else -> next
+            }
+        }
     var token: String? = null
         private set
     // A notification from an interrupted duplex session can still have a
@@ -128,6 +139,11 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     }
     fun setDestination(id: String, destination: String) {
         if (token == id) view = view.copy(destination = destination)
+    }
+    // An accepted choice can repeat the same endpoint. Automatic route changes,
+    // including the return from a temporary speaker to Default, are not choices.
+    fun acceptOutputChoice() {
+        view = view.copy(outputChoiceRevision = view.outputChoiceRevision + 1)
     }
     fun switchRoute(id: String): Boolean {
         if (token != id || view.phase !in listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING)) return false
