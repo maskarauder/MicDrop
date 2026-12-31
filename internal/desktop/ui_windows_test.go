@@ -1385,15 +1385,11 @@ func newWindowsTestWindow(t *testing.T) *desktopWindow {
 	u.hwnd = hwnd
 	u.updateControlTheme()
 	t.Cleanup(func() {
+		// This fixture has no message loop. Let DefWindowProc handle
+		// WM_DESTROY so desktopProcedure never posts WM_QUIT to a thread
+		// Go can reuse. The earlier cleanup restores prevActive.
+		activeWindow = nil
 		destroyWindow.Call(hwnd)
-		peekMessage := user32.NewProc("PeekMessageW")
-		var msg windowMessage
-		for {
-			ok, _, _ := peekMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0x12, 0x12, 1) // PM_REMOVE WM_QUIT
-			if ok == 0 {
-				break
-			}
-		}
 	})
 
 	if dpi, _, _ := getDPI.Call(hwnd); dpi != 0 {
@@ -1420,6 +1416,42 @@ func newWindowsTestWindow(t *testing.T) *desktopWindow {
 	u.selectPage(3) // Options page exercises stacked static labels, checkboxes, and edit fields.
 	showWindow.Call(hwnd, 4)
 	return u
+}
+
+func TestWindowsFixtureDoesNotQuitNextMessageLoop(t *testing.T) {
+	// Keep this thread through the fixture's cleanup, as if the next
+	// runWindow had been scheduled on the same thread.
+	runtime.LockOSThread()
+	t.Cleanup(runtime.UnlockOSThread)
+	const marker = 0x8078 // WM_APP + 120
+	t.Cleanup(func() {
+		peek := user32.NewProc("PeekMessageW")
+		var msg windowMessage
+		seen := false
+		for i := 0; i < 64; i++ {
+			ok, _, _ := peek.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, 1) // PM_REMOVE
+			if ok == 0 {
+				if !seen {
+					t.Error("window cleanup consumed an unrelated thread message")
+				}
+				return
+			}
+			switch msg.Message {
+			case marker:
+				seen = true
+			case 0x12: // WM_QUIT
+				t.Error("window cleanup left WM_QUIT for the next message loop")
+			}
+		}
+		t.Fatal("test thread's message queue did not empty")
+	})
+	newWindowsTestWindow(t)
+	// A posted message can delay Windows generating WM_QUIT even for
+	// PeekMessage calls filtered to request only WM_QUIT.
+	post := user32.NewProc("PostThreadMessageW")
+	if ok, _, err := post.Call(uintptr(windows.GetCurrentThreadId()), marker, 0, 0); ok == 0 {
+		t.Fatal(err)
+	}
 }
 
 func TestWindowsLayoutRepaintsMovedChildren(t *testing.T) {
