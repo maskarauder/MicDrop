@@ -19,11 +19,13 @@ func TestStoreStepFollowsCurrentPairing(t *testing.T) {
 		state Snapshot
 		want  string
 	}{
-		{Snapshot{Phase: "stopped"}, "Start the host"},
 		{Snapshot{Phase: "starting"}, "Wait"},
 		{Snapshot{Phase: "stopping"}, "Wait"},
 		{Snapshot{Phase: "ready"}, "Phones → Pair a phone"},
 		{Snapshot{Phase: "ready", Phones: []Phone{{Name: secret}}}, "Reconnect"},
+		{Snapshot{Phase: "ready", Phones: []Phone{{Name: secret}}, SessionState: "paused"}, "Resume on your phone"},
+		{Snapshot{Phase: "ready", Phones: []Phone{{Name: secret}}, SessionState: "interrupted"}, "Resume on your phone"},
+		{Snapshot{Phase: "ready", Link: secret, Phones: []Phone{{Name: secret}}, SessionState: "paused"}, "private code"},
 		{Snapshot{Phase: "ready", Phones: []Phone{{Name: secret}}, Session: 1}, "For a new phone"},
 		{Snapshot{Phase: "ready", Link: secret, Phones: []Phone{{Name: secret}}}, "private code"},
 		{Snapshot{Phase: "ready", Link: secret, Pending: Pending{ID: secret}}, "request IDs"},
@@ -33,6 +35,35 @@ func TestStoreStepFollowsCurrentPairing(t *testing.T) {
 			(tc.state.Link != "" && strings.Contains(step, "Pair a phone")) {
 			t.Errorf("store step %q for %q, want %q", step, tc.state.Phase, tc.want)
 		}
+	}
+}
+
+func TestStoreStepWhilePairingIsBusy(t *testing.T) {
+	c, emit, _ := testController(t, nil)
+	check := func(want string) {
+		t.Helper()
+		s := c.Snapshot()
+		if got := s.storeStep(false); !s.pairingBusy() || got != want {
+			t.Errorf("Get phone app shows %q, want %q", got, want)
+		}
+	}
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: "saved"}}})
+	emit(Event{Kind: "invitation", Link: "private-link", Expires: time.Now().Add(time.Minute)})
+	emit(Event{Kind: "pending", Pending: Pending{ID: "private-request", Key: "new"}})
+	if err := c.Command(Command{Action: "approve", Value: "private-request"}); err != nil {
+		t.Fatal(err)
+	}
+	check(decisionWait)
+	emit(Event{Kind: "pairing_closed"})
+	if err := c.Command(Command{Action: "revoke", Value: "saved"}); err != nil {
+		t.Fatal(err)
+	}
+	check(removalWait)
+	emit(Event{Kind: "pairing_closed"})
+	check(removalWait) // Closing the code does not confirm removal.
+	emit(Event{Kind: "phones"})
+	if got := c.Snapshot().storeStep(false); !strings.Contains(got, "Pair a phone") {
+		t.Fatalf("Pair a phone guidance did not return after removal: %q", got)
 	}
 }
 
@@ -51,6 +82,23 @@ func TestStoreStepWhileStartIsUnavailable(t *testing.T) {
 		if got, want := s.storeStep(true), s.storeStep(false); got != want {
 			t.Errorf("busy window hid %s guidance: %q, want %q", phase, got, want)
 		}
+	}
+}
+
+func TestStoreStepBeforeStart(t *testing.T) {
+	for _, phones := range [][]Phone{nil, {{Name: "saved"}}} {
+		step := Snapshot{Phase: "stopped", Phones: phones}.storeStep(false)
+		if !strings.Contains(step, "Connection") || !strings.Contains(step, "LAN adapter") ||
+			!strings.Contains(step, "Start host") || strings.Contains(step, "Pair a phone") {
+			t.Errorf("before Start with %d saved phones, got %q", len(phones), step)
+		}
+	}
+	s := Snapshot{Phase: "stopped", Failed: true}
+	if step := s.storeStep(false); !strings.Contains(step, "retry Start host") {
+		t.Errorf("no recovery step after a failed start: %q", step)
+	}
+	if step := s.storeStep(true); !strings.Contains(step, "Wait") || strings.Contains(step, "Start") {
+		t.Errorf("offered to retry during a refresh: %q", step)
 	}
 }
 
