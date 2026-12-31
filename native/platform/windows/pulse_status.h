@@ -2,6 +2,8 @@
 #ifndef MICDROP_PLATFORM_PULSE_STATUS_H
 #define MICDROP_PLATFORM_PULSE_STATUS_H
 
+#include <cstdint>
+
 namespace micdrop::pulse {
 
 // Tracks libpulse pa_stream_success_cb_t results. PulseAudio and pipewire-pulse
@@ -27,6 +29,45 @@ inline ListStep ClassifyListCallback(int eol, bool has_info) {
   if (eol < 0) return ListStep::kError;
   if (eol > 0 || !has_info) return ListStep::kEnd;
   return ListStep::kItem;
+}
+
+enum class DrainOutcome { kSucceeded, kCancelled, kTimeout, kUnavailable, kFailed };
+
+constexpr int kDrainPollSliceUsec = 50000;
+
+// Bounds the microsecond timeout passed to pa_mainloop_prepare so stalled
+// playback writes and drains always wake to enforce deadlines and cancellation.
+inline int BoundedPollTimeoutUsec(int64_t remaining_usec, int max_slice_usec = kDrainPollSliceUsec) {
+  if (remaining_usec <= 0 || max_slice_usec <= 0) return 0;
+  if (remaining_usec > static_cast<int64_t>(max_slice_usec)) return max_slice_usec;
+  return static_cast<int>(remaining_usec);
+}
+
+// Drives a PulseAudio stream drain operation while enforcing cancellation,
+// stream health (not moved/suspended/failed), context readiness, and deadline.
+template <typename IsCancelled, typename RemainingUsec, typename StreamHealthy,
+          typename ContextReady, typename OpState, typename PollOnce>
+DrainOutcome WaitStreamDrain(
+    IsCancelled&& is_cancelled,
+    RemainingUsec&& remaining_usec,
+    StreamHealthy&& stream_healthy,
+    ContextReady&& context_ready,
+    OpState&& op_state,
+    const StreamOpStatus& status,
+    PollOnce&& poll_once) {
+  while (true) {
+    if (is_cancelled()) return DrainOutcome::kCancelled;
+    const int state = op_state();
+    if (state == 1 /* PA_OPERATION_DONE */) {
+      return status.Succeeded() ? DrainOutcome::kSucceeded : DrainOutcome::kFailed;
+    }
+    if (state == 2 /* PA_OPERATION_CANCELLED */) return DrainOutcome::kFailed;
+    if (!context_ready()) return DrainOutcome::kFailed;
+    if (!stream_healthy()) return DrainOutcome::kUnavailable;
+    const int64_t rem = remaining_usec();
+    if (rem <= 0) return DrainOutcome::kTimeout;
+    if (!poll_once(BoundedPollTimeoutUsec(rem))) return DrainOutcome::kFailed;
+  }
 }
 
 }  // namespace micdrop::pulse

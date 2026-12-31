@@ -92,6 +92,106 @@ static bool test_pulse_status_contracts() {
   ok = ok && ClassifyListCallback(1, false) == ListStep::kEnd;
   ok = ok && ClassifyListCallback(0, false) == ListStep::kEnd;
   ok = ok && ClassifyListCallback(0, true) == ListStep::kItem;
+
+  using micdrop::pulse::BoundedPollTimeoutUsec;
+  using micdrop::pulse::DrainOutcome;
+  using micdrop::pulse::kDrainPollSliceUsec;
+  using micdrop::pulse::WaitStreamDrain;
+
+  ok = ok && BoundedPollTimeoutUsec(-100) == 0;
+  ok = ok && BoundedPollTimeoutUsec(0) == 0;
+  ok = ok && BoundedPollTimeoutUsec(1234) == 1234;
+  ok = ok && BoundedPollTimeoutUsec(kDrainPollSliceUsec + 5000) == kDrainPollSliceUsec;
+  ok = ok && BoundedPollTimeoutUsec(std::numeric_limits<int64_t>::max()) == kDrainPollSliceUsec;
+
+  // Stalled sink during drain: op stays running while poll wakes periodically until deadline hits.
+  {
+    int64_t remaining = 120000;
+    int polls = 0;
+    StreamOpStatus st{};
+    const auto out = WaitStreamDrain(
+        []() { return false; },
+        [&]() { return remaining; },
+        []() { return true; },
+        []() { return true; },
+        []() { return 0; },
+        st,
+        [&](int timeout_usec) {
+          ++polls;
+          if (timeout_usec <= 0 || timeout_usec > kDrainPollSliceUsec) return false;
+          remaining -= timeout_usec;
+          return true;
+        });
+    ok = ok && out == DrainOutcome::kTimeout && polls == 3 && remaining == 0;
+  }
+
+  // Stream moved / suspended / disconnected during drain reports unavailable.
+  {
+    int polls = 0;
+    StreamOpStatus st{};
+    const auto out = WaitStreamDrain(
+        []() { return false; },
+        []() { return int64_t{500000}; },
+        [&]() { return polls == 0; },
+        []() { return true; },
+        []() { return 0; },
+        st,
+        [&](int) {
+          ++polls;
+          return true;
+        });
+    ok = ok && out == DrainOutcome::kUnavailable && polls == 1;
+  }
+
+  // Drain completing with success == 1 succeeds; success == 0 fails.
+  {
+    StreamOpStatus st{};
+    int state = 0;
+    const auto out = WaitStreamDrain(
+        []() { return false; },
+        []() { return int64_t{500000}; },
+        []() { return true; },
+        []() { return true; },
+        [&]() { return state; },
+        st,
+        [&](int) {
+          st.OnDone(1);
+          state = 1;
+          return true;
+        });
+    ok = ok && out == DrainOutcome::kSucceeded;
+  }
+  {
+    StreamOpStatus st{};
+    st.OnDone(0);
+    const auto out = WaitStreamDrain(
+        []() { return false; },
+        []() { return int64_t{500000}; },
+        []() { return true; },
+        []() { return true; },
+        []() { return 1; },
+        st,
+        [](int) { return true; });
+    ok = ok && out == DrainOutcome::kFailed;
+  }
+
+  // Cancellation during drain stops immediately.
+  {
+    bool cancelled = false;
+    StreamOpStatus st{};
+    const auto out = WaitStreamDrain(
+        [&]() { return cancelled; },
+        []() { return int64_t{500000}; },
+        []() { return true; },
+        []() { return true; },
+        []() { return 0; },
+        st,
+        [&](int) {
+          cancelled = true;
+          return true;
+        });
+    ok = ok && out == DrainOutcome::kCancelled;
+  }
   return ok;
 }
 
