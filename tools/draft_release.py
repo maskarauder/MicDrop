@@ -393,7 +393,13 @@ def stage(platform, root, output, run_id, attempt, sha, identity, command=run_co
         if not match or match.groups() != ("com.maskarauder.micdrop.dev", str(identity["android_version_code"]), identity["version"]):
             raise ValueError("APK package/version does not match release identity")
         # Check the install requirements of the retained APK, not just the Gradle defaults.
-        if "sdkVersion:'31'" not in badging.splitlines():
+        # Build-tools 36+ emits minSdkVersion:'31'; older aapt2 releases emit sdkVersion:'31'.
+        min_sdk = [
+            match_sdk[1]
+            for line in badging.splitlines()
+            if (match_sdk := re.fullmatch(r"(?:minSdkVersion|sdkVersion):'([^']+)'", line))
+        ]
+        if not min_sdk or any(value != "31" for value in min_sdk):
             raise ValueError("APK minimum SDK must be Android 12 (API 31)")
         native = re.search(r"^native-code:(.*)$", badging, re.MULTILINE)
         if not native or "'arm64-v8a'" not in native[1].split():
