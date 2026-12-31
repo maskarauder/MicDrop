@@ -27,7 +27,46 @@ func TestRemoteConfigurationAndInvitation(t *testing.T) {
 	if _, err := DecodeRemote(strings.NewReader(string(b))); err != nil {
 		t.Fatal(err)
 	}
-	for _, endpoint := range []string{"http://relay.test", "https://user@relay.test", "https://relay.test/a", "https://relay.test?token=x", "https://relay.test#x", "https:///", "https://relay.test:0", "https://relay.test:65536"} {
+	for _, endpoint := range []string{
+		"https://relay.example.test:8443",
+		"https://relay.example.test/",
+		"https://relay.example.test.",
+		"https://relay.example.test:",
+		"https://Relay.Example.Test",
+		"https://1.2.3.4",
+		"https://[::1]:8443",
+		"https://[::ffff:192.0.2.1]",
+		"https://123",
+	} {
+		good := c
+		good.URL = endpoint
+		if err := good.Validate(); err != nil {
+			t.Fatalf("rejected %s: %v", endpoint, err)
+		}
+	}
+	for _, endpoint := range []string{
+		"http://relay.test", "https://user@relay.test", "https://relay.test/a", "https://relay.test?token=x", "https://relay.test#x", "https:///", "https://relay.test:0", "https://relay.test:65536",
+		"HTTPS://relay.example.test",
+		"https://relay.example.test#",
+		"https://relay.example.test/#",
+		"https://relay.example.test:443#",
+		"https://relay.example.test?",
+		"https://127.1",
+		"https://example.123",
+		"https://relay.123:8443",
+		"https://192.168.1",
+		"https://256.0.0.1",
+		"https://192.168.001.1",
+		"https://127.0.0.1.",
+		"https://relay.example.test..",
+		"https://relay_example.test",
+		"https://-relay.example.test",
+		"https://example.1a",
+		"https://[192.0.2.1]",
+		"https://[relay.example]",
+		"https://[::1%25en0]",
+		"https://[::ffff:010.0.0.1]",
+	} {
 		bad := c
 		bad.URL = endpoint
 		if bad.Validate() == nil {
@@ -37,6 +76,11 @@ func TestRemoteConfigurationAndInvitation(t *testing.T) {
 	for _, text := range []string{string(b) + " {}", strings.Repeat(" ", 4097), `{"version":1,"unknown":"secret"}`} {
 		if _, err := DecodeRemote(strings.NewReader(text)); err == nil {
 			t.Fatal("accepted malformed configuration")
+		}
+	}
+	for _, endpoint := range []string{"HTTPS://relay.example.test", "https://relay.example.test#", "https://example.123", "https://192.168.001.1"} {
+		if _, err := Dial(context.Background(), endpoint, c.ClientToken, nil); err == nil {
+			t.Fatalf("dial accepted %s", endpoint)
 		}
 	}
 	link := c.Invitation("micdrop://pair/v1/example")

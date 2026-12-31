@@ -26,6 +26,12 @@ type RemoteConfig struct {
 }
 
 func validEndpoint(raw string) bool {
+	// Phones require the exact lowercase scheme bytes "https://", reject empty
+	// or non-empty fragments and queries (Go's url.Parse lowercases schemes and
+	// drops empty fragments), and reject percent escapes and whitespace.
+	if len(raw) > 512 || !strings.HasPrefix(raw, "https://") || strings.ContainsAny(raw, "\r\n\t #%?") {
+		return false
+	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		return false
@@ -36,9 +42,57 @@ func validEndpoint(raw string) bool {
 			return false
 		}
 	}
-	return err == nil && len(raw) <= 512 && u.Scheme == "https" && u.Hostname() != "" &&
+	return u.Scheme == "https" && phoneRemoteHost(u) &&
 		u.User == nil && (u.Path == "" || u.Path == "/") && u.RawPath == "" && u.RawQuery == "" &&
-		!u.ForceQuery && u.Fragment == "" && !strings.ContainsAny(raw, "\r\n\t ")
+		!u.ForceQuery && u.Fragment == ""
+}
+
+// phoneRemoteHost accepts only hosts both phone apps can parse from a remote
+// invitation. Android follows java.net.URI. The iPhone parser uses the same
+// hostname grammar and additionally rejects IPv4 octets with leading zeros.
+func phoneRemoteHost(u *url.URL) bool {
+	host := u.Hostname()
+	if host == "" {
+		return false
+	}
+	if strings.HasPrefix(u.Host, "[") {
+		return strings.Contains(host, ":") && !strings.Contains(host, "%") && net.ParseIP(host) != nil
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.To4() != nil && ip.String() == host
+	}
+	return phoneHostname(host)
+}
+
+// phoneHostname matches the Java URI hostname grammar used by both phones:
+// labels are ASCII letters, digits, and interior hyphens, and a multi-label
+// name ends in a label that starts with a letter. One trailing dot is allowed.
+func phoneHostname(host string) bool {
+	if host == "" {
+		return false
+	}
+	if strings.HasSuffix(host, ".") {
+		host = strings.TrimSuffix(host, ".")
+		if host == "" || strings.HasSuffix(host, ".") {
+			return false
+		}
+	}
+	labels := strings.Split(host, ".")
+	for _, label := range labels {
+		if label == "" || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			if !asciiLetter(c) && (c < '0' || c > '9') && c != '-' {
+				return false
+			}
+		}
+	}
+	if len(labels) > 1 && !asciiLetter(labels[len(labels)-1][0]) {
+		return false
+	}
+	return true
 }
 
 func DecodeRemote(r io.Reader) (RemoteConfig, error) {

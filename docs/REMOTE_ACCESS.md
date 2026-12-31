@@ -111,7 +111,10 @@ directories and use appropriate ACLs on Windows. `rendezvous-private/` is ignore
 by Git. Do not commit or upload your generated configuration.
 
 The initial configuration has no public STUN/TURN defaults. Add `stun_urls` and an
-optional `turn` object to the private JSON file for infrastructure you operate:
+optional `turn` object to the private JSON file for infrastructure you operate.
+Use a DNS name whose last label starts with a letter, a bracketed IPv6 address,
+or an IPv4 address. Both phone apps parse these hosts; abbreviated or
+non-address numeric names such as `127.1` or `example.123` are rejected:
 
 ```json
 {
@@ -175,6 +178,12 @@ renewed Caddy certificates, follow [the systemd installation guide](SERVICE_DEPL
      --route host-1 --url https://signal.example.com:8443 \
      --output rendezvous-private/windows-remote.json
    ```
+
+   The URL must start with lowercase `https://`, contain no query or fragment,
+   and use a host both phone apps accept: a DNS name whose last label starts
+   with a letter, a canonical IPv4 address, or a bracketed IPv6 address. The
+   iPhone app rejects IPv4 octets with leading zeros, so export rejects those
+   addresses as well.
 
    The export contains that route's host/client tokens, never the TURN master
    secret or other routes. An existing output file is not overwritten. Transfer
