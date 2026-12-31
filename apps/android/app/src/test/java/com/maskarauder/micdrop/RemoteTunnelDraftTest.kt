@@ -40,12 +40,21 @@ class RemoteTunnelDraftTest {
     }
 
     @Test fun rejectsFragmentedFramesExceedingCumulativeByteLimit() {
-        val draft = RemoteTunnel.BoundedDraft()
+        var aborted = 0
+        val draft = RemoteTunnel.BoundedDraft { aborted += 1 }
         val socket = newSocket(draft)
         draft.processFrame(socket, binary(40_000, fin = false))
         assertThrows(LimitExceededException::class.java) {
             draft.processFrame(socket, continuation(30_000, fin = false))
         }
+        assertEquals(1, aborted)
+        // Limit breach stays sticky until reset() so later frames cannot slip through.
+        assertThrows(LimitExceededException::class.java) {
+            draft.processFrame(socket, continuation(1, fin = true))
+        }
+        assertEquals(2, aborted)
+        draft.reset()
+        draft.processFrame(socket, binary(16, fin = true))
     }
 
     @Test fun rejectsExcessiveContinuationFragments() {

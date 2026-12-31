@@ -1,9 +1,10 @@
 # MicDrop store listings for shared listening
 
 These descriptions apply to builds with the [offline setup guides](../../apps/shared/setup/micdrop-setup.json)
-introduced in [0.1.8](../releases/0.1.8.md). That release has seven guide
-choices, including separate Rioplatense Spanish. The 32 additional
-listings below require a build with [the expanded guide set](https://github.com/maskarauder/MicDrop/pull/257).
+introduced in [0.1.8](../releases/0.1.8.md) (seven guide choices, including
+separate Rioplatense Spanish) and expanded to all 39 languages in
+[0.1.9](../releases/0.1.9.md) (supporting all 38 listings below plus the
+Argentina custom listing).
 The phone controls are in English. Each translation explains where to find
 the guide and uses the control names a customer will see.
 
@@ -205,8 +206,8 @@ python tools/store_listings.py build/apple-ko ko-KR --store apple --package buil
 ```
 
 The exporter checks that the package includes both help sections and the
-expected language names for the selected descriptions. For example, the
-seven-guide build cannot pass the Korean check. The Latin American Spanish
+expected language names for the selected descriptions. For example, an older
+0.1.8 seven-guide build cannot pass the Korean check. The Latin American Spanish
 description also mentions the Argentina option, so it needs both.
 
 Both apps need the English guide to show the language picker when none

@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 
 option(MICDROP_BUILD_TESTS "Build host-native contract tests" ON)
 option(MICDROP_BUILD_RTC "Build the pinned native WebRTC shared library" OFF)
+option(MICDROP_ENABLE_SANITIZERS "Enable ASan/LSan/UBSan for native C/C++ builds (Unix/macOS)" OFF)
 
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
   if(NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
@@ -57,6 +58,15 @@ if(MICDROP_BUILD_RTC AND NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
 endif()
 
 project(MicDrop VERSION 0.1.0 LANGUAGES C CXX)
+
+if(MICDROP_ENABLE_SANITIZERS)
+  if(MSVC OR ANDROID)
+    message(FATAL_ERROR "MICDROP_ENABLE_SANITIZERS is supported on Unix/macOS host builds only.")
+  endif()
+  set(_micdrop_san_flags -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
+  add_compile_options(${_micdrop_san_flags})
+  add_link_options(-fsanitize=address,undefined)
+endif()
 
 if(MICDROP_BUILD_TESTS AND NOT ANDROID)
   enable_testing()

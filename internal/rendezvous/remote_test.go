@@ -663,3 +663,14 @@ func TestICECacheUsesCompletionClockForBackoffAndValidation(t *testing.T) {
 		t.Fatalf("slow response falsely failed validation against pre-request clock: %v", err)
 	}
 }
+
+func TestDefaultHTTPClientEnforcesTLS13(t *testing.T) {
+	client := defaultHTTPClient()
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok || transport == nil {
+		t.Fatalf("expected *http.Transport, got %T", client.Transport)
+	}
+	if transport.TLSClientConfig == nil || transport.TLSClientConfig.MinVersion != tls.VersionTLS13 {
+		t.Fatalf("default rendezvous HTTP client must require TLS 1.3, got %+v", transport.TLSClientConfig)
+	}
+}

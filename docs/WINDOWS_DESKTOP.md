@@ -8,14 +8,12 @@ session.
 ## Get the phone app
 
 The Windows app is free. Each store app is a one-time purchase.
-The [v0.1.8 downloads](https://github.com/maskarauder/MicDrop/releases/tag/v0.1.8)
-have no **Get phone app** tab. Use [Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)
+Open the **Get phone app** tab (even before starting the host) to scan the
+Android or iPhone QR code with your phone camera or open
+[Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)
 or the [App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)
-directly, then [start the host](#start-without-a-console).
-
-If you have a **Get phone app** tab, you can open it before starting the host.
-Scan the Android or iPhone code with your phone camera, or open the matching
-store with the button.
+directly. *(Older [v0.1.8 downloads](https://github.com/maskarauder/MicDrop/releases/tag/v0.1.8)
+did not include this tab; use those store links directly on v0.1.8.)*
 
 With a keyboard, press **Alt+O** for Options, **Tab** to **Get phone app**,
 then **Space** to open it. Press **Tab** once for **Open Google Play** or
@@ -66,14 +64,12 @@ If a request is waiting, compare the request IDs on both screens before approvin
    name is unverified. Click **Approve** and confirm only if the IDs match.
    Otherwise choose **Reject**.
 
-In the published **v0.1.8** build, the QR can stay visible during a request. Choosing
-**Pair a phone** again replaces the code immediately and can cancel that
-request. Finish comparing IDs first.
-
-In builds that hide the QR when a request arrives, **Copy pairing link**
-also becomes unavailable. Hiding the QR does not clear a link you copied.
-If asked to replace the code, choose **No** to keep the current request.
-Confirming replacement cancels it and invalidates the old code and link.
+When a pairing request arrives, MicDrop replaces the QR code with the request ID
+and disables **Copy pairing link** (hiding the QR does not clear a link you
+already copied). If you click **Pair a phone** while a request is pending,
+choose **No** to keep the current request; confirming replacement cancels it and
+invalidates the old code and link. *(Older v0.1.8 builds kept the QR visible
+during a request and replaced it immediately on a second click.)*
 
 To [listen on two to four phones at once](SHARE_PC_AUDIO.md), leave the
 first phone connected and open a fresh invitation for each additional phone.
@@ -248,14 +244,11 @@ queue). None measures physical speaker or microphone delay. Live
 statistics continue while Windows file logging is off; the phone reports that
 Windows is not recording them.
 
-In the published **v0.1.8** build, check microphone status on your phone.
-The **Mic only** and **Selected phone mic** status details below were added
-after that release.
-
 For **Mic only**, the second line shows **Desktop playback off**, **Muted on
 phone** or **Waiting for input** in place of Buffer and Queue. Check the phone
 if it reports a mute. **Unmute** on the computer clears only the computer's
-own `[Muted]` setting.
+own `[Muted]` setting. *(Added in v0.1.9; on older v0.1.8 builds, check
+microphone status directly on your phone.)*
 
 When you listen and send microphone audio together, select the phone in the
 list. **Selected phone mic** shows **Muted on phone** or **Waiting for input**

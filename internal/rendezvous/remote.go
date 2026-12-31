@@ -180,7 +180,7 @@ func (c *ICECache) Get(ctx context.Context) (ICEConfiguration, error) {
 	defer cancel()
 	client := c.client
 	if client == nil {
-		client = http.DefaultClient
+		client = defaultHTTPClient()
 	}
 	copyClient := *client
 	copyClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

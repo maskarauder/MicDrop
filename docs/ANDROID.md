@@ -19,7 +19,7 @@ and play something on the PC to check the sound before removing the old app.
 
 The Play app and the [v0.1.8 developer APK](https://github.com/maskarauder/MicDrop/releases/tag/v0.1.8)
 both appear as **MicDrop**. Use **Open** on Google Play if the icons look
-the same. Developer builds from the current source use **MicDrop Dev**.
+the same. Developer builds from v0.1.9 onward appear as **MicDrop Dev**.
 
 ## Connection and audio
 
@@ -30,15 +30,19 @@ establish trust or start audio. Camera permission is optional when using a
 pasted invitation.
 
 The listening guide in **Connection setup** and the guide in **Microphone**
-work offline. They share your language choice. If you rotate the phone while
-reading, each guide stays open or closed as you left it. Opening a guide
-doesn’t connect to a computer or turn on the microphone.
+work offline in 39 languages, covering camera-less link pasting, virtual audio
+cable setup, and sharing the Windows desktop app link. They share your language
+choice. If you rotate the phone while reading, each guide stays open or closed
+as you left it. Opening a guide doesn’t connect to a computer or turn on the
+microphone.
 
 Choose the intended output and microphone input before connecting. Microphone
 permission is requested for microphone use; playback alone does not need it.
 The desktop host must have microphone return enabled with a suitable
 [virtual cable](VIRTUAL_AUDIO_CABLE.md). No unavailable microphone is silently
-replaced by a different source.
+replaced by a different source. In microphone-only sessions, echo reduction is
+dimmed and explained as unavailable because no desktop audio is being played
+back for reference.
 
 During a session, the microphone checkbox mutes/unmutes an already authorized
 microphone. Pause/resume and Stop are available through the app and notification;
@@ -93,7 +97,7 @@ checks skipped with a reason.
 
 ## Voice commands and shortcuts
 
-MicDrop supports voice controls and launcher shortcuts on Android:
+MicDrop supports launcher shortcuts and Android 16+ AppFunctions on Android:
 
 - **Android 16+ AppFunctions (Gemini / system agents):** Exposes
   `connectMicDrop`, `stopMicDrop`, `pauseMicDrop`, `resumeMicDrop`,
@@ -101,19 +105,23 @@ MicDrop supports voice controls and launcher shortcuts on Android:
   through `MicDropAppFunctionService`, protected by Android's privileged
   `android.permission.BIND_APP_FUNCTION_SERVICE` permission. Local inspection
   and invocation work on Android 16+ devices via
-  `adb shell cmd app_function list-app-functions`; live Gemini routing requires
-  Play Store enrollment in Google's Connected Apps Console.
+  `adb shell cmd app_function list-app-functions`. **Note:** Live consumer
+  Gemini voice routing (such as `"Hey Google, connect MicDrop"`) does **not**
+  work out of the box yet—it requires Google Connected Apps Platform preview
+  approval for the Play Store app (unlike iPhone Siri, which works immediately).
 - **Launcher shortcuts and `shortcuts.xml`:** Long-pressing the MicDrop app icon
-  offers **Connect**, **Stop**, **Mute**, and **Deafen**, and `shortcuts.xml`
-  declares `actions.intent.OPEN_APP_FEATURE` mappings for classic Google
-  Assistant and custom Routines.
+  immediately offers **Connect**, **Stop**, **Mute**, and **Deafen**, and
+  `shortcuts.xml` declares `actions.intent.OPEN_APP_FEATURE` mappings for
+  classic Google Assistant and custom Routines.
 - **Semantics and safety:** **Deafen** silences desktop audio and mutes the
   microphone together (Discord-style); **Undeafen** restores both when active.
   **Pause** applies to listen-only playback sessions (during duplex sessions,
   use Mute, Deafen, or Stop). Audio-enabling AppFunctions (**Connect**,
-  **Resume**, **Unmute**, **Undeafen**) require an unlocked phone, and idle
-  preference changes are rejected while locked. **Stop**, **Pause**, **Mute**,
-  and **Deafen** stay usable on active sessions while locked. If Android has
+  **Resume**, **Unmute**, **Undeafen**) and lock-screen `MicrophoneService`
+  notification actions (**Unmute**, **Resume**, **Resume audio**) require an
+  unlocked phone, and idle preference changes are rejected while locked.
+  **Stop**, **Pause**, **Mute**, and **Deafen** stay usable on active sessions
+  while locked. If Android has
   closed the playback service but kept the paused media card, unlock the phone
   before changing its audio setting. **Deafen** and **Undeafen** then change
   only the saved desktop audio choice. The session stays paused and the

@@ -14,7 +14,7 @@ body:
     attributes:
       label: MicDrop version
       description: Include each version and where you got it. If installation failed, give the package name.
-      placeholder: "Windows installer 0.1.8 and Android 0.1.8 from Google Play"
+      placeholder: "Windows installer 0.1.9 and Android 0.1.9 from Google Play"
     validations:
       required: true
   - type: input

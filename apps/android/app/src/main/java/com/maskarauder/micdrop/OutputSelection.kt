@@ -33,7 +33,7 @@ internal data class OutputSelection(val kind: OutputKind = OutputKind.DEFAULT, v
     val fallbackPorts: Set<Pair<Int, Int>>? = null) {
     // Keep the original picker action only on the exact port it revealed.
     // This reference never participates in equality, copies or phone-control IDs.
-    private var revealedFrom: OutputSelection? = null
+    @Volatile private var revealedFrom: OutputSelection? = null
     fun revealedBy(choice: OutputSelection) = revealedFrom === choice
 
     val explicit get() = kind != OutputKind.DEFAULT

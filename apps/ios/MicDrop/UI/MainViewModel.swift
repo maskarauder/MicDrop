@@ -317,6 +317,11 @@ final class MainViewModel {
             pendingCamera = nil
             pendingScan = nil
             if scanPreview != nil { resetScan() }
+            if !invitationText.isEmpty {
+                invitationText = ""
+                clearPasteWarning()
+            }
+            invitationPrompt = ""
             derive()
         }
         if resumed && !screenResumed {
@@ -1095,7 +1100,10 @@ final class MainViewModel {
             idleMessage = nil
             routeBlockedConnect = false
         }
-        if routeBlockedConnect, idleMessage == MicrophoneRouteProblem.unavailable.detail, !micView.ownsSession {
+        if routeBlockedConnect,
+            idleMessage == MicrophoneRouteProblem.unavailable.detail || idleMessage == Strings.microphoneReselect,
+            !micView.ownsSession
+        {
             // A hidden Bluetooth input counts as available for preflight. Only a visible,
             // matching port proves the selected microphone actually returned.
             let listed = inputChoices?.contains { $0.selection.sameDevice(selection) } == true
@@ -1103,6 +1111,9 @@ final class MainViewModel {
                 idleMessage = nil
                 routeBlockedConnect = false
             }
+        }
+        if idleMessage == nil {
+            routeBlockedConnect = false
         }
         let current = (micView.ownsSession || showingMicrophone) ? micView.session : sessionView
         // A paused session can still receive headset Play while the scan owns Connect.
@@ -1317,10 +1328,9 @@ final class MainViewModel {
             return true
         }
         expand(.output)
-        showConnectionFailure(Strings.outputReselect)
         // Keep the immediate failure (including Siri's reply). Later route or mode changes
         // may resolve a Connect check, never a rejected switch during a live mic session.
-        routeBlockedConnect = !micView.ownsSession
+        showConnectionFailure(Strings.outputReselect, routeBlocked: !micView.ownsSession)
         return false
     }
 
@@ -1391,7 +1401,7 @@ final class MainViewModel {
         }
         if prefs.needsInputSelection(selectedMicrophone) {
             expand(.microphone)
-            showConnectionFailure(Strings.microphoneReselect)
+            showConnectionFailure(Strings.microphoneReselect, routeBlocked: true)
             return
         }
         idleMessage = nil
@@ -1460,8 +1470,7 @@ final class MainViewModel {
         }
         if mode.hasPlayback && !selectedMicrophone.kind.isBluetooth && !checkOutputChoice() { return }
         guard let refreshed = inputs.refresh(selectedMicrophone) else {
-            showConnectionFailure(MicrophoneRouteProblem.unavailable.detail)
-            routeBlockedConnect = true
+            showConnectionFailure(MicrophoneRouteProblem.unavailable.detail, routeBlocked: true)
             return
         }
         selectedMicrophone = refreshed
@@ -1479,7 +1488,7 @@ final class MainViewModel {
                 outputEnabled: prefs.outputEnabled, fastRecovery: prefs.fastRecovery,
                 outputSelection: selectedOutput)
         } catch let error as MicrophoneRouteError {
-            showConnectionFailure(error.problem.detail)
+            showConnectionFailure(error.problem.detail, routeBlocked: error.problem == .unavailable)
             return
         } catch {
             showConnectionFailure(Strings.microphoneStartFailed)
@@ -1648,7 +1657,8 @@ final class MainViewModel {
     /// `showConnectionFailure` (`MainActivity.kt:992-997`).
     private func showConnectionFailure(
         _ detail: String, notice: String = Strings.defaultFailureNotice,
-        settingsLink: Bool = false, retry: MicrophoneRetry? = nil, outputPicker: Bool = false
+        settingsLink: Bool = false, retry: MicrophoneRetry? = nil, outputPicker: Bool = false,
+        routeBlocked: Bool = false
     ) {
         idleMessage = detail
         if outputPicker && (sessionView.retained || micView.ownsSession) {
@@ -1659,7 +1669,7 @@ final class MainViewModel {
         }
         microphoneRetry = retry
         failureNeedsSettings = settingsLink
-        routeBlockedConnect = false
+        routeBlockedConnect = routeBlocked
         derive()
         showConnectionNotice(notice)
     }
