@@ -517,6 +517,17 @@ also saved for the next Connect). The iPhone offers desktop hosts no volume, LE
 stereo, or adaptive jitter hold setting and no wired device; pairing,
 permissions and microphone consent stay on the phone.
 
+The iPhone's **Connection settings** sheet accepts decimal digits, the phone's
+decimal separator or a period, and up to three fractional digits. For example,
+both `٧٫٥` with the Arabic decimal separator and `7.5` set Bluetooth recovery
+to 7,500 ms. The app stores whole milliseconds.
+
+The sheet saves Advanced audio before the connection settings. If the second
+write fails, Cancel leaves the saved audio changes in place. Retry compares
+each audio field with its last successful save. You can change it back while
+keeping newer desktop edits to fields you left alone. **Restore defaults**
+still replaces all displayed settings on Save.
+
 Matching Android, the iPhone app has Connection setup, Audio output, Microphone,
 **Advanced** and **Diagnostics** sections and uses the Windows desktop's dark
 slate and gold palette regardless of the system appearance. **Advanced** holds
