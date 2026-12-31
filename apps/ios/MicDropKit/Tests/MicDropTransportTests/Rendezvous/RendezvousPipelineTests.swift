@@ -146,7 +146,7 @@ final class RendezvousPipelineTests: XCTestCase {
             latch: latch, closer: closer, classifyTransportError: { $0 }, onReady: { _ in [] })
         try RendezvousUpgrade.install(
             on: channel, route: route(), closer: closer, outerTLS: nil, latch: latch,
-            adapter: adapter, classifyTransportError: { $0 })
+            adapter: adapter, classifyTransportError: { error, _ in error })
         try channel.connect(to: SocketAddress(ipAddress: "127.0.0.1", port: 443)).wait()
         defer { _ = try? channel.finish() }
         var request = ""
@@ -235,6 +235,92 @@ final class RendezvousPipelineTests: XCTestCase {
         let remoteResult = remote.run()
         loop.run()
         XCTAssertThrowsError(try remoteResult.wait()) { XCTAssertTrue($0 is SessionStopped) }
+    }
+
+    func testCloseDelimitedResponseCompletesOnInnerShutdownBeforeOuterUncleanShutdown() throws {
+        let latch = TerminalErrorLatch(tunnelled: true)
+        latch.readySeen = true
+        let closer = TransportCloser()
+        let channel = EmbeddedChannel()
+        defer { _ = try? channel.finish() }
+        let promise = channel.eventLoop.makePromise(of: ControlResponse.self)
+        let link = try ConnectionLink(
+            version: .v1, endpoint: LANEndpoint(host: "192.168.1.2", port: 8443),
+            token: String(repeating: "A", count: 43), pin: Array(repeating: 0, count: 32),
+            expiresAt: 0, clientKey: "", remote: nil)
+        let exchange = ControlExchangeHandler(
+            requestBytes: [], parser: StrictHTTPResponse.Parser(maxBody: 1024), latch: latch,
+            setup: try ControlTLS.setup(for: link, client: nil), completion: promise, closer: closer)
+        try channel.pipeline.syncOperations.addHandlers([closer, exchange])
+        try channel.connect(to: SocketAddress(ipAddress: "127.0.0.1", port: 443)).wait()
+        var response = channel.allocator.buffer(capacity: 64)
+        response.writeString("HTTP/1.0 200 OK\r\nConnection: close\r\n\r\n{\"ok\":true}")
+        try channel.writeInbound(response)
+        channel.pipeline.syncOperations.fireUserInboundEventTriggered(TLSUserEvent.shutdownCompleted)
+        XCTAssertEqual(exchange.state, .completed, "inner close_notify must finish close-delimited responses at once")
+        XCTAssertTrue(closer.aborted, "completion must abort the outer tunnel instead of waiting on outer close_notify")
+        // A subsequent outer TLS uncleanShutdown forwarded by RendezvousFrameAdapter must not clobber the 200 OK.
+        channel.pipeline.syncOperations.fireErrorCaught(NIOSSLError.uncleanShutdown)
+        XCTAssertEqual(try promise.futureResult.wait().body, Array("{\"ok\":true}".utf8))
+    }
+
+    func testPostHandshakePreUpgradeClosureClassifiesAsRetryableRendezvousClosed() throws {
+        final class DummyOuterTLS: ChannelInboundHandler {
+            typealias InboundIn = ByteBuffer
+            typealias InboundOut = ByteBuffer
+        }
+
+        let connector = ControlConnector.posix(group: EmbeddedEventLoop())
+        // 1. Pre-handshake uncleanShutdown (POSIX outerTLS present, handshakeCompleted not yet seen) is fatal TLS.
+        do {
+            let channel = EmbeddedChannel()
+            defer { _ = try? channel.finish() }
+            let latch = TerminalErrorLatch(tunnelled: true)
+            let closer = TransportCloser()
+            let verdict = OuterTrustVerdictBox()
+            let adapter = RendezvousFrameAdapter(
+                latch: latch, closer: closer,
+                classifyTransportError: { connector.classifyOuterError($0, verdict: verdict, duringHandshake: false) },
+                onReady: { _ in [] })
+            try RendezvousUpgrade.install(
+                on: channel, route: try route(), closer: closer, outerTLS: DummyOuterTLS(), latch: latch,
+                adapter: adapter,
+                classifyTransportError: {
+                    connector.classifyOuterError($0, verdict: verdict, duringHandshake: $1)
+                })
+            try channel.connect(to: SocketAddress(ipAddress: "127.0.0.1", port: 443)).wait()
+            channel.pipeline.syncOperations.fireErrorCaught(NIOSSLError.uncleanShutdown)
+            XCTAssertEqual(latch.resolve() as? SignalingTLSFailure, SignalingTLSFailure(.rendezvous, .handshake))
+        }
+
+        // 2. Post-handshake pre-101 uncleanShutdown (both NIOTS outerTLS == nil and POSIX after handshakeCompleted)
+        // must classify as retryable ControlIOError(.rendezvousClosed), never fatal SignalingTLSFailure.
+        for hasOuterTLS in [false, true] {
+            let channel = EmbeddedChannel()
+            defer { _ = try? channel.finish() }
+            let latch = TerminalErrorLatch(tunnelled: true)
+            let closer = TransportCloser()
+            let verdict = OuterTrustVerdictBox()
+            let adapter = RendezvousFrameAdapter(
+                latch: latch, closer: closer,
+                classifyTransportError: { connector.classifyOuterError($0, verdict: verdict, duringHandshake: false) },
+                onReady: { _ in [] })
+            try RendezvousUpgrade.install(
+                on: channel, route: try route(), closer: closer,
+                outerTLS: hasOuterTLS ? DummyOuterTLS() : nil, latch: latch, adapter: adapter,
+                classifyTransportError: {
+                    connector.classifyOuterError($0, verdict: verdict, duringHandshake: $1)
+                })
+            try channel.connect(to: SocketAddress(ipAddress: "127.0.0.1", port: 443)).wait()
+            if hasOuterTLS {
+                channel.pipeline.syncOperations.fireUserInboundEventTriggered(
+                    TLSUserEvent.handshakeCompleted(negotiatedProtocol: nil))
+            }
+            channel.pipeline.syncOperations.fireErrorCaught(NIOSSLError.uncleanShutdown)
+            XCTAssertEqual(
+                latch.resolve() as? ControlIOError, ControlIOError(.rendezvousClosed),
+                "hasOuterTLS=\(hasOuterTLS)")
+        }
     }
 
     private func route() throws -> RemoteRoute {

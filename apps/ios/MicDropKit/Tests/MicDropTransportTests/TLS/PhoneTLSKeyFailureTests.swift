@@ -6,6 +6,7 @@ import NIOCore
 import NIOEmbedded
 import NIOPosix
 import NIOSSL
+import NIOTLS
 import SwiftASN1
 import X509
 import XCTest
@@ -43,6 +44,56 @@ final class PhoneTLSKeyFailureTests: XCTestCase {
             if exchange.state == .completed {
                 XCTAssertThrowsError(try promise.futureResult.wait()) { assertFatalWindowsHandshake($0) }
             }
+        }
+    }
+
+    /// On iOS production (NIOTS), `NIOTSConnectionChannel.doClose0` fires `ChannelError.ioOnClosedChannel`
+    /// synchronously before `channelInactive`. On LAN (`!latch.tunnelled`), that close error must never record an
+    /// outer `.transportClosed` failure that clobbers inner TLS failures or close-delimited 200 OK responses.
+    func testNIOTSCloseErrorDoesNotClobberInnerTLSFailureOrCloseDelimitedResponseOnLAN() throws {
+        final class CloseErrorInjector: ChannelOutboundHandler {
+            typealias OutboundIn = Any
+            typealias OutboundOut = Any
+            func close(context: ChannelHandlerContext, mode: CloseMode, promise: EventLoopPromise<Void>?) {
+                context.fireErrorCaught(ChannelError.ioOnClosedChannel)
+                context.close(mode: mode, promise: promise)
+            }
+        }
+
+        // Case A: inner TLS signing failure must remain fatal SignalingTLSFailure(.windows, .handshake).
+        do {
+            let latch = TerminalErrorLatch(tunnelled: false)
+            let closer = TransportCloser()
+            let channel = EmbeddedChannel()
+            defer { _ = try? channel.finish() }
+            let promise = channel.eventLoop.makePromise(of: ControlResponse.self)
+            let exchange = ControlExchangeHandler(
+                requestBytes: [], parser: StrictHTTPResponse.Parser(maxBody: 1024), latch: latch,
+                setup: try legacySetup(), completion: promise, closer: closer)
+            try channel.pipeline.syncOperations.addHandlers([CloseErrorInjector(), closer, exchange])
+            try channel.connect(to: SocketAddress(ipAddress: "127.0.0.1", port: 8443)).wait()
+            channel.pipeline.syncOperations.fireErrorCaught(PhoneTLSKey.Failure.signingFailed)
+            XCTAssertThrowsError(try promise.futureResult.wait()) { assertFatalWindowsHandshake($0) }
+        }
+
+        // Case B: close-delimited 200 OK followed by clean TLS close_notify and channel close must succeed.
+        do {
+            let latch = TerminalErrorLatch(tunnelled: false)
+            let closer = TransportCloser()
+            let channel = EmbeddedChannel()
+            defer { _ = try? channel.finish() }
+            let promise = channel.eventLoop.makePromise(of: ControlResponse.self)
+            let exchange = ControlExchangeHandler(
+                requestBytes: [], parser: StrictHTTPResponse.Parser(maxBody: 1024), latch: latch,
+                setup: try legacySetup(), completion: promise, closer: closer)
+            try channel.pipeline.syncOperations.addHandlers([CloseErrorInjector(), closer, exchange])
+            try channel.connect(to: SocketAddress(ipAddress: "127.0.0.1", port: 8443)).wait()
+            var response = channel.allocator.buffer(capacity: 64)
+            response.writeString("HTTP/1.0 200 OK\r\nConnection: close\r\n\r\n{\"ok\":true}")
+            try channel.writeInbound(response)
+            channel.pipeline.syncOperations.fireUserInboundEventTriggered(TLSUserEvent.shutdownCompleted)
+            _ = try? channel.close(mode: .all).wait()
+            XCTAssertEqual(try promise.futureResult.wait().body, Array("{\"ok\":true}".utf8))
         }
     }
 
