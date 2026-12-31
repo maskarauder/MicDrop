@@ -1769,8 +1769,10 @@ final class MicrophoneSessionControllerTests: XCTestCase {
                 XCTAssertTrue(playback.presentation.suppressed)
                 XCTAssertTrue(playback.presentation.playWhenReady)
 
+                let revision = playback.pauseRevision
                 clock.advance(PlaybackSessionController.interruptionWindowMs + delay)
                 XCTAssertEqual(coordinator.togglePlayPauseCommand(), .success)
+                XCTAssertEqual(playback.pauseRevision, revision &+ 1, "Cancel any older voice Resume, delay \(delay)")
                 XCTAssertFalse(playback.presentation.playWhenReady)
                 if closing { worker.callbacks.onEnded(end) }
                 playback.interruptionEnded(shouldResume: true)
@@ -1778,6 +1780,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
                 XCTAssertEqual(made.configurations.count, 1)
 
                 XCTAssertEqual(coordinator.togglePlayPauseCommand(), .success)
+                XCTAssertEqual(playback.pauseRevision, revision &+ 1, "The second click is Play")
                 XCTAssertEqual(playback.commandView.phase, .connecting)
                 playback.stop()
             }

@@ -23,10 +23,11 @@ final class VoiceCommandControllerTests: XCTestCase {
         var foregroundWaitDeadlineNs: UInt64 = 100_000_000
         var duringLoad: (() async -> Void)?
         var sessionToken: String?
+        var pauseRevision: UInt64 = 0
         var onScreenCheck: (() -> Void)?
         var now: () -> ContinuousClock.Instant = { .now }
 
-        func makeController() -> VoiceCommandController {
+        func makeController(screen: MainViewModel? = nil) -> VoiceCommandController {
             VoiceCommandController(
                 dependencies: VoiceCommandController.Dependencies(
                     expireDeadlines: { self.actions.append("expire") },
@@ -46,7 +47,9 @@ final class VoiceCommandControllerTests: XCTestCase {
                     savedConnection: { self.savedLink },
                     voiceStartRevision: { self.savedRevision },
                     sessionToken: { self.sessionToken },
-                    isConnectPending: { self.connectPending },
+                    playbackPauseRevision: { self.pauseRevision },
+                    isConnectPending: { screen?.isConnectPending ?? self.connectPending },
+                    localOutputTest: { screen?.localOutputTest ?? .idle },
                     isScreenResumed: {
                         self.onScreenCheck?()
                         return self.screenResumed
@@ -54,6 +57,7 @@ final class VoiceCommandControllerTests: XCTestCase {
                     isDeviceLocked: { self.deviceLocked },
                     connectSaved: {
                         self.actions.append("connectSaved")
+                        if let screen { return screen.connectSavedForVoice() }
                         return self.connectFailure
                     },
                     resumePlayback: {
@@ -68,7 +72,10 @@ final class VoiceCommandControllerTests: XCTestCase {
                         self.actions.append("pausePlayback")
                         self.session = self.transportResult ?? SessionView(phase: .pausing)
                     },
-                    stop: { self.actions.append("stop") },
+                    stop: {
+                        self.actions.append("stop")
+                        screen?.stopForVoice()
+                    },
                     setMicrophoneMuted: { muted in
                         self.actions.append("micMuted(\(muted))")
                         self.microphone.muted = muted
@@ -87,6 +94,94 @@ final class VoiceCommandControllerTests: XCTestCase {
                     now: now))
         }
     }
+
+    #if DEBUG
+        @MainActor
+        private final class Probe: LocalAudioTools, LocalOutputProbing {
+            var isReleasing = false
+            var onReleased: (() -> Void)?
+            var closes = 0
+            var releases = 0
+            func acquire() -> Bool { true }
+            func startProbe(
+                onSnapshot: @escaping (OutputSnapshot) -> Void,
+                onEnded: @escaping (String) -> Void
+            ) -> any LocalOutputProbing { self }
+            func playClick() {}
+            func close() { closes += 1 }
+            func release() {
+                releases += 1
+                isReleasing = true
+            }
+        }
+
+        func testLocalOutputTestHonorsVoiceStopAndBlocksStartsThroughRelease() async {
+            var deps = ScreenshotEnvironment(
+                launch: ScreenshotLaunch(scene: .diagnostics, readyFileName: nil)
+            ).dependencies
+            let probe = Probe()
+            deps.tools = probe
+            let screen = MainViewModel(dependencies: deps)
+            screen.scenePhaseChanged(.active)
+            let saved = deps.saved.connection()
+            XCTAssertNotNil(saved)
+            screen.invitationChanged("unfinished entry")
+            screen.localOutputTestTapped()
+            XCTAssertTrue(screen.render.stopEnabled)
+            XCTAssertTrue(screen.render.clickVisible)
+            XCTAssertTrue(screen.render.clickEnabled)
+            XCTAssertFalse(screen.render.connectEnabled)
+            let harness = Harness()
+            let controller = harness.makeController(screen: screen)
+            let start = await controller.perform(.connect)
+            XCTAssertFalse(start.performed)
+            XCTAssertTrue(start.message.contains("local output test"))
+            XCTAssertFalse(harness.actions.contains("awaitSaved"))
+
+            let stop = await controller.perform(.stop)
+            XCTAssertTrue(stop.performed)
+            XCTAssertTrue(probe.isReleasing)
+            XCTAssertFalse(screen.render.clickVisible)
+            XCTAssertFalse(screen.render.clickEnabled)
+            XCTAssertFalse(screen.render.stopEnabled)
+            XCTAssertFalse(screen.render.connectEnabled)
+            XCTAssertFalse(screen.render.localTestEnabled)
+            let repeated = await controller.perform(.stop)
+            XCTAssertTrue(repeated.message.contains("already stopping"))
+            XCTAssertEqual(harness.actions.filter { $0 == "stop" }.count, 1)
+            XCTAssertEqual(probe.closes, 1)
+            XCTAssertEqual(probe.releases, 1)
+            let early = await controller.perform(.resume)
+            XCTAssertFalse(early.performed)
+            XCTAssertTrue(early.message.contains("stopping"))
+            XCTAssertEqual(screen.render.statusText, early.message)
+            XCTAssertFalse(harness.actions.contains("connectSaved"))
+            XCTAssertEqual(deps.saved.connection(), saved)
+            XCTAssertEqual(screen.invitationText, "unfinished entry")
+            XCTAssertFalse(screen.isConnectPending)
+
+            probe.isReleasing = false
+            probe.onReleased?()
+            XCTAssertTrue(screen.render.connectEnabled)
+            XCTAssertTrue(screen.render.localTestEnabled)
+            XCTAssertFalse(screen.render.clickVisible)
+            XCTAssertNotEqual(screen.render.statusText, early.message)
+            let retry = await controller.perform(.resume)
+            XCTAssertTrue(retry.performed)
+            XCTAssertEqual(harness.actions.filter { $0 == "connectSaved" }.count, 1)
+            XCTAssertTrue(screen.isConnectPending)
+        }
+
+        func testLocalOutputTestStartingWhileVoiceLoadsSavedLinkWins() async {
+            let env = ScreenshotEnvironment(launch: ScreenshotLaunch(scene: .diagnostics, readyFileName: nil))
+            let harness = Harness()
+            harness.duringLoad = { env.activateIfNeeded() }
+            let result = await harness.makeController(screen: env.mainViewModel).perform(.resume)
+            XCTAssertTrue(env.mainViewModel.render.stopEnabled)
+            XCTAssertFalse(result.performed)
+            XCTAssertFalse(harness.actions.contains("connectSaved"))
+        }
+    #endif
 
     func testConnectAwaitsSavedStoreAndTriggersConnectSaved() async {
         let harness = Harness()
@@ -329,6 +424,49 @@ final class VoiceCommandControllerTests: XCTestCase {
         XCTAssertFalse(harness.actions.contains("connectSaved"))
     }
 
+    func testKeepPausedOverridesAnOlderVoiceResumeOnTheSameSession() async {
+        for action in [VoiceCommandAction.connect, .resume] {
+            for phase in [SessionPhase.interrupted, .pausing, .paused] {
+                let harness = Harness()
+                harness.session = SessionView(phase: phase)
+                harness.sessionToken = "same playback"
+                let keepPaused: () -> Void = { [weak harness] in
+                    harness?.pauseRevision &+= 1
+                    if phase == .interrupted { harness?.session = SessionView(phase: .paused) }
+                }
+                if phase == .interrupted {
+                    harness.duringLoad = {
+                        await Task.yield()
+                        keepPaused()
+                    }
+                } else {
+                    // A headset Pause may keep the same phase while the old worker closes
+                    // or cancel a media Play lookup and leave the card paused again.
+                    harness.screenResumed = false
+                    harness.foregroundWaitDeadlineNs = 2_000_000_000
+                    harness.onScreenCheck = { [weak harness] in
+                        harness?.onScreenCheck = { [weak harness] in
+                            keepPaused()
+                            harness?.onScreenCheck = nil
+                            harness?.screenResumed = true
+                        }
+                    }
+                }
+                let controller = harness.makeController()
+                let stale = await controller.perform(action)
+                XCTAssertFalse(stale.performed)
+                XCTAssertEqual(stale.message, "MicDrop command cancelled.")
+                XCTAssertFalse(harness.actions.contains("resumePlayback"))
+                XCTAssertFalse(harness.actions.contains("connectSaved"))
+
+                harness.duringLoad = nil
+                let fresh = await controller.perform(.resume)
+                XCTAssertTrue(fresh.performed)
+                XCTAssertEqual(harness.actions.filter { $0 == "resumePlayback" }.count, 1)
+            }
+        }
+    }
+
     func testExistingDuplexResumeDoesNotRequireASavedComputer() async {
         let harness = Harness()
         harness.savedLink = nil
@@ -528,6 +666,68 @@ final class VoiceCommandControllerTests: XCTestCase {
         XCTAssertTrue(harness.actions.contains("micMuted(false)"))
         XCTAssertTrue(harness.microphone.session.outputEnabled)
         XCTAssertFalse(harness.microphone.muted)
+    }
+
+    func testUndeafenHonorsNewerDuplexSilenceDuringActivation() async {
+        for mute in [false, true] {
+            let harness = Harness()
+            harness.sessionToken = "same duplex"
+            harness.microphone = MicrophoneView(
+                session: SessionView(phase: .playing, outputEnabled: !mute),
+                muted: !mute, changing: false, mode: .duplex)
+            harness.screenResumed = false
+            harness.foregroundWaitDeadlineNs = 2_000_000_000
+            var checks = 0
+            harness.onScreenCheck = { [weak harness] in
+                checks += 1
+                guard checks == 2, let harness else { return }
+                // A live Windows edit can switch off the output or request Mute
+                // before the worker acknowledges it. Neither replaces the session.
+                harness.microphone.session.outputEnabled = false
+                harness.microphone.muted = true
+                harness.microphone.changing = mute
+                harness.screenResumed = true
+            }
+            let controller = harness.makeController()
+            let stale = await controller.perform(.undeafen)
+            XCTAssertEqual(stale.message, "MicDrop command cancelled.")
+            XCTAssertTrue(harness.microphone.muted)
+            XCTAssertFalse(harness.microphone.session.outputEnabled)
+            XCTAssertFalse(harness.actions.contains("refresh"))
+
+            harness.microphone.changing = false
+            let fresh = await controller.perform(.undeafen)
+            XCTAssertTrue(fresh.performed)
+            XCTAssertTrue(harness.microphone.session.outputEnabled)
+            XCTAssertFalse(harness.microphone.muted)
+        }
+    }
+
+    func testUndeafenStillRestoresOutputDuringAnExistingMuteChange() async {
+        let harness = Harness()
+        harness.microphone = MicrophoneView(
+            session: SessionView(phase: .playing, outputEnabled: false),
+            muted: true, changing: true, mode: .duplex)
+        let outcome = await harness.makeController().perform(.undeafen)
+        XCTAssertFalse(outcome.performed)
+        XCTAssertTrue(harness.microphone.session.outputEnabled)
+        XCTAssertTrue(harness.microphone.muted)
+        XCTAssertFalse(harness.actions.contains("micMuted(false)"))
+    }
+
+    func testUndeafenHonorsANewerIdleToggleDuringActivation() async {
+        for mute in [false, true] {
+            let harness = Harness()
+            harness.preferences = AudioPreferences(outputEnabled: !mute, microphoneEnabled: mute)
+            harness.onScreenCheck = { [weak harness] in
+                harness?.preferences.outputEnabled = false
+                harness?.preferences.microphoneEnabled = false
+            }
+            let outcome = await harness.makeController().perform(.undeafen)
+            XCTAssertFalse(outcome.performed)
+            XCTAssertFalse(harness.preferences.microphoneEnabled)
+            XCTAssertFalse(harness.preferences.outputEnabled)
+        }
     }
 
     func testBackgroundSafeCommandsRunEvenWhenScreenNotResumed() async {

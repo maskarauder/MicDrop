@@ -246,6 +246,9 @@ final class PlaybackSessionController {
     /// Current session token (nil when IDLE/ENDED).
     var token: String? { lifecycle.token }
 
+    /// A local or media Pause can keep both the token and the phase during teardown.
+    @ObservationIgnored private(set) var pauseRevision: UInt64 = 0
+
     /// During a saved-link lookup the ticket stays paused until it is verified, but the user has
     /// already pressed Play. Both a headset toggle and a spoken Pause must cancel that request.
     var commandView: SessionView {
@@ -294,7 +297,13 @@ final class PlaybackSessionController {
     func pause() {
         _ = expireInterruptionIfNeeded()
         guard let id = lifecycle.token else { return }
+        recordUserPause()
         pauseSession(id, automatic: false, reason: .pause)
+    }
+
+    /// Supersede pending voice starts even when a deadline already paused playback for this command.
+    func recordUserPause() {
+        pauseRevision &+= 1
     }
 
     /// `stopFromActivity` / remote stop: `stopSession(id, .user)`.

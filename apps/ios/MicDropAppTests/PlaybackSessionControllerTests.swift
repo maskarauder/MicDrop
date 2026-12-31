@@ -657,6 +657,48 @@ final class PlaybackSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testEarlyPlaybackStopDoesNotAdvertiseAPauseOrAutomaticResume() throws {
+        enum Timing: CaseIterable { case initialWorker, resumeActivation, resumeWorker, workerFailure }
+        for timing in Timing.allCases {
+            for reason in [StopReason.pause, .focusTransient] {
+                let made = Made()
+                let controller = try connectedController(made)
+                func interrupt() {
+                    XCTAssertTrue(controller.presentation.playWhenReady)
+                    if reason == .pause { controller.toggleFromMediaControls() } else { controller.interruptionBegan() }
+                }
+                if timing == .resumeWorker || timing == .resumeActivation {
+                    pauseAndEnd(controller, try playing(made))
+                    if timing == .resumeActivation { made.duringActivation = interrupt }
+                    controller.playFromMediaControls()
+                    waitUntil { !controller.view.playLookupPending }
+                    made.duringActivation = nil
+                }
+                let receipt = timing == .resumeActivation ? "" : ReportText.StopConfirmation.acknowledged.suffix
+                if timing != .resumeActivation {
+                    let worker = try XCTUnwrap(made.receivers.last)
+                    interrupt()
+                    XCTAssertEqual(worker.closes, [reason])
+                    let end = timing == .workerFailure ? StopReason.failure : reason
+                    worker.callbacks.onEnded(StreamEnd(reason: end, message: end.message + receipt))
+                }
+                let stopped =
+                    reason == .pause ? "Stopped. Playback could not be paused." : "Stopped after an audio interruption."
+                let expected = timing == .workerFailure ? StopReason.failure.message : stopped
+                XCTAssertEqual(controller.view.phase, .ended)
+                XCTAssertEqual(controller.view.message, expected + receipt)
+                XCTAssertEqual(controller.view.failureId != nil, timing == .workerFailure)
+                let status = ControlsDeriver.derive(ControlsInput(session: controller.view))
+                XCTAssertEqual(status.statusText, expected)
+                XCTAssertFalse(controller.presentation.visible)
+                XCTAssertNil(made.tickets?.ticket())
+                controller.interruptionEnded(shouldResume: true)
+                XCTAssertEqual(made.configurations.count, timing == .resumeWorker ? 2 : 1)
+            }
+        }
+    }
+
+    @MainActor
     func testMediaResetDuringPauseCleanupEndsAsFailureAndKeepsTheStopConfirmation() throws {
         let made = Made()
         let controller = try connectedController(made)
@@ -781,6 +823,29 @@ final class PlaybackSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testHeadsetPauseInvalidatesPendingVoiceResumeBeforeAndAfterCleanup() throws {
+        for closing in [true, false] {
+            let made = Made()
+            let controller = try connectedController(made)
+            defer { controller.stop() }
+            let receiver = try playing(made)
+            controller.interruptionBegan()
+            let end = StreamEnd(reason: .focusTransient, message: "Paused.")
+            if !closing { receiver.callbacks.onEnded(end) }
+
+            let token = controller.outputActionToken()
+            let revision = controller.pauseRevision
+            XCTAssertTrue(controller.presentation.playWhenReady)
+            controller.toggleFromMediaControls()
+            XCTAssertEqual(controller.outputActionToken(), token)
+            XCTAssertNotEqual(controller.pauseRevision, revision)
+            XCTAssertFalse(controller.presentation.playWhenReady)
+            if closing { receiver.callbacks.onEnded(end) }
+            XCTAssertEqual(controller.view.phase, .paused)
+        }
+    }
+
+    @MainActor
     func testFocusReturnDuringTeardownMustStillBeInTimeWhenTheWorkerEnds() throws {
         for expired in [false, true] {
             let made = Made()
@@ -856,8 +921,10 @@ final class PlaybackSessionControllerTests: XCTestCase {
             case .keepPaused: controller.pause()
             case .permanentLoss: controller.interruptionEnded(shouldResume: false)
             case .deadline:
+                let revision = controller.pauseRevision
                 made.clock.advance(PlaybackSessionController.interruptionWindowMs)
                 XCTAssertTrue(controller.expireInterruptionIfNeeded())
+                XCTAssertEqual(controller.pauseRevision, revision, "Expiry alone is not a user Pause")
             }
             XCTAssertEqual(controller.view.phase, .paused)
             XCTAssertEqual(controller.view.message, SessionLifecycle.Messages.paused + suffix, "\(transition)")

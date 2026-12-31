@@ -21,7 +21,9 @@ final class VoiceCommandController {
         var savedConnection: () -> String?
         var voiceStartRevision: () -> Int64?
         var sessionToken: () -> String?
+        var playbackPauseRevision: () -> UInt64
         var isConnectPending: () -> Bool
+        var localOutputTest: () -> VoiceCommandState.LocalOutputTest
         var isScreenResumed: () -> Bool
         var isDeviceLocked: () -> Bool = { false }
         var connectSaved: () -> String?
@@ -72,9 +74,11 @@ final class VoiceCommandController {
                 savedConnection: { savedStore.connection() },
                 voiceStartRevision: { savedStore.voiceStartRevision },
                 sessionToken: { microphone.outputActionToken() ?? playback.outputActionToken() },
+                playbackPauseRevision: { playback.pauseRevision },
                 isConnectPending: {
                     mainViewModel.isConnectPending
                 },
+                localOutputTest: { mainViewModel.localOutputTest },
                 isScreenResumed: {
                     mainViewModel.isScreenResumed
                 },
@@ -125,6 +129,7 @@ final class VoiceCommandController {
             break
         }
         let token = dependencies.sessionToken()
+        let pauseRevision = dependencies.playbackPauseRevision()
         let cancelled = VoiceCommandOutcome(performed: false, message: "MicDrop command cancelled.")
         var savedLink: String?
         var savedRevision: Int64?
@@ -133,7 +138,9 @@ final class VoiceCommandController {
             // Pairing cancellation can restore an older link. Stopping and idle also share a nil token.
             // Decide requests that are already blocked before a lookup can turn either state into idle.
             let initial = snapshot()
-            if initial.busyConnecting || initial.session.retained || initial.microphone.ownsSession {
+            if initial.busyConnecting || initial.localOutputTest != .idle
+                || initial.session.retained || initial.microphone.ownsSession
+            {
                 let current = VoiceCommandPlanner.plan(action, state: initial)
                 guard current.effect != nil else { return current.outcome }
             } else {
@@ -153,7 +160,8 @@ final class VoiceCommandController {
             }
         }
 
-        let plan = VoiceCommandPlanner.plan(action, state: snapshot())
+        let beforeActivation = snapshot()
+        let plan = VoiceCommandPlanner.plan(action, state: beforeActivation)
         guard let effect = plan.effect else { return plan.outcome }
         // The same foreground action can affect a live session or preferences for the next one.
         let foregroundDeadline: ContinuousClock.Instant?
@@ -178,6 +186,23 @@ final class VoiceCommandController {
         }
         // Never redirect an old request to a different session, saved computer or idle preferences.
         guard finalEffect == effect else { return cancelled }
+        // Undeafen can still plan the same two switches after a newer Mute or output-off choice.
+        // A desktop edit changes the live session independently of the next connection's settings.
+        if action == .undeafen {
+            if case .setDeafened = finalEffect {
+                let previous = beforeActivation.microphone
+                let current = refreshedState.microphone
+                guard previous.muted || !current.muted,
+                    !previous.session.outputEnabled || current.session.outputEnabled
+                else { return cancelled }
+            } else if case .updatePreferences = finalEffect {
+                let previous = beforeActivation.preferences
+                let current = refreshedState.preferences
+                guard !previous.microphoneEnabled || current.microphoneEnabled,
+                    !previous.outputEnabled || current.outputEnabled
+                else { return cancelled }
+            }
+        }
         if finalEffect == .connectSaved {
             guard let requestedAudio,
                 requestedAudio.outputEnabled == refreshedState.preferences.outputEnabled,
@@ -202,6 +227,8 @@ final class VoiceCommandController {
             }
             return refreshedPlan.outcome
         case .resumePlayback:
+            // Keep paused or a headset Pause during either wait wins, even on the same ticket.
+            guard pauseRevision == dependencies.playbackPauseRevision() else { return cancelled }
             dependencies.resumePlayback()
             dependencies.refreshUI()
             return resumeOutcome(refreshedPlan.outcome, session: dependencies.sessionView())
@@ -278,7 +305,8 @@ final class VoiceCommandController {
             microphone: dependencies.microphoneView(),
             preferences: dependencies.loadPreferences(),
             hasSavedConnection: dependencies.savedConnection() != nil,
-            busyConnecting: dependencies.isConnectPending())
+            busyConnecting: dependencies.isConnectPending(),
+            localOutputTest: dependencies.localOutputTest())
     }
 
     private func waitUntilScreenResumed(generation: UInt64, deadline: ContinuousClock.Instant) async -> Bool {

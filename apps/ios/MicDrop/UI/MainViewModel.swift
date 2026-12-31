@@ -378,6 +378,12 @@ final class MainViewModel {
     /// Whether the main scene is active in the foreground.
     var isScreenResumed: Bool { screenResumed }
 
+    /// Stop clears the probe before its audio permit is released on the completion callback.
+    var localOutputTest: VoiceCommandState.LocalOutputTest {
+        if probe != nil { return .running }
+        return tools.isReleasing ? .stopping : .idle
+    }
+
     /// Whether a connect, microphone permission request, or pairing approval is in flight.
     var isConnectPending: Bool {
         // Cancel clears the auto-connect intent before the store finishes settling the pairing.
@@ -1075,7 +1081,7 @@ final class MainViewModel {
             prefs: prefs,
             session: sessionView,
             mic: micView,
-            localProbeRunning: probe != nil || tools.isReleasing,
+            localProbeRunning: localOutputTest != .idle,
             pendingMicrophone: pendingMicrophone != nil,
             pendingInputChoice: pendingInputChoice != nil,
             pendingConnect: pendingConnect,
@@ -1124,6 +1130,13 @@ final class MainViewModel {
         // timeout keep the current rows, so their prompts remain valid.
         if let discoveryPrompt, !next.discoveryEnabled || !discoveryView.hosts.contains(discoveryPrompt.host) {
             self.discoveryPrompt = nil
+        }
+        // The audio permit still blocks new starts, but the closed probe cannot play or stop again.
+        if localOutputTest == .stopping {
+            next.clickVisible = false
+            next.clickEnabled = false
+            next.stopEnabled = false
+            next.statusText = Strings.statusProbeStopping
         }
         if next != render { render = next }
 
