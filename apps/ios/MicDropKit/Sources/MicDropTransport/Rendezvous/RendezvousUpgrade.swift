@@ -1,6 +1,7 @@
 import MicDropCore
 import NIOCore
 import NIOHTTP1
+import NIOTLS
 import NIOWebSocket
 
 /// The WebSocket upgrade to `GET /v1/tunnel`.
@@ -48,14 +49,16 @@ public enum RendezvousUpgrade {
     ///     (`nil` on NIOTS, where Network.framework runs the outer TLS).
     ///   - adapter: added by the upgrade pipeline handler once the 101 is accepted.
     ///   - classifyTransportError: maps transport errors reaching the request handler before the
-    ///     upgrade to an outer error (`nil` = EOF-like, nothing recorded).
+    ///     upgrade to an outer error (`nil` = EOF-like, nothing recorded); `duringHandshake` is
+    ///     `true` only while an in-pipeline `outerTLS` handler has not yet emitted
+    ///     `TLSUserEvent.handshakeCompleted`.
     ///   - onUpgraded: called once the 101 was accepted, before `adapter` is installed (Android
     ///     `WAITING_FOR_WINDOWS`, failure-history evidence only).
     public static func install(
         on channel: Channel, route: RemoteRoute, closer: TransportCloser,
         outerTLS: ChannelHandler?, latch: TerminalErrorLatch,
         adapter: RendezvousFrameAdapter,
-        classifyTransportError: @escaping (Error) -> Error?,
+        classifyTransportError: @escaping (Error, _ duringHandshake: Bool) -> Error?,
         onUpgraded: @escaping @Sendable () -> Void = {}
     ) throws {
         let pipeline = channel.pipeline.syncOperations
@@ -63,7 +66,8 @@ public enum RendezvousUpgrade {
         if let outerTLS { try pipeline.addHandler(outerTLS) }
         let limiter = UpgradeByteLimiter(latch: latch, closer: closer)
         let request = RendezvousUpgradeRequest(
-            route: route, latch: latch, closer: closer, classifyTransportError: classifyTransportError)
+            route: route, latch: latch, closer: closer, outerHandshakeCompleted: outerTLS == nil,
+            classifyTransportError: classifyTransportError)
         try pipeline.addHandler(limiter)
         // The upgrader takes a Sendable callback, but these mutable objects belong to this channel's loop.
         let upgradeState = NIOLoopBound((adapter, latch, closer), eventLoop: channel.eventLoop)
@@ -143,16 +147,19 @@ public final class RendezvousUpgradeRequest: ChannelInboundHandler, RemovableCha
     private let route: RemoteRoute
     private let latch: TerminalErrorLatch
     private let closer: TransportCloser
-    private let classifyTransportError: (Error) -> Error?
+    private let classifyTransportError: (Error, Bool) -> Error?
+    private var outerHandshakeCompleted: Bool
     private var requestWritten = false
 
     public init(
         route: RemoteRoute, latch: TerminalErrorLatch, closer: TransportCloser,
-        classifyTransportError: @escaping (Error) -> Error?
+        outerHandshakeCompleted: Bool = false,
+        classifyTransportError: @escaping (Error, _ duringHandshake: Bool) -> Error?
     ) {
         self.route = route
         self.latch = latch
         self.closer = closer
+        self.outerHandshakeCompleted = outerHandshakeCompleted
         self.classifyTransportError = classifyTransportError
     }
 
@@ -167,6 +174,13 @@ public final class RendezvousUpgradeRequest: ChannelInboundHandler, RemovableCha
         context.fireChannelActive()
     }
 
+    public func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
+        if let tlsEvent = event as? TLSUserEvent, case .handshakeCompleted = tlsEvent {
+            outerHandshakeCompleted = true
+        }
+        context.fireUserInboundEventTriggered(event)
+    }
+
     public func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         latch.recordOuter(ControlIOError(.rendezvousClosed))
         closer.abort()
@@ -175,7 +189,7 @@ public final class RendezvousUpgradeRequest: ChannelInboundHandler, RemovableCha
     public func errorCaught(context: ChannelHandlerContext, error: Error) {
         if error is NIOHTTPClientUpgradeError || error is HTTPParserError {
             latch.recordOuter(ControlIOError(.invalidRendezvousStream))
-        } else if let outer = classifyTransportError(error) {
+        } else if let outer = classifyTransportError(error, !outerHandshakeCompleted) {
             latch.recordOuter(outer)
         }
         closer.abort()

@@ -53,7 +53,7 @@ final class SignalingRequestProgressTests: XCTestCase {
             })
         try RendezvousUpgrade.install(
             on: channel, route: route, closer: closer, outerTLS: nil, latch: latch, adapter: adapter,
-            classifyTransportError: { $0 }, onUpgraded: { progress.advance(to: .waitingForWindows) })
+            classifyTransportError: { error, _ in error }, onUpgraded: { progress.advance(to: .waitingForWindows) })
         try channel.connect(to: SocketAddress(ipAddress: "127.0.0.1", port: 443)).wait()
         defer { _ = try? channel.finish() }
         var request = ""

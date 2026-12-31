@@ -135,8 +135,8 @@ public final class RemoteExchange: @unchecked Sendable {
                         try RendezvousUpgrade.install(
                             on: channel, route: route, closer: closer, outerTLS: outerTLS,
                             latch: latch, adapter: adapter,
-                            classifyTransportError: { [self] error in
-                                connector.classifyOuterError(error, verdict: verdict, duringHandshake: true)
+                            classifyTransportError: { [self] error, duringHandshake in
+                                connector.classifyOuterError(error, verdict: verdict, duringHandshake: duringHandshake)
                             },
                             onUpgraded: { [progress] in progress.advance(to: .waitingForWindows) })
                     }

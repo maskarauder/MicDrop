@@ -12,16 +12,20 @@ import NIOTLS
 /// - `channelRead`: feed `parser`. `.complete(body)` → succeed `completion` with
 ///   `ControlResponse(body:)`, then `closer.abort()`. `HTTPFailure` → fail `completion`
 ///   immediately, abort. Framing violation → `latch.recordInner`, abort.
-/// - `errorCaught`: `setup.classify(error)`: `.transportEOF` → `latch.uncleanEOF = true`;
-///   `.failure(p)` → `latch.recordInner(SignalingTLSFailure(layer: .windows, problem: p))`;
-///   `.notTLS` → on LAN (`!latch.tunnelled`) `latch.recordOuter(ControlIOError(.transportClosed))`,
-///   remote: ignored (the frame adapter already recorded the outer error). Never completes here.
+/// - `errorCaught`: `ChannelError.eof` / `.ioOnClosedChannel` (e.g. NIOTS close-time errors)
+///   abort without recording an outer failure; otherwise `setup.classify(error)`: `.transportEOF` →
+///   `latch.uncleanEOF = true`; `.failure(p)` →
+///   `latch.recordInner(SignalingTLSFailure(layer: .windows, problem: p))`; `.notTLS` → on LAN
+///   (`!latch.tunnelled`), before `close_notify` or `closer.abort()`,
+///   `latch.recordOuter(ControlIOError(.transportClosed))`, remote: ignored (the frame adapter
+///   already recorded the outer error). Never completes here.
 /// - `userInboundEventTriggered(IdleStateHandler.IdleStateEvent.read)` (LAN only) →
 ///   `latch.recordLocal(.timedOut)`, abort.
-/// - `TLSUserEvent.shutdownCompleted` → the peer's `close_notify` was seen (clean EOF).
-/// - `channelInactive`: if not completed: `parser.canCompleteOnCleanEOF && !latch.uncleanEOF &&
-/// !latch.hasRecordedError` → succeed with `parser.finish(cleanEOF: true)`; else record any `parser.finish(cleanEOF)`
-/// violation as inner and fail with `latch.resolve`.
+/// - `TLSUserEvent.shutdownCompleted` → the peer's `close_notify` was seen (clean EOF): finish
+///   immediately and call `closer.abort()` so outer TLS teardown cannot stall or clobber a
+///   close-delimited response.
+/// - `channelInactive`: if not completed, run the same EOF finish (`cleanEOF: false` when no
+///   `close_notify` was seen).
 ///
 /// Completion always closes through `TransportCloser.abort()` (no inner `close_notify` wait).
 public final class ControlExchangeHandler: ChannelInboundHandler, RemovableChannelHandler {
@@ -101,6 +105,8 @@ public final class ControlExchangeHandler: ChannelInboundHandler, RemovableChann
                 context.writeAndFlush(wrapOutboundOut(bytes), promise: written)
             case .shutdownCompleted:
                 sawCloseNotify = true
+                finishOnEOF()
+                closer.abort()
             }
         } else if let idle = event as? IdleStateHandler.IdleStateEvent, idle == .read {
             latch.recordLocal(.timedOut)
@@ -138,30 +144,41 @@ public final class ControlExchangeHandler: ChannelInboundHandler, RemovableChann
 
     public func errorCaught(context: ChannelHandlerContext, error: Error) {
         guard state != .completed else { return }
+        if let channelError = error as? ChannelError,
+            channelError == .eof || channelError == .ioOnClosedChannel
+        {
+            closer.abort()
+            return
+        }
         switch setup.classify(error) {
         case .transportEOF: latch.uncleanEOF = true
         case .failure(let problem): latch.recordInner(SignalingTLSFailure(layer: .windows, problem: problem))
         case .notTLS:
-            if !latch.tunnelled { latch.recordOuter(ControlIOError(.transportClosed)) }
+            if !latch.tunnelled && !sawCloseNotify && !closer.aborted {
+                latch.recordOuter(ControlIOError(.transportClosed))
+            }
         }
         closer.abort()
     }
 
     public func channelInactive(context: ChannelHandlerContext) {
-        if state != .completed {
-            state = .completed
-            do {
-                let outcome = try parser.finish(cleanEOF: sawCloseNotify && !latch.uncleanEOF)
-                if !latch.hasRecordedError, case .complete(let body) = outcome {
-                    completion.succeed(ControlResponse(body: body))
-                } else {
-                    completion.fail(latch.resolve())
-                }
-            } catch {
-                if let violation = error as? ControlIOError { latch.recordInner(violation) }
+        finishOnEOF()
+        context.fireChannelInactive()
+    }
+
+    private func finishOnEOF() {
+        guard state != .completed else { return }
+        state = .completed
+        do {
+            let outcome = try parser.finish(cleanEOF: sawCloseNotify && !latch.uncleanEOF)
+            if !latch.hasRecordedError, case .complete(let body) = outcome {
+                completion.succeed(ControlResponse(body: body))
+            } else {
                 completion.fail(latch.resolve())
             }
+        } catch {
+            if let violation = error as? ControlIOError { latch.recordInner(violation) }
+            completion.fail(latch.resolve())
         }
-        context.fireChannelInactive()
     }
 }
