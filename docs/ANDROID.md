@@ -19,7 +19,7 @@ and play something on the PC to check the sound before removing the old app.
 
 The Play app and the [v0.1.8 developer APK](https://github.com/maskarauder/MicDrop/releases/tag/v0.1.8)
 both appear as **MicDrop**. Use **Open** on Google Play if the icons look
-the same. Developer builds from v0.1.9 onward appear as **MicDrop Dev**.
+the same. Developer builds from v0.1.10 onward appear as **MicDrop Dev**.
 
 ## Connection and audio
 

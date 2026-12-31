@@ -3,7 +3,7 @@
 These descriptions apply to builds with the [offline setup guides](../../apps/shared/setup/micdrop-setup.json)
 introduced in [0.1.8](../releases/0.1.8.md) (seven guide choices, including
 separate Rioplatense Spanish) and expanded to all 39 languages in
-[0.1.9](../releases/0.1.9.md) (supporting all 38 listings below plus the
+[0.1.10](../releases/0.1.10.md) (supporting all 38 listings below plus the
 Argentina custom listing).
 The phone controls are in English. Each translation explains where to find
 the guide and uses the control names a customer will see.
