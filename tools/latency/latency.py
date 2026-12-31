@@ -51,6 +51,21 @@ def sha256(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
+def declared_audio_bytes(source):
+    """Read the first top-level data size, including any incomplete frame."""
+    # wave has already checked the RIFF/WAVE signature and found the audio.
+    # Walk only the chunk headers. Metadata can itself contain the word data.
+    source.seek(12)
+    while True:
+        header = source.read(8)
+        if len(header) != 8:
+            raise ValueError("Truncated recording")
+        size = int.from_bytes(header[4:], "little")
+        if header[:4] == b"data":
+            return size
+        source.seek(size + size % 2, 1)  # Odd chunks have a pad byte.
+
+
 def estimate(reference, search, sample_rate, max_lag, min_correlation=0.5):
     """Normalized valid cross-correlation using equal-length overlapping data.
 
@@ -79,6 +94,21 @@ def estimate(reference, search, sample_rate, max_lag, min_correlation=0.5):
     correlation[valid] = dots[valid] / np.sqrt(energy * np.maximum(variance[valid], 0))
     scores = np.minimum(1.0, np.abs(correlation))
     peak = int(np.argmax(scores))
+    receiver = search[peak:peak + size]
+    if min_correlation == 1 and valid[peak]:
+        # A perfect match allows gain, DC offset and either polarity. FFT
+        # roundoff can move the peak across 1 in either direction. Check the
+        # affine relation directly, without dividing or widening the threshold.
+        # Differences of normalized PCM16 samples and their products are exact
+        # in float64 (at most 32 significant bits in each product).
+        x = reference - reference[0]
+        y = receiver - receiver[0]
+        pivot = int(np.argmax(np.abs(x)))
+        if y[pivot] != 0 and np.array_equal(x * y[pivot], y * x[pivot]):
+            scores[peak] = 1.0
+        elif scores[peak] == 1:
+            # Cap a rounded-up near miss at the largest float below unity.
+            scores[peak] = math.nextafter(1.0, 0.0)
     # Ignore the main peak's nearby filter lobes; repeated tones and strong
     # separated echoes must not produce a confident arbitrary lag.
     exclusion = max(1, round(0.002 * sample_rate))
@@ -93,7 +123,6 @@ def estimate(reference, search, sample_rate, max_lag, min_correlation=0.5):
         return dict(result, status="ambiguous")
     if peak in (0, 2 * max_lag):
         return dict(result, status="search_boundary")
-    receiver = search[peak:peak + size]
     clipping = max(float(np.mean(np.abs(reference) >= 32767 / 32768)),
                    float(np.mean(np.abs(receiver) >= 32767 / 32768)))
     if clipping > 0.001:
@@ -115,7 +144,7 @@ def analyze(path, reference_channel=1, receiver_channel=2, max_lag_ms=1500,
     if uncertainty_ms is not None and (not math.isfinite(uncertainty_ms) or uncertainty_ms < 0):
         raise ValueError("Uncertainty must be nonnegative and finite")
     observations = []
-    with wave.open(str(path), "rb") as wav:
+    with open(path, "rb") as source, wave.open(source, "rb") as wav:
         rate, channels, frames = wav.getframerate(), wav.getnchannels(), wav.getnframes()
         if wav.getsampwidth() != 2 or wav.getcomptype() != "NONE":
             raise ValueError("Export an uncompressed 16-bit PCM WAV")
@@ -123,18 +152,20 @@ def analyze(path, reference_channel=1, receiver_channel=2, max_lag_ms=1500,
             raise ValueError("Use a 2–8 channel, 8–192 kHz recording no longer than five minutes")
         if reference_channel == receiver_channel or not all(1 <= c <= channels for c in (reference_channel, receiver_channel)):
             raise ValueError("Reference and receiver must be different existing channels (1-based)")
-        # Search windows need not reach the end. getnframes() trusts the data
-        # header and rounds down, so check the last frame and any leftover PCM
-        # bytes within that chunk. Valid metadata after the chunk is separate.
+        # getnframes() rounds down. A partial frame can be declared but
+        # completely missing at EOF, so a tail read alone cannot detect it.
+        frame_bytes = channels * 2
+        if declared_audio_bytes(source) % frame_bytes:
+            raise ValueError("Incomplete PCM frame")
+        # Search windows need not reach the end. Verify the last whole frame
+        # physically exists within RIFF, excluding any trailing metadata.
         try:
             wav.setpos(frames - 1)
-            tail = wav.readframes(2)
+            tail = wav.readframes(1)
         except (EOFError, RuntimeError) as error:  # RIFF can end before the declared data chunk.
             raise ValueError("Truncated recording") from error
-        if len(tail) < channels * 2:
+        if len(tail) != frame_bytes:
             raise ValueError("Truncated recording")
-        if len(tail) > channels * 2:
-            raise ValueError("Incomplete PCM frame")
         width, margin, step = (round(ms * rate / 1000) for ms in (window_ms, max_lag_ms, step_ms))
         start = max(round(warmup_s * rate), margin)
         # Read only one bounded search window at a time, even for long WAVs.
