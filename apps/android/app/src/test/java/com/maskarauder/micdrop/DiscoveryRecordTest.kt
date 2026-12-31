@@ -40,6 +40,9 @@ class DiscoveryRecordTest {
     @Test fun addressHintRetainsSavedTrustAndCannotEnrollOrDowngrade() {
         val saved = LanInvitation.paired("10.0.0.20", 9845, pin, client)
         val moved = host.connectionFor(saved)
+        assertNull(host.retryRevision(moved, 7L))
+        assertEquals(7L, host.retryRevision(moved.copy(host = "10.0.0.20"), 7L))
+        assertEquals(7L, host.retryRevision(moved.copy(port = host.port + 1), 7L))
         assertEquals(host.host, moved.host)
         assertEquals(host.port, moved.port)
         assertArrayEquals(saved.fingerprint, moved.fingerprint)
@@ -51,6 +54,7 @@ class DiscoveryRecordTest {
         val remote = RemoteConnection("https://relay.example.com", remoteToken, true)
         val savedRemote = LanInvitation.paired("10.0.0.20", 9845, pin, client, remote)
         val movedRemote = host.connectionFor(savedRemote)
+        assertNull(host.retryRevision(movedRemote, 8L))
         assertNull(moved.remote)
         assertEquals(host.host, movedRemote.host)
         assertEquals(host.port, movedRemote.port)
@@ -64,6 +68,28 @@ class DiscoveryRecordTest {
             try { host.connectionFor(untrusted); fail("Discovery replaced saved trust") }
             catch (_: IllegalArgumentException) { }
         }
+    }
+
+    @Test fun searchGuidanceUsesTheRowsStillOnScreenAfterEachCallback() {
+        val index = DiscoveryIndex()
+        val first = requireNotNull(index.claim("one"))
+        val second = requireNotNull(index.claim("two"))
+        index.update(first, DiscoveryRecord.parse(emptyList(), host.port, txt()))
+        val empty = index.searchingView()
+        assertTrue(empty.searching)
+        assertTrue(empty.hosts.isEmpty())
+        assertTrue(empty.message.startsWith("Looking"))
+        index.update(first, listOf(host))
+        index.update(second, listOf(host))
+        val found = index.searchingView()
+        assertEquals(listOf(host), found.hosts)
+        assertTrue(found.message.startsWith("Select"))
+        index.remove(first.service)
+        assertEquals(found, index.searchingView())
+        assertEquals(found, index.searchingView(unresolved = true))
+        index.update(second, emptyList())
+        assertEquals(empty, index.searchingView())
+        assertTrue(index.searchingView(unresolved = true).message.contains("Still searching"))
     }
 
     @Test fun callbacksFromLostOrPreviousSearchCannotRestoreAHost() {

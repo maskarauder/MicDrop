@@ -387,7 +387,8 @@ public enum Strings {
         // :149, :179
         public static let select = "Select your computer below. Its identity will be checked when connecting."
         // :142
-        public static let unresolved = "A computer address could not be resolved. Try Find again, or use QR/paste."
+        public static let unresolved =
+            "A computer address could not be resolved. Still searching. You can also scan a QR code or paste an invitation."
         // :52
         public static let startFailed = "Local network discovery could not start. Try again, or use QR/paste."
         /// iOS `.failed(other)` (ADAPTED of `LanDiscovery.kt:105`).
@@ -395,10 +396,10 @@ public enum Strings {
             "iOS could not start local network discovery. Check network access, or use QR/paste."
         /// iOS-only `.waiting(PolicyDenied)` text; sets `localNetworkBlocked`.
         public static let localNetworkPrompt =
-            "Allow Local Network access for MicDrop to find your computer. If you declined, turn it on in Settings, or use QR/paste."
+            "Allow Local Network access for MicDrop. If you declined, tap \(Strings.openSettings) to turn it on."
         /// `BLOCKED` (ADAPTED of `LanDiscovery.kt:49`).
         public static let blocked =
-            "iOS blocked local network discovery. Turn on Local Network access for MicDrop in Settings, or use QR/paste."
+            "Tap \(Strings.openSettings) and turn on Local Network for MicDrop. Then tap \(Strings.findWindows) again."
     }
 
     // MARK: Info.plist usage descriptions ([10]; written into Info.plist by the build owner)

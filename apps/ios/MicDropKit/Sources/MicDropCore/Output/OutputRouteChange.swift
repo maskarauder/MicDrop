@@ -168,7 +168,16 @@ public final class OutputRouteChange: @unchecked Sendable {
             "iOS did not verify the selected Bluetooth output within 5 seconds. Playback stayed silenced. "
             + chooseAgain
         /// Shared last sentence of the selection/verification failures (`StreamReceiver.kt:969-1072`).
-        private static let chooseAgain = "Choose an available output and Connect again."
+        private static let chooseOutput = "Choose an available output"
+        private static let chooseAgain = chooseOutput + " and Connect again."
+
+        /// Keep the worker's explanation and any silence warning when the original action no longer applies.
+        static func outputRetry(_ message: String, action: String?) -> String {
+            guard message.hasSuffix(". " + chooseAgain) else { return message }
+            let advice = action.map { "\(chooseOutput), then tap \($0)." } ?? "\(chooseOutput)."
+            return String(message.dropLast(chooseAgain.count)) + advice
+        }
+
         /// Track errors (`StreamReceiver.kt:437-441`): codes `output_init`, `output_start`, `output_runtime`.
         public static let outputInitFailed = "iOS audio output could not start."
         public static let outputStartFailed = "iOS audio playback failed to start."

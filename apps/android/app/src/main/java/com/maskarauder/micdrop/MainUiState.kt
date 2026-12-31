@@ -178,12 +178,35 @@ internal fun idleMessageAfterInvitationEdit(message: String?, string: (Int) -> S
     else -> message
 }
 
+// A restored card and the paired computer are loaded independently. A missing
+// ticket or pending Play says nothing about which computer was saved.
+internal fun SessionLifecycle.restoredPlaybackMatch(saved: SavedConnectionView, queued: Boolean,
+    ticket: () -> ResumeTicket?, connection: () -> String?): Boolean? {
+    if (!view.restoredPause || view.phase != SessionPhase.PAUSED || queued ||
+        saved.working || !saved.available || !saved.paired) return null
+    val current = ticket()?.takeIf { it.id == token } ?: return null
+    return connection()?.let { current.matches(it) }
+}
+
 // A paused playback session says that Play reconnects. Play is a media control; in the app the action
 // that reconnects is the Reconnect button, so the status names it while that button is offered. Lines
 // after the first, such as the computer's acknowledgement, are kept.
-internal fun pausedStatus(message: String, reconnectOffered: Boolean): String =
-    if (reconnectOffered && message.startsWith(PAUSED_MESSAGE)) PAUSED_RECONNECT_STATUS + message.removePrefix(PAUSED_MESSAGE)
-    else message
+internal fun pausedStatus(message: String, reconnectOffered: Boolean,
+    rediscover: Boolean = false, findLabel: String? = null, restoredMatch: Boolean? = true): String {
+    if (!message.startsWith(PAUSED_MESSAGE)) return message
+    val prompt = when {
+        rediscover && reconnectOffered && findLabel != null -> "Paused. Tap $findLabel to listen again."
+        rediscover -> "Paused."
+        restoredMatch == null -> "Paused."
+        !restoredMatch -> "Paused. The saved connection differs from this session."
+        reconnectOffered -> PAUSED_RECONNECT_STATUS
+        else -> return message
+    }
+    return prompt + message.removePrefix(PAUSED_MESSAGE)
+}
+
+internal fun SessionView.needsDiscovery(savedRevision: Long?) =
+    discoveryRevision != null && discoveryRevision == savedRevision
 
 internal const val PLAYBACK_START_FAILED = "Android could not start playback. Keep MicDrop open and try Connect again."
 
@@ -198,36 +221,78 @@ internal fun idleStatus(message: String, reconnectOffered: Boolean): String = wh
     else -> message
 }
 
-// Single-line microphone exits can also carry a retry prompt, even when a normal stop
+// Single-line exits can also carry a retry prompt, even when a normal stop
 // has no failure ID. Only relabel the final instruction, leaving device names alone.
+private const val DISCONNECT_RETRY = ", then use Reconnect."
+private const val OUTPUT_RETRY = " Choose an available output and Connect again."
 private val retryPrompts = listOf(
     " Tap Connect when ready.",
     " Tap Connect to start again.",
     " Tap Connect after Windows finishes the session.",
+    " Tap Reconnect after Windows finishes the session.",
     " tap Connect again.",
     " then tap Connect.",
+    " try Reconnect.",
+    DISCONNECT_RETRY,
+    " Use Reconnect when ready.",
+    " Use Reconnect after your computer finishes the stream.",
+    OUTPUT_RETRY,
 )
 
-private fun retryHeadline(headline: String): String {
-    val prompt = retryPrompts.firstOrNull { headline.endsWith(it) } ?: return headline
-    return headline.removeSuffix(prompt) + prompt.replace(" Connect", " $RECONNECT_LABEL")
+private val retryAction = Regex(""" (Connect|Reconnect)(?=[ .])""")
+
+// A draft or a running search replaces the retry button. Keep the reason on the
+// card without asking the user to tap a missing button. Diagnostics stays intact.
+private fun retryLine(line: String, action: String?, moved: Boolean, headline: Boolean): String {
+    val prompt = if (headline) {
+        retryPrompts.firstOrNull { line.endsWith(it) } ?: return line
+    } else line
+    val button = retryAction.find(prompt)?.groupValues?.get(1) ?: return line
+    if (action == null) {
+        // Media Play can resume a saved computer behind another invitation. Its
+        // Reconnect is hidden, but Connect still applies to a fresh invitation.
+        if (!moved && button != RECONNECT_LABEL) return line
+        if (prompt == DISCONNECT_RETRY) return line.removeSuffix(prompt) + "."
+        if (!headline) ConnectionFailure.recoveryWithoutRetry(line, button)?.let { return it }
+        val split = line.lastIndexOf(". ")
+        return if (split >= 0) line.take(split + 1) else ""
+    }
+    val instruction = prompt.replace("output and Connect again.", "output and tap Connect again.")
+    return line.removeSuffix(prompt) + retryAction.replace(instruction) { " $action" }
 }
 
 // ConnectionFailure.describe emits a fixed headline and one recovery line. Only that pair
 // belongs on the status card. Stop acknowledgements and reports stay in Diagnostics.
-internal fun endedStatus(current: SessionView, reconnectOffered: Boolean): String {
+internal fun endedStatus(current: SessionView, reconnectOffered: Boolean,
+    savedRevision: Long? = null, findLabel: String? = null): String {
     if (current.message.contains(" snapshot:")) return "Stopped."
     val lines = current.message.lineSequence().iterator()
     val headline = lines.next()
+    val moved = current.needsDiscovery(savedRevision)
+    val action = when {
+        !reconnectOffered -> null
+        moved -> findLabel
+        else -> RECONNECT_LABEL
+    }
+    if (headline.endsWith(OUTPUT_RETRY)) {
+        // Media Play can run behind a new draft. Conversely a fresh attempt can
+        // fail before the old saved computer is replaced. Keep the output step.
+        val matchingRetry = when {
+            moved -> action != null
+            current.savedPlayback == null -> true
+            else -> current.savedPlayback == reconnectOffered
+        }
+        if (!matchingRetry) return headline.removeSuffix(OUTPUT_RETRY) + " Choose an available output."
+    }
     if (current.failureId == null || !headline.endsWith("].") || !headline.contains(" failed [") || !lines.hasNext())
-        return if (reconnectOffered) retryHeadline(headline) else headline
+        return retryLine(headline, action, moved, headline = true).ifEmpty { "Stopped." }
     val detail = lines.next()
     // A saved link offers Reconnect even after a microphone or duplex failure. A new
     // invitation (including the identity upgrade instructions) still requires Connect.
-    val shown = if (reconnectOffered && !headline.endsWith("[PAIRING_KEY_UPDATE]."))
-        detail.replace(" Connect ", " $RECONNECT_LABEL ").replace(" Connect.", " $RECONNECT_LABEL.")
+    val shown = if (!headline.endsWith("[PAIRING_KEY_UPDATE]."))
+        retryLine(detail, action, moved, headline = false)
     else detail
-    return "$headline\n$shown"
+    return if (shown.isEmpty()) headline else "$headline\n$shown"
 }
 
 internal fun hostAudioNotice(

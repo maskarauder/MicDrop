@@ -16,9 +16,25 @@ private IPv4:
 Windows prints `LAN discovery: MicDrop-…`. On the same LAN, tap **Find computer
 on Wi-Fi** in Android. Select the saved computer and confirm **Connect**.
 Android checks the saved host identity through the existing TLS connection. A
-new address is remembered only after playback connects successfully. Ordinary
-Reconnect and notification Play then use that address. Neither restarting nor
-discovery requires Forget or another approval for an existing valid pairing.
+new address becomes the target for **Reconnect** and notification **Play**
+once playback connects and the phone saves it. If the connection or save
+fails, **Reconnect** may still use the previous address. On Android and
+iPhone, use **Find computer on Wi-Fi** again to select the new address.
+You can keep the existing pairing.
+
+After you reopen the phone app, a paused session may show **The saved
+connection differs from this session.** The saved address might be older
+than the one you last used. **Play** cannot resume that session with a
+different saved connection. **Reconnect** still uses the saved connection.
+If the computer moved on your network, find it again and select its
+current address.
+
+If you paste a link for another computer while playback is paused, **Connect**
+uses the pasted link. The headset or lock-screen **Play** button still tries
+to resume the paused session. If that attempt fails, clear the pasted link
+to see the saved computer's options. If the computer has four phones
+connected, stop one session before trying again. If the link expired,
+open the desktop app and get a new link.
 
 An unfamiliar host opens pairing instructions. Enter `pair` in that Windows
 console, scan its QR or paste the private invitation, tap Connect, then approve
@@ -98,7 +114,15 @@ and 16 distinct endpoints are displayed. A platform stop failure reserves the
 old browser instead of accumulating searches; another Find or activity stop
 retries cleanup. QR/manual connection stays available.
 
-Results remain selectable after a timeout or explicit Stop; Find refreshes them.
+While searching, both phones ask you to select a computer only when a usable
+address is listed. If one computer disappears, you can still choose another
+listed computer. On iPhone, Local Network instructions take priority even if
+a computer is still listed when the search times out. If you declined access,
+tap **Open Settings**, turn on **Local Network** for MicDrop, then try
+**Find computer on Wi-Fi** again. A pairing link still needs this access
+to connect to the computer on your network.
+
+Results remain selectable after a timeout or explicit Stop. Find refreshes them.
 Leaving the activity clears them. Only the current scan updates the UI. The app
 uses Android's NSD service, with no added library or raw multicast socket. Current
 min/target SDKs remain 31/36. Target 37's local-network permission migration and

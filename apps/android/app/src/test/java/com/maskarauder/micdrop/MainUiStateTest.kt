@@ -161,6 +161,25 @@ class MainUiStateTest {
         assertEquals("Stopped.", pausedStatus("Stopped.", reconnectOffered = true))
     }
 
+    @Test fun pauseAfterAFailedSaveDoesNotOfferTheOldComputerOrAnUnusablePlayTicket() {
+        val session = SessionLifecycle()
+        val find = "Find computer on Wi-Fi"
+        val receipt = "\nWindows acknowledged Stop."
+        val saved = SavedConnectionView(available = true, paired = true).saveFailed()
+        assertTrue(session.begin("play", "host", discoveryRevision = 0L))
+        assertTrue(session.update("play", SessionPhase.PLAYING))
+        assertTrue(session.pause("play", false))
+        assertTrue(session.finish("play", "Paused.$receipt"))
+        val paused = session.view
+        assertEquals(SessionPhase.PAUSED, paused.phase)
+        assertEquals("Paused. Tap $find to listen again.$receipt",
+            pausedStatus(paused.message, saved.available, paused.needsDiscovery(0L), find))
+        assertEquals("Paused.$receipt", pausedStatus(paused.message, true, true, null))
+        assertEquals("Paused.$receipt", pausedStatus(paused.message, false, true, find))
+        assertEquals(PAUSED_RECONNECT_STATUS + receipt, pausedStatus(paused.message, true, paused.needsDiscovery(1L), find))
+        assertEquals(PAUSED_MESSAGE + receipt, paused.message)
+    }
+
     @Test fun aManualOrRestoredPauseUsesTheTextTheStatusRuleLooksFor() {
         val manual = SessionLifecycle()
         manual.begin("first", "host")
@@ -172,6 +191,46 @@ class MainUiStateTest {
         restored.restorePause("ticket")
         assertEquals(SessionPhase.PAUSED, restored.view.phase)
         assertEquals(PAUSED_MESSAGE, restored.view.message)
+    }
+
+    @Test fun restoredPauseOnlyPromisesPlayForTheMatchingPairedComputer() {
+        val ticket = ResumeTicket("restore", ResumeTicket.fingerprint("B"), true)
+        val paired = SavedConnectionView(available = true, working = false, paired = true)
+        val session = SessionLifecycle()
+        ticket.restorePause(session, OutputSelection())
+        val message = session.view.message + "\nWindows acknowledged Stop."
+        fun status(link: String) = pausedStatus(message, true,
+            restoredMatch = session.restoredPlaybackMatch(paired, false, { ticket }, { link }))
+        assertEquals("Paused. The saved connection differs from this session.\nWindows acknowledged Stop.", status("A"))
+        assertEquals("$PAUSED_RECONNECT_STATUS\nWindows acknowledged Stop.", status("B"))
+        assertEquals("Paused.\nWindows acknowledged Stop.", pausedStatus(message, false, restoredMatch = null))
+        assertEquals("Paused. Tap Find to listen again.\nWindows acknowledged Stop.",
+            pausedStatus(message, true, rediscover = true, findLabel = "Find", restoredMatch = false))
+        val issue = "Paused. Choose an audio output in MicDrop before pressing Play."
+        assertEquals(issue, pausedStatus(issue, true, restoredMatch = false))
+        assertEquals(PAUSED_MESSAGE, session.view.message)
+    }
+
+    @Test fun restoredPauseSkipsPendingOrReplacedSessionsWithoutStartingALookup() {
+        val ticket = ResumeTicket("restore", ResumeTicket.fingerprint("B"), true)
+        val paired = SavedConnectionView(available = true, working = false, paired = true)
+        val session = SessionLifecycle()
+        ticket.restorePause(session, OutputSelection())
+        fun unreadable(): Nothing = error("unexpected read")
+        for (state in listOf(paired.copy(working = true), paired.copy(available = false), paired.copy(paired = false))) {
+            assertNull(session.restoredPlaybackMatch(state, false, ::unreadable, ::unreadable))
+        }
+        assertNull(session.restoredPlaybackMatch(paired, true, ::unreadable, ::unreadable))
+        assertNull(session.restoredPlaybackMatch(paired, false, { null }, ::unreadable))
+        assertNull(session.restoredPlaybackMatch(paired, false, { ticket.copy(id = "new") }, ::unreadable))
+        assertNull(session.restoredPlaybackMatch(paired, false, { ticket }, { null }))
+        assertTrue(session.stopping("restore"))
+        assertNull(session.restoredPlaybackMatch(paired, false, ::unreadable, ::unreadable))
+        assertTrue(session.finish("restore", "Stopped."))
+        assertTrue(session.begin("fresh", ""))
+        assertTrue(session.pause("fresh", false))
+        assertTrue(session.finish("fresh", "Paused."))
+        assertNull(session.restoredPlaybackMatch(paired, false, ::unreadable, ::unreadable))
     }
 
     @Test fun failedSessionShowsTheActionWithoutTheReceiptOrDiagnostics() {
@@ -192,6 +251,177 @@ class MainUiStateTest {
                 pendingPermission = false, pairing = false, hasSession = false,
                 phase = view.phase, idleMessage = null, failed = view.failureId != null))
         }
+    }
+
+    @Test fun busyComputerAtANewAddressNeedsDiscoveryUntilTheSaveCommits() {
+        val find = "Find computer on Wi-Fi"
+        for (mode in StreamMode.entries) {
+            val report = ConnectionFailure.describe(ConnectionStage.OFFER, HttpFailure(423), mode.reconnectAction)
+            val ended = SessionView(SessionPhase.ENDED, report, failureId = "attempt", discoveryRevision = 2L)
+            val retry = endedStatus(ended, true, 2L, find)
+            assertTrue(retry.contains("4-phone limit"))
+            assertTrue(retry.endsWith("then tap $find."))
+            assertTrue(endedStatus(ended, true, 3L, find).endsWith("tap Reconnect."))
+            assertTrue(endedStatus(ended.copy(discoveryRevision = null), true, 2L, find).endsWith("tap Reconnect."))
+            // A new draft or a search already in progress supersedes the named action.
+            for (shown in listOf(endedStatus(ended, false, 2L, find), endedStatus(ended, true, 2L, null))) {
+                assertTrue(shown.contains("4-phone limit"))
+                assertTrue(shown.endsWith("Stop a session or wait for the previous setup to finish."))
+            }
+            assertEquals(report, ended.message)
+        }
+    }
+
+    @Test fun discoveryRetryBelongsToTheAttemptAcrossRotationAndDuplexResume() {
+        val session = SessionLifecycle()
+        assertTrue(session.begin("playback", ""))
+        session.setDestination("playback", "host", 3L)
+        assertTrue(session.finish("playback", "Ended.", true))
+        assertEquals(3L, SessionLifecycle(session.view).view.discoveryRevision)
+        assertTrue(session.begin("microphone", "host", discoveryRevision = 5L))
+        assertTrue(session.update("microphone", phase = SessionPhase.PLAYING))
+        assertTrue(session.pause("microphone", automatic = false, duplex = true))
+        assertTrue(session.finish("microphone", "Paused.", false))
+        assertTrue(session.begin("resume", "host", resumingDuplex = true))
+        assertEquals(5L, session.view.discoveryRevision)
+        assertTrue(session.finish("resume", "Ended.", true))
+        assertTrue(session.begin("paste", "another computer"))
+        session.setDestination("playback", "old", 3L)
+        assertNull(session.view.discoveryRevision)
+    }
+
+    @Test fun playbackDestinationSurvivesTheEndCardOnlyForItsOwnAttempt() {
+        val session = SessionLifecycle()
+        assertTrue(session.begin("play", ""))
+        session.setDestination("play", "computer A", savedPlayback = true)
+        assertTrue(session.finish("play", "Output unavailable.", failed = true))
+        assertEquals(true, SessionLifecycle(session.view).view.savedPlayback)
+        assertTrue(session.begin("paste", ""))
+        assertNull(session.view.savedPlayback)
+        session.setDestination("paste", "computer B", savedPlayback = false)
+        session.setDestination("play", "computer A", savedPlayback = true)
+        assertTrue(session.finish("paste", "Output unavailable.", failed = true))
+        assertEquals(false, session.view.savedPlayback)
+        assertTrue(session.begin("duplex", "computer C"))
+        assertNull(session.view.savedPlayback)
+    }
+
+    @Test fun movedDiscoveryChangesOnlyTheFinalRetryAndLeavesTheReceiptAlone() {
+        val find = "Find computer on Wi-Fi"
+        for (action in listOf("Connect", "Reconnect")) {
+            val reason = "Studio Connect disappeared."
+            val message = "$reason Tap $action after Windows finishes the session.\nWindows acknowledged Stop."
+            val ended = SessionView(SessionPhase.ENDED, message, discoveryRevision = 2L)
+            assertEquals("$reason Tap $find after Windows finishes the session.", endedStatus(ended, true, 2L, find))
+            assertEquals(reason, endedStatus(ended, true, 2L, null))
+            assertEquals(message, ended.message)
+        }
+        val upgrade = ConnectionFailure.describe(ConnectionStage.PAIRING, PairingKeyUpgradeRequired())
+        val ended = SessionView(SessionPhase.ENDED, upgrade, failureId = "upgrade", discoveryRevision = 2L)
+        assertEquals(upgrade, endedStatus(ended, true, 2L, find))
+    }
+
+    @Test fun movedPlaybackTimeoutAndServiceExitOfferTheNewAddress() {
+        val find = "Find computer on Wi-Fi"
+        for (reason in listOf(
+            "Android did not make playback ready. Open MicDrop and try Reconnect.",
+            "Playback service ended. Use Reconnect after your computer finishes the stream.",
+            StopReason.SERVICE.message,
+        )) {
+            val ended = SessionView(SessionPhase.ENDED, reason, discoveryRevision = 0L)
+            val shown = endedStatus(ended, true, 0L, find)
+            assertTrue(shown, shown.contains(find))
+            assertFalse(shown.contains("Reconnect"))
+            assertEquals(reason.substringBefore(". ") + ".", endedStatus(ended, true, 0L, null))
+            assertTrue(endedStatus(ended, true, 1L, find).contains("Reconnect"))
+            assertEquals(reason, ended.message)
+        }
+    }
+
+    @Test fun playbackOutputHelpNamesOnlyTheRetryForItsOwnComputer() {
+        val reason = "Android did not verify the selected Bluetooth output within 5 seconds. Playback stayed silenced."
+        val message = "$reason Choose an available output and Connect again."
+        val receipt = "$message\nWindows acknowledged Stop."
+        val ended = SessionView(SessionPhase.ENDED, receipt, failureId = "resume", savedPlayback = true)
+        val neutral = "$reason Choose an available output."
+        val reconnect = "$reason Choose an available output and tap Reconnect again."
+        assertEquals(neutral, endedStatus(ended, false))
+        assertEquals(reconnect, endedStatus(ended, true))
+        assertEquals(receipt, ended.message)
+        val fresh = ended.copy(savedPlayback = false)
+        assertEquals(message, endedStatus(fresh, false))
+        assertEquals(neutral, endedStatus(fresh, true)) // an old saved computer can still own Reconnect
+        val duplex = ended.copy(savedPlayback = null)
+        assertEquals(message, endedStatus(duplex, false))
+        assertEquals(reconnect, endedStatus(duplex, true))
+    }
+
+    @Test fun movedPlaybackOutputHelpKeepsTheOutputStepWhenFindIsUnavailable() {
+        val find = "Find computer on Wi-Fi"
+        val reason = "Android could not select the requested playback device."
+        val message = "$reason Choose an available output and Connect again."
+        val moved = SessionView(SessionPhase.ENDED, message, discoveryRevision = 0L, savedPlayback = true)
+        val neutral = "$reason Choose an available output."
+        assertEquals(neutral, endedStatus(moved, false, 0L, find))
+        assertEquals(neutral, endedStatus(moved, true, 0L, null))
+        assertEquals("$reason Choose an available output and tap $find again.", endedStatus(moved, true, 0L, find))
+        assertEquals(neutral, endedStatus(moved, false, 1L, find))
+        assertEquals("$reason Choose an available output and tap Reconnect again.", endedStatus(moved, true, 1L, find))
+        val unrelated = "Studio Connect disappeared. Choose an available input and tap Connect again."
+        assertEquals(unrelated, endedStatus(moved.copy(message = unrelated), false, 1L, find))
+    }
+
+    @Test fun failedMediaPlayDoesNotOfferReconnectOverAnUnrelatedDraft() {
+        // Headset Play resumes the saved computer even with a new invitation in the editor.
+        val find = "Find computer on Wi-Fi"
+        val busy = ConnectionFailure.describe(ConnectionStage.OFFER, HttpFailure(423), StreamMode.PLAYBACK.reconnectAction)
+        val full = "$busy\nWindows acknowledged Stop."
+        for (source in listOf(null, 0L)) { // ordinary reconnect or a move already committed at revision 1
+            val ended = SessionView(SessionPhase.ENDED, full, failureId = "resume", discoveryRevision = source)
+            val draft = endedStatus(ended, false, 1L, find)
+            assertTrue(draft.contains("HTTP_423"))
+            assertTrue(draft.contains("4-phone limit"))
+            assertTrue(draft.endsWith("Stop a session or wait for the previous setup to finish."))
+            assertFalse(draft.contains("acknowledged"))
+            assertEquals(busy, endedStatus(ended, true, 1L, find))
+            assertEquals(full, ended.message)
+        }
+    }
+
+    @Test fun hiddenPlaybackRetryKeepsTheExpiredLinkRecovery() {
+        val find = "Find computer on Wi-Fi"
+        for (code in listOf(409, 410)) {
+            for (action in listOf("Connect", "Reconnect")) {
+                val report = ConnectionFailure.describe(ConnectionStage.OFFER, HttpFailure(code), action)
+                val ended = SessionView(SessionPhase.ENDED, report, failureId = "retry", discoveryRevision = 1L)
+                val guidance = report.substringBefore('\n') + "\nThe session or link has ended. " +
+                    "If the link has expired, reopen the desktop app and paste a new link."
+                assertEquals(guidance, endedStatus(ended, true, 1L, null))
+                assertEquals(guidance, endedStatus(ended, false, 1L, find))
+                assertEquals(if (action == "Connect") report else guidance, endedStatus(ended, false, 2L, find))
+                assertEquals(report.replace("Use $action ", "Use $find "), endedStatus(ended, true, 1L, find))
+                assertEquals(report, ended.message)
+            }
+        }
+    }
+
+    @Test fun hiddenReconnectSuppressesOnlyThePlaybackRetryPrompt() {
+        val timeout = "Android did not make playback ready. Open MicDrop and try Reconnect."
+        val ended = SessionView(SessionPhase.ENDED, timeout, discoveryRevision = 0L)
+        assertEquals("Android did not make playback ready.", endedStatus(ended, false, 1L))
+        assertEquals(timeout, endedStatus(ended, true, 1L))
+        val fresh = "Studio Reconnect disappeared. Choose an available input and tap Connect again."
+        assertEquals(fresh, endedStatus(ended.copy(message = fresh), false, 1L))
+    }
+
+    @Test fun disconnectedPlaybackServiceDoesNotAskForAHiddenButton() {
+        val message = "Playback service disconnected. Wait for your computer to end the session, then use Reconnect."
+        val ended = SessionView(SessionPhase.ENDED, message)
+        assertEquals("Playback service disconnected. Wait for your computer to end the session.",
+            endedStatus(ended, reconnectOffered = false))
+        assertEquals(message, endedStatus(ended, reconnectOffered = true))
+        val headphones = OutputPause.BLUETOOTH.detail
+        assertEquals(headphones, endedStatus(ended.copy(message = headphones), reconnectOffered = false))
     }
 
     @Test fun failedDuplexNamesTheAvailableReconnectActionAndPreservesTheReport() {

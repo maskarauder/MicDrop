@@ -150,6 +150,177 @@ final class EndedStatusTests: XCTestCase {
         XCTAssertTrue(upgrade.hasSuffix("tap Connect."))
     }
 
+    func testUnsavedDiscoveryRetriesOnlyChangeTheButtonAndKeepTheOriginalReport() {
+        for message in [
+            ConnectionFailure.describe(.pairing, HTTPFailure(410)),
+            ConnectionFailure.describe(.pairing, HTTPFailure(423), action: Strings.connect),
+            SessionLifecycle.Messages.backgroundSetupExpired,
+            StreamMode.duplex.endedMessage(.focus),
+            "Studio Connect disappeared. Choose an available input and tap Connect again.",
+        ] {
+            let full = message + receipt
+            let screen = PresentationFixtures.derive {
+                $0.saved = PresentationFixtures.pairedSaved
+                $0.session = end(full)
+                $0.rediscoverOnRetry = true
+            }
+            XCTAssertEqual(screen.connectLabel, Strings.reconnect)
+            XCTAssertTrue(screen.discoveryEnabled)
+            XCTAssertTrue(screen.statusText.contains(screen.discoveryButtonLabel))
+            XCTAssertFalse(screen.statusText.contains(" Reconnect"))
+            XCTAssertFalse(screen.statusText.contains("tap Connect"))
+            if message.hasPrefix("Studio") { XCTAssertTrue(screen.statusText.hasPrefix("Studio Connect")) }
+            XCTAssertEqual(screen.diagnosticsText, full)
+        }
+    }
+
+    func testDraftHidesOnlyTheUnavailablePlaybackRetryUntilCleared() throws {
+        for status in [409, 410, 423] {
+            let advice =
+                status == 423
+                ? "Stop a session or wait for the previous setup to finish."
+                : "If the link has expired, reopen the desktop app and paste a new link."
+            for moved in [false, true] {
+                let message = ConnectionFailure.describe(
+                    .pairing, HTTPFailure(status), action: moved ? Strings.connect : Strings.reconnect)
+                var input = PresentationFixtures.idle {
+                    $0.saved = PresentationFixtures.pairedSaved
+                    $0.session = end(message + receipt)
+                    $0.rediscoverOnRetry = moved
+                    $0.entered = moved ? "" : "replacement"
+                    $0.discovery = DiscoveryView(searching: moved)
+                }
+                let screen = ControlsDeriver.derive(input)
+                let cause = try XCTUnwrap(message.components(separatedBy: ". ").first)
+                XCTAssertEqual(screen.statusText, cause + ". " + advice)
+                XCTAssertEqual(screen.diagnosticsText, message + receipt)
+                input.entered = ""
+                input.discovery = DiscoveryView()
+                let retry = moved ? Strings.findWindows : Strings.reconnect
+                let restored = ConnectionFailure.describe(.pairing, HTTPFailure(status), action: retry)
+                XCTAssertEqual(ControlsDeriver.derive(input).statusText, restored)
+            }
+        }
+        for message in [
+            SessionLifecycle.Messages.startTimeout,
+            "Studio Reconnect disappeared. Tap Reconnect after Windows finishes the session.",
+        ] {
+            var input = PresentationFixtures.idle {
+                $0.saved = PresentationFixtures.pairedSaved
+                $0.session = end(message + receipt)
+                $0.entered = "replacement"
+            }
+            let screen = ControlsDeriver.derive(input)
+            XCTAssertEqual(screen.connectLabel, Strings.connect)
+            XCTAssertTrue(screen.connectEnabled)
+            let cause = try XCTUnwrap(message.components(separatedBy: ". ").first)
+            XCTAssertEqual(screen.statusText, cause + ".")
+            XCTAssertEqual(screen.diagnosticsText, message + receipt)
+            input.entered = ""
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
+        }
+        for message in [
+            SessionLifecycle.Messages.outputReselect, "Output unavailable. Reconnect headphones.",
+            "Output unavailable. Use Reconnect if your headphones offer it.",
+            ConnectionFailure.describe(.pairing, HTTPFailure(410), action: Strings.connect),
+            ConnectionFailure.describe(.pairing, HTTPFailure(423), action: Strings.connect),
+        ] {
+            let screen = PresentationFixtures.derive {
+                $0.saved = PresentationFixtures.pairedSaved
+                $0.session = end(message)
+                $0.entered = "replacement"
+            }
+            XCTAssertEqual(screen.statusText, message)
+        }
+    }
+
+    func testNewPlaybackFailureDoesNotRedirectConnectAwayFromTheScan() throws {
+        let endpoint = try LANEndpoint(host: "192.168.1.50", port: 9844)
+        let ready = ControlsInput.ScanPreview.ready(endpoint, expiresAt: 2_000_000_000)
+        let message = ConnectionFailure.describe(.playback, HTTPFailure(423))
+        for scan in [ready, .expired, .rejected] {
+            for moved in [false, true] {
+                var input = PresentationFixtures.idle {
+                    $0.saved = PresentationFixtures.pairedSaved
+                    $0.session = end(message + receipt)
+                    $0.scanPreview = scan
+                    $0.rediscoverOnRetry = moved
+                }
+                let summary = ControlsDeriver.derive(input).connectionSummary
+                input.playbackFailedAfterScan = true
+                let card = ControlsDeriver.derive(input)
+                XCTAssertEqual(card.statusTitle, Strings.connectionNeedsAttention)
+                XCTAssertTrue(card.statusText.hasSuffix("Stop a session or wait for the previous setup to finish."))
+                XCTAssertEqual(card.connectionSummary, summary)
+                XCTAssertEqual(card.connectLabel, Strings.connect)
+                XCTAssertEqual(card.connectEnabled, scan == ready)
+                XCTAssertEqual(card.diagnosticsText, message + receipt)
+                input.session = end(SessionLifecycle.Messages.startTimeout)
+                XCTAssertEqual(ControlsDeriver.derive(input).statusText, "iOS did not make playback ready.")
+            }
+        }
+    }
+
+    func testOutputRecoveryKeepsTheDeviceAdviceAndNamesOnlyAnAvailableRetry() {
+        typealias Output = OutputRouteChange.Text
+        for message in [
+            Output.selectFailed, Output.speakerRestoreTimeout, Output.verifyTimeout, Output.bluetoothVerifyTimeout,
+            Output.bluetoothRestoreTimeout(seconds: "7.5"),
+        ] {
+            let advice = message.replacingOccurrences(of: " and Connect again.", with: "")
+            var playback = SessionLifecycle()
+            XCTAssertTrue(playback.begin("fresh", destination: ""))
+            playback.setDestination("fresh", PresentationFixtures.destination, savedPlayback: false)
+            XCTAssertTrue(playback.finish("fresh", message: message + receipt, failed: true))
+            var input = PresentationFixtures.idle {
+                $0.session = playback.view
+                $0.entered = "new invitation"
+            }
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
+            input.saved = PresentationFixtures.pairedSaved
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
+            input.entered = ""
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, advice + ".")
+            // Media Play resumed the saved computer. Connect still belongs to the draft.
+            XCTAssertTrue(playback.begin("play", destination: ""))
+            XCTAssertNil(playback.view.savedPlayback)
+            playback.setDestination("play", PresentationFixtures.destination, savedPlayback: true)
+            playback.setDestination("fresh", "stale", savedPlayback: false)
+            XCTAssertTrue(playback.finish("play", message: message + receipt, failed: true))
+            XCTAssertEqual(playback.view.savedPlayback, true)
+            input.session = playback.view
+            input.entered = "replacement"
+            let draft = ControlsDeriver.derive(input)
+            XCTAssertEqual(draft.statusText, advice + ".")
+            XCTAssertEqual(draft.diagnosticsText, message + receipt)
+            input.entered = ""
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, advice + ", then tap Reconnect.")
+            input.rediscoverOnRetry = true
+            let moved = ControlsDeriver.derive(input)
+            XCTAssertEqual(moved.statusText, advice + ", then tap \(Strings.findWindows).")
+            XCTAssertEqual(moved.diagnosticsText, message + receipt)
+            input.discovery = DiscoveryView(searching: true)
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, advice + ".")
+            input.discovery = DiscoveryView()
+            input.entered = "replacement"
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, advice + ".")
+            input.rediscoverOnRetry = false
+            input.showingMicrophone = true
+            input.mic = MicrophoneView(session: end(message), muted: false, mode: .duplex)
+            XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
+        }
+        let unrelated = "Headphones unavailable. Choose an input and Connect again."
+        var playback = SessionLifecycle()
+        XCTAssertTrue(playback.begin("play", destination: ""))
+        playback.setDestination("play", PresentationFixtures.destination, savedPlayback: true)
+        XCTAssertTrue(playback.finish("play", message: unrelated, failed: true))
+        let screen = PresentationFixtures.derive {
+            $0.saved = PresentationFixtures.pairedSaved
+            $0.session = playback.view
+        }
+        XCTAssertEqual(screen.statusText, unrelated)
+    }
+
     func testNormalStopsAndOtherMessagesStayCompact() {
         let stopped = PresentationFixtures.derive { $0.session = end("Stopped." + receipt, failed: false) }
         XCTAssertEqual(stopped.statusText, "Stopped.")

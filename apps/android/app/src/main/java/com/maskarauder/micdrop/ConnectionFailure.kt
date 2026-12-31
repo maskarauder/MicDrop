@@ -54,6 +54,21 @@ internal object ConnectionFailure {
         return causes.any { it is IOException }
     }
 
+    private fun endedLink(action: String?) = "The session or link has ended. " +
+        if (action == null) "If the link has expired, reopen the desktop app and paste a new link."
+        else "Use $action if the link is still valid; otherwise reopen the desktop app and paste a new link."
+
+    private fun busySession(action: String?) =
+        "This phone may still have an active session, or the computer has reached its 4-phone limit. " +
+            "Stop a session or wait for the previous setup to finish" + if (action == null) "." else ", then tap $action."
+
+    // Only shorten our own generated instructions. The report keeps the original text.
+    fun recoveryWithoutRetry(detail: String, action: String): String? = when (detail) {
+        endedLink(action) -> endedLink(null)
+        busySession(action) -> busySession(null)
+        else -> null
+    }
+
     fun describe(stage: ConnectionStage, error: Throwable, reconnectAction: String = "Reconnect"): String {
         // Inspect types only. Exception messages may contain URLs, SDP, or
         // credentials, so neither the UI nor logcat receives those messages.
@@ -71,8 +86,8 @@ internal object ConnectionFailure {
             http != null -> "HTTP_${http.status}" to when (http.status) {
                 401 -> "The connection link was rejected. Paste a new invitation from the running desktop app."
                 403 -> "This phone is not approved on your computer, or its pairing was revoked. In the desktop app, open Phones → Pair a phone and pair again."
-                409, 410 -> "The session or link has ended. Use $reconnectAction if the link is still valid; otherwise reopen the desktop app and paste a new link."
-                423 -> "This phone may still have an active session, or the computer has reached its 4-phone limit. Stop a session or wait for the previous setup to finish, then tap $reconnectAction."
+                409, 410 -> endedLink(reconnectAction)
+                423 -> busySession(reconnectAction)
                 400 -> "Your computer rejected a connection request. Copy the session report and check that both apps are up to date."
                 429, 503 -> "Your computer is busy. Wait briefly, then try connecting again."
                 else -> "Your computer could not complete this request. Check the desktop app, then try $reconnectAction."

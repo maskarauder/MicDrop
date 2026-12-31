@@ -76,6 +76,9 @@ internal class SavedConnections private constructor(context: Context) {
     private val observers = mutableSetOf<(SavedConnectionView) -> Unit>()
     private var link: String? = null
     private var revision = 0L
+    // A write in progress or a failed save leaves Reconnect pointing at the old computer.
+    var committedRevision = 0L
+        private set
     private var view = SavedConnectionView()
     private var pairingAttempt: PairingAttempt? = null
     private var previousDestination: SavedDestinationStatus? = null
@@ -109,7 +112,10 @@ internal class SavedConnections private constructor(context: Context) {
     }
 
     private fun publish(next: SavedConnectionView, replaced: SavedDestinationStatus? = null) {
-        if (replaced != null) previousDestination = replaced
+        if (replaced != null) {
+            previousDestination = replaced
+            committedRevision = revision
+        }
         view = next
         observers.toList().forEach { it(next) }
     }

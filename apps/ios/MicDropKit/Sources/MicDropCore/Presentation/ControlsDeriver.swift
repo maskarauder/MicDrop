@@ -333,7 +333,12 @@ public enum ControlsDeriver {
         } else if current.playLookupPending {
             r.statusText = "Checking the saved computer before resuming playback."
         } else if let mode {
-            let shown = message.map { pausedStatus($0, reconnectOffered: reconnectOffered) }
+            let pausedPlayback = mode == .playback && current.phase == .paused
+            let shown = message.map {
+                pausedStatus(
+                    $0, reconnectOffered: reconnectOffered, rediscover: pausedPlayback && input.rediscoverOnRetry,
+                    searching: input.discovery.searching, restored: pausedPlayback ? input.restoredPause : nil)
+            }
             let hostNotice =
                 current.active
                 ? hostAudioNotice(
@@ -358,10 +363,33 @@ public enum ControlsDeriver {
         } else if let idleNotice {
             r.statusText = idleNotice
         } else if current.phase == .ended {
+            // Discovery can try a new LAN address without replacing the saved route.
+            let retry = input.rediscoverOnRetry ? Strings.findWindows : (reconnectOffered ? Strings.reconnect : nil)
             r.statusText =
                 message.map {
-                    endedStatus($0, failed: current.failureId != nil, reconnectOffered: reconnectOffered)
+                    endedStatus($0, failed: current.failureId != nil, retry: retry)
                 } ?? Strings.statusStopped
+            // Media Play uses the saved computer without consuming a draft or a scan.
+            // Keep the original retry text in Diagnostics.
+            let hideFind = input.rediscoverOnRetry && (input.discovery.searching || !reconnectOffered)
+            let playbackDraft = input.saved.available && !input.entered.isEmpty && !input.showingMicrophone
+            // A fresh link that failed to play may still leave Reconnect pointing at the previous computer.
+            if let savedPlayback = current.savedPlayback, savedPlayback || reconnectOffered {
+                r.statusText = OutputRouteChange.Text.outputRetry(
+                    r.statusText, action: savedPlayback && !hideFind ? retry : nil)
+            }
+            if hideFind || playbackDraft || input.playbackFailedAfterScan,
+                let split = r.statusText.range(of: ". ", options: .backwards)
+            {
+                let last = r.statusText[split.upperBound...]
+                let action = hideFind ? Strings.findWindows : Strings.reconnect
+                let hideRetry = hideFind ? last.contains(action) : isReconnectPrompt(last)
+                if let advice = ConnectionFailure.adviceWithoutRetry(last, action: action) {
+                    r.statusText = String(r.statusText[..<split.upperBound]) + advice
+                } else if hideRetry {
+                    r.statusText = String(r.statusText[...split.lowerBound])
+                }
+            }
         } else if input.saved.available {
             r.statusText = firstLine(input.saved.message)
         } else {
@@ -372,7 +400,7 @@ public enum ControlsDeriver {
             r.connectionSummary = Strings.scanInvalidTitle
             r.emphasizeScanAction = true
         }
-        if input.scanPreview != nil, idle && input.idleMessage == nil {
+        if input.scanPreview != nil, idle && input.idleMessage == nil && !input.playbackFailedAfterScan {
             r.statusTitle = scan == nil ? r.connectionSummary : Strings.scanReadyTitle
             r.statusTone = scan == nil ? .attention : .ready
             r.statusText = scan.map(Strings.scanTarget) ?? (expired ? Strings.scanExpired : Strings.scanInvalid)
@@ -405,46 +433,77 @@ public enum ControlsDeriver {
         return message.replacingOccurrences(of: Strings.connect, with: Strings.reconnect)
     }
 
-    /// A single-line microphone exit can offer a retry even without a failure ID.
+    /// A single-line exit can offer a retry even without a failure ID.
     /// Match only the final instruction so that device names stay intact.
     private static let retryPrompts = [
         " Tap Connect when ready.",
         " Tap Connect to start again.",
         " Tap Connect after Windows finishes the session.",
+        " Tap Reconnect after Windows finishes the session.",
         " tap Connect again.",
         " then tap Connect.",
+        " Use Reconnect when ready.",
+        " Use Reconnect after your computer finishes the stream.",
+        " try Reconnect.",
+        " tap Reconnect.",
     ]
 
-    private static func retryHeadline(_ headline: String) -> String {
+    private static func isReconnectPrompt(_ sentence: Substring) -> Bool {
+        let prompt = " " + String(sentence)
+        return retryPrompts.contains { $0.contains(" \(Strings.reconnect)") && prompt.hasSuffix($0) }
+    }
+
+    private static func retryHeadline(_ headline: String, action: String) -> String {
         guard let prompt = retryPrompts.first(where: { headline.hasSuffix($0) }) else { return headline }
-        return String(headline.dropLast(prompt.count))
-            + prompt.replacingOccurrences(of: " Connect", with: " \(Strings.reconnect)")
+        let suffix =
+            prompt.replacingOccurrences(of: " Connect", with: " \(action)")
+            .replacingOccurrences(of: " Reconnect", with: " \(action)")
+        return String(headline.dropLast(prompt.count)) + suffix
     }
 
     /// The worker appends a Stop receipt to the failure text. Show only the two lines generated by
     /// ConnectionFailure.describe. Keep the original message and receipt in Diagnostics.
-    private static func endedStatus(_ message: String, failed: Bool, reconnectOffered: Bool) -> String {
+    private static func endedStatus(_ message: String, failed: Bool, retry: String?) -> String {
         let headline = firstLine(message)
         guard failed, headline.hasSuffix("]."), headline.contains(" failed ["),
             let split = message.firstIndex(of: "\n")
-        else { return reconnectOffered ? retryHeadline(headline) : headline }
+        else { return retry.map { retryHeadline(headline, action: $0) } ?? headline }
         let detail = firstLine(String(message[message.index(after: split)...]))
         // An identity upgrade needs a new invitation even if a previous link remains saved.
-        guard reconnectOffered, !headline.hasSuffix("[PAIRING_KEY_UPDATE].") else {
+        guard let retry, !headline.hasSuffix("[PAIRING_KEY_UPDATE].") else {
             return headline + "\n" + detail
         }
-        let shown =
-            detail.replacingOccurrences(of: " Connect ", with: " \(Strings.reconnect) ")
-            .replacingOccurrences(of: " Connect.", with: " \(Strings.reconnect).")
+        var shown = detail
+        for action in [Strings.connect, Strings.reconnect] {
+            shown =
+                shown.replacingOccurrences(of: " \(action) ", with: " \(retry) ")
+                .replacingOccurrences(of: " \(action).", with: " \(retry).")
+        }
         return headline + "\n" + shown
     }
 
     /// A paused playback session says that Play reconnects. Play is a media control; in the app the action that
     /// reconnects is the Reconnect button, so the status card names it while the action bar offers it
     /// (`pausedStatus`, `MainUiState.kt`). Lines after the first, such as the host's acknowledgement, are kept.
-    static func pausedStatus(_ message: String, reconnectOffered: Bool) -> String {
+    static func pausedStatus(
+        _ message: String, reconnectOffered: Bool, rediscover: Bool = false, searching: Bool = false,
+        restored: ControlsInput.RestoredPause? = nil
+    ) -> String {
         let paused = SessionLifecycle.Messages.paused
-        guard reconnectOffered, message.hasPrefix(paused) else { return message }
+        guard message.hasPrefix(paused) else { return message }
+        // After cleanup, Play checks the ticket against the saved link. Neither Play nor
+        // Reconnect can reach a moved computer until the new address has been saved.
+        if rediscover {
+            let find = reconnectOffered && !searching
+            let hint = find ? "Paused. Tap \(Strings.findWindows) to listen again." : "Paused."
+            return hint + String(message.dropFirst(paused.count))
+        }
+        if let restored {
+            let hint =
+                restored == .differentConnection ? "Paused. The saved connection differs from this session." : "Paused."
+            return hint + String(message.dropFirst(paused.count))
+        }
+        guard reconnectOffered else { return message }
         return Strings.statusPausedReconnect + String(message.dropFirst(paused.count))
     }
 

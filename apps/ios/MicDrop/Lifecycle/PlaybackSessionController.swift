@@ -282,6 +282,15 @@ final class PlaybackSessionController {
 
     // MARK: - App-facing API (`PlaybackSessionControlling`)
 
+    func restoredPauseStatus(savedConnection: () -> String?) -> ControlsInput.RestoredPause? {
+        // In-process playback always sets savedPlayback before starting the worker.
+        guard view.phase == .paused, view.savedPlayback == nil, !view.playLookupPending else { return nil }
+        guard let ticket = dependencies.pausedPlayback.ticket(), ticket.id == lifecycle.token,
+            let text = savedConnection()
+        else { return .unverified }
+        return ticket.matches(text) ? nil : .differentConnection
+    }
+
     /// `connectFromActivity`: only when not busy. Reconnect from PAUSED starts a new connection without a resume
     /// hint. For the same paused link, keep the default route's speaker protection just as media Play does.
     func connect(
@@ -611,7 +620,8 @@ final class PlaybackSessionController {
         link = ConnectionLink.trimmed(text)
         fast = fastRecovery
         if let enabledOutput { outputEnabled = enabledOutput }
-        lifecycle.setDestination(id, "Computer: \(parsed.endpoint.host.description):\(parsed.endpoint.port)")
+        lifecycle.setDestination(
+            id, "Computer: \(parsed.endpoint.host.description):\(parsed.endpoint.port)", savedPlayback: reconnect)
         pending = PendingConnection(
             id: id, text: text, fast: fastRecovery, baseline: baseline,
             keepFocus: keepFocus, reconnect: reconnect, resume: resume)

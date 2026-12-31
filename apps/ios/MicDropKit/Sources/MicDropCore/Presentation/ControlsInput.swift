@@ -97,6 +97,16 @@ public struct ControlsInput: Equatable {
     /// `inputs.available(selection)`.
     public var inputAvailable: Bool
     public var discovery: DiscoveryView
+    /// The last attempt targeted a different route from the one Reconnect currently uses.
+    public var rediscoverOnRetry: Bool
+    /// A headset Play failed after this scan. The scan still owns Connect, but not the failure card.
+    public var playbackFailedAfterScan: Bool
+    /// Only a restored pause needs this extra check. No ticket or link reaches the view.
+    public enum RestoredPause: Equatable, Sendable {
+        case unverified
+        case differentConnection
+    }
+    public var restoredPause: RestoredPause?
     /// `BuildInfo.current.revision` (11).
     public var revision: String
     /// `BuildInfo.current.versionName` (11): the Diagnostics summary (`BuildConfig.VERSION_NAME`,
@@ -145,6 +155,9 @@ public struct ControlsInput: Equatable {
         outputAvailable: Bool = true,
         inputAvailable: Bool = true,
         discovery: DiscoveryView = DiscoveryView(),
+        rediscoverOnRetry: Bool = false,
+        playbackFailedAfterScan: Bool = false,
+        restoredPause: RestoredPause? = nil,
         revision: String = "local",
         versionName: String = BuildInfo.fallbackVersionName,
         recoveryWindowMs: Int = 30_000,
@@ -179,6 +192,9 @@ public struct ControlsInput: Equatable {
         self.outputAvailable = outputAvailable
         self.inputAvailable = inputAvailable
         self.discovery = discovery
+        self.rediscoverOnRetry = rediscoverOnRetry
+        self.playbackFailedAfterScan = playbackFailedAfterScan
+        self.restoredPause = restoredPause
         self.revision = revision
         self.versionName = versionName
         self.recoveryWindowMs = recoveryWindowMs

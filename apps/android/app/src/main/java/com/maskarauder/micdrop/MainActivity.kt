@@ -110,6 +110,7 @@ open class MainActivity : ComponentActivity() {
     private lateinit var scanStatusView: TextView
     private lateinit var clearScanButton: TextView
     private var scannedInvitation: ScannedInvitation? = null
+    private var playbackFailureAtScan: String? = null
     private val scanExpiry = Runnable { refreshScannedCode() }
     private var scanResultToast: Toast? = null
     private lateinit var discoveryButton: Button
@@ -152,6 +153,7 @@ open class MainActivity : ComponentActivity() {
     private lateinit var savedView: TextView
     private lateinit var savedConnections: SavedConnections
     private var savedState = SavedConnectionView()
+    private var restoredMatch: Boolean? = null
     private var receivedSavedView = false
     private var hasRestoredSectionState = false
     private var userToggledConnection = false
@@ -164,6 +166,7 @@ open class MainActivity : ComponentActivity() {
         idleMessage = state.idleMessageAfter(savedState, idleMessage)
         receivedSavedView = true
         savedState = state
+        restoredMatch = playback?.restoredPlaybackMatch(savedState)
         setStatusNote(savedView, state.message)
         if (!autoCollapsedConnection && !state.working) {
             autoCollapsedConnection = true
@@ -281,6 +284,7 @@ open class MainActivity : ComponentActivity() {
         val newFailure = receivedSessionView && view.failureId != null && view.failureId != sessionView.failureId
         receivedSessionView = true
         sessionView = view; pendingConnect = false
+        restoredMatch = playback?.restoredPlaybackMatch(savedState)
         if (view.retained && !microphoneView.ownsSession) {
             selectedOutput = view.outputSelection; rememberedOutput = selectedOutput
         }
@@ -984,6 +988,7 @@ open class MainActivity : ComponentActivity() {
         handler.removeCallbacks(scanExpiry)
         cancelScanNotice()
         scannedInvitation = null
+        playbackFailureAtScan = null
         setStatusNote(scanStatusView, "")
         updateWindowSecurity()
         if (hadScan) updateControls()
@@ -1090,6 +1095,7 @@ open class MainActivity : ComponentActivity() {
         connectionToast?.cancel(); connectionToast = null
         savedConnections.removeObserver(savedObserver)
         playback?.removeObserver(sessionObserver)
+        restoredMatch = null
         playback = null
         if (bound) { unbindService(serviceConnection); bound = false }
         microphone?.removeObserver(microphoneObserver); microphone = null
@@ -1482,6 +1488,7 @@ open class MainActivity : ComponentActivity() {
         invitationInput.text.clear() // A rejected scan must not leave an older link ready to connect.
         invitationInput.error = null
         idleMessage = null
+        playbackFailureAtScan = sessionView.failureId
         val text = contents.trim()
         // Only enrollment QR codes are accepted. Never open arbitrary URLs,
         // import saved credentials, start audio, or replace a pairing here.
@@ -1818,7 +1825,8 @@ open class MainActivity : ComponentActivity() {
             invitationInput.text.clear()
             reportCopy.reset()
             latestDiagnostics = null; copyButton.isEnabled = false
-            playback?.connectFromActivity(text, preferences.fastRecovery, localBaseline, reconnect, preferences.outputEnabled, selectedOutput, preferences.adaptiveJitterHold)
+            playback?.connectFromActivity(text, preferences.fastRecovery, localBaseline, reconnect,
+                preferences.outputEnabled, selectedOutput, preferences.adaptiveJitterHold, consent.discoveryRevision)
         } catch (_: RuntimeException) {
             pendingConnect = false
             showConnectionFailure(PLAYBACK_START_FAILED)
@@ -2172,7 +2180,7 @@ open class MainActivity : ComponentActivity() {
             latestDiagnostics = null; copyButton.isEnabled = false
             invitationInput.text.clear()
             microphone?.connectFromActivity(text, mode, devices, preferences.outputEnabled,
-                preferences.fastRecovery, preferences.adaptiveJitterHold)
+                preferences.fastRecovery, preferences.adaptiveJitterHold, consent.discoveryRevision)
         } catch (error: MicrophoneRouteException) {
             showConnectionFailure(error.problem.detail)
         } catch (_: Exception) {
@@ -2286,8 +2294,9 @@ open class MainActivity : ComponentActivity() {
             pendingOutputPermission != null || pendingConnect || savedState.working || playback == null) return
         if (host !in discoveryView.hosts) return
         val saved = savedConnections.connection()?.let { LanInvitation.parse(it) }
-        if (host.matches(saved)) {
-            val consent = ConnectionConsent(savedConnections.revisionForVoice(), preferences)
+        if (saved != null && host.matches(saved)) {
+            val consent = ConnectionConsent(savedConnections.revisionForVoice(), preferences,
+                discoveryRevision = host.retryRevision(saved, savedConnections.committedRevision))
             showDialog(AlertDialog.Builder(this).setTitle(R.string.discovered_connect_title)
                 .setMessage(getString(R.string.discovered_connect_message, host.host, host.port.toString()))
                 .setNegativeButton(android.R.string.cancel, null)
@@ -2740,7 +2749,8 @@ open class MainActivity : ComponentActivity() {
                 ConnectionTimeout.seconds(AppConnectionSettings.load(this)[ConnectionTimeout.RECOVERY])))
             diagnosticsSection.summarize(getString(R.string.version_label, BuildConfig.VERSION_NAME))
             renderStatus(local, current, mode, reconnectOffered)
-            if (scan != null && idle && idleMessage == null) {
+            if (scan != null && idle && idleMessage == null &&
+                !current.failedAfterScan(playbackFailureAtScan, showingMicrophone, savedConnections.retired(current))) {
                 statusTitle.text = if (scan.expired) scanSummary else getString(R.string.scan_ready_title)
                 setStatusBody(when {
                     scan === ScannedInvitation.Rejected -> getString(R.string.scan_invalid)
@@ -2909,7 +2919,13 @@ open class MainActivity : ComponentActivity() {
             failed = current.failureId != null && !savedConnections.retired(current),
         ))
         val message = current.message.takeUnless { it.contains(" snapshot:") }
+        val findLabel = if (discoveryButton.isEnabled && !discoveryView.searching) getString(R.string.find_windows) else null
+        val rediscover = current.needsDiscovery(savedConnections.committedRevision)
         val idleNotice = idleMessage?.let { idleStatus(it, reconnectOffered) }
+            ?: if (mode == StreamMode.PLAYBACK && current.phase == SessionPhase.PAUSED &&
+                (rediscover || current.restoredPause)) {
+                message?.let { pausedStatus(it, reconnectOffered, rediscover, findLabel, restoredMatch) }
+            } else null
         val body = when {
             local -> getString(R.string.local_output_status)
             prompt != null -> prompt.body
@@ -2930,7 +2946,8 @@ open class MainActivity : ComponentActivity() {
                 idleNotice ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let { pausedStatus(it, reconnectOffered) })
                 .filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
             idleNotice != null -> idleNotice
-            current.phase == SessionPhase.ENDED && !savedConnections.retired(current) -> endedStatus(current, reconnectOffered)
+            current.phase == SessionPhase.ENDED && !savedConnections.retired(current) ->
+                endedStatus(current, reconnectOffered, savedConnections.committedRevision, findLabel)
             savedState.available -> savedState.message.lineSequence().firstOrNull().orEmpty()
             else -> getString(R.string.status_not_paired)
         }

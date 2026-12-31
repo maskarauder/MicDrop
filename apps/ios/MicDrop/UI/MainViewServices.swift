@@ -90,6 +90,8 @@ protocol PlaybackSessionControlling: OutputChoiceTracking {
     /// Calls `observer` immediately with `view`, then synchronously from every later publish; releasing
     /// or cancelling the returned handle unregisters it.
     func observe(_ observer: @escaping (SessionView) -> Void) -> ObservationHandle
+    /// Compare the restored pause with an already loaded pairing without starting a Play lookup.
+    func restoredPauseStatus(savedConnection: () -> String?) -> ControlsInput.RestoredPause?
     /// `PlaybackService.connectFromActivity` (`MainActivity.kt:713-722`); publishes CONNECTING (or
     /// ENDED with a failure) synchronously before returning. Throws only if the controller could not
     /// even begin (UI shows `Strings.connectStartFailed`); the live controller never throws.
@@ -105,6 +107,10 @@ protocol PlaybackSessionControlling: OutputChoiceTracking {
     func setOutputEnabled(_ enabled: Bool)
     /// Returns false when the live session rejects the selection (`output_change_unavailable`).
     func setOutputSelection(_ selection: OutputSelection) -> Bool
+}
+
+extension PlaybackSessionControlling {
+    func restoredPauseStatus(savedConnection: () -> String?) -> ControlsInput.RestoredPause? { nil }
 }
 
 /// The microphone / duplex controller (Android `MicrophoneService`; `MicrophoneSessionController` conforms).

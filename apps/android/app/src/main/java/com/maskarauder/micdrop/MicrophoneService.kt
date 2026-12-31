@@ -257,7 +257,7 @@ class MicrophoneService : Service() {
     }
 
     internal fun connectFromActivity(text: String, requestedMode: StreamMode, devices: MicrophoneDevices,
-        enabledOutput: Boolean, fast: Boolean, adaptiveJitterHold: Boolean) {
+        enabledOutput: Boolean, fast: Boolean, adaptiveJitterHold: Boolean, discoveryRevision: Long? = null) {
         if (state.view.retained) return
         inputSwitchActionOrigin = null
         phoneEnabledCapture = false
@@ -267,10 +267,11 @@ class MicrophoneService : Service() {
         this.adaptiveJitterHold = adaptiveJitterHold
         outputSelection = devices.output
         outputPause = null; mediaFocus.granted(); protectedDefaultSpeaker = false
-        beginConnection(text, requestedMode, devices.input, false, false)
+        beginConnection(text, requestedMode, devices.input, false, false, discoveryRevision = discoveryRevision)
     }
     private fun beginConnection(text: String, requestedMode: StreamMode, requestedInput: MicrophoneSelection,
-        initiallyMuted: Boolean, keepFocus: Boolean, resume: SessionResume.Reason? = null) {
+        initiallyMuted: Boolean, keepFocus: Boolean, resume: SessionResume.Reason? = null,
+        discoveryRevision: Long? = if (resume != null) state.view.discoveryRevision else null) {
         require(requestedMode.microphone)
         val invitation = LanInvitation.parse(text)
         require(invitation.version == 3 && !invitation.expired())
@@ -295,7 +296,7 @@ class MicrophoneService : Service() {
                 return
             }
         } else {
-            check(state.begin(id, destination))
+            check(state.begin(id, destination, discoveryRevision = discoveryRevision))
         }
         outputSelection = selectedOutput
         mode = requestedMode

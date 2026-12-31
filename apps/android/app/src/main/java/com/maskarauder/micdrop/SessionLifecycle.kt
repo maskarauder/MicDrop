@@ -58,6 +58,10 @@ internal data class AudioHolds(val microphone: Boolean, val output: Boolean) {
 internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val message: String = "Ready. Choose your output in Android’s media controls.",
     val diagnostics: String? = null, val destination: String = "", val failureId: String? = null,
+    val discoveryRevision: Long? = null,
+    // Playback retry advice only. No playback destination was set for microphone or duplex.
+    val savedPlayback: Boolean? = null,
+    val restoredPause: Boolean = false,
     val outputEnabled: Boolean = true, val outputSelection: OutputSelection = OutputSelection(),
     val outputPause: OutputPause? = null, val networkStatus: String = "",
     val outputChoiceRevision: Long = 0,
@@ -126,12 +130,13 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     var playAfterPause = false
         private set
     private var stopHeadline: String? = null
-    fun begin(id: String, destination: String, resumingDuplex: Boolean = false): Boolean {
+    fun begin(id: String, destination: String, resumingDuplex: Boolean = false, discoveryRevision: Long? = null): Boolean {
         if (view.active) return false
         duplexResumeOrigin = token.takeIf { resumingDuplex &&
             (view.phase == SessionPhase.PAUSED || view.phase == SessionPhase.INTERRUPTED) }
         resumeOnFocus = false; focusReturned = false; playAfterPause = false
-        token = id; view = SessionView(SessionPhase.CONNECTING, "Connecting securely to your computer…", destination = destination)
+        token = id; view = SessionView(SessionPhase.CONNECTING, "Connecting securely to your computer…", destination = destination,
+            discoveryRevision = if (resumingDuplex) view.discoveryRevision else discoveryRevision)
         return true
     }
     fun update(id: String, phase: SessionPhase? = null, message: String? = null, diagnostics: String? = null,
@@ -143,8 +148,9 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
             hostMuted = hostMuted ?: view.hostMuted, hostDeafened = hostDeafened ?: view.hostDeafened)
         return true
     }
-    fun setDestination(id: String, destination: String) {
-        if (token == id) view = view.copy(destination = destination)
+    fun setDestination(id: String, destination: String, discoveryRevision: Long? = null, savedPlayback: Boolean? = null) {
+        if (token == id) view = view.copy(destination = destination, discoveryRevision = discoveryRevision,
+            savedPlayback = savedPlayback)
     }
     // An accepted choice can repeat the same endpoint. Automatic route changes,
     // including the return from a temporary speaker to Default, are not choices.
@@ -222,7 +228,7 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     fun restorePause(id: String) {
         if (view.busy) return
         token = id; resumeOnFocus = false; focusReturned = false; playAfterPause = false
-        view = view.copy(phase = SessionPhase.PAUSED, message = PAUSED_MESSAGE, failureId = null)
+        view = view.copy(phase = SessionPhase.PAUSED, message = PAUSED_MESSAGE, failureId = null, restoredPause = true)
     }
 
     fun queuePlay(id: String): Boolean {

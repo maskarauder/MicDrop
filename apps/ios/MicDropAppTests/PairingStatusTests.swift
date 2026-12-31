@@ -41,6 +41,7 @@
         @MainActor
         private final class Playback: PlaybackSessionControlling {
             var view = SessionView() { didSet { observer?(view) } }
+            var attempted: ((String) -> Void)?
             private var observer: ((SessionView) -> Void)?
 
             func observe(_ observer: @escaping (SessionView) -> Void) -> ObservationToken {
@@ -53,7 +54,8 @@
                 text: String, fastRecovery: Bool, baseline: OutputSnapshot?, reconnect: Bool,
                 outputEnabled: Bool, outputSelection: OutputSelection
             ) throws {
-                XCTFail("Changing the saved destination must not start playback")
+                guard let attempted else { return XCTFail("Changing the saved destination must not start playback") }
+                attempted(text)
             }
 
             func pause() {}
@@ -452,6 +454,128 @@
                 screen.confirmDiscoveredConnect(alert)
                 XCTAssertEqual(screen.isConnectPending, !changed)
                 if changed { XCTAssertEqual(screen.render.statusText, Strings.discoveredRouteChanged) }
+            }
+        }
+
+        @MainActor
+        func testDiscoveredFailureOffersTheRouteThatActuallyRetriesTheComputer() throws {
+            enum Route: CaseIterable { case moved, remote, unchanged, saved, saveFailed }
+            let report = ConnectionFailure.describe(stage: .pairing, error: HTTPFailure(423))
+            let advice = "Stop a session or wait for the previous setup to finish."
+            for route in Route.allCases {
+                let host = DiscoveredHost(host: "192.168.1.3", port: 9844, keyHint: String(repeating: "01", count: 32))
+                let original = route == .remote || route == .unchanged ? host.host : "192.168.1.2"
+                let remote = try RemoteRoute(
+                    url: "https://relay.example", token: String(repeating: "A", count: 43), forceRelay: false)
+                let link = try ConnectionLink(
+                    version: .paired, endpoint: LANEndpoint(host: original, port: host.port), token: "",
+                    pin: Array(repeating: 1, count: 32), expiresAt: 0, clientKey: String(repeating: "a", count: 64),
+                    remote: route == .remote ? remote : nil)
+                let found = try host.connection(for: link)
+                let saved = Saved()
+                saved.record = try link.pairedRecord()
+                saved.view = .saved(link, now: 0)
+                let playback = Playback()
+                var attempts: [String] = []
+                playback.attempted = { attempts.append($0) }
+                var deps = ScreenshotEnvironment(
+                    launch: ScreenshotLaunch(scene: .connection, readyFileName: nil)
+                ).dependencies
+                deps.playback = playback
+                deps.saved = saved
+                let screen = MainViewModel(dependencies: deps)
+                screen.scenePhaseChanged(.active)
+                screen.renderDiscovery(DiscoveryView(hosts: [host]))
+                screen.discoveredHostTapped(host)
+                screen.confirmDiscoveredConnect(try XCTUnwrap(screen.discoveryAlert))
+                XCTAssertTrue(attempts == [try found.pairedRecord()])
+                playback.view = SessionView(phase: .connecting)
+                if route == .saved || route == .saveFailed {
+                    saved.view.working = true
+                    playback.view = SessionView(phase: .playing)
+                    let receipt = "\nWindows acknowledged Stop."
+                    let paused = SessionLifecycle.Messages.paused + receipt
+                    // Queued Play still uses the live destination until the worker finishes.
+                    playback.view = SessionView(phase: .pausing, message: SessionLifecycle.Messages.paused)
+                    XCTAssertEqual(screen.render.statusText, SessionLifecycle.Messages.paused)
+                    playback.view = SessionView(phase: .paused, message: paused)
+                    XCTAssertEqual(screen.render.statusText, "Paused." + receipt)
+                    if route == .saved {
+                        saved.record = try found.pairedRecord()
+                        var committed = SavedConnectionView.saved(found, now: 0)
+                        committed.destinationCommitted = true
+                        saved.view = committed
+                        XCTAssertEqual(screen.render.statusText, Strings.statusPausedReconnect + receipt)
+                        // Media Play resumes the saved computer while Connect belongs to the draft.
+                        screen.invitationChanged("replacement")
+                        XCTAssertEqual(screen.render.statusText, paused)
+                        playback.view = SessionView(phase: .connecting)
+                    } else {
+                        saved.view.saveFailed()
+                        let retry = "Paused. Tap \(Strings.findWindows) to listen again." + receipt
+                        XCTAssertEqual(screen.render.statusText, retry)
+                        screen.renderDiscovery(DiscoveryView(searching: true, message: Strings.Discovery.looking))
+                        XCTAssertEqual(screen.render.statusText, "Paused." + receipt)
+                        screen.renderDiscovery(DiscoveryView(message: Strings.Discovery.userStopped))
+                        screen.invitationChanged("replacement")
+                        XCTAssertEqual(screen.render.statusText, "Paused." + receipt)
+                        screen.invitationChanged("")
+                        XCTAssertEqual(screen.render.statusText, retry)
+                        XCTAssertEqual(playback.view.message, paused)
+                    }
+                }
+                playback.view = SessionView(phase: .ended, message: report, failureId: "first")
+                if route == .saved {
+                    XCTAssertEqual(screen.invitationText, "replacement")
+                    XCTAssertEqual(screen.render.connectLabel, Strings.connect)
+                    XCTAssertTrue(screen.render.statusText.contains("4-phone limit"))
+                    XCTAssertFalse(screen.render.statusText.contains("tap "))
+                    XCTAssertTrue(screen.render.statusText.hasSuffix(advice))
+                    XCTAssertTrue(screen.render.diagnosticsText.contains(report))
+                    screen.invitationChanged("")
+                    XCTAssertEqual(screen.render.statusText, report)
+                }
+                let needsSearch = route == .moved || route == .remote || route == .saveFailed
+                XCTAssertTrue(screen.render.statusText.contains("4-phone limit"))
+                XCTAssertEqual(screen.render.statusText.contains(Strings.findWindows), needsSearch, "\(route)")
+                XCTAssertEqual(screen.render.statusText.contains("tap Reconnect"), !needsSearch, "\(route)")
+                XCTAssertTrue(screen.render.diagnosticsText.contains(report))
+                XCTAssertEqual(attempts.count, 1)
+
+                if route == .moved {
+                    let original = screen.render.statusText
+                    screen.renderDiscovery(DiscoveryView(searching: true, message: Strings.Discovery.looking))
+                    XCTAssertEqual(screen.render.discoveryButtonLabel, Strings.stopDiscovery)
+                    XCTAssertTrue(screen.render.statusText.contains("4-phone limit"))
+                    XCTAssertFalse(screen.render.statusText.contains(Strings.findWindows))
+                    XCTAssertFalse(screen.render.statusText.contains("tap Reconnect"))
+                    XCTAssertTrue(screen.render.statusText.hasSuffix(advice))
+                    screen.renderDiscovery(DiscoveryView(message: Strings.Discovery.userStopped))
+                    XCTAssertEqual(screen.render.statusText, original)
+                    screen.invitationChanged("replacement")
+                    XCTAssertEqual(screen.render.connectLabel, Strings.connect)
+                    XCTAssertFalse(screen.render.statusText.contains("tap Reconnect"))
+                    XCTAssertFalse(screen.render.statusText.contains("tap Connect"))
+                    XCTAssertTrue(screen.render.statusText.hasSuffix(advice))
+                    XCTAssertTrue(screen.render.diagnosticsText.contains(report))
+                    screen.invitationChanged("")
+                    XCTAssertEqual(screen.render.statusText, original)
+                    let lost = "Connection lost. Tap Reconnect after Windows finishes the session."
+                    playback.view = SessionView(phase: .ended, message: lost, failureId: "first")
+                    XCTAssertTrue(screen.render.statusText.contains(Strings.findWindows))
+                    screen.renderDiscovery(DiscoveryView(searching: true, message: Strings.Discovery.looking))
+                    XCTAssertEqual(screen.render.statusText, "Connection lost.")
+                    XCTAssertTrue(screen.render.diagnosticsText.contains(lost))
+                    XCTAssertEqual(attempts.count, 1)
+                }
+
+                // An explicit Reconnect still uses the durable destination, even after a failed discovery.
+                screen.connectTapped()
+                XCTAssertEqual(attempts.count, 2)
+                XCTAssertTrue(attempts.last == saved.record)
+                playback.view = SessionView(phase: .connecting)
+                playback.view = SessionView(phase: .ended, message: report, failureId: "next")
+                XCTAssertEqual(screen.render.statusText, report)
             }
         }
 
