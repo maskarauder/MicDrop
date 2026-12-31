@@ -106,6 +106,10 @@ internal object VoiceCommandParser {
     }
 }
 
+// Unplugging a selected output keeps the pause ticket but invalidates Play while the shortcut dialog is open.
+internal fun SessionView.playbackConfirmationIssue(expected: OutputPermissionScope, current: OutputPermissionScope): String? =
+    if (!expected.matches(current)) "The MicDrop session or saved computer changed. Try again." else playbackResumeIssue
+
 // Pure planner shared by Android AppFunctions and foreground shortcut execution.
 // Mirrors iOS VoiceCommandPlanner: Deafen/Undeafen follow Discord semantics (both desktop
 // audio and microphone), and Pause stays listen-only.
@@ -180,6 +184,7 @@ internal object VoiceCommandPlanner {
         if (!state.microphone.ownsSession && state.session.retained &&
             state.session.phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED, SessionPhase.PAUSING)
         ) {
+            state.session.playbackResumeIssue?.let { return VoiceCommandPlan(null, VoiceCommandOutcome(false, it)) }
             return VoiceCommandPlan(
                 VoiceCommandEffect.ResumePlayback,
                 VoiceCommandOutcome(true, "Resuming MicDrop.")

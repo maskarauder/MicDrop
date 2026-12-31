@@ -122,8 +122,17 @@ private val OutputSelection.transientPort: Boolean get() =
 internal fun OutputSelection.lostPort(removed: List<RemovedAudioPort>): Boolean =
     transientPort && removed.any { it.id == deviceId && it.type == deviceType && it.sink }
 
-internal fun OutputSelection.afterRemoval(removed: List<RemovedAudioPort>): OutputSelection =
-    if (lostPort(removed)) OutputSelection(kind, -1) else this
+internal fun OutputSelection.afterRemoval(removed: List<RemovedAudioPort>): OutputSelection {
+    if (lostPort(removed)) return OutputSelection(kind, -1)
+    // A port present at the speaker choice is no longer the same continuous
+    // attachment after a sink removal, even if Android reuses its ID and type.
+    val before = fallbackPorts ?: return this
+    if (!temporarySpeaker || before.isEmpty()) return this
+    val remaining = before.filterNotTo(mutableSetOf()) { (id, type) ->
+        removed.any { it.sink && it.id > 0 && it.id == id && it.type == type }
+    }
+    return if (remaining.size == before.size) this else copy(fallbackPorts = remaining)
+}
 
 // An old service snapshot must not revive a port the process store forgot
 // or adopt a newer pin selected for a different connection.

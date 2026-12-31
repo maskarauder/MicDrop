@@ -522,7 +522,9 @@ open class MainActivity : ComponentActivity() {
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { bottomMargin = dp(10) })
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         connectButton = button(R.string.connect) { connectSelected() }.also { stylePrimaryButton(it) }
-        stopButton = button(R.string.stop) { stopPlayback() }.also { styleDestructiveButton(it) }
+        // The button can be enabled for a voice start before either service has bound.
+        stopButton = button(R.string.stop) { VoiceSessionBridge.executeFromAppFunction(this, VoiceCommandAction.STOP) }
+            .also { styleDestructiveButton(it) }
         actions.addView(connectButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
         actions.addView(stopButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
         actionBar.addView(actions)
@@ -1364,8 +1366,8 @@ open class MainActivity : ComponentActivity() {
                         showVoiceFeedback(idleMessage ?: confirmationMessage)
                     }
                     VoiceCommandEffect.ResumePlayback -> {
-                        if (outputPermissionScope() != expectedScope) {
-                            showVoiceFeedback("The MicDrop session or saved computer changed. Try again.")
+                        sessionView.playbackConfirmationIssue(expectedScope, outputPermissionScope())?.let {
+                            showVoiceFeedback(it)
                             return@setPositiveButton
                         }
                         playback?.resumeFromVoice()
@@ -2499,7 +2501,7 @@ open class MainActivity : ComponentActivity() {
                 mode?.microphone == true && selection.kind.bluetooth -> R.string.headset_output_help
                 else -> R.string.output_help
             }
-            outputHelp.text = (current.outputPause?.takeIf { mode?.playback == true && current.outputEnabled }?.detail?.plus("\n\n") ?: "") + getString(helpResource)
+            outputHelp.text = (current.outputPauseDetail?.takeIf { mode?.playback == true && current.outputEnabled }?.plus("\n\n") ?: "") + getString(helpResource)
             outputSettingsButton.isEnabled = idle
             outputDeviceButton.isEnabled = !setupPending && (idle || (mode?.playback == true && current.phase in
                 listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING,
@@ -2889,7 +2891,7 @@ open class MainActivity : ComponentActivity() {
                     !audioManager.isVolumeFixed && audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
                 },
                 hostStatusLine(current, mode, ready = outputEnabled.isEnabled && idleMessage == null),
-                current.outputPause?.takeIf { mode.playback && current.outputEnabled }?.detail,
+                current.outputPauseDetail?.takeIf { mode.playback && current.outputEnabled },
                 idleNotice ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let { pausedStatus(it, reconnectOffered) })
                 .filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
             idleNotice != null -> idleNotice

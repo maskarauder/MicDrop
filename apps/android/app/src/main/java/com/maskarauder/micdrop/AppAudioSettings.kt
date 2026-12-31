@@ -72,25 +72,35 @@ internal object AppAudioSettings {
 // A paused session can outlive the screen and the worker that used its port.
 // An empty event is an inventory refresh, never evidence of removal.
 internal object AudioPortWatch {
-    private val observers = mutableListOf<(List<RemovedAudioPort>) -> Unit>()
+    private class Observer(val listener: (List<RemovedAudioPort>) -> Unit,
+        val added: ((List<OutputDevice>) -> Unit)?)
+    private val observers = mutableListOf<Observer>()
     private var manager: AudioManager? = null
     private var callback: AudioDeviceCallback? = null
 
-    fun observe(context: Context, listener: (List<RemovedAudioPort>) -> Unit, screen: Boolean = false) {
+    fun observe(context: Context, listener: (List<RemovedAudioPort>) -> Unit, screen: Boolean = false,
+        added: ((List<OutputDevice>) -> Unit)? = null) {
         // Invalidate pending UI actions before a service publishes its new
         // state. A synchronous screen observer may consume a permission result.
-        if (listener !in observers) observers.add(if (screen) 0 else observers.size, listener)
+        if (observers.none { it.listener == listener })
+            observers.add(if (screen) 0 else observers.size, Observer(listener, added))
         if (callback != null) return
         val app = context.applicationContext
         val audio = app.getSystemService(AudioManager::class.java)
         val next = object : AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(devices: Array<out AudioDeviceInfo>) = changed(emptyList())
+            override fun onAudioDevicesAdded(devices: Array<out AudioDeviceInfo>) = changed(emptyList(), devices)
             override fun onAudioDevicesRemoved(devices: Array<out AudioDeviceInfo>) =
                 changed(devices.map { RemovedAudioPort(it.id, it.type, it.isSource, it.isSink) })
-            private fun changed(removed: List<RemovedAudioPort>) {
+            private fun changed(removed: List<RemovedAudioPort>, addedPorts: Array<out AudioDeviceInfo>? = null) {
                 if (callback !== this) return
                 if (removed.isNotEmpty()) AppAudioSettings.devicesRemoved(app, removed)
-                observers.toList().forEach { if (it in observers) it(removed) }
+                for (observer in observers.toList()) {
+                    if (observer !in observers) continue
+                    // Use the event itself. A later device query can miss a brief return.
+                    if (addedPorts != null && observer.added != null)
+                        observer.added.invoke(addedPorts.map { OutputDevice(it.id, it.type, it.isSink) })
+                    else observer.listener(removed)
+                }
             }
         }
         try {
@@ -101,7 +111,7 @@ internal object AudioPortWatch {
     }
 
     fun remove(listener: (List<RemovedAudioPort>) -> Unit) {
-        observers.remove(listener)
+        observers.removeAll { it.listener == listener }
         if (observers.isNotEmpty()) return
         val previous = callback ?: return
         callback = null

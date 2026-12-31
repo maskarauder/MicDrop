@@ -4,9 +4,14 @@ internal enum class OutputPause(val detail: String) {
     ROUTE("Playback paused while Android changes the media output."),
     BLUETOOTH("Playback paused to avoid the phone speaker. Reconnect headphones or another audio output, or choose phone speaker explicitly."),
     UNAVAILABLE("Playback paused because Android audio output is unavailable. Reconnect an output or choose it again."),
-    SELECTED_BLUETOOTH("Playback paused while restoring the selected Bluetooth output (up to 20 seconds)."),
+    SELECTED_BLUETOOTH("Playback paused while restoring the selected Bluetooth output."),
     FOCUS("Playback paused for another app. The microphone keeps its current setting."),
-    FOCUS_MANUAL("Playback paused after another app took audio focus. Toggle Play desktop audio off and on to resume.")
+    FOCUS_MANUAL("Playback paused after another app took audio focus. Toggle Play desktop audio off and on to resume.");
+
+    fun detail(bluetoothRecoveryMs: Int?): String =
+        if (this == SELECTED_BLUETOOTH && bluetoothRecoveryMs != null)
+            detail.removeSuffix(".") + " (up to ${ConnectionTimeout.seconds(bluetoothRecoveryMs)} seconds)."
+        else detail
 }
 
 // A duplex Bluetooth mic owns both directions. Its worker has no media route
@@ -100,4 +105,6 @@ internal class MediaOutputFocus {
         return true
     }
     fun granted() { pause = null }
+    fun canResumeFromNotification(outputEnabled: Boolean, hasLiveOutput: Boolean): Boolean =
+        pause == OutputPause.FOCUS_MANUAL && outputEnabled && hasLiveOutput
 }

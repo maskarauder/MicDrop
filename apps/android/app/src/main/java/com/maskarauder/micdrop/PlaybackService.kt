@@ -26,6 +26,49 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import java.util.UUID
 
+internal val SessionView.playbackResumeIssue: String? get() =
+    if (canSetOutput && !runningWithDevices && outputSelection.requiresReselection)
+        "Paused. Choose an audio output in MicDrop before pressing Play."
+    else null
+
+internal fun SessionView.withPlaybackResumeNotice(): SessionView {
+    val issue = playbackResumeIssue ?: return this
+    return copy(message = message.withStopHeadline(issue))
+}
+
+internal inline fun SessionView.withPlaybackAudio(enabled: Boolean, selected: OutputSelection, pause: OutputPause?,
+    recoveryMs: Int?, holds: () -> AudioHolds?): SessionView =
+    // The worker can gate or verify an output before its phase reaches the main thread.
+    copy(outputEnabled = enabled, outputSelection = selected, outputPause = pause, bluetoothRecoveryMs = recoveryMs,
+        audioHolds = if (runningWithDevices) holds() else null)
+
+// A pause or input replacement closes the worker. Playback also waits for
+// foreground promotion before creating one. Live workers own their route checks.
+internal fun SessionView.protectOnPlaybackAddition(selected: OutputSelection, added: List<OutputDevice>,
+    replacingInput: Boolean = false, awaitingPromotion: Boolean = false): Boolean {
+    if (!canSetOutput || !selected.temporarySpeaker) return false
+    if (runningWithDevices && !(phase == SessionPhase.SWITCHING && replacingInput) &&
+        !(phase == SessionPhase.CONNECTING && awaitingPromotion)) return false
+    // The initial callback can repeat ports present at the speaker choice.
+    val before = selected.fallbackPorts ?: return false
+    return added.any { port ->
+        port.sink && port.id > 0 && OutputKind.forType(port.type)?.bluetooth == true &&
+            (port.id to port.type) !in before && added.count { it.id == port.id } == 1
+    }
+}
+
+// An unplugged direct port cannot return by ID alone. Keep the pause ticket,
+// but never carry a pending Play over to the user's next output choice.
+internal fun SessionLifecycle.cancelInvalidPlaybackResume(output: OutputSelection, lookup: PlaybackLookup,
+    handoff: VoiceCommandHandoff): Boolean {
+    val id = token ?: return false
+    if (view.copy(outputSelection = output).playbackResumeIssue == null) return false
+    handoff.cancelPlaybackResume(id)
+    if (view.phase != SessionPhase.PAUSED) pause(id, automatic = false)
+    lookup.clear()
+    return true
+}
+
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 class PlaybackService : MediaLibraryService() {
     private val handler = Handler(Looper.getMainLooper())
@@ -123,18 +166,38 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private val audioDevices: (List<RemovedAudioPort>) -> Unit = ::devicesRemoved
+    private fun devicesAdded(added: List<OutputDevice>) {
+        val id = sessionState.token ?: return
+        val awaitingPromotion = pending?.id == id && receiver == null
+        if (destroyed || !sessionState.view.protectOnPlaybackAddition(outputSelection, added,
+                awaitingPromotion = awaitingPromotion)) return
+        rememberOutputProtection(true)
+        // beginConnection has already cleared the paused ticket. Show the
+        // same route check as any other pending DEFAULT start.
+        if (awaitingPromotion) outputPause = OutputPause.ROUTE else updateTicketProtection()
+        publish()
+    }
+
     private fun devicesRemoved(removed: List<RemovedAudioPort>) {
         val id = sessionState.token ?: return
-        if (destroyed || !sessionState.view.canSetOutput || !outputSelection.lostPort(removed)) return
-        outputSelection = outputSelection.afterRemoval(removed)
-        if (sessionState.view.runningWithDevices) stopSession(id, StopReason.OUTPUT) else publish()
+        if (destroyed || !sessionState.view.canSetOutput) return
+        val updated = outputSelection.afterRemoval(removed)
+        if (updated === outputSelection) return
+        outputSelection = updated
+        if (updated.temporarySpeaker) { publish(); return }
+        if (sessionState.view.runningWithDevices) stopSession(id, StopReason.OUTPUT)
+        else if (sessionState.cancelInvalidPlaybackResume(outputSelection, playLookup, VoiceSessionBridge.handoff)) {
+            cancelInterruption()
+            abandonFocus()
+            if (receiver == null && link != null) completePause() else publish()
+        }
     }
 
     override fun onCreate() {
         super.onCreate()
         VoiceSessionBridge.registerPlayback(this)
         audio = getSystemService(AudioManager::class.java)
-        AudioPortWatch.observe(this, audioDevices)
+        AudioPortWatch.observe(this, audioDevices, added = ::devicesAdded)
         outputEnabled = AppAudioSettings.load(this).outputEnabled
         outputSelection = outputSelection.afterServiceRestart(AppAudioSettings.output(this))
         // Allow cleanup a short foreground grace period after local mute. The
@@ -309,7 +372,7 @@ class PlaybackService : MediaLibraryService() {
                 onOutputSelection = { selected -> handler.post {
                     if (!destroyed && sessionState.token == id && sessionState.view.active &&
                         sessionState.view.phase !in listOf(SessionPhase.STOPPING, SessionPhase.PAUSING) &&
-                        outputSelection.acceptsUpdate(selected) && receiver?.matchesOutputSelection(selected) == true) {
+                        outputSelection.acceptsWorkerUpdate(selected) && receiver?.matchesOutputSelection(selected) == true) {
                         val updateSavedOutput = AppAudioSettings.acceptsOutputReport(this, outputSelection, selected)
                         outputSelection = selected
                         // Do not overwrite a newer Windows choice saved for the next connection.
@@ -377,6 +440,7 @@ class PlaybackService : MediaLibraryService() {
         if (MicrophoneService.lastView.ownsSession) return
         expireInterruptionIfNeeded()
         val id = sessionState.token ?: return
+        if (outputSelection.requiresReselection) return
         record("media_play")
         if (sessionState.queuePlay(id)) {
             cancelInterruption()
@@ -590,10 +654,13 @@ class PlaybackService : MediaLibraryService() {
         controls.addLast("${SystemClock.elapsedRealtime()} ms: $event")
         while (controls.size > 32) controls.removeFirst()
     }
-    private fun shownView(): SessionView = sessionState.view.copy(outputEnabled = outputEnabled, outputSelection = outputSelection,
-        outputPause = outputPause, diagnostics =
-        listOfNotNull(sessionState.view.diagnostics, controls.takeIf { it.isNotEmpty() }?.joinToString("\n", "Recent controls (phone uptime):\n"))
-            .takeIf { it.isNotEmpty() }?.joinToString("\n"))
+    private fun shownView(): SessionView {
+        val audio = sessionState.view.withPlaybackAudio(outputEnabled, outputSelection, outputPause,
+            receiver?.bluetoothRecoveryMs) { receiver?.audioHolds() }
+        val recent = controls.takeIf { it.isNotEmpty() }?.joinToString("\n", "Recent controls (phone uptime):\n")
+        return audio.copy(diagnostics = listOfNotNull(audio.diagnostics, recent)
+            .takeIf { it.isNotEmpty() }?.joinToString("\n")).withPlaybackResumeNotice()
+    }
     private fun publish() {
         val view = shownView()
         lastView = view

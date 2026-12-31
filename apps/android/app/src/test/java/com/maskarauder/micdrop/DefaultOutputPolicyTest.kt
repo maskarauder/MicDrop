@@ -337,6 +337,26 @@ class DefaultOutputPolicyTest {
         assertFalse(budget.take(30000))
     }
 
+    @Test fun resumeAudioAppliesOnlyToAManualFocusHoldWithPlaybackStillEnabled() {
+        val focus = MediaOutputFocus()
+        val output = AudioOutputGate()
+        fun canResume(live: Boolean = true) = focus.canResumeFromNotification(output.enabled, live)
+        assertFalse(canResume())
+        focus.lose(true)
+        assertFalse(canResume())
+        focus.lose(false)
+        assertTrue(canResume())
+        assertFalse(canResume(live = false))
+        // A phone or desktop edit can arrive while the action is still visible.
+        output.request(false)
+        assertFalse(canResume())
+        assertTrue(output.muted)
+        output.request(true)
+        assertTrue(canResume())
+        focus.granted()
+        assertFalse(canResume())
+    }
+
     @Test fun permanentFocusLossRequiresAnExplicitGrantEvenAfterLaterTransientCallbacks() {
         val focus = MediaOutputFocus()
         focus.lose(true); assertTrue(focus.gain()); assertNull(focus.pause)

@@ -97,6 +97,24 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
     }
 }
 
+internal inline fun SessionView.withMicrophoneAudio(enabled: Boolean, selected: OutputSelection, pause: OutputPause?,
+    recoveryMs: Int?, replacingInput: Boolean, holds: () -> AudioHolds?): SessionView {
+    // The closed receiver can no longer restore Bluetooth or resume playback
+    // independently. Keep the gate visible without overriding duplex resume advice.
+    val held = if (!replacingInput) pause else when (pause) {
+        OutputPause.SELECTED_BLUETOOTH, OutputPause.FOCUS, OutputPause.FOCUS_MANUAL -> OutputPause.ROUTE
+        else -> pause
+    }
+    return copy(outputEnabled = enabled, outputSelection = selected, outputPause = held,
+        bluetoothRecoveryMs = if (replacingInput) null else recoveryMs,
+        audioHolds = when (phase) {
+            SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.PLAYING -> holds()
+            // An explicit output change can mask RECOVERING. Only an input replacement closes the old worker.
+            SessionPhase.SWITCHING -> if (replacingInput) null else holds()
+            else -> null
+        })
+}
+
 internal fun SessionLifecycle.cancelInvalidResume(current: MicrophoneView): Boolean {
     val id = token ?: return false
     if (current.resumeIssue == null || current.session.phase != view.phase) return false
@@ -169,16 +187,28 @@ class MicrophoneService : Service() {
     override fun onCreate() {
         super.onCreate()
         VoiceSessionBridge.registerMicrophone(this)
-        AudioPortWatch.observe(this, audioDevices)
+        AudioPortWatch.observe(this, audioDevices, added = ::devicesAdded)
+    }
+
+    private fun devicesAdded(added: List<OutputDevice>) {
+        val id = state.token ?: return
+        if (destroyed || !usesMediaOutput ||
+            !state.view.protectOnPlaybackAddition(outputSelection, added, replacingInput = supersededReceiver == id)) return
+        // The headset can leave again before the next worker starts.
+        // Retire only the temporary speaker, without requesting a resume.
+        outputSelection = outputSelection.forPlaybackResume(protectDefaultSpeaker = true)
+        protectedDefaultSpeaker = true
+        publish()
     }
 
     private fun devicesRemoved(removed: List<RemovedAudioPort>) {
         if (destroyed || !state.view.retained || state.view.phase == SessionPhase.STOPPING) return
         val lostInput = input.lostPort(removed)
-        val lostOutput = mode.playback && outputSelection.lostPort(removed)
-        if (!lostInput && !lostOutput) return
+        val updated = if (mode.playback) outputSelection.afterRemoval(removed) else outputSelection
+        if (!lostInput && updated === outputSelection) return
+        outputSelection = updated
+        if (!lostInput && updated.temporarySpeaker) { publish(); return }
         if (lostInput) input = input.afterRemoval(removed)
-        if (lostOutput) outputSelection = outputSelection.afterRemoval(removed)
         // Stop also cancels an input switch waiting for the old worker to
         // finish. A Bluetooth microphone owns both directions, so losing an
         // unused media pin must only invalidate a future switch to that pin.
@@ -350,7 +380,7 @@ class MicrophoneService : Service() {
                 onOutputSelection = { selected -> handler.post {
                     if (acceptReceiverUpdate(id) && state.token == id && state.view.active &&
                         state.view.phase !in listOf(SessionPhase.STOPPING, SessionPhase.PAUSING) &&
-                        outputSelection.acceptsUpdate(selected) && receiver?.matchesOutputSelection(selected) == true) {
+                        outputSelection.acceptsWorkerUpdate(selected) && receiver?.matchesOutputSelection(selected) == true) {
                         val updateSavedOutput = AppAudioSettings.acceptsOutputReport(this, outputSelection, selected)
                         outputSelection = selected
                         // Do not overwrite a newer Windows choice saved for the next connection.
@@ -485,6 +515,9 @@ class MicrophoneService : Service() {
         receiver?.setOutputEnabled(enabled)
         publish()
     }
+    private fun canResumeOutputFocus() = mediaFocus.canResumeFromNotification(
+        outputEnabled, usesMediaOutput && state.view.runningWithDevices && receiver != null && supersededReceiver == null)
+
     private fun resumeOutputFocus() {
         val request = focus ?: return
         if (getSystemService(AudioManager::class.java).requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
@@ -605,7 +638,9 @@ class MicrophoneService : Service() {
                 ACTION_MUTE -> setMuted(true)
                 ACTION_UNMUTE -> setMuted(false)
                 ACTION_RESUME -> resumeFromActivity()
-                ACTION_RESUME_AUDIO -> setOutputEnabled(true)
+                // The notification may predate a phone or desktop toggle. Only
+                // retry focus, without changing the live switch or saving it.
+                ACTION_RESUME_AUDIO -> if (canResumeOutputFocus()) resumeOutputFocus()
             }
         }
         if (id == null) stopSelf()
@@ -660,14 +695,9 @@ class MicrophoneService : Service() {
         foregroundActive = false
         publish(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
     }
-    private fun currentView() = MicrophoneView(state.view.copy(outputEnabled = outputEnabled,
-        outputSelection = outputSelection, outputPause = outputPause,
-        audioHolds = when (state.view.phase) {
-            SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.PLAYING -> receiver?.audioHolds()
-            // An explicit output change can mask RECOVERING. Only an input replacement closes the old worker.
-            SessionPhase.SWITCHING -> if (supersededReceiver == null) receiver?.audioHolds() else null
-            else -> null
-        }),
+    private fun currentView() = MicrophoneView(
+        state.view.withMicrophoneAudio(outputEnabled, outputSelection, outputPause, receiver?.bluetoothRecoveryMs,
+            replacingInput = supersededReceiver != null) { receiver?.audioHolds() },
         muted, changing, mode, input).withResumeNotice()
     private fun publish() {
         lastView = currentView()
@@ -695,7 +725,7 @@ class MicrophoneService : Service() {
         }
         if (view.canResume)
             builder.addAction(Notification.Action.Builder(null, "Resume listen & talk", action(id, ACTION_RESUME, 207)).build())
-        if (state.view.active && outputFocusPause == OutputPause.FOCUS_MANUAL)
+        if (canResumeOutputFocus())
             builder.addAction(Notification.Action.Builder(null, "Resume audio", action(id, ACTION_RESUME_AUDIO, 208)).build())
         builder.addAction(Notification.Action.Builder(null, "Stop", action(id, ACTION_STOP, 206)).build())
         return builder.build()

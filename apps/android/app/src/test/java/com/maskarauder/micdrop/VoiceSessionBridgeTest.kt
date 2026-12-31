@@ -8,6 +8,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VoiceSessionBridgeTest {
+    @Test fun stopBeforeBindingCancelsSetupAndRetiresTheRestorableCard() {
+        val handoff = VoiceCommandHandoff { 0L }
+        val paused = ResumeTicket("retained", "unused", true)
+        var ticket: ResumeTicket? = paused
+        val target = VoiceCommandHandoff.Target.Paused(StreamMode.PLAYBACK, paused.id)
+        val resume = requireNotNull(handoff.take(handoff.begin(target), target.action))
+        var pending = true
+        handoff.register { pending = false; true }
+        val cancelled = handoff.stop()
+        assertFalse(pending)
+        assertTrue(resume.expired())
+        val previous = SessionLifecycle()
+        paused.restorePause(previous, OutputSelection())
+        val state = VoiceCommandState(session = previous.view, busyConnecting = cancelled)
+        val plan = VoiceSessionBridge.planForSession(VoiceCommandAction.STOP, state, restoredPlayback = true, locked = true)
+        assertEquals(VoiceCommandEffect.Stop, plan.effect)
+        VoiceSessionBridge.stopRetainedSession(state, null, null) { ticket = null }
+        val next = SessionLifecycle(previous.view)
+        ticket?.restorePause(next, OutputSelection())
+        assertFalse(next.view.retained)
+        assertNull(next.token)
+    }
+
+    @Test fun stopTargetsOnlyTheRegisteredOwnerAndLeavesIdleSetupAlone() {
+        fun stop(state: VoiceCommandState): List<String> {
+            val calls = mutableListOf<String>()
+            VoiceSessionBridge.stopRetainedSession(state, { calls.add("playback") }, { calls.add("microphone") }) {
+                calls.add("ticket")
+            }
+            return calls
+        }
+        assertEquals(listOf("playback"), stop(paused(true)))
+        val mic = MicrophoneView(session = SessionView(SessionPhase.PLAYING))
+        assertEquals(listOf("microphone"), stop(VoiceCommandState(microphone = mic)))
+        assertTrue(stop(VoiceCommandState(busyConnecting = true)).isEmpty())
+    }
+
     private fun paused(output: Boolean) = VoiceCommandState(
         session = SessionView(phase = SessionPhase.PAUSED, outputEnabled = output),
         preferences = AudioPreferences(outputEnabled = output, microphoneEnabled = true)

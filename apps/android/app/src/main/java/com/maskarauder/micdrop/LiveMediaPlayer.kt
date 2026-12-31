@@ -21,9 +21,7 @@ internal class LiveMediaPlayer(private val onPlay: () -> Unit, private val onPau
         Player.COMMAND_GET_AUDIO_ATTRIBUTES, Player.COMMAND_RELEASE).build()
 
     fun update(view: SessionView, id: String?, automatic: Boolean, queued: Boolean) {
-        presentation = MediaPresentation.of(view.phase, automatic, queued)
-        if (view.outputEnabled && view.outputPause != null && view.active)
-            presentation = presentation.copy(buffering = true)
+        presentation = MediaPresentation.of(view, automatic, queued)
         item = if (presentation.visible && id != null) liveItem(id, view) else null
         invalidateState()
     }
