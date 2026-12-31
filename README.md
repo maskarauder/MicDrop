@@ -262,11 +262,11 @@ can also chip in directly on Ko-fi:
 - **Bug reports:** Check [connected but no sound](https://maskarauder.com/guides/micdrop-no-sound/),
   the [LAN connection checklist](https://maskarauder.com/guides/micdrop-connection-troubleshooting/),
   and the [Wi-Fi stuttering & jitter guide](https://maskarauder.com/guides/fix-wifi-audio-stuttering-jitter/)
-  first, then open an [Issue](https://github.com/maskarauder/MicDrop/issues)
-  with your app version, desktop and phone OS versions, audio route (speaker,
-  wired, or Bluetooth model), and steps to reproduce. Review diagnostic reports
-  before sharing and never post pairing links, relay credentials, or private
-  audio.
+  first, then use the [bug report form](https://github.com/maskarauder/MicDrop/issues/new?template=bug_report.yml).
+  Include your app version, the devices and audio route involved, and steps to
+  reproduce the problem. Keep logs, diagnostic reports, QR codes, pairing links,
+  relay credentials and private audio out of public issues. See
+  [what to include in a private report](docs/BETA_TESTING.md#reporting-a-problem).
 - **Security & privacy:** Read the [MicDrop privacy policy](https://maskarauder.com/micdrop/privacy/)
   and [security guide](docs/SECURITY.md), and report vulnerabilities privately
   via [SECURITY.md](SECURITY.md) rather than a public issue.

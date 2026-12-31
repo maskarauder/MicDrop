@@ -6,46 +6,49 @@ body:
       value: |
         Before filing, check [connected but no sound](https://maskarauder.com/guides/micdrop-no-sound/), the [LAN connection checklist](https://maskarauder.com/guides/micdrop-connection-troubleshooting/), and the [Wi-Fi stuttering & jitter guide](https://maskarauder.com/guides/fix-wifi-audio-stuttering-jitter/).
 
-        **Never post pairing links, relay credentials, or private audio here.** Review a diagnostic report before you paste it. Report security or privacy problems privately, as [SECURITY.md](https://github.com/maskarauder/MicDrop/blob/main/SECURITY.md) explains.
+        **This issue is public.** Keep logs, diagnostic reports, pairing links, QR codes, relay credentials and private audio out of it. If a maintainer needs a report, [review it first and share it privately](https://github.com/maskarauder/MicDrop/blob/main/docs/BETA_TESTING.md#reporting-a-problem).
+
+        Report security or privacy problems privately as [SECURITY.md](https://github.com/maskarauder/MicDrop/blob/main/SECURITY.md) explains.
   - type: input
     id: version
     attributes:
       label: MicDrop version
-      description: On the desktop and on the phone, if they differ.
-      placeholder: "0.1.8"
+      description: Include each version and where you got it. If installation failed, give the package name.
+      placeholder: "Windows installer 0.1.8 and Android 0.1.8 from Google Play"
     validations:
       required: true
   - type: input
-    id: desktop
+    id: devices
     attributes:
-      label: Desktop OS and version
-      placeholder: Windows 11 25H2, macOS 26, Ubuntu 24.04
+      label: Devices and operating system versions
+      description: Include the computer and phone when both are involved. For an installation problem, just list the affected device.
+      placeholder: "Windows 11 25H2 and Pixel 8 running Android 16"
     validations:
       required: true
-  - type: input
-    id: phone
+  - type: dropdown
+    id: mode
     attributes:
-      label: Phone OS and version
-      placeholder: Android 16, iOS 27
-    validations:
-      required: true
+      label: What were you trying to do?
+      options:
+        - Install, update or open MicDrop
+        - Pair or reconnect
+        - Listen to computer audio
+        - Use the phone as a microphone
+        - Listen and use the microphone together
+        - Something else
   - type: input
     id: route
     attributes:
       label: Audio route
-      description: Phone speaker, wired headphones, or the Bluetooth model.
-    validations:
-      required: true
+      description: Which speakers, headphones or microphone were in use? Include the Bluetooth model or virtual cable if relevant.
   - type: textarea
     id: steps
     attributes:
       label: Steps to reproduce
-      description: What you did, what you expected, and what happened instead.
+      description: What did you do, what did you expect and what happened instead? Mention how often it happens and whether reconnecting helped, if you tried it.
+      placeholder: |
+        I was listening over home Wi-Fi and locked the phone.
+        I expected to keep hearing the computer, but the sound stopped.
+        This happened twice. Reconnecting restored the sound.
     validations:
       required: true
-  - type: textarea
-    id: diagnostics
-    attributes:
-      label: Diagnostic report (optional)
-      description: Review it first and remove anything private. Never include pairing links or relay credentials.
-      render: text
