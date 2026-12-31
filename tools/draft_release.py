@@ -303,7 +303,7 @@ def stage(platform, root, output, run_id, attempt, sha, identity, command=run_co
     elif platform == "linux":
         files = retained(root, "linux-x64-host", run_id, attempt, sha)
         tarball = files["MicDrop-linux-x64-host.tar.gz"]
-        check_host_tarball(tarball, platform="linux-x64")
+        check_host_tarball(tarball, platform="linux-x64", require_current_guide=True)
         with tempfile.TemporaryDirectory() as extracted_name:
             extracted = Path(extracted_name)
             _extract_verified_host_tarball(tarball, extracted)
@@ -327,7 +327,8 @@ def stage(platform, root, output, run_id, attempt, sha, identity, command=run_co
             revision=sha[:12],
             shared_identity=identity,
         )
-        check_host_tarball(host_tar, platform="macos-arm64", minimum_macos=DEFAULT_MIN_MACOS)
+        check_host_tarball(host_tar, platform="macos-arm64", minimum_macos=DEFAULT_MIN_MACOS,
+                           require_current_guide=True)
         with tempfile.TemporaryDirectory() as extracted_name:
             extracted = Path(extracted_name)
             app_root = extracted / "app"

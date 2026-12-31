@@ -572,6 +572,19 @@ class DraftReleaseTests(unittest.TestCase):
         )
         return zip_out.read_bytes()
 
+    def test_linux_draft_rejects_an_incorrect_launch_command(self):
+        # A stale help file can have a valid mode, size and artifact checksum.
+        guide = package_unix_host._launch_guide("linux-x64", "14.2")
+        old = guide.replace(b"./micdrop-host desktop", b"./micdrop-host version")
+        self.assertNotEqual(guide, old)
+        self.assertEqual(len(guide), len(old))
+        with patch.object(package_unix_host, "_launch_guide", return_value=old):
+            package = self.make_unix_tarball("linux-x64")
+        self.retain("linux-x64-host", {"MicDrop-linux-x64-host.tar.gz": package})
+        with self.assertRaisesRegex(ValueError, "README.txt"):
+            release.stage("linux", self.artifacts, self.root / "wrong-help", 42, 1, SHA, IDENTITY,
+                          lambda args: json.dumps({**IDENTITY, "revision": SHA, "modified": False, "platform": "linux/amd64"}))
+
     def test_linux_host_tarball_and_version_are_inspected(self):
         self.retain("linux-x64-host", {"MicDrop-linux-x64-host.tar.gz": self.make_unix_tarball("linux-x64")})
 

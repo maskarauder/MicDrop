@@ -25,7 +25,7 @@ Windows, Linux, and macOS.
 | Host C++ | C++20; Windows: MinGW-w64 GCC/G++ for cgo and MSVC 2022 x64 for `micdrop_rtc.dll`; Linux x64 / macOS arm64: system GCC or Xcode Clang for cgo and pinned Chromium Clang/libc++ for `libmicdrop_rtc.{so,dylib}` |
 | Host CMake | 3.22 or newer |
 | macOS host | macOS 14.2+ (Sonoma or newer) on Apple Silicon (`arm64`) with Xcode Command Line Tools / SDK |
-| Linux host | x86\_64 Linux with glibc 2.35+ (`ubuntu-22.04` / `ubuntu-24.04`+) and PipeWire (`pipewire-pulse`) or PulseAudio (`libpulse.so.0`) |
+| Linux host (source build) | x86\_64 Linux with glibc 2.35+ (`ubuntu-22.04` / `ubuntu-24.04`+) and PipeWire (`pipewire-pulse`) or PulseAudio (`libpulse.so.0`). Prebuilt hosts can require a [newer C++ runtime](LINUX_DESKTOP.md#launching-and-desktop-menu-integration). |
 | Android | Android 12 / API 31+, arm64-v8a app; Google Play release AAB (`com.maskarauder.micdrop`) and development sideload APK (`com.maskarauder.micdrop.dev`) |
 | JDK | 17 |
 | Gradle | 9.9.4, wrapper with distribution SHA-256 verification |
