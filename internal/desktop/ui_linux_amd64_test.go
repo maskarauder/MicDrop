@@ -705,6 +705,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 	uiClick(idDeviceDeafen)
 	expectAudio(false, false)
 	checkOpenPhoneRemoved(t, uiDo, emit, otherKey)
+	checkLateAudioClick(t, uiDo, otherKey)
 
 	if uiRead(idLogWarning) != "" {
 		t.Fatal("unexpected log warning")

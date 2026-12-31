@@ -130,6 +130,7 @@ type sessionState struct {
 type pendingDeviceAudio struct {
 	desired          DeviceAudioState
 	muteID, deafenID uint64
+	visibleFrom      uint64 // First request in the current session, zero after disconnect.
 }
 
 // Controller serializes host ownership. Stop cancels immediately, but a new
@@ -621,23 +622,30 @@ func (c *Controller) commandLocked(command Command) error {
 				c.deviceAudioLatest = make(map[string]uint64)
 			}
 			c.deviceAudioLatest[command.Value] = command.RequestID
-			if c.hasActiveSessionLocked(command.Value) {
-				if c.deviceAudioPending == nil {
-					c.deviceAudioPending = make(map[string]pendingDeviceAudio)
-				}
-				applied := c.deviceAudio[command.Value]
-				pending := c.deviceAudioPending[command.Value]
-				pending.desired = *command.Audio
-				if command.AudioOnly != DeafenOnly && (pending.muteID != 0 || pending.desired.Muted != applied.Muted) {
-					pending.muteID = command.RequestID
-				}
-				if command.AudioOnly != MuteOnly && (pending.deafenID != 0 || pending.desired.Deafened != applied.Deafened) {
-					pending.deafenID = command.RequestID
-				}
-				c.deviceAudioPending[command.Value] = pending
+			if c.deviceAudioPending == nil {
+				c.deviceAudioPending = make(map[string]pendingDeviceAudio)
+			}
+			// Even an offline click can reach a live session if the phone
+			// reconnects before dispatch. Retain its button ID so an error
+			// can restore the applied value while the other button waits.
+			active := c.hasActiveSessionLocked(command.Value)
+			applied := c.deviceAudio[command.Value]
+			pending := c.deviceAudioPending[command.Value]
+			if active && pending.visibleFrom == 0 {
+				pending.visibleFrom = command.RequestID
+			}
+			pending.desired = *command.Audio
+			if command.AudioOnly != DeafenOnly && (pending.muteID != 0 || pending.desired.Muted != applied.Muted) {
+				pending.muteID = command.RequestID
+			}
+			if command.AudioOnly != MuteOnly && (pending.deafenID != 0 || pending.desired.Deafened != applied.Deafened) {
+				pending.deafenID = command.RequestID
+			}
+			c.deviceAudioPending[command.Value] = pending
+			if active {
 				c.applyDeviceAudioToRowLocked(command.Value)
 			} else {
-				delete(c.deviceAudioPending, command.Value)
+				// Offline preferences still display and save immediately.
 				c.setSavedDeviceAudioLocked(command.Value, *command.Audio)
 				c.setDeviceAudioLocked(command.Value, *command.Audio)
 			}
@@ -949,7 +957,13 @@ func (c *Controller) publish(generation uint64, e Event) {
 			c.notice("Phone connection ended", body, true)
 		}
 		if sess.key != "" {
-			delete(c.deviceAudioPending, sess.key)
+			// Clear the UI targets but retain the request IDs. The worker can
+			// confirm one control after teardown while the other is queued.
+			if pending, ok := c.deviceAudioPending[sess.key]; ok {
+				pending.visibleFrom = 0
+				pending.desired = DeviceAudioState{}
+				c.deviceAudioPending[sess.key] = pending
+			}
 			setAudioMap(&c.deviceAudio, sess.key, c.savedDeviceAudio[sess.key])
 			row := c.connection(sess.key)
 			row.Session = 0

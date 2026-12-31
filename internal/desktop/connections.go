@@ -57,11 +57,11 @@ func (c *Controller) applyDeviceAudioFields(key string, row DeviceConnection) De
 	audio := c.deviceAudio[key]
 	row.HostMuted = audio.Muted
 	row.HostDeafened = audio.Deafened
-	if pending, ok := c.deviceAudioPending[key]; ok {
+	if pending := c.deviceAudioPending[key]; pending.visibleFrom != 0 {
 		row.HostAudioPending = true
 		row.HostAudioDesired = pending.desired
-		row.HostAudioMutePending = pending.muteID != 0
-		row.HostAudioDeafenPending = pending.deafenID != 0
+		row.HostAudioMutePending = pending.muteID >= pending.visibleFrom
+		row.HostAudioDeafenPending = pending.deafenID >= pending.visibleFrom
 	} else {
 		row.HostAudioPending = false
 		row.HostAudioDesired = DeviceAudioState{}

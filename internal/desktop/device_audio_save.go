@@ -8,17 +8,30 @@ import (
 	"time"
 )
 
+type audioButtons struct {
+	key    string
+	target DeviceAudioState
+}
+
 func (u *desktopWindow) toggleDeviceAudio(toggleMute, toggleDeafen bool) {
 	state := u.controller.Snapshot()
 	if u.closing || (state.Phase != "ready" && state.Phase != "stopped") {
 		return
 	}
 	key := u.selectedDeviceKey()
-	if key == "" {
+	if key == "" || key != u.shownAudio.key {
 		return
 	}
 	device, found := deviceByKey(state, key)
 	if !found {
+		return
+	}
+	// A reply after disconnect can complete the button's action before
+	// the next render. Never turn a visible Mute into Unmute (or vice
+	// versa). Changes to the other button do not invalidate this click.
+	current := device.audioTarget()
+	if (toggleMute && current.Muted != u.shownAudio.target.Muted) ||
+		(toggleDeafen && current.Deafened != u.shownAudio.target.Deafened) {
 		return
 	}
 	if err := u.changeDeviceAudio(state.Phase, device, toggleMute, toggleDeafen); err != nil {
@@ -79,6 +92,15 @@ func (c *Controller) queueAudioToggle(key string, updated DeviceAudioState, togg
 		button = DeafenOnly
 	}
 	return c.commandLocked(Command{Action: "device_audio", Value: key, Audio: &updated, AudioOnly: button})
+}
+
+// Windows can destroy the window without another tick after logoff.
+// Stop accepting replies before taking the final snapshot, then save
+// outside the controller lock while the host finishes cleanup.
+func (c *Controller) stopForLogoff(save func(Snapshot)) <-chan struct{} {
+	done := c.Stop()
+	save(c.Snapshot())
+	return done
 }
 
 // Actions such as Stop and Exit get a final save attempt even if a recent

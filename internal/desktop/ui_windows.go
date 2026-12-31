@@ -229,6 +229,7 @@ type desktopWindow struct {
 	deviceListSeen                      bool
 	restartDeviceKey                    string
 	deviceDisplay                       string
+	shownAudio                          audioButtons
 	audioRetry                          time.Time
 	phoneEditor                         *phoneSettingsEditor
 	phoneFieldsVisible                  bool
@@ -1839,10 +1840,10 @@ func desktopProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uint
 		// A normal Exit remains asynchronous. Windows logoff gets a bounded cleanup
 		// opportunity; process termination will release any remaining OS resources.
 		u.cancelStart()
-		u.syncConfirmedDeviceAudio(u.controller.Snapshot())
 		u.resumeHost.Store(nil)
+		done := u.controller.stopForLogoff(u.syncConfirmedDeviceAudio)
 		select {
-		case <-u.controller.Stop():
+		case <-done:
 		case <-time.After(5 * time.Second):
 		}
 		return 1
