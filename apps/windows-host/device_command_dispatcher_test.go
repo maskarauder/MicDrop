@@ -285,6 +285,36 @@ func (h *dispatcherHarness) triggerCheck(onClient func(string)) {
 	}
 }
 
+// StartChecks can skip delivery while a prior callback is returning, even
+// after its row or notification is visible. Keep ticking the watchdog within
+// the original deadline. Only a delivery from this wait can satisfy it.
+func (h *dispatcherHarness) waitForCheck(key, failure string) {
+	h.t.Helper()
+	checked := make(chan struct{}, 1)
+	notify := func(client string) {
+		if client == key {
+			select {
+			case checked <- struct{}{}:
+			default:
+			}
+		}
+	}
+	deadline := time.NewTimer(2 * time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		h.triggerCheck(notify)
+		select {
+		case <-checked:
+			return
+		case <-deadline.C:
+			h.t.Fatal(failure)
+		case <-tick.C:
+		}
+	}
+}
+
 func (h *dispatcherHarness) row(key string) (desktop.DeviceConnection, bool) {
 	for _, row := range h.controller.Snapshot().Connections {
 		if row.Key == key {
@@ -370,17 +400,7 @@ func TestDispatcherIsolatesSlowPhoneInOffer(t *testing.T) {
 		t.Fatalf("phone A pending label = %q", label)
 	}
 
-	checkedB := make(chan struct{}, 2)
-	h.triggerCheck(func(client string) {
-		if client == h.keyB {
-			checkedB <- struct{}{}
-		}
-	})
-	select {
-	case <-checkedB:
-	case <-time.After(2 * time.Second):
-		t.Fatal("phone B check did not finish before phone A was released")
-	}
+	h.waitForCheck(h.keyB, "phone B check did not finish before phone A was released")
 
 	if sw := h.do(h.keyB, "/stop", tokB, `{}`); sw.Code != 200 {
 		t.Fatalf("phone B /stop = %d", sw.Code)
@@ -431,22 +451,13 @@ func TestDispatcherIsolatesSlowPhoneInStatus(t *testing.T) {
 	peerA.statusRelease = statusRelease
 	peerA.mu.Unlock()
 
-	checkedB := make(chan struct{}, 4)
-	h.triggerCheck(func(client string) {
-		if client == h.keyB {
-			checkedB <- struct{}{}
-		}
-	})
+	h.triggerCheck(nil)
 	select {
 	case <-statusEntered:
 	case <-time.After(2 * time.Second):
 		t.Fatal("phone A did not enter Status")
 	}
-	select {
-	case <-checkedB:
-	case <-time.After(2 * time.Second):
-		t.Fatal("phone B first check blocked by phone A Status")
-	}
+	h.waitForCheck(h.keyB, "phone B first check blocked by phone A Status")
 
 	// Enqueue Mute on A (blocked behind A's Status lock) and Mute+Deafen on B.
 	if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyA, Audio: &desktop.DeviceAudioState{Muted: true}}); err != nil {
@@ -474,16 +485,7 @@ func TestDispatcherIsolatesSlowPhoneInStatus(t *testing.T) {
 		t.Fatalf("phone A pending label = %q", label)
 	}
 
-	h.triggerCheck(func(client string) {
-		if client == h.keyB {
-			checkedB <- struct{}{}
-		}
-	})
-	select {
-	case <-checkedB:
-	case <-time.After(2 * time.Second):
-		t.Fatal("phone B second check blocked by phone A Status")
-	}
+	h.waitForCheck(h.keyB, "phone B second check blocked by phone A Status")
 
 	if sw := h.do(h.keyB, "/stop", tokB, `{}`); sw.Code != 200 {
 		t.Fatalf("phone B /stop = %d", sw.Code)
