@@ -247,7 +247,7 @@ Windows is not recording them.
 For **Mic only**, the second line shows **Desktop playback off**, **Muted on
 phone** or **Waiting for input** in place of Buffer and Queue. Check the phone
 if it reports a mute. **Unmute** on the computer clears only the computer's
-own `[Muted]` setting. *(Added in v0.1.9; on older v0.1.8 builds, check
+own `[Muted]` setting. *(Added in v0.1.10; on older v0.1.8 builds, check
 microphone status directly on your phone.)*
 
 When you listen and send microphone audio together, select the phone in the

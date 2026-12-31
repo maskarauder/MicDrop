@@ -16,7 +16,7 @@ Android and the draft package names read that same version; `MicDrop.app` uses
 `tools/macos_app_bundle.py` and the iPhone build uses `tools/ios_version.py`.
 Set the same version and build number as the local defaults in
 `apps/ios/project.yml`; a tools test compares them.
-Current metadata is `0.1.9` with Android version code `17`.
+Current metadata is `0.1.10` with Android version code `18`.
 
 Use `MAJOR.MINOR.PATCH`, optionally followed by `-alpha.N`, `-beta.N` or `-rc.N`.
 Each numeric Windows component is at most 65535. Prerelease numbers must be
@@ -293,7 +293,7 @@ workflow runs or dispatch fresh `main` builds:
 ```powershell
 $ErrorActionPreference = 'Stop'
 $MicDropRepo = 'maskarauder/MicDrop'
-$MicDropVersion = '0.1.9'
+$MicDropVersion = '0.1.10'
 $MicDropTag = "v$MicDropVersion"
 
 gh workflow run build.yml --repo $MicDropRepo --ref main

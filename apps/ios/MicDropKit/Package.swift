@@ -12,12 +12,12 @@ let package = Package(
         .library(name: "MicDropTransport", targets: ["MicDropTransport"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.0"),
-        .package(url: "https://github.com/apple/swift-nio-ssl.git", exact: "2.38.1"),
-        .package(url: "https://github.com/apple/swift-nio-transport-services.git", exact: "1.28.0"),
-        .package(url: "https://github.com/apple/swift-certificates.git", exact: "1.22.0"),
-        .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.2.0"),
-        .package(url: "https://github.com/apple/swift-asn1.git", exact: "1.7.6"),
+        .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.1"),
+        .package(url: "https://github.com/apple/swift-nio-ssl.git", exact: "2.39.1"),
+        .package(url: "https://github.com/apple/swift-nio-transport-services.git", exact: "1.28.1"),
+        .package(url: "https://github.com/apple/swift-certificates.git", exact: "1.23.1"),
+        .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.4.0"),
+        .package(url: "https://github.com/apple/swift-asn1.git", exact: "1.8.1"),
     ],
     targets: [
         .target(

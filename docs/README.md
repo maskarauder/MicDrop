@@ -36,7 +36,7 @@ cover the desktop apps before the **Get phone app** tab was added.
 - [Licensing](LICENSING.md): MPL-2.0, source availability, notices and funding.
 - [Contributing](../CONTRIBUTING.md): contribution workflow, checks and engineering conventions.
 - [Roadmap](ROADMAP.md): current priorities and deferred work.
-- [Release notes](releases/): per-version release notes (starting with [`0.1.0`](releases/0.1.0.md); latest: [`0.1.9`](releases/0.1.9.md)).
+- [Release notes](releases/): per-version release notes (starting with [`0.1.0`](releases/0.1.0.md); latest: [`0.1.10`](releases/0.1.10.md)).
 
 ## Technical references
 
