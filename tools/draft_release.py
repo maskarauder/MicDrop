@@ -25,7 +25,7 @@ from macos_app_bundle import DEFAULT_BUNDLE_ID as MACOS_BUNDLE_ID, DEFAULT_MIN_M
 from package_unix_host import PLATFORMS as UNIX_HOST_PLATFORMS, check_host_tarball
 from release_version import ROOT, VERSION_PATH, parse, read
 from store_artifact import KIND, anchor_nonlink, reject_links
-from windows_payload import PORTABLE, INSTALLER_ONLY
+from windows_payload import PORTABLE, INSTALLER_ONLY, SOURCE_FILES as WINDOWS_SOURCE_FILES
 
 SHA = r"[0-9a-f]{40}"
 DIGEST = r"[0-9a-f]{64}"
@@ -109,6 +109,18 @@ def _extract_verified_app_zip(zip_path, destination):
                 if os.name != "nt":
                     perms = (item.external_attr >> 16) & 0o777
                     os.chmod(target, perms if perms else 0o644)
+
+
+def _check_windows_setup_version(setup, version, sha, command):
+    # MicDrop.iss writes VersionInfoProductTextVersion. Inno pads shorter values
+    # with spaces and can truncate the revision to fit its 50-character field.
+    path = str(setup).replace("'", "''")
+    script = ("$ErrorActionPreference = 'Stop'; "
+              f"[Diagnostics.FileVersionInfo]::GetVersionInfo('{path}').ProductVersion")
+    stamp = command(["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script])
+    expected = f"{version} ({sha})"
+    if stamp.rstrip(" \r\n") not in (expected, expected[:50]):
+        raise ValueError("Windows setup ProductVersion does not match the selected version and revision")
 
 
 def _inspect_windows_authenticode(targets, command):
@@ -266,14 +278,6 @@ def stage(platform, root, output, run_id, attempt, sha, identity, command=run_co
         if (payload.get("schema") != 1 or payload.get("platform") != "windows-x64"
                 or payload.get("app_version") != identity["version"] or payload.get("build_revision") != sha):
             raise ValueError("Installer payload version/commit does not match the build")
-        actual = json.loads(command([host["MicDrop.exe"], "version"]))
-        if any(actual.get(k) != v for k, v in {**identity, "revision": sha, "modified": False, "platform": "windows/amd64"}.items()):
-            raise ValueError("Embedded Windows build identity mismatch: MicDrop.exe")
-        setup_name = f"{prefix}-{sha}-windows-x64-setup.exe"
-        setup = output / f"{prefix}-windows-x64-setup.exe"
-        shutil.copyfile(installer[setup_name], setup)
-        packages.append(setup)
-        portable = output / f"{prefix}-windows-x64-portable.zip"
         # Both packages must satisfy the source-controlled allowlist, even if
         # a stale installer manifest or runner directory contains extra files.
         entries = payload["files"]
@@ -283,6 +287,13 @@ def stage(platform, root, output, run_id, attempt, sha, identity, command=run_co
         selected = {}
         for entry in entries:
             name = entry["path"]
+            if type(entry.get("size")) is not int or entry["size"] <= 0:
+                raise ValueError(f"Invalid Windows payload size: {name}")
+            # A stale guide or notice can agree with both retained artifacts.
+            if name in WINDOWS_SOURCE_FILES:
+                source = ROOT / WINDOWS_SOURCE_FILES[name]
+                if source.stat().st_size != entry["size"] or digest(source) != entry["sha256"]:
+                    raise ValueError(f"Windows payload differs from the selected source: {name}")
             if name in INSTALLER_ONLY:
                 continue
             if name not in host:
@@ -290,6 +301,15 @@ def stage(platform, root, output, run_id, attempt, sha, identity, command=run_co
             if digest(host[name]) != entry["sha256"] or host[name].stat().st_size != entry["size"]:
                 raise ValueError("Portable and installer payloads differ")
             selected[name] = host[name]
+        actual = json.loads(command([host["MicDrop.exe"], "version"]))
+        if any(actual.get(k) != v for k, v in {**identity, "revision": sha, "modified": False, "platform": "windows/amd64"}.items()):
+            raise ValueError("Embedded Windows build identity mismatch: MicDrop.exe")
+        setup_name = f"{prefix}-{sha}-windows-x64-setup.exe"
+        _check_windows_setup_version(installer[setup_name], identity["version"], sha, command)
+        setup = output / f"{prefix}-windows-x64-setup.exe"
+        shutil.copyfile(installer[setup_name], setup)
+        packages.append(setup)
+        portable = output / f"{prefix}-windows-x64-portable.zip"
         with zipfile.ZipFile(portable, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for name, path in sorted(selected.items()):
                 item = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))

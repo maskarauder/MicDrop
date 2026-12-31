@@ -143,11 +143,25 @@ Uninstall itself never performs that reset.
 
 ## Validation
 
+`tools/windows_payload.py` checks the x64 GUI build of `MicDrop.exe` before
+copying the runtime DLL and guides. Its embedded application manifest must
+match the checkout's `apps/windows-host/resources/desktop.manifest` byte for
+byte. If it differs, [rebuild the manifest and desktop app](WINDOWS_DESKTOP.md#build)
+from the same checkout.
+
 `tools/test_windows_installer.ps1` builds an isolated test product and exercises
 fresh install, blocked file replacement, upgrade, repair, shortcuts, automatic
-shutdown, removal of old package files, startup migration, and uninstall. It
-checks that personal data and unrelated files/processes survive. These tests do
-not use real pairing credentials or stop the developer's normal host.
+shutdown, removal of old package files, startup migration, and uninstall.
+It checks the installed manifest against the shared file list and compares
+every portable file with the input to setup, including the guide and WebRTC
+version file that change between fixtures. Both setup packages use the same
+build. Before upgrading, the test changes one byte in each disposable installed
+copy of `MicDrop.exe` and `micdrop_rtc.dll`. The upgrade must restore both files
+exactly, even though their sizes stayed the same. The test then removes the
+installed copy of `micdrop_rtc.dll` and checks that Modify restores the original bytes
+without changing personal data or sign-in startup. Both uninstall paths must remove
+all packaged files and leave the user's own file and personal data intact.
+These checks use disposable host processes and synthetic data.
 
 Before distributing a candidate, test the exact setup under a normal Windows
 account with the usual Defender protection enabled: fresh install, upgrade with
@@ -194,6 +208,15 @@ identity and hashes for [draft release assembly](RELEASING.md). Pull-request
 runs skip artifact upload.
 
 The shared allowlist in `tools/windows_payload.json` controls installer and
-portable contents. The installer adds its helper and Inno notice; release
-staging rejects missing, duplicate or unexpected manifest entries. Existing
-released/draft assets are immutable; build a new version for the cleaned package.
+portable contents. The installer adds its helper and Inno notice. Draft
+staging rejects missing, duplicate or unexpected entries and empty files.
+Before copying setup, it reads the installer's **Product version** without
+running it. The version and every revision digit that fits Inno's 50-character
+field must match the selected build. The payload manifest and desktop app
+must match the full source revision.
+
+Staging compares the guides, license and checked-in notices with the source
+revision selected for the build, even when setup and the ZIP agree. The
+WebRTC files come from the downloaded dependency and are checked against
+the installer manifest. Build a new version to correct a published package
+or a draft with existing assets.

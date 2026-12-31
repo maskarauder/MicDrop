@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -21,6 +22,7 @@ import store_artifact
 from test_ios_bundle import APP, entries as ios_entries, info_plist as ios_info_plist
 import test_macos_app_bundle
 import test_package_unix_host
+import windows_payload
 
 SHA = "a" * 40
 IDENTITY = {"version": "0.1.0-beta.1", "android_version_code": 2}
@@ -163,6 +165,25 @@ class FakeGitHub:
         return copy.deepcopy(self.release)
 
 
+def desktop_image(manifest, *, machine=0x8664, subsystem=2, kind=24, resource_id=1):
+    """Minimal PE32+ headers and one resource, with no executable code."""
+    image = bytearray(0x200)
+    image[:2] = b"MZ"
+    struct.pack_into("<I", image, 0x3C, 0x80)
+    struct.pack_into("<4sHH12xHH", image, 0x80, b"PE\0\0", machine, 1, 240, 2)
+    struct.pack_into("<H", image, 0x98, 0x20B)
+    struct.pack_into("<H", image, 0x98 + 68, subsystem)
+    struct.pack_into("<I", image, 0x98 + 108, 16)
+    size = 88 + len(manifest)
+    struct.pack_into("<II", image, 0x98 + 128, 0x2000, size)
+    struct.pack_into("<8sIIII", image, 0x98 + 240, b".rsrc", size, 0x2000, size, len(image))
+    for key, target in ((kind, 0x80000018), (resource_id, 0x80000030), (1033, 72)):
+        image.extend(struct.pack("<12xHHII", 0, 1, key, target))
+    image.extend(struct.pack("<II8x", 0x2000 + 88, len(manifest)))
+    image.extend(manifest)
+    return image
+
+
 class DraftReleaseTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -182,24 +203,33 @@ class DraftReleaseTests(unittest.TestCase):
         with patch.dict(os.environ, {"GITHUB_SHA": SHA}):
             return store_artifact.store(self.workspace, self.artifacts, name, "42", "1", name + "/**/*")
 
-    def windows(self, change=None):
+    def windows(self, change=None, *, replace=None):
         files = {name: name.encode() for name in release.PORTABLE}
+        for name in ("README.md", "BETA_TESTING.md", "LICENSE", "NOTICE", "QR-CODE-NOTICE.txt",
+                     "DISCOVERY-NOTICES.txt", "WEBSOCKET-NOTICE.txt"):
+            files[name] = (release.ROOT / release.PORTABLE[name]).read_bytes()
+        if replace:
+            files.update(replace)
         self.retain("windows-x64-harness", {**files, "windows-host.exe": b"cli",
             "M3_CLOSEOUT.md": b"internal history", "not-for-distribution.dpapi": b"unrelated"})
+        files["INNOSETUP-NOTICE.txt"] = (release.ROOT / "third_party/INNOSETUP-NOTICE.txt").read_bytes()
+        files["MicDrop-maintenance.exe"] = b"helper"
         entries = [{"path": name, "size": len(data), "sha256": release.hashlib.sha256(data).hexdigest()} for name, data in files.items()]
-        entries.extend({"path": name, "size": 6, "sha256": "b" * 64} for name in release.INSTALLER_ONLY)
         if change:
             change(entries)
-        self.retain("windows-x64-installer", {f"MicDrop-0.1.0-beta.1-{SHA}-windows-x64-setup.exe": b"setup",
+        self.retain("windows-x64-installer", {f"MicDrop-{IDENTITY['version']}-{SHA}-windows-x64-setup.exe": b"setup",
             "payload-manifest.json": json.dumps({"schema": 1, "platform": "windows-x64",
                 "app_version": IDENTITY["version"], "build_revision": SHA, "files": entries})})
 
     def windows_command(self, args):
+        if args[0] == "pwsh" and ".ProductVersion" in args[-1]:
+            # Inno stores only the first 36 revision digits after this beta label.
+            return "0.1.0-beta.1 (" + SHA[:36] + "\r\n"
         if args[0] == "pwsh":
             return json.dumps([
                 {"file": "MicDrop.exe", "status": "NotSigned", "status_message": "", "subject": "", "issuer": "", "sha256": "", "timestamped": False},
                 {"file": "micdrop_rtc.dll", "status": "NotSigned", "status_message": "", "subject": "", "issuer": "", "sha256": "", "timestamped": False},
-                {"file": "MicDrop-0.1.0-beta.1-windows-x64-setup.exe", "status": "NotSigned", "status_message": "", "subject": "", "issuer": "", "sha256": "", "timestamped": False},
+                {"file": f"MicDrop-{IDENTITY['version']}-windows-x64-setup.exe", "status": "NotSigned", "status_message": "", "subject": "", "issuer": "", "sha256": "", "timestamped": False},
             ])
         return json.dumps({**IDENTITY, "revision": SHA, "modified": False, "platform": "windows/amd64"})
 
@@ -213,6 +243,81 @@ class DraftReleaseTests(unittest.TestCase):
             self.assertEqual(set(archive.namelist()), {"MicDrop.exe", "micdrop_rtc.dll", "README.md", "BETA_TESTING.md",
                 "LICENSE", "NOTICE", "WEBRTC-NOTICE.txt", "WEBRTC-VERSIONS.txt",
                 "QR-CODE-NOTICE.txt", "DISCOVERY-NOTICES.txt", "WEBSOCKET-NOTICE.txt"})
+            for name in ("README.md", "BETA_TESTING.md", "LICENSE", "NOTICE"):
+                self.assertEqual(archive.read(name), (release.ROOT / release.PORTABLE[name]).read_bytes())
+
+    def windows_inputs(self):
+        for source in release.PORTABLE.values():
+            path = self.workspace / source
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"input")
+
+    def test_windows_preparation_rejects_empty_input_before_copying(self):
+        self.windows_inputs()
+        (self.workspace / release.PORTABLE["BETA_TESTING.md"]).write_bytes(b"")
+        with self.assertRaisesRegex(ValueError, "BETA_TESTING.md"):
+            windows_payload.prepare(self.workspace)
+        self.assertFalse((self.workspace / "build/host/micdrop_rtc.dll").exists())
+
+    def test_windows_preparation_checks_the_gui_resource_before_copying(self):
+        self.windows_inputs()
+        source = Path("apps/windows-host/resources/desktop.manifest")
+        manifest = (release.ROOT / source).read_bytes()
+        (self.workspace / source).parent.mkdir(parents=True)
+        (self.workspace / source).write_bytes(manifest)
+        app = self.workspace / "build/host/MicDrop.exe"
+        dll = app.with_name("micdrop_rtc.dll")
+        valid = desktop_image(manifest)
+        no_resources = valid.copy()
+        struct.pack_into("<II", no_resources, 0x98 + 128, 0, 0)
+        bad_leaf = valid.copy()
+        struct.pack_into("<I", bad_leaf, 0x200 + 72, 0x1FFF)
+        app.with_name("windows-host.exe").write_bytes(valid)
+        for reason, image in (
+            ("console", desktop_image(manifest, subsystem=3)),
+            ("arm64", desktop_image(manifest, machine=0xAA64)),
+            ("no resource directory", no_resources),
+            ("invalid manifest address", bad_leaf),
+            ("missing manifest", desktop_image(manifest, kind=16)),
+            ("wrong ID", desktop_image(manifest, resource_id=2)),
+            ("stale with correct bytes elsewhere", desktop_image(b"old") + manifest),
+            ("different line endings", desktop_image(manifest.replace(b"\n", b"\r\n"))),
+            ("truncated headers", valid[:100]),
+            ("truncated manifest", valid[:-1]),
+        ):
+            with self.subTest(reason=reason):
+                app.write_bytes(image)
+                with self.assertRaisesRegex(ValueError, "MicDrop.exe"):
+                    windows_payload.prepare(self.workspace)
+                self.assertFalse(dll.exists())
+        app.write_bytes(valid)
+        app.with_name("windows-host.exe").write_bytes(b"diagnostic host")
+        windows_payload.prepare(self.workspace)
+        self.assertEqual(dll.read_bytes(), b"input")
+
+    def test_rejects_stale_guide_even_when_both_windows_packages_agree(self):
+        self.windows(replace={"README.md": b"Instructions from a previous release"})
+        with self.assertRaisesRegex(ValueError, "README.md"):
+            release.stage("windows", self.artifacts, self.root / "out", 42, 1, SHA, IDENTITY, self.windows_command)
+
+    def test_rejects_empty_webrtc_notice_even_when_both_windows_packages_agree(self):
+        self.windows(replace={"WEBRTC-NOTICE.txt": b""})
+        with self.assertRaisesRegex(ValueError, "WEBRTC-NOTICE.txt"):
+            release.stage("windows", self.artifacts, self.root / "out", 42, 1, SHA, IDENTITY, self.windows_command)
+
+    def test_rejects_stale_installer_notice(self):
+        self.windows(lambda entries: next(e for e in entries if e["path"] == "INNOSETUP-NOTICE.txt").update(sha256="0" * 64))
+        with self.assertRaisesRegex(ValueError, "INNOSETUP-NOTICE.txt"):
+            release.stage("windows", self.artifacts, self.root / "out", 42, 1, SHA, IDENTITY, self.windows_command)
+
+    def test_rejects_empty_installer_helper(self):
+        def empty_helper(entries):
+            helper = next(e for e in entries if e["path"] == "MicDrop-maintenance.exe")
+            helper.update(size=0, sha256=hashlib.sha256(b"").hexdigest())
+
+        self.windows(empty_helper)
+        with self.assertRaisesRegex(ValueError, "MicDrop-maintenance.exe"):
+            release.stage("windows", self.artifacts, self.root / "out", 42, 1, SHA, IDENTITY, self.windows_command)
 
     def test_quick_start_runs_the_host_from_each_extracted_folder(self):
         # Release filenames include the version, but the folders inside
@@ -259,7 +364,7 @@ class DraftReleaseTests(unittest.TestCase):
 
         def make_cmd(records):
             def _cmd(args):
-                if args[0] == "pwsh":
+                if args[0] == "pwsh" and ".ProductVersion" not in args[-1]:
                     return json.dumps(records)
                 return self.windows_command(args)
             return _cmd
@@ -337,6 +442,34 @@ class DraftReleaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.stage("windows", self.artifacts, self.root / "out", 42, 1, SHA, IDENTITY,
                           lambda args: json.dumps({**IDENTITY, "revision": "b" * 40, "modified": False, "platform": "windows/amd64"}))
+
+    def test_windows_setup_must_match_even_when_filename_and_manifest_are_current(self):
+        self.windows()
+        for label, stamp in (
+            ("missing", ""),
+            ("other-beta", "0.1.0-beta.2 (" + SHA[:36]),
+            ("other-commit", "0.1.0-beta.1 (" + SHA[:35] + "b"),
+            ("short", "0.1.0-beta.1 (" + SHA[:35]),
+        ):
+            def command(args):
+                if args[0] == "pwsh" and ".ProductVersion" in args[-1]:
+                    self.assertIn(f"MicDrop-0.1.0-beta.1-{SHA}-windows-x64-setup.exe", args[-1])
+                    return stamp + "\r\n"
+                return self.windows_command(args)
+
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, "Windows setup"):
+                release.stage("windows", self.artifacts, self.root / label, 42, 1, SHA, IDENTITY, command)
+
+    def test_windows_setup_accepts_padded_stable_product_version(self):
+        with patch.dict(IDENTITY, version="0.1.8"):
+            self.windows()
+
+            def command(args):
+                if args[0] == "pwsh" and ".ProductVersion" in args[-1]:
+                    return f"0.1.8 ({SHA})  \r\n"
+                return self.windows_command(args)
+
+            release.stage("windows", self.artifacts, self.root / "stable", 42, 1, SHA, IDENTITY, command)
 
     def test_android_version_and_signer_are_inspected(self):
         self.retain("android-apk", {"app-debug.apk": b"apk"})
