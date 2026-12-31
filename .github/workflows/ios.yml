@@ -9,6 +9,8 @@ on:
       - 'apps/ios/**'
       - 'third_party/**'
       - 'tools/*ios*'
+      - 'tools/check_setup_guides.py'
+      - 'tools/store_listings.py'
       - 'tools/fetch_webrtc.py'
       - 'tools/check_swiftpm_pins.py'
       - 'tools/release_version.py'
@@ -27,6 +29,8 @@ on:
       - 'apps/ios/**'
       - 'third_party/**'
       - 'tools/*ios*'
+      - 'tools/check_setup_guides.py'
+      - 'tools/store_listings.py'
       - 'tools/fetch_webrtc.py'
       - 'tools/check_swiftpm_pins.py'
       - 'tools/release_version.py'
@@ -255,6 +259,7 @@ jobs:
         run: >-
           python3 tools/check_ios_bundle.py build/ios/MicDrop.ipa
           --bundle-id "$MICDROP_BUNDLE_ID" --minimum-os 17.0 --revision "$MICDROP_REVISION"
+          && python3 tools/check_setup_guides.py build/ios/MicDrop.ipa
       - name: Retain iPhone IPA
         id: ios_ipa
         uses: ./.github/actions/store-artifact
@@ -412,6 +417,7 @@ jobs:
           set -euo pipefail
           python3 tools/check_ios_bundle.py build/ios/MicDrop-signed.ipa \
             --bundle-id "$MICDROP_BUNDLE_ID" --minimum-os 17.0 --revision "$MICDROP_REVISION" --signed
+          python3 tools/check_setup_guides.py build/ios/MicDrop-signed.ipa
           rm -rf build/ios/signed-extracted
           mkdir -p build/ios/signed-extracted
           ditto -x -k build/ios/MicDrop-signed.ipa build/ios/signed-extracted

@@ -10,6 +10,7 @@ from zipfile import BadZipFile, ZipFile
 
 
 LISTINGS = Path(__file__).resolve().parents[1] / "docs" / "store"
+SETUP_GUIDES = LISTINGS.parents[1] / "apps/shared/setup/micdrop-setup.json"
 # Input file stem -> (App Store, Google Play). Never use user-provided path components.
 LOCALES = {
     "en-US": ("en-US", "en-US"),
@@ -126,7 +127,7 @@ def guide_ids(locale):
     return overrides.get(locale, (locale.split("-")[0],))
 
 
-def check_package(package, store, locales):
+def packaged_guides(package, store):
     members = {
         ("play", ".apk"): "assets/micdrop-setup.json",
         ("play", ".aab"): "base/assets/micdrop-setup.json",
@@ -139,8 +140,15 @@ def check_package(package, store, locales):
         with ZipFile(package) as archive:
             if archive.namelist().count(member) != 1:
                 raise ValueError(f"Expected one copy of {member} in {package.name}")
-            guides = json.loads(archive.read(member).decode("utf-8"))
-    except (BadZipFile, UnicodeDecodeError, json.JSONDecodeError) as error:
+            return member, archive.read(member)
+    except BadZipFile as error:
+        raise ValueError(f"Cannot read setup guides in {package.name}") from error
+
+
+def validate_guides(data, package, *, require_share):
+    try:
+        guides = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise ValueError(f"Cannot read setup guides in {package.name}") from error
     if not isinstance(guides, list):
         raise ValueError("Expected a list of setup guides")
@@ -149,7 +157,7 @@ def check_package(package, store, locales):
     labels = ("id", "name", "languages", "automatic", "listenTitle", "micTitle")
     # Older builds have no share action. Newer phone decoders require
     # its label in every guide, even those outside this store export.
-    if any(isinstance(g, dict) and "shareDesktopApp" in g for g in guides):
+    if require_share or any(isinstance(g, dict) and "shareDesktopApp" in g for g in guides):
         labels += ("shareDesktopApp",)
     for guide in guides:
         if not isinstance(guide, dict):
@@ -166,8 +174,13 @@ def check_package(package, store, locales):
         names[guide["id"]] = guide["name"]
     if "en" not in names:
         raise ValueError(f"Missing English fallback guide in {package.name}")
-    source = LISTINGS.parents[1] / "apps/shared/setup/micdrop-setup.json"
-    expected = {g["id"]: g["name"] for g in json.loads(source.read_text(encoding="utf-8"))}
+    return names
+
+
+def check_package(package, store, locales):
+    _, data = packaged_guides(package, store)
+    names = validate_guides(data, package, require_share=False)
+    expected = {g["id"]: g["name"] for g in json.loads(SETUP_GUIDES.read_text(encoding="utf-8"))}
     for locale in locales:
         for key in guide_ids(locale):
             if key not in names or names[key] != expected.get(key):
