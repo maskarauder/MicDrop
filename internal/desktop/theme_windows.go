@@ -55,6 +55,7 @@ const (
 	themeCheckbox       = 1
 	themeCombo          = 2
 	themePairingDetails = 3
+	themeStatic         = 4
 )
 
 func themeSystemColor(index uintptr) uint32 {
@@ -165,6 +166,8 @@ func (u *desktopWindow) themeControl(hwnd uintptr, class string, style uintptr) 
 		kind = themeCombo
 	} else if u.controlByHandle[hwnd] == idPending {
 		kind = themePairingDetails
+	} else if class == "STATIC" && style&0x1F != 0xD { // Keep SS_OWNERDRAW QR panels owner-drawn.
+		kind = themeStatic
 	}
 	if kind != 0 {
 		ok, _, _ := themeSetSubclass.Call(hwnd, themeSubclass, 1, kind)
@@ -467,6 +470,40 @@ func (u *desktopWindow) drawComboFrame(hwnd, dc uintptr) {
 	themeFrame(dc, area, u.palette.InputBorder)
 }
 
+func (u *desktopWindow) drawDisabledStatic(hwnd, dc uintptr) {
+	saved, _, _ := gdi32.NewProc("SaveDC").Call(dc)
+	defer gdi32.NewProc("RestoreDC").Call(dc, saved)
+	var area rect
+	getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&area)))
+	id, known := u.controlByHandle[hwnd]
+	c := u.controls[id]
+	background := u.background
+	if known && c.page == -2 {
+		background = u.palette.TabActiveBg
+	} else if known && u.controlOnCard(id, c) {
+		background = u.panel
+	}
+	themeFill(dc, area, background)
+	font := send(hwnd, 0x31, 0, 0) // WM_GETFONT
+	if font == 0 {
+		font = u.font
+	}
+	gdi32.NewProc("SelectObject").Call(dc, font)
+	gdi32.NewProc("SetBkMode").Call(dc, 1) // TRANSPARENT: never embossed.
+	setTextColor.Call(dc, uintptr(u.palette.DisabledText))
+	flags := uintptr(0x10) // DT_WORDBREAK: matches default SS_LEFT wrapping.
+	style, _, _ := user32.NewProc("GetWindowLongPtrW").Call(hwnd, ^uintptr(15))
+	if style&0x80 != 0 { // SS_NOPREFIX
+		flags |= 0x800 // DT_NOPREFIX
+	} else if send(hwnd, 0x129, 0, 0)&2 != 0 { // WM_QUERYUISTATE / UISF_HIDEACCEL
+		flags |= 0x100000 // DT_HIDEPREFIX
+	}
+	wideText := wide(textAt(hwnd))
+	user32.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(wideText)), ^uintptr(0), uintptr(unsafe.Pointer(&area)), flags)
+	runtime.KeepAlive(wideText)
+	runtime.KeepAlive(&area)
+}
+
 func themeControlProcedure(hwnd uintptr, message uint32, wparam, lparam, subclassID, kind uintptr) uintptr {
 	if message == 0x82 { // WM_NCDESTROY: never retain a subclass after HWND reuse.
 		themeRemoveSubclass.Call(hwnd, themeSubclass, subclassID)
@@ -474,7 +511,7 @@ func themeControlProcedure(hwnd uintptr, message uint32, wparam, lparam, subclas
 		return r
 	}
 	u := activeWindow
-	if u != nil && !u.highContrast && kind == themeCheckbox {
+	if u != nil && !u.highContrast && (kind == themeCheckbox || (kind == themeStatic && !themeEnabled(hwnd))) {
 		switch message {
 		case 0x14: // Complete custom painting erases the entire client area.
 			return 1
@@ -482,13 +519,21 @@ func themeControlProcedure(hwnd uintptr, message uint32, wparam, lparam, subclas
 			var paint themePaintStruct
 			dc, _, _ := user32.NewProc("BeginPaint").Call(hwnd, uintptr(unsafe.Pointer(&paint)))
 			if dc != 0 {
-				u.drawCheckbox(hwnd, dc)
+				if kind == themeCheckbox {
+					u.drawCheckbox(hwnd, dc)
+				} else {
+					u.drawDisabledStatic(hwnd, dc)
+				}
 			}
 			user32.NewProc("EndPaint").Call(hwnd, uintptr(unsafe.Pointer(&paint)))
 			return 0
 		case 0x317, 0x318:
 			if wparam != 0 {
-				u.drawCheckbox(hwnd, wparam)
+				if kind == themeCheckbox {
+					u.drawCheckbox(hwnd, wparam)
+				} else {
+					u.drawDisabledStatic(hwnd, wparam)
+				}
 			}
 			return 0
 		}
@@ -503,6 +548,13 @@ func themeControlProcedure(hwnd uintptr, message uint32, wparam, lparam, subclas
 		return r
 	}
 	if u == nil || u.highContrast {
+		return r
+	}
+	if kind == themeStatic {
+		if message == 0xA || (!themeEnabled(hwnd) && (message == 0xC || message == 0x30)) {
+			// Switch cleanly between native enabled and flat disabled painting.
+			invalidateRect.Call(hwnd, 0, 0)
+		}
 		return r
 	}
 	if kind == themeCombo && (message == 0xF || message == 0x317 || message == 0x318) {
