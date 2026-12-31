@@ -870,6 +870,17 @@ def finish(api, release_id, run, identity, notes, output):
         raise ValueError("Draft tag changed during finalization")
 
 
+def _review_summary(version):
+    if "-" in version:
+        review = ("If publishing this preview, keep the prerelease flag and leave Latest "
+                  "on the current stable release. Desktop updates require a stable version.")
+    else:
+        review = ("If approved as the next stable desktop update, clear the prerelease flag "
+                  "and mark this release as Latest when publishing. Verify that "
+                  f"`releases/latest/download/release-manifest.json` reports `{version}` afterward.")
+    return f"**Release review for MicDrop {version}**\n\n{review}\n\n"
+
+
 def artifact_root():
     repo_id = os.environ["GITHUB_REPOSITORY_ID"]
     if not repo_id.isdecimal():
@@ -920,6 +931,10 @@ def main():
                 upload(api, args.release_id, run, identity, path)
         else:
             finish(api, args.release_id, run, identity, notes, args.output)
+            summary = os.environ.get("GITHUB_STEP_SUMMARY")
+            if summary:
+                with Path(summary).open("a", encoding="utf-8") as out:
+                    out.write(_review_summary(identity["version"]))
     print("Draft release only; publication remains a manual action.")
 
 

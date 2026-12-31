@@ -1,9 +1,9 @@
 # Versioning and draft releases
 
-This workflow assembles **unpublished draft releases** (marked as prereleases
-when the version carries a `-alpha`/`-beta`/`-rc` suffix) from the exact
-packages that passed the main-branch build. It never publishes a release or
-replaces an existing asset. First-party source is licensed under
+This workflow assembles **unpublished draft releases** from the exact packages
+that passed the main-branch build. It marks every draft as a prerelease,
+including versions without a suffix. It never publishes a release or replaces
+an existing asset. First-party source is licensed under
 [MPL-2.0](LICENSING.md). Public delivery still requires accessible matching source
 and notices, appropriate signing/distribution preparation, and documented
 clean-system acceptance and security-review status.
@@ -19,12 +19,18 @@ Set the same version and build number as the local defaults in
 Current metadata is `0.1.8` with Android version code `16`.
 
 Use `MAJOR.MINOR.PATCH`, optionally followed by `-alpha.N`, `-beta.N` or `-rc.N`.
-Each numeric Windows component is at most 65535. Increase `android_version_code`
-whenever the version changes; never decrease it. CI compares against the PR base
-or preceding main commit. Ordinary development commits can retain the current
-version and code until the next release candidate is chosen. After a draft has
-been assembled, use a new version/code for a different source build rather than
-reusing its tag.
+Each numeric Windows component is at most 65535. Prerelease numbers must be
+positive and fit in an unsigned 64-bit integer. CI compares the version and
+build number against the PR base or preceding main commit. Neither may decrease.
+For a given numeric version, the desktop updater orders alpha before beta, then
+rc, then the final release. Within each stage, `rc.10` follows `rc.9`, for
+example. A larger mobile build number alone cannot make an older release
+appear as an update on desktops.
+
+Increase `android_version_code` whenever the version changes. A mobile rebuild
+can increase just the build number. Ordinary development commits can keep both
+values unchanged. After assembling a draft, use a new version and build number
+for different source so each tag still identifies one build.
 
 ```sh
 python tools/release_version.py
@@ -104,6 +110,14 @@ verified.
 Drafts are visible only to repository collaborators with write access until
 manually published. Public publication is a separate manual decision after the
 remaining release requirements are addressed.
+
+Leave the prerelease flag in place until assembly and review are complete.
+When publishing a preview (`-alpha.N`, `-beta.N` or `-rc.N`), keep that flag and
+leave Latest on the current stable release. For an approved update that should
+reach installed desktops, use a version without a suffix, clear the prerelease
+flag and mark it as Latest when publishing. Then verify that the repository's
+`releases/latest/download/release-manifest.json` reports the intended version
+and source SHA. The desktop updater reads this path and rejects preview versions.
 
 Main-branch builds automatically upload `*-retained` artifact bundles with 14-day
 GitHub Actions retention so ephemeral GitHub-hosted runners (`ubuntu-24.04`,

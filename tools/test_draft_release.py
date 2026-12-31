@@ -826,6 +826,39 @@ class DraftReleaseTests(unittest.TestCase):
             release.upload(api, 7, RUN, IDENTITY, path)
         return api
 
+    def test_finish_summary_guides_manual_publication_without_changing_draft_flags(self):
+        for ver in ("0.1.8", "0.1.9-rc.1"):
+            with self.subTest(ver=ver), patch.dict(IDENTITY, version=ver):
+                api = self._draft_for_finalization()
+                summary = self.root / f"summary-{ver}.md"
+                summary.write_text("Prior checks\n", encoding="utf-8")
+                args = ["draft_release.py", "finish", "--run-id", "42", "--release-id", "7",
+                        "--output", str(self.root / f"done-{ver}")]
+                env = {"GITHUB_REPOSITORY": api.repository, "GH_TOKEN": "test-only",
+                       "GITHUB_STEP_SUMMARY": str(summary)}
+                with patch("sys.argv", args), patch.object(release, "GitHub", return_value=api), \
+                        patch.object(release, "source_run", return_value=(RUN, IDENTITY, NOTES)), \
+                        patch.dict(os.environ, env):
+                    missing = api.assets.pop()
+                    with self.assertRaisesRegex(ValueError, "missing or unexpected assets"):
+                        release.main()
+                    self.assertEqual(summary.read_text(encoding="utf-8"), "Prior checks\n")
+                    api.assets.append(missing)
+                    release.main()
+                self.assertIs(api.release["draft"], True)
+                self.assertIs(api.release["prerelease"], True)
+                self.assertEqual(api.release["make_latest"], "false")
+                review = summary.read_text(encoding="utf-8")
+                self.assertTrue(review.startswith("Prior checks\n"))
+                self.assertIn(ver, review)
+                self.assertIn("Latest", review)
+                if "-" in ver:
+                    self.assertIn("keep the prerelease", review)
+                    self.assertNotIn("clear the prerelease", review)
+                else:
+                    self.assertIn("clear the prerelease", review)
+                    self.assertIn("release-manifest.json", review)
+
     def test_finish_observes_installed_updater_size_limit_for_stable_releases(self):
         limit = 128 * 1024 * 1024
         for ver, size, valid in (("0.1.0", 0, False), ("0.1.0", limit, True), ("0.1.0", limit + 1, False),
@@ -1223,6 +1256,33 @@ class DraftReleaseTests(unittest.TestCase):
 
 
 class VersionTests(unittest.TestCase):
+    def test_higher_build_number_cannot_hide_a_desktop_downgrade(self):
+        # These are ordered the same way as internal/updater.CompareVersions.
+        versions = (
+            "0.1.9", "0.1.10-alpha.1", "0.1.10-alpha.10", "0.1.10-beta.1",
+            "0.1.10-rc.2", "0.1.10-rc.10", "0.1.10", "0.2.0-alpha.1", "1.0.0",
+        )
+        for older, newer in zip(versions, versions[1:]):
+            with self.subTest(older=older, newer=newer):
+                previous = {"version": older, "android_version_code": 16}
+                current = {"version": newer, "android_version_code": 17}
+                version.check_upgrade(current, previous)
+                with self.assertRaisesRegex(ValueError, "version must not decrease"):
+                    version.check_upgrade({**current, "version": older}, {**previous, "version": newer})
+
+    def test_unchanged_versions_and_first_shared_version_are_allowed(self):
+        version.check_upgrade(IDENTITY, IDENTITY)
+        version.check_upgrade({**IDENTITY, "android_version_code": 3}, IDENTITY)
+        legacy = {"version": "0.1.0-dev", "android_version_code": 1}
+        version.check_upgrade(IDENTITY, legacy)
+        with self.assertRaises(ValueError):
+            version.check_upgrade({**IDENTITY, "android_version_code": 1}, legacy)
+
+    def test_prerelease_number_must_fit_desktop_updater(self):
+        version.parse("version=1.2.3-rc.18446744073709551615\nandroid_version_code=2")
+        with self.assertRaises(ValueError):
+            version.parse("version=1.2.3-rc.18446744073709551616\nandroid_version_code=2")
+
     def test_invalid_or_non_increasing_android_versions_are_rejected(self):
         for value in ["01.2.3", "1.2.3-beta.0", "65536.0.0", "1.2.3\nextra=value"]:
             with self.subTest(value=value), self.assertRaises(ValueError):
