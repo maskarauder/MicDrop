@@ -85,6 +85,10 @@ internal fun inputWarningResolved(
 ): Boolean = blockedConnect && (inputReady || !mode.microphone) &&
     (message == MicrophoneRouteProblem.UNAVAILABLE.detail || message == reselectMessage)
 
+// Muting desktop audio during duplex does not turn it into a microphone-only session.
+internal fun needsMicOnlyEchoHelp(mode: StreamMode?, preferences: AudioPreferences, input: MicrophoneKind) =
+    !input.bluetooth && (mode ?: preferences.connectionMode) == StreamMode.MICROPHONE
+
 // Only advise raising the phone's media volume when nothing else is holding playback.
 internal fun mediaVolumeHint(
     current: SessionView,

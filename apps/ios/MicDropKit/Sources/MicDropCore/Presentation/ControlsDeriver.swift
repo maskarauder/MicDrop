@@ -186,6 +186,8 @@ public enum ControlsDeriver {
             inputHelpBase = Strings.inputHelpLEMono
         } else if selection.kind == .sco {
             inputHelpBase = Strings.inputHelpSCO
+        } else if (mode ?? prefs.connectionMode) == .microphone {
+            inputHelpBase = Strings.inputHelpMicrophoneOnly
         } else {
             inputHelpBase = Strings.inputHelpDefault
         }
