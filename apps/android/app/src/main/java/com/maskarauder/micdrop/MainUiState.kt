@@ -70,11 +70,20 @@ internal fun outputWarningResolved(
     outputReady: Boolean,
 ): Boolean = blockedConnect && (outputReady || !mode.usesMediaOutput(input))
 
+internal fun microphoneInputNotice(choices: List<MicrophoneChoice>?, canChoose: Boolean): Int? = when {
+    choices == null -> if (canChoose) R.string.microphone_inputs_retry else R.string.microphone_inputs_unknown
+    choices.any { it.selection.kind == MicrophoneKind.LE } -> R.string.microphone_le_available
+    else -> null
+}
+
 internal fun inputWarningResolved(
     blockedConnect: Boolean,
     mode: StreamMode,
     inputReady: Boolean,
-): Boolean = blockedConnect && (inputReady || !mode.microphone)
+    message: String?,
+    reselectMessage: String,
+): Boolean = blockedConnect && (inputReady || !mode.microphone) &&
+    (message == MicrophoneRouteProblem.UNAVAILABLE.detail || message == reselectMessage)
 
 // Only advise raising the phone's media volume when nothing else is holding playback.
 internal fun mediaVolumeHint(

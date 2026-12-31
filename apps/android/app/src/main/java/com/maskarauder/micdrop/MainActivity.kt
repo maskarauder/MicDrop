@@ -87,6 +87,8 @@ open class MainActivity : ComponentActivity() {
     private lateinit var microphoneSection: SettingsSection
     private lateinit var advancedSection: SettingsSection
     private lateinit var diagnosticsSection: SettingsSection
+    private var listeningGuideBody: View? = null
+    private var microphoneGuideBody: View? = null
     private var preferences = AudioPreferences()
     // AppFunctions can edit the next connection without reopening this activity.
     private val audioSettingsChanged = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -625,7 +627,8 @@ open class MainActivity : ComponentActivity() {
             addView(scanButton, stackedButtonParams(top = dp(6)))
             addView(scanStatusView)
             addView(clearScanButton)
-            addSetupGuide(guides, microphone = false)
+            listeningGuideBody = addSetupGuide(guides, microphone = false,
+                expanded = savedState?.getBoolean("guide.listen") == true)
             addView(discoveryButton, stackedButtonParams(top = dp(8)))
             addView(discoveryStatusView)
             addView(discoveryList)
@@ -715,7 +718,8 @@ open class MainActivity : ComponentActivity() {
             addView(microphoneInputButton, stackedButtonParams(top = dp(4)))
             addView(microphoneInputHelp); addView(leStereoPlayback)
             addView(echoCancellation); addView(noiseReduction); addView(processingHelp)
-            addSetupGuide(guides, microphone = true)
+            microphoneGuideBody = addSetupGuide(guides, microphone = true,
+                expanded = savedState?.getBoolean("guide.microphone") == true)
         }
 
         adaptiveJitterHold = CheckBox(this).apply {
@@ -876,17 +880,17 @@ open class MainActivity : ComponentActivity() {
         setOnClickListener { action(this) }
     }
     // Keep the main action bar (especially Stop) reachable while reading the guide.
-    private fun LinearLayout.addSetupGuide(selection: SetupGuideSelection, microphone: Boolean) {
-        if (selection.current() == null) return
-        val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; isGone = true }
-        val toggle = linkButton { label ->
-            val open = body.isGone
+    private fun LinearLayout.addSetupGuide(selection: SetupGuideSelection, microphone: Boolean, expanded: Boolean): View? {
+        if (selection.current() == null) return null
+        val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        fun setExpanded(label: TextView, open: Boolean) {
             body.isGone = !open
             label.stateDescription = getString(if (open) R.string.section_expanded else R.string.section_collapsed)
-        }.apply {
+        }
+        val toggle = linkButton { setExpanded(it, body.isGone) }.apply {
             minHeight = dp(48)
             applyButtonIcon(this, R.drawable.ic_language, getColor(R.color.accent))
-            stateDescription = getString(R.string.section_collapsed)
+            setExpanded(this, expanded)
         }
         val picker = linkButton { showDialog(selection.picker()) }.apply { minHeight = dp(48) }
         val instructions = help()
@@ -921,6 +925,7 @@ open class MainActivity : ComponentActivity() {
                 view.textAlignment = View.TEXT_ALIGNMENT_TEXT_START
             }
         }
+        return body
     }
     private fun showDialog(dialog: AlertDialog, menu: AudioDeviceMenu<*>? = null) {
         if (isFinishing || isDestroyed) return
@@ -1120,6 +1125,9 @@ open class MainActivity : ComponentActivity() {
         outState.putBoolean("section.microphone", microphoneSection.expanded)
         outState.putBoolean("section.advanced", advancedSection.expanded)
         outState.putBoolean("section.diagnostics", diagnosticsSection.expanded)
+        // Each guide keeps its own state even when its enclosing card is collapsed.
+        outState.putBoolean("guide.listen", listeningGuideBody?.visibility == View.VISIBLE)
+        outState.putBoolean("guide.microphone", microphoneGuideBody?.visibility == View.VISIBLE)
         val selection = if (microphoneView.ownsSession) microphoneView.input else selectedMicrophone
         outState.putString("microphoneKind", selection.kind.name)
         outState.putInt("microphoneDeviceId", selection.deviceId)
@@ -2088,7 +2096,7 @@ open class MainActivity : ComponentActivity() {
         }
         if (preferences.needsInputSelection(selectedMicrophone) || selectedMicrophone.requiresReselection) {
             microphoneSection.expand(true)
-            showConnectionFailure(getString(R.string.microphone_reselect)); return
+            showConnectionFailure(getString(R.string.microphone_reselect), routeBlocked = true); return
         }
         idleMessage = null
         showingMicrophone = true
@@ -2578,8 +2586,8 @@ open class MainActivity : ComponentActivity() {
             val inputTitle = listed?.title ?: selection.kind.label
             val inputReady = !inputNeedsSelection &&
                 (microphoneView.ownsSession || MicrophoneRouting.available(this, selection))
-            if (loadingChoices && idleMessage == MicrophoneRouteProblem.UNAVAILABLE.detail &&
-                inputWarningResolved(routeBlockedConnect, preferences.connectionMode, inputReady && listed != null)) {
+            if (loadingChoices && inputWarningResolved(routeBlockedConnect, preferences.connectionMode,
+                    inputReady && listed != null, idleMessage, getString(R.string.microphone_reselect))) {
                 idleMessage = null
                 routeBlockedConnect = false
             }
@@ -2588,17 +2596,14 @@ open class MainActivity : ComponentActivity() {
                     deviceAvailability(loadingChoices && selection.maskedPort, inputReady) {
                         !permissionGranted(Manifest.permission.BLUETOOTH_CONNECT)
                     }
+            val notice = microphoneInputNotice(choices, microphoneInputButton.isEnabled)
             microphoneInputHelp.text = when {
                 microphoneView.leMicOnly -> getString(R.string.le_mic_only_help)
                 selection.leStereoRequested -> "LE Audio stereo playback selected. Switching mics briefly reconnects; echo reduction is off."
                 selection.kind == MicrophoneKind.LE -> "LE Audio mono playback selected. Switching mics briefly reconnects; echo reduction is off."
                 selection.kind == MicrophoneKind.SCO -> "Classic Bluetooth headset mics use mono voice audio. Choose the phone mic for stereo listening."
                 else -> "Switching microphones briefly reconnects the stream. Use headphones, or try echo reduction when using the speaker."
-            } + when {
-                choices == null -> "\nCould not check microphone inputs. Tap Choose microphone input to retry."
-                choices.any { it.selection.kind == MicrophoneKind.LE } -> "\nLE Audio microphone available."
-                else -> ""
-            }
+            } + if (notice == null) "" else "\n${getString(notice)}"
             leStereoPlayback.visibility = if (selection.kind == MicrophoneKind.LE) View.VISIBLE else View.GONE
             leStereoPlayback.setText(if (microphoneView.leMicOnly) R.string.le_mic_only_profile else R.string.le_stereo)
             leStereoPlayback.isEnabled = microphoneInputButton.isEnabled && selection.kind == MicrophoneKind.LE

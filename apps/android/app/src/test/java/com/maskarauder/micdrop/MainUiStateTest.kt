@@ -5,12 +5,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MainUiStateTest {
+    @Test fun microphoneInventoryRetryRequiresAnEnabledPicker() {
+        assertEquals(R.string.microphone_inputs_retry, microphoneInputNotice(null, canChoose = true))
+        assertEquals(R.string.microphone_inputs_unknown, microphoneInputNotice(null, canChoose = false))
+        val phone = MicrophoneChoice(MicrophoneSelection(), "Phone")
+        val le = MicrophoneChoice(MicrophoneSelection(kind = MicrophoneKind.LE), "Headset")
+        for (canChoose in listOf(true, false)) {
+            assertNull(microphoneInputNotice(emptyList(), canChoose))
+            assertNull(microphoneInputNotice(listOf(phone), canChoose))
+            assertEquals(R.string.microphone_le_available, microphoneInputNotice(listOf(phone, le), canChoose))
+        }
+    }
+
     @Test fun aConnectWarningForTheMicrophoneNeedsItsReturnOrAChangeToListening() {
-        for (mode in StreamMode.entries) {
-            assertFalse(inputWarningResolved(false, mode, inputReady = true))
-            assertFalse(inputWarningResolved(false, mode, inputReady = false))
-            assertTrue(inputWarningResolved(true, mode, inputReady = true))
-            assertEquals(mode == StreamMode.PLAYBACK, inputWarningResolved(true, mode, inputReady = false))
+        val reselect = "Choose your microphone input again before connecting."
+        assertFalse(inputWarningResolved(true, StreamMode.PLAYBACK, true, MicrophonePermissions.DENIED, reselect))
+        for (message in listOf(MicrophoneRouteProblem.UNAVAILABLE.detail, reselect)) {
+            for (mode in StreamMode.entries) {
+                assertFalse(inputWarningResolved(false, mode, true, message, reselect))
+                assertFalse(inputWarningResolved(false, mode, false, message, reselect))
+                assertEquals(mode == StreamMode.PLAYBACK, inputWarningResolved(true, mode, false, message, reselect))
+                assertTrue(inputWarningResolved(true, mode, true, message, reselect))
+            }
         }
     }
 
