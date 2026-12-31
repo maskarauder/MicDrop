@@ -115,18 +115,44 @@ func pairingQR(link string) (string, int, error) {
 	return code.ToSmallString(false), len(code.Bitmap()), nil
 }
 
+const maxPairingCommandBytes = 256
+
 // Stdin belongs to this CLI process. A blocked read never delays shutdown;
 // main exits the process after closing media, HTTP and the state-file lock.
 func pairingCommands(ctx context.Context, input io.Reader) <-chan string {
 	commands := make(chan string)
 	go func() {
 		defer close(commands)
-		scanner := bufio.NewScanner(input)
-		scanner.Buffer(make([]byte, 256), 256)
-		for scanner.Scan() {
+		reader := bufio.NewReaderSize(input, maxPairingCommandBytes)
+		var buf []byte
+		for {
+			part, isPrefix, err := reader.ReadLine()
+			if err != nil && len(part) == 0 {
+				return
+			}
+			oversized := isPrefix
+			buf = append(buf[:0], part...)
+			for isPrefix {
+				if ctx.Err() != nil {
+					return
+				}
+				_, isPrefix, err = reader.ReadLine()
+				if err != nil && !isPrefix {
+					break
+				}
+			}
+			line := string(buf)
+			if oversized {
+				// Emit a bounded invalid token so pairingCommand prints pairingHelp
+				// without buffering unbounded input or closing stdin permanently.
+				line = "?"
+			}
 			select {
-			case commands <- scanner.Text():
+			case commands <- line:
 			case <-ctx.Done():
+				return
+			}
+			if err != nil {
 				return
 			}
 		}
