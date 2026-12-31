@@ -53,18 +53,21 @@ Feedback from [Apple Silicon Mac testers](docs/MACOS_DESKTOP.md#hardware-testing
 - **Private pairing:** Scan a QR code or paste an invitation link on your phone
   and approve the device on your desktop host. Revoke paired phones anytime.
 - **Built for daily use:** Choose audio outputs and inputs from the phone, mute,
-  pause/resume, keep streaming with the screen off, and recover automatically
-  from brief Wi-Fi or headset interruptions.
+  pause/resume, keep streaming with the screen off, recover automatically from
+  brief Wi-Fi or headset interruptions, and follow built-in **offline setup
+  guides in 39 languages** on Android and iPhone (plus a desktop **Get phone
+  app** tab with store QR codes).
 - **Voice commands & shortcuts:**
   - On **iPhone**, try “Pause MicDrop” with Siri during a listen-only session.
-    Siri and Apple Shortcuts can also stop, mute or deafen an active session
-    without opening MicDrop.
+    Siri and Apple Shortcuts work immediately and can stop, mute or deafen an
+    active session without opening MicDrop.
     **Connect**, **Resume**, **Unmute** and **Undeafen** require authentication
     and open the app.
   - On **Android**, long-press the app icon for **Connect**, **Stop**, **Mute**
-    or **Deafen**. If you choose **Connect**, confirm the prompt in MicDrop.
-    [Voice controls](docs/ANDROID.md#voice-commands-and-shortcuts) depend on
-    your assistant. AppFunctions require Android 16+.
+    or **Deafen** (confirming **Connect** inside MicDrop). Android 16+
+    AppFunctions are built in for [compatible system assistants](docs/ANDROID.md#voice-commands-and-shortcuts),
+    while live consumer Gemini voice routing requires Google Connected Apps
+    Platform preview approval.
 - **Optional remote access:** [Connect away from home](docs/REMOTE_ACCESS.md)
   with a self-hosted rendezvous service. A TURN relay carries audio when
   a direct path fails or relay-only mode is enabled.
@@ -122,6 +125,9 @@ On iPhone, the unsigned IPA needs signing and periodic renewal.
    or on iPhone from the
    **[App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)**
    ([iPhone streaming guide](https://maskarauder.com/guides/stream-pc-audio-to-iphone/)).
+   You can also open the desktop app's **Get phone app** tab for store QR codes,
+   and both mobile apps include offline setup guides in 39 languages under
+   **Connection setup**.
    *(Developers and advanced users can also sideload the free matching `.apk` or
    unsigned `.ipa` from GitHub Releases.)*
 3. **Start the host and request pairing.** Put both devices on the same home
@@ -139,8 +145,9 @@ On iPhone, the unsigned IPA needs signing and periodic renewal.
 
    After scanning or pasting, tap **Connect** on the phone.
 4. **Compare the request IDs.** Find the request ID on the computer's **Phones**
-   page. The QR code may still be visible. Click **Approve** only if the ID
-   matches the one on the phone. Otherwise choose **Reject**.
+   page (replacing the QR code while a request is pending in current builds).
+   Click **Approve** only if the ID matches the one on the phone. Otherwise
+   choose **Reject**.
    Play audio on the computer and start with the phone volume low.
    If the phone saved the pairing but stayed idle, tap **Reconnect**. Use
    **Reconnect** next time too.

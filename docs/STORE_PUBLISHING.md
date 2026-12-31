@@ -74,7 +74,7 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are configured in `release-signing`:
   ```text
   Hear your Windows 11 PC on your phone over Wi-Fi, even with the screen locked.
   ```
-- **Full Description (2,781 / 4,000 chars):**
+- **Full Description (2,902 / 4,000 chars):**
   ```text
   Step away from your desk while a tutorial plays. MicDrop sends the sound from your PC to your Android phone over Wi-Fi. Connect your headphones to your phone and keep listening with the screen locked. If your editing app plays a sound when an export finishes, you can hear it in the next room.
 
@@ -88,13 +88,14 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are configured in `release-signing`:
   • On the PC, choose the output playing sound and your local network. Save, click Start host and open Phones > Pair a phone.
   • On your Android phone, tap Scan pairing QR, scan the code and tap Connect. Compare the request IDs on both screens. Only if the request IDs match, click Approve on the PC. Use a fresh code for each new phone. Next time, tap Reconnect.
   • For listening alone, keep Play desktop audio on and Send microphone off. You do not need an extra audio driver.
+  • Built-in offline setup guides are available in 39 languages under Connection setup and Microphone (app controls are in English).
 
   USE YOUR PHONE AS A PC MICROPHONE
   Talk while listening or use just the microphone. To use a phone or headset mic in a voice chat, game or recording app, install a separate virtual audio cable on the computer. For example, with VB-CABLE on Windows, send the mic to CABLE Input in MicDrop and choose CABLE Output as the input in Discord or OBS. All active, unmuted microphones feed one mix.
 
   CONTROL YOUR AUDIO
   • From the PC you can silence one phone’s playback or microphone independently. Tap Stop on the phone to end its stream.
-  • Long-press the app icon for Connect, Stop, Mute or Deafen. Confirm Connect in the app. Android 16 and later also support AppFunctions. Voice control depends on your device and assistant.
+  • Long-press the app icon for Connect, Stop, Mute or Deafen. Confirm Connect in the app. Android 16+ AppFunctions support depends on your device, assistant and platform approval.
 
   BEFORE YOU START
   • MicDrop carries audio. To see or control your PC, use a separate remote desktop app. Keep sound playing through the PC output selected in MicDrop. Test the sound when you connect and disconnect.
@@ -234,7 +235,7 @@ no pairing code or personal information appears.
 - **Marketing URL:** `https://maskarauder.com/micdrop/`
 - **Privacy Policy URL:** `https://maskarauder.com/micdrop/privacy/`
 - **Copyright:** `2026 Maskarauder`
-- **Description (2,840 / 4,000 chars):**
+- **Description (2,971 / 4,000 chars):**
   ```text
   Step away from your desk while a tutorial plays. MicDrop sends the sound from your PC to your iPhone over Wi-Fi. Connect your headphones to your phone and keep listening with the screen locked. If your editing app plays a sound when an export finishes, you can hear it in the next room.
 
@@ -248,6 +249,7 @@ no pairing code or personal information appears.
   • On the PC, choose the output playing sound and your local network. Save, click Start host and open Phones > Pair a phone.
   • On your iPhone, tap Scan pairing QR, scan the code and tap Connect. Allow Local Network access if asked. Compare the request IDs on both screens. Only if the request IDs match, click Approve on the PC. Use a fresh code for each new phone. Next time, tap Reconnect.
   • For listening alone, keep Play desktop audio on and Send microphone off. You do not need an extra audio driver.
+  • Built-in offline setup guides are available in 39 languages under Connection setup and Microphone (app controls are in English).
 
   USE YOUR IPHONE AS A PC MICROPHONE
   Talk while listening or use just the microphone. To use a phone or headset mic in a voice chat, game or recording app, install a separate virtual audio cable on the computer. For example, with VB-CABLE on Windows, send the mic to CABLE Input in MicDrop and choose CABLE Output as the input in Discord or OBS. All active, unmuted microphones feed one mix.

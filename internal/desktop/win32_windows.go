@@ -260,6 +260,32 @@ func chooseConfig(hwnd uintptr) (string, error) {
 	}
 	return windows.UTF16ToString(path[:]), nil
 }
+func setClipboardFlag(name string) {
+	wname := wide(name)
+	format, _, _ := user32.NewProc("RegisterClipboardFormatW").Call(uintptr(unsafe.Pointer(wname)))
+	runtime.KeepAlive(wname)
+	if format == 0 {
+		return
+	}
+	memory, _, _ := kernel32.NewProc("GlobalAlloc").Call(2, 4)
+	if memory == 0 {
+		return
+	}
+	ptr, _, _ := kernel32.NewProc("GlobalLock").Call(memory)
+	if ptr == 0 {
+		kernel32.NewProc("GlobalFree").Call(memory)
+		return
+	}
+	var zero uint32
+	moveMemory.Call(ptr, uintptr(unsafe.Pointer(&zero)), 4)
+	runtime.KeepAlive(&zero)
+	kernel32.NewProc("GlobalUnlock").Call(memory)
+	ok, _, _ := user32.NewProc("SetClipboardData").Call(format, memory)
+	if ok == 0 {
+		kernel32.NewProc("GlobalFree").Call(memory)
+	}
+}
+
 func copyText(hwnd uintptr, text string) error {
 	data, err := windows.UTF16FromString(text)
 	if err != nil {
@@ -296,6 +322,10 @@ func copyText(hwnd uintptr, text string) error {
 		return errors.New("cannot copy pairing link")
 	}
 	owned = false
+	// Keep one-time pairing links and remote tokens out of Windows Clipboard History and Cloud Clipboard.
+	setClipboardFlag("ExcludeClipboardContentFromMonitorProcessing")
+	setClipboardFlag("CanIncludeInClipboardHistory")
+	setClipboardFlag("CanUploadClipboardContent")
 	return nil
 }
 func replaceSettings(from, to string) error {

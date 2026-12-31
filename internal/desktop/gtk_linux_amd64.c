@@ -367,7 +367,12 @@ typedef struct {
 
   void* (*gtk_clipboard_get)(void* selection);
   void (*gtk_clipboard_set_text)(void* clipboard, const char* text, gint len);
-  void (*gtk_clipboard_store)(void* clipboard);
+  gboolean (*gtk_clipboard_set_with_data)(void* clipboard, const void* targets, guint n_targets,
+                                          void (*get_func)(void*, void*, guint, void*),
+                                          void (*clear_func)(void*, void*), void* user_data);
+  void (*gtk_selection_data_set)(void* selection_data, void* type, gint format,
+                                 const unsigned char* data, gint length);
+  gboolean (*gtk_selection_data_set_text)(void* selection_data, const char* str, gint len);
 
   // Optional AppIndicator / Ayatana AppIndicator for StatusNotifierItem tray menu
   int has_indicator_api;
@@ -649,7 +654,9 @@ static int mdLoadGtkSymbols(char* err_buf, size_t err_cap) {
   LOAD_SYM(gtk, gtk_file_chooser_get_filename);
   LOAD_SYM(gtk, gtk_clipboard_get);
   LOAD_SYM(gtk, gtk_clipboard_set_text);
-  LOAD_SYM(gtk, gtk_clipboard_store);
+  *(void**)(&gGtk.gtk_clipboard_set_with_data) = dlsym(gGtk.gtk, "gtk_clipboard_set_with_data");
+  *(void**)(&gGtk.gtk_selection_data_set) = dlsym(gGtk.gtk, "gtk_selection_data_set");
+  *(void**)(&gGtk.gtk_selection_data_set_text) = dlsym(gGtk.gtk, "gtk_selection_data_set_text");
 
   if (missing) {
     mdUnloadGtkSymbols();
@@ -2795,6 +2802,31 @@ char* md_ui_choose_json_file(void) {
   return out;
 }
 
+typedef struct {
+  char* target;
+  guint flags;
+  guint info;
+} MdGtkTargetEntry;
+
+static void mdClipboardGet(void* clipboard, void* selection_data, guint info, void* user_data) {
+  (void)clipboard;
+  const char* secret = (const char*)user_data;
+  if (secret == NULL) {
+    return;
+  }
+  if (info == 1) {
+    void* hint_atom = gGtk.gdk_atom_intern_static_string("x-kde-passwordManagerHint");
+    gGtk.gtk_selection_data_set(selection_data, hint_atom, 8, (const unsigned char*)"secret", 6);
+    return;
+  }
+  gGtk.gtk_selection_data_set_text(selection_data, secret, -1);
+}
+
+static void mdClipboardClear(void* clipboard, void* user_data) {
+  (void)clipboard;
+  free(user_data);
+}
+
 int md_ui_copy_clipboard(const char* text) {
   if (!gGtk.loaded || !gApp.gtk_inited || text == NULL) {
     return 0;
@@ -2804,8 +2836,26 @@ int md_ui_copy_clipboard(const char* text) {
   if (cb == NULL) {
     return 0;
   }
+  // Never call gtk_clipboard_store on pairing links (they contain enrollment secrets / remote tokens).
+  if (gGtk.gtk_clipboard_set_with_data != NULL && gGtk.gtk_selection_data_set != NULL &&
+      gGtk.gtk_selection_data_set_text != NULL) {
+    char* copy = mdDupStr(text);
+    if (copy == NULL) {
+      return 0;
+    }
+    MdGtkTargetEntry targets[] = {
+        {"UTF8_STRING", 0, 0},
+        {"text/plain;charset=utf-8", 0, 0},
+        {"STRING", 0, 0},
+        {"TEXT", 0, 0},
+        {"x-kde-passwordManagerHint", 0, 1},
+    };
+    if (gGtk.gtk_clipboard_set_with_data(cb, targets, 5, mdClipboardGet, mdClipboardClear, copy)) {
+      return 1;
+    }
+    free(copy);
+  }
   gGtk.gtk_clipboard_set_text(cb, text, -1);
-  gGtk.gtk_clipboard_store(cb);
   return 1;
 }
 

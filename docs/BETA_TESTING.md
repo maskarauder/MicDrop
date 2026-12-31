@@ -170,7 +170,7 @@ rather than splitting all coverage between them.
 
 | Check | What to report |
 | --- | --- |
-| Installation and first pairing | Confusing steps, prompts, failures, or missing audio |
+| Installation and first pairing | Confusing steps, prompts, failures, or missing audio. Check the desktop **Get phone app** tab (store QR codes and slot/stream status) and the phone's 39-language offline setup guides (globe icon, automatic phone-language label, and Windows app share link). |
 | Phone-speaker playback for 10 minutes | Dropouts, distortion, or noticeable delay |
 | Headphone playback | Model, connection type, sound quality, and delay compared with the speaker |
 | Pause playback, resume, Stop, and reconnect | With output enabled, check that Listen and its accessibility value say paused. Verify in-app Reconnect and media Play separately. With output disabled, Listen should stay off. |
@@ -202,7 +202,11 @@ can add substantial delay outside MicDrop's network path.
   Your voice can reach the computer immediately.
 - Check that muting the phone's microphone and tapping **Stop** each silence
   that phone's voice. You may still hear other unmuted phones. Try the
-  built-in phone microphone before a Bluetooth headset microphone.
+  built-in phone microphone before a Bluetooth headset microphone. In a
+  microphone-only session, verify that echo reduction is dimmed with an
+  explanation (since no desktop audio is playing back) and that the desktop
+  header shows **Mic only** / **Selected phone mic** status when muted on the
+  phone or waiting for input.
 - Try desktop phone settings only after enabling the phone's
   **Advanced → Allow computer to change phone settings**. This is off by default.
   Change a setting marked for the next connection. Check the desktop reply,
@@ -220,7 +224,7 @@ can add substantial delay outside MicDrop's network path.
     warning. Ending the stream should show the reason it ended.
 - Test voice commands and shortcuts where available:
   - **iPhone (Siri & Apple Shortcuts):** Try `"Connect MicDrop"`, `"Mute MicDrop"`, `"Deafen MicDrop"`, `"Undeafen MicDrop"`, `"Pause MicDrop"` (listen-only), `"Resume MicDrop"`, and `"Stop MicDrop"`. Verify that `Stop`/`Pause`/`Mute`/`Deafen` run in the background without opening MicDrop, while `Connect`/`Resume`/`Unmute`/`Undeafen` require unlocking the iPhone and open MicDrop in the foreground.
-  - **Android (launcher shortcuts & Android 16+ AppFunctions):** Long-press the MicDrop app icon to test **Connect** (verifying the in-app confirmation prompt before starting audio/mic), **Stop**, **Mute**, and **Deafen**. On Android 16+, optionally verify registered AppFunctions via `adb shell cmd app_function list-app-functions` and confirm locked-screen requests block audio-enabling commands while active-session Stop/Mute/Deafen still work.
+  - **Android (launcher shortcuts & Android 16+ AppFunctions):** Long-press the MicDrop app icon to test **Connect** (verifying the in-app confirmation prompt before starting audio/mic), **Stop**, **Mute**, and **Deafen**. Live consumer Gemini voice commands (e.g., `"Hey Google, connect MicDrop"`) are not active out of the box pending Google Connected Apps Platform preview approval (unlike iPhone Siri). On Android 16+, optionally verify registered AppFunctions via `adb shell cmd app_function list-app-functions`, and confirm locked-screen AppFunctions and `MicrophoneService` notification **Unmute** / **Resume** / **Resume audio** actions require unlocking while active-session **Stop** / **Mute** / **Deafen** still work.
   - Pause a listen-only session, unlock the phone and ask to **Undeafen**.
     Verify the reply mentions the pause and playback stays silent until **Resume**.
     With the computer muted or deafened, check that **Unmute** or **Undeafen**

@@ -660,11 +660,11 @@ class MicrophoneService : Service() {
             when (intent?.action) {
                 ACTION_STOP -> stopFromActivity()
                 ACTION_MUTE -> setMuted(true)
-                ACTION_UNMUTE -> setMuted(false)
-                ACTION_RESUME -> resumeFromActivity()
+                ACTION_UNMUTE -> if (!VoiceSessionBridge.deviceLockedCheck(this)) setMuted(false)
+                ACTION_RESUME -> if (!VoiceSessionBridge.deviceLockedCheck(this)) resumeFromActivity()
                 // The notification may predate a phone or desktop toggle. Only
                 // retry focus, without changing the live switch or saving it.
-                ACTION_RESUME_AUDIO -> if (canResumeOutputFocus()) resumeOutputFocus()
+                ACTION_RESUME_AUDIO -> if (!VoiceSessionBridge.deviceLockedCheck(this) && canResumeOutputFocus()) resumeOutputFocus()
             }
         }
         if (id == null) stopSelf()
@@ -746,12 +746,16 @@ class MicrophoneService : Service() {
             .setCategory(Notification.CATEGORY_SERVICE)
         if (view.canSetMuted(!muted)) {
             val name = if (muted) ACTION_UNMUTE else ACTION_MUTE
-            builder.addAction(Notification.Action.Builder(null, if (muted) "Unmute" else "Mute", action(id, name, if (muted) 204 else 205)).build())
+            val muteAction = Notification.Action.Builder(null, if (muted) "Unmute" else "Mute", action(id, name, if (muted) 204 else 205))
+                .apply { if (muted) setAuthenticationRequired(true) }.build()
+            builder.addAction(muteAction)
         }
         if (view.canResume)
-            builder.addAction(Notification.Action.Builder(null, "Resume listen & talk", action(id, ACTION_RESUME, 207)).build())
+            builder.addAction(Notification.Action.Builder(null, "Resume listen & talk", action(id, ACTION_RESUME, 207))
+                .setAuthenticationRequired(true).build())
         if (canResumeOutputFocus())
-            builder.addAction(Notification.Action.Builder(null, "Resume audio", action(id, ACTION_RESUME_AUDIO, 208)).build())
+            builder.addAction(Notification.Action.Builder(null, "Resume audio", action(id, ACTION_RESUME_AUDIO, 208))
+                .setAuthenticationRequired(true).build())
         builder.addAction(Notification.Action.Builder(null, "Stop", action(id, ACTION_STOP, 206)).build())
         return builder.build()
     }

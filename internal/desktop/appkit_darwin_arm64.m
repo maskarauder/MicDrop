@@ -1771,8 +1771,16 @@ int md_ui_copy_clipboard(const char* text) {
     if (pb == nil) {
       return 0;
     }
-    [pb clearContents];
-    return [pb setString:mdString(text) forType:NSPasteboardTypeString] ? 1 : 0;
+    // Keep pairing secrets and remote tokens local and concealed from Universal Clipboard / history managers.
+    [pb prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];
+    NSPasteboardItem* item = [[NSPasteboardItem alloc] init];
+    if (![item setString:mdString(text) forType:NSPasteboardTypeString]) {
+      return 0;
+    }
+    NSData* empty = [NSData data];
+    [item setData:empty forType:@"org.nspasteboard.TransientType"];
+    [item setData:empty forType:@"org.nspasteboard.ConcealedType"];
+    return [pb writeObjects:@[ item ]] ? 1 : 0;
   }
 }
 

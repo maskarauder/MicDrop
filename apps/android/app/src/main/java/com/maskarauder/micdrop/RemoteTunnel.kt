@@ -37,13 +37,16 @@ internal class RemoteTunnel(remote: RemoteConnection, private val checkpoint: ()
     @Volatile private var ready = false
     private val failed = AtomicReference<IOException?>(null)
     private var current = ByteBuffer.allocate(0)
-    internal class BoundedDraft : Draft_6455(emptyList(), listOf(Protocol(PROTOCOL)), 65536) {
+    internal class BoundedDraft(private val onLimitExceeded: () -> Unit = {}) :
+        Draft_6455(emptyList(), listOf(Protocol(PROTOCOL)), 65536) {
         private var fragmentedBytes = 0
         private var fragmentedFrames = 0
-        override fun copyInstance(): Draft = BoundedDraft()
+        private var exceeded = false
+        override fun copyInstance(): Draft = BoundedDraft(onLimitExceeded)
         override fun reset() {
             fragmentedBytes = 0
             fragmentedFrames = 0
+            exceeded = false
             super.reset()
         }
         override fun translateHandshake(buffer: ByteBuffer): Handshakedata {
@@ -54,9 +57,9 @@ internal class RemoteTunnel(remote: RemoteConnection, private val checkpoint: ()
             val op = frame.opcode
             if (op == Opcode.TEXT || op == Opcode.BINARY || op == Opcode.CONTINUOUS) {
                 val size = frame.payloadData?.remaining() ?: 0
-                if (size > 65536 || fragmentedBytes + size > 65536 || (!frame.isFin && fragmentedFrames >= 64)) {
-                    fragmentedBytes = 0
-                    fragmentedFrames = 0
+                if (exceeded || size > 65536 || fragmentedBytes + size > 65536 || (!frame.isFin && fragmentedFrames >= 64)) {
+                    exceeded = true
+                    onLimitExceeded()
                     throw LimitExceededException(65536)
                 }
                 if (frame.isFin) {
@@ -72,11 +75,11 @@ internal class RemoteTunnel(remote: RemoteConnection, private val checkpoint: ()
     }
     private val client = object : WebSocketClient(
         URI(remote.url.trimEnd('/').replaceFirst("https://", "wss://") + "/v1/tunnel"),
-        BoundedDraft(), mapOf("Authorization" to "Bearer ${remote.token}"), connectTimeout) {
+        BoundedDraft { abort() }, mapOf("Authorization" to "Bearer ${remote.token}"), connectTimeout) {
         override fun onSetSSLParameters(parameters: SSLParameters) {
             super.onSetSSLParameters(parameters) // Normal outer hostname/CA verification.
             parameters.protocols = arrayOf("TLSv1.3")
-            // Java-WebSocket 1.6.0 otherwise starts its reader and writer with
+            // Java-WebSocket 1.6.1 otherwise starts its reader and writer with
             // TLS still lazy. A writer's certificate failure can close the
             // reader before onError publishes that failure. Complete TLS on
             // the connect thread: its catch publishes onError before onClose,

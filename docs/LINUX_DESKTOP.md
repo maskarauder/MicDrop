@@ -4,12 +4,10 @@
 
 ## Capabilities and Design
 
-The [v0.1.8 downloads](https://github.com/maskarauder/MicDrop/releases/tag/v0.1.8)
-have no **Get phone app** tab. Use the [phone store links](../README.md#download--quick-start)
-to install MicDrop. For pairing, use **Phones → Pair a phone** on the computer
-and **Scan pairing QR** inside MicDrop on the phone. Check microphone status
-on the phone. The **Selected phone mic** display described below is new
-since that release.
+*(Older [v0.1.8 downloads](https://github.com/maskarauder/MicDrop/releases/tag/v0.1.8)
+did not include the **Get phone app** tab or the **Selected phone mic** status
+line described below; on v0.1.8, use the [phone store links](../README.md#download--quick-start)
+and check microphone status on your phone.)*
 
 - **Native GTK3 UI (`internal/desktop/gtk_linux_amd64.c`, `ui_linux_amd64.go`, `phone_settings_unix.go`):**
   - While the host is running, **Mute/Deafen not saved** means a change is in effect in memory while MicDrop retries the save. This includes changes for offline phones. Check free space and write access to the settings folder. Wait for the warning to clear before quitting or upgrading. With the host stopped, a failed save leaves the previous setting in place.
@@ -63,9 +61,10 @@ When upgrading, choose **Quit** in the old copy first. Check the version in
 the new window's title. Closing the window can leave the old copy in the tray.
 
 **Missing `GLIBCXX` version at startup?** Update the C++ runtime through your
-distribution's package manager (`libstdc++6` on Ubuntu and Debian). In the
-v0.1.8 Linux download, both `micdrop-host` and `libmicdrop_rtc.so` require
-`GLIBCXX_3.4.31` from `libstdc++.so.6`. If your distribution lacks that version,
+distribution's package manager (`libstdc++6` on Ubuntu and Debian). Prebuilt
+Linux downloads (built on Ubuntu 24.04) require `GLIBCXX_3.4.31` from
+`libstdc++.so.6` for both `micdrop-host` and `libmicdrop_rtc.so`. If your
+distribution lacks that version,
 [build both files locally](DEVELOPMENT.md#linux-and-macos-cli-host) from the
 same source revision.
 

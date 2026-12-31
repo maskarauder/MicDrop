@@ -2601,11 +2601,12 @@ open class MainActivity : ComponentActivity() {
                 routeBlockedConnect = false
             }
             val outputs = runCatching { OutputDevices.choices(this) }.getOrNull()
-            val outputTitle = outputs?.let { selectedOutput.listedChoice(it) }?.title ?: selectedOutput.kind.label
+            val listedOutput = outputs?.let { selectedOutput.listedChoice(it) }
+            val outputTitle = listedOutput?.title ?: selectedOutput.kind.label
             outputDeviceButton.text = if (outputNeedsSelection) getString(R.string.choose_output)
                 else getString(if (mode?.microphone == true && selection.kind.bluetooth) R.string.next_media_output
                     else R.string.selected_output, outputTitle) +
-                    deviceAvailability(loadingChoices && selectedOutput.maskedPort, outputReady) {
+                    deviceAvailability(selectedOutput.maskedPort && (if (outputs != null) listedOutput != null else loadingChoices), outputReady) {
                         OutputPermissions.missing(selectedOutput.kind, ::permissionGranted).isNotEmpty()
                     }
             updateVolume((mode?.playback ?: true) && current.phase != SessionPhase.STOPPING)
@@ -2643,7 +2644,7 @@ open class MainActivity : ComponentActivity() {
             }
             microphoneInputButton.text = if (inputNeedsSelection) getString(R.string.microphone_input)
                 else getString(R.string.selected_microphone, inputTitle) +
-                    deviceAvailability(loadingChoices && selection.maskedPort, inputReady) {
+                    deviceAvailability(!microphoneView.ownsSession && selection.maskedPort && (if (choices != null) listed != null else loadingChoices), inputReady) {
                         !permissionGranted(Manifest.permission.BLUETOOTH_CONNECT)
                     }
             val notice = microphoneInputNotice(choices, microphoneInputButton.isEnabled)

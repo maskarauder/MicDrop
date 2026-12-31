@@ -2,6 +2,7 @@ package rendezvous
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net"
 	"net/http"
@@ -11,6 +12,35 @@ import (
 
 	"github.com/coder/websocket"
 )
+
+var (
+	defaultClientOnce sync.Once
+	defaultClient     *http.Client
+)
+
+// defaultHTTPClient enforces TLS 1.3 on outer rendezvous/ICE connections when
+// callers rely on system trust, matching the rendezvous server and mobile apps.
+func defaultHTTPClient() *http.Client {
+	defaultClientOnce.Do(func() {
+		var transport *http.Transport
+		if base, ok := http.DefaultTransport.(*http.Transport); ok && base != nil {
+			transport = base.Clone()
+		} else {
+			transport = &http.Transport{}
+		}
+		if transport.TLSClientConfig == nil {
+			transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS13}
+		} else {
+			cfg := transport.TLSClientConfig.Clone()
+			if cfg.MinVersion < tls.VersionTLS13 {
+				cfg.MinVersion = tls.VersionTLS13
+			}
+			transport.TLSClientConfig = cfg
+		}
+		defaultClient = &http.Client{Transport: transport}
+	})
+	return defaultClient
+}
 
 // Dial joins the route/role selected by an operator-provisioned token. The
 // returned stream MUST be wrapped in the existing paired TLS client/server.
@@ -26,7 +56,7 @@ func dial(dialCtx, connCtx context.Context, baseURL, token string, client *http.
 		return nil, errors.New("invalid rendezvous endpoint or credential")
 	}
 	if client == nil {
-		client = http.DefaultClient
+		client = defaultHTTPClient()
 	}
 	copyClient := *client
 	copyClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

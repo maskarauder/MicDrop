@@ -93,7 +93,7 @@ The wire schema and negative tests are documented there.
 
 - Each device has a persistent identity held in platform-protected storage where available. A friendly device name is only a label.
 - [LAN discovery](LAN_DISCOVERY.md) advertises only the selected endpoint, protocol versions and public host-key hint. Advertisements are unauthenticated and may be forged. Neither Android nor iPhone (`NWBrowser`) ever uses a discovery key as a TLS pin: each retains the saved host/phone keys, requires an explicit Connect and remembers a changed address only after authenticated playback. New hosts still need QR/manual enrollment and approval. The stable key hint makes a host recognizable to LAN observers; `--no-discovery` opts out. Foreground searches and result/watch counts are bounded.
-- First pairing uses a private invitation, displayed as both text and a terminal QR, containing a host identity fingerprint and a high-entropy, single-use secret. QR scanning and manual entry convey the exact same authenticated information; a bare address or guessable short PIN is insufficient. The bundled Android and iPhone (`AVCaptureSession`) scanners accept only pairing invitations. The apps hold a validated scan in memory for explicit Connect, show only its address and discard the private link on expiry, clearing, replacement or backgrounding. Connect rechecks expiry before enrollment. Camera permission is optional for manual entry, frames are not saved, and QR contents must not be included in reports or screenshots. Scanning does not approve a phone or start playback.
+- First pairing uses a private invitation, displayed as both text and a terminal QR, containing a host identity fingerprint and a high-entropy, single-use secret. QR scanning and manual entry convey the exact same authenticated information; a bare address or guessable short PIN is insufficient. Desktop **Copy pairing link** marks copied invitations with OS clipboard-privacy flags to exclude them from clipboard history, cloud sync, Universal Clipboard, and password-manager monitors (Windows `ExcludeClipboardContentFromMonitorProcessing` / `CanIncludeInClipboardHistory` / `CanUploadClipboardContent`, macOS `NSPasteboardContentsCurrentHostOnly` + `org.nspasteboard.TransientType` / `ConcealedType`, and Linux `x-kde-passwordManagerHint` = `secret` without `gtk_clipboard_store`). The bundled Android and iPhone (`AVCaptureSession`) scanners accept only pairing invitations. The apps hold a validated scan in memory for explicit Connect, show only its address and discard the private link (including in-progress manual invitation text on iPhone) on expiry, clearing, replacement or backgrounding; iPhone also redacts the manual pairing field with `.placeholder` when inactive in the App Switcher. Connect rechecks expiry before enrollment. Camera permission is optional for manual entry, frames are not saved, and QR contents must not be included in reports or screenshots. Scanning does not approve a phone or start playback.
 - Enrollment invitation lifetime: five minutes, with rate limits, explicit host approval, and immediate invalidation after successful pairing. A remotely conveyed invitation requires the same identity validation.
 - Paired keys are stored locally; revocation removes authorization and can terminate an active session. Changed identity requires re-pairing, not silent acceptance.
 - Bind each fresh session, requested directions, negotiation generation, and media certificate fingerprints to the paired identity. Reject replays and altered negotiation data.
@@ -104,7 +104,7 @@ WebRTC protects media transport, but authenticated signaling and identity bindin
 
 ## Transport and remote operation
 
-Require DTLS-SRTP through the selected WebRTC implementation; do not add plaintext LAN mode. Authenticate local signaling using the verified pairing identity and TLS. Validate normal server certificates for remote HTTPS/WSS and TURN TLS (Windows CryptoAPI, Apple `SecTrust` + `SecPolicyCreateSSL` honoring per-certificate Keychain trust settings on macOS and iPhone, Android system trust on Android, and BoringSSL `X509_STORE` with the system CA bundle on Linux); no global “accept any certificate” switch.
+Require DTLS-SRTP through the selected WebRTC implementation; do not add plaintext LAN mode. Authenticate local signaling using the verified pairing identity and TLS. Validate normal server certificates for remote HTTPS/WSS and TURN TLS (Windows CryptoAPI, Apple `SecTrust` + `SecPolicyCreateSSL` honoring per-certificate Keychain trust settings on macOS and iPhone, Android system trust on Android, and BoringSSL `X509_STORE` with the system CA bundle on Linux, with TLS 1.3 minimum enforced on Go rendezvous/ICE clients); no global “accept any certificate” switch. Android's `RemoteTunnel.BoundedDraft` also enforces a sticky 64 KiB frame cap across fragmented and continuous WebSocket frames and aborts the socket immediately if exceeded.
 
 Remote signaling must carry authenticated peer-bound negotiation. A relay forwards encrypted packets; it must not terminate or transcode the audio session. A compromised signaling service must not be able to substitute a media fingerprint without detection. Validate that property before calling the product end-to-end authenticated.
 
@@ -180,7 +180,10 @@ Android AppFunctions are restricted to privileged system agents via
 `android.permission.BIND_APP_FUNCTION_SERVICE`, reject audio/mic-enabling
 commands and idle preference writes whenever `KeyguardManager` reports a locked
 device, and hand off Connect and duplex Resume to `MainActivity` via a
-single-use process-local token; and unauthenticated Android shortcut intents
+single-use process-local token; Android `MicrophoneService` lock-screen
+notification actions for `Unmute`, `Resume`, and `Resume audio` likewise set
+`setAuthenticationRequired(true)` and verify unlock state in `onStartCommand`
+(while keeping `Mute` and `Stop` usable while locked); and unauthenticated Android shortcut intents
 accept only the four static shortcuts (`Connect`, `Stop`, `Mute`, `Deafen` —
 never `Unmute`, `Undeafen`, pairing invitations, URLs, or host addresses),
 requiring an explicit in-app confirmation tap before `Connect` or `Resume` can
@@ -237,6 +240,7 @@ Updates never download or install silently in the background and never interrupt
 - Valid v2 reuse creates a fresh isolated stream only after the previous peer and log close.
 - Modified media fingerprints or unauthorized direction changes are rejected.
 - Malformed signaling and oversized messages fail within bounded memory/CPU use.
+- First-party native C++ audio/DSP contracts run continuously in CI under AddressSanitizer, LeakSanitizer, and UndefinedBehaviorSanitizer (`MICDROP_ENABLE_SANITIZERS=ON`, `-fno-sanitize-recover=all`).
 - Loss of the phone input never silently activates another microphone.
 - Missing relay credentials and invalid TLS certificates produce clear failures.
 - Stop/mute work while signaling is unavailable; reconnection does not replay queued audio.

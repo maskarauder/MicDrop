@@ -10,6 +10,7 @@ struct ConnectionSectionView: View {
     let model: MainViewModel
     var invitationFocused: FocusState<Bool>.Binding
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     init(model: MainViewModel, invitationFocused: FocusState<Bool>.Binding) {
         self.model = model
@@ -107,6 +108,7 @@ struct ConnectionSectionView: View {
             .keyboardType(.asciiCapable)
             .textContentType(nil)
             .privacySensitive()
+            .redacted(reason: scenePhase != .active && !model.invitationText.isEmpty ? .placeholder : [])
             .submitLabel(.done)
             .focused(invitationFocused)
             .foregroundStyle(render.invitationEnabled ? Theme.textPrimary : Theme.textDisabled)

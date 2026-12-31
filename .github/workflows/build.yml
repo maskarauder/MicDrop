@@ -1212,3 +1212,28 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
           overwrite: true
+
+  native-sanitizers:
+    name: Native C++ ASan/LSan/UBSan contracts (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure and build first-party native tests with ASan+LSan+UBSan
+        run: |
+          cmake -S . -B build/native-san \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=gcc \
+            -DCMAKE_CXX_COMPILER=g++ \
+            -DMICDROP_BUILD_RTC=OFF \
+            -DMICDROP_ENABLE_SANITIZERS=ON
+          cmake --build build/native-san --parallel 4
+      - name: Run native contract tests under ASan+LSan+UBSan
+        env:
+          ASAN_OPTIONS: "detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1:check_initialization_order=1:strict_init_order=1:abort_on_error=1"
+          UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
+        run: ctest --test-dir build/native-san --output-on-failure --verbose
