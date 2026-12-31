@@ -4,6 +4,20 @@
 /// Remote notification precedes native destruction so a normal Stop does not race the host's ICE
 /// watchdog; media is always released, even when notification fails.
 public enum SessionShutdown {
+    /// A canceled connection attempt may never have produced a stream.
+    public static func confirmationSuffix(
+        hasToken: Bool, pendingCancellation: Bool, acknowledged: Bool, retryRecorded: Bool
+    ) -> String {
+        guard hasToken else {
+            guard pendingCancellation else { return "" }
+            return acknowledged
+                ? "\nYour computer confirmed the connection attempt was canceled."
+                : "\nThe connection attempt ended on this phone. Your computer did not confirm."
+        }
+        if acknowledged { return ReportText.StopConfirmation.acknowledged.suffix }
+        return (retryRecorded ? ReportText.StopConfirmation.retryOnConnect : .watchdog).suffix
+    }
+
     /// Calls `notifyRemote` (any thrown error counts as "not acknowledged"), then always `releaseMedia`.
     /// The caller has already muted local output (`StreamReceiving.close`). Returns the acknowledgment.
     ///

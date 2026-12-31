@@ -36,7 +36,7 @@ public final class SessionStopRetry: @unchecked Sendable {
     public static let lifetimeMs: Int64 = 120_000
 
     /// Status published before re-sending an old Stop (`A/StreamReceiver.kt:1205`).
-    public static let finishingPreviousText = "Finishing the previous Windows session…"
+    public static let finishingPreviousText = "Finishing the previous stream…"
 
     private let previous = Locked<Stop?>(nil)
 

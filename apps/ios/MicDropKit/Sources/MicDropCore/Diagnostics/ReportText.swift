@@ -196,7 +196,7 @@ public enum ReportText {
         }
     }
 
-    /// Confirmation line appended to the UI end message (`K:StreamReceiver.kt:865-868`).
+    /// Both Pause and Stop close a stream. The headline describes the user's action.
     public enum StopConfirmation: Sendable, Equatable {
         case acknowledged
         case retryOnConnect
@@ -207,12 +207,14 @@ public enum ReportText {
         public var suffix: String {
             switch self {
             case .acknowledged:
-                return "\nWindows acknowledged Stop."
+                return "\nYour computer confirmed the stream ended."
             case .retryOnConnect:
                 return
-                    "\nStopped locally; Windows Stop was not confirmed. Connect will retry it, or Windows will end the session after its timeout."
+                    "\nThe stream ended on this phone. Your computer did not confirm. "
+                    + "MicDrop can retry if you reconnect to the same computer soon."
             case .watchdog:
-                return "\nStopped locally; Windows Stop was not confirmed. Its watchdog will end the session."
+                return
+                    "\nThe stream ended on this phone. Your computer did not confirm. Any remaining session will time out."
             case .notSent:
                 return ""
             }

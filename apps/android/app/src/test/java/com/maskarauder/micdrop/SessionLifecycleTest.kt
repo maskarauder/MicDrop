@@ -434,6 +434,38 @@ class SessionLifecycleTest {
         assertNull(session.view.diagnostics)
     }
 
+    @Test fun pausedStatusKeepsTheStreamReceiptWithOrWithoutReconnect() {
+        val session = SessionLifecycle()
+        assertTrue(session.begin("listen", "host"))
+        assertTrue(session.update("listen", SessionPhase.PLAYING))
+        assertTrue(session.pause("listen", automatic = false))
+        val suffix = SessionShutdown.confirmationSuffix(hasToken = true, pendingCancellation = false,
+            acknowledged = true, retryRecorded = true)
+        assertTrue(session.finish("listen", StopReason.PAUSE.message + suffix))
+        assertEquals(SessionPhase.PAUSED, session.view.phase)
+        val receipt = "\nYour computer confirmed the stream ended."
+        assertEquals(PAUSED_MESSAGE + receipt, pausedStatus(session.view.message, reconnectOffered = false))
+        assertEquals(PAUSED_RECONNECT_STATUS + receipt, pausedStatus(session.view.message, reconnectOffered = true))
+    }
+
+    @Test fun streamAndPendingConnectionReceiptsDescribeOnlyWhatWasConfirmed() {
+        fun stream(confirmed: Boolean, retry: Boolean) = SessionShutdown.confirmationSuffix(
+            hasToken = true, pendingCancellation = false, acknowledged = confirmed, retryRecorded = retry)
+        fun attempt(pending: Boolean, confirmed: Boolean) = SessionShutdown.confirmationSuffix(
+            hasToken = false, pendingCancellation = pending, acknowledged = confirmed, retryRecorded = false)
+
+        assertEquals("\nYour computer confirmed the stream ended.", stream(confirmed = true, retry = false))
+        assertEquals("\nThe stream ended on this phone. Your computer did not confirm. " +
+            "MicDrop can retry if you reconnect to the same computer soon.",
+            stream(confirmed = false, retry = true))
+        assertEquals("\nThe stream ended on this phone. Your computer did not confirm. Any remaining session will time out.",
+            stream(confirmed = false, retry = false))
+        assertEquals("\nYour computer confirmed the connection attempt was canceled.", attempt(pending = true, confirmed = true))
+        assertEquals("\nThe connection attempt ended on this phone. Your computer did not confirm.",
+            attempt(pending = true, confirmed = false))
+        assertEquals("", attempt(pending = false, confirmed = false))
+    }
+
     @Test fun notifyPrecedesMediaDestructionAndFailureStillReleases() {
         val events = mutableListOf<String>()
         assertTrue(SessionShutdown.complete({ events.add("stop"); true }, { events.add("dispose") }))
