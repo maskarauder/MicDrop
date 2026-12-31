@@ -1671,16 +1671,41 @@ func checkWindowsAccessKeys(t *testing.T, u *desktopWindow) {
 		isDialogMessage.Call(u.hwnd, uintptr(unsafe.Pointer(&msg)))
 	}
 
-	// Combo mnemonics must not focus an unrelated button when locked.
+	// Combo mnemonics must not focus an unrelated button when locked,
+	// and combo labels must stay enabled so Win32 never draws embossed text.
 	u.selectPage(0)
 	u.busy = true
 	u.tick()
+	for _, id := range []int{idCaptureLabel, idMicrophoneLabel, idNetworkLabel} {
+		if !themeEnabled(u.controls[id].handle) {
+			t.Errorf("label %d was disabled while locked (triggers Win32 embossed text)", id)
+		}
+		if strings.Contains(textAt(u.controls[id].handle), "&") {
+			t.Errorf("locked label %d retained mnemonic %q", id, textAt(u.controls[id].handle))
+		}
+	}
 	alt('m')
 	if focus, _, _ := user32.NewProc("GetFocus").Call(); focus == u.controls[idCableHelp].handle {
 		t.Error("Alt+M focused Cable setup while the microphone list was disabled")
 	}
+	// Switching tabs while locked must not re-enable locked combo mnemonics.
+	u.selectPage(1)
+	if strings.Contains(textAt(u.controls[idNetworkLabel].handle), "&") {
+		t.Errorf("locked LAN label regained mnemonic after tab switch: %q", textAt(u.controls[idNetworkLabel].handle))
+	}
+	u.selectPage(0)
+	if strings.Contains(textAt(u.controls[idMicrophoneLabel].handle), "&") {
+		t.Errorf("locked microphone label regained mnemonic after tab switch: %q", textAt(u.controls[idMicrophoneLabel].handle))
+	}
+	alt('m')
+	if focus, _, _ := user32.NewProc("GetFocus").Call(); focus == u.controls[idCableHelp].handle {
+		t.Error("Alt+M focused Cable setup after tab switch while the microphone list was disabled")
+	}
 	u.busy = false
 	u.tick()
+	if !strings.Contains(textAt(u.controls[idMicrophoneLabel].handle), "&") {
+		t.Errorf("unlocked microphone label did not restore mnemonic: %q", textAt(u.controls[idMicrophoneLabel].handle))
+	}
 	alt('m')
 	if focus, _, _ := user32.NewProc("GetFocus").Call(); focus != u.controls[idMicrophone].handle {
 		t.Error("Alt+M failed to focus the available microphone list")

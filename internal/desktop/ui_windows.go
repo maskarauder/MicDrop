@@ -878,6 +878,35 @@ func windowsTabPaintedLabel(text string) string {
 	return strings.TrimSuffix(text, windowsTabSelectedSuffix)
 }
 
+func comboLabelTarget(id int) int {
+	switch id {
+	case idCaptureLabel:
+		return idCapture
+	case idMicrophoneLabel:
+		return idMicrophone
+	case idNetworkLabel:
+		return idNetwork
+	}
+	return 0
+}
+
+func (u *desktopWindow) syncAccessText(id int, c control, visible bool) {
+	if c.accessText == "" {
+		return
+	}
+	title := c.accessText
+	locked := false
+	if target := comboLabelTarget(id); target != 0 {
+		locked = !themeEnabled(u.controls[target].handle)
+	}
+	if !visible || locked {
+		title = strings.ReplaceAll(title, "&", "")
+	}
+	if textAt(c.handle) != title {
+		setText(c.handle, title)
+	}
+}
+
 func (u *desktopWindow) selectPage(page int) {
 	u.page = page
 	for id, c := range u.controls {
@@ -893,13 +922,7 @@ func (u *desktopWindow) selectPage(page int) {
 			mode = 0 // The pairing status has its row.
 		}
 		// IsDialogMessage also matches mnemonics on hidden controls.
-		if c.accessText != "" {
-			title := c.accessText
-			if mode == 0 {
-				title = strings.ReplaceAll(title, "&", "")
-			}
-			setText(c.handle, title)
-		}
+		u.syncAccessText(id, c, mode != 0)
 		showWindow.Call(c.handle, mode)
 	}
 	for _, tab := range desktopTabs {
@@ -1174,13 +1197,15 @@ func (u *desktopWindow) tick() {
 			}
 		}
 	}
-	// A mnemonic on an enabled label skips a disabled combo and focuses
-	// the next available control, e.g. Cable setup instead of Microphone.
-	for _, id := range []int{idCaptureLabel, idMicrophoneLabel, idNetworkLabel} {
-		enabled(u.controls[id].handle, editable)
-	}
 	for _, id := range []int{idStart, idSave, idCapture, idMicrophone, idRefreshAudio, idNetwork, idRefreshNetwork, idRemote, idImport, idForget, idNotifications, idSaveLogs, idCheckUpdates} {
 		enabled(u.controls[id].handle, editable)
+	}
+	// Strip combo-label mnemonics while their pickers are locked so
+	// IsDialogMessage never skips to the next enabled control (e.g. Cable setup),
+	// without disabling the STATIC control (which triggers Win32 embossed text).
+	for _, id := range []int{idCaptureLabel, idMicrophoneLabel, idNetworkLabel} {
+		c := u.controls[id]
+		u.syncAccessText(id, c, c.page == u.page)
 	}
 	// Read-only preserves selectable, flat text while still preventing edits
 	// during a session; a disabled native EDIT forces Windows' gray text color.
