@@ -91,6 +91,145 @@ func TestReadOnlyPhoneSettingsReturnAfterAnExpiredEdit(t *testing.T) {
 	}
 }
 
+func TestReadOnlyPhoneSettingsExplainReloadAfterReconnect(t *testing.T) {
+	c, emit, commands := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: "one"}}})
+	report := DeviceConnection{Key: "one", SettingsSupported: true, UpdatedAt: time.Now(), Settings: controlSnapshot()}
+	report.Settings.Enabled = false
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "one"})
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &report})
+	editor := phoneSettingsEditor{key: "one"}
+	editor.load(c.Snapshot().Connections[0])
+
+	// The editor stays open across a pause. Its fields stay hidden until
+	// Reload, even if the new session reports the same settings revision.
+	emit(Event{Kind: "session_end", Session: 1, Message: "receiver_pause"})
+	emit(Event{Kind: "session_begin", Session: 2, PhoneKey: "one", Resuming: true})
+	emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+	row := c.Snapshot().Connections[0]
+	wait := phoneSettingsUnavailableMessage(row, true, time.Now())
+	if msg, _ := editor.statusMessage(row, wait == "", wait); !strings.Contains(msg, "Waiting") {
+		t.Fatalf("before the new report: %q", msg)
+	}
+	emit(Event{Kind: "phone_state", Session: 2, Connection: &report})
+	row = c.Snapshot().Connections[0]
+	if !phoneSettingsAvailable(row, time.Now()) || editor.canLoadFirstReport(row) || editor.refreshReadOnly(row) {
+		t.Fatal("expected fresh settings behind the previous session's editor")
+	}
+	if msg, stale := editor.statusMessage(row, true, ""); !stale || !strings.Contains(msg, "Reload") || !strings.Contains(msg, "read-only") {
+		t.Errorf("reconnected read-only editor: %q, stale=%v", msg, stale)
+	}
+	row.SettingsPending = true
+	if msg, _ := editor.statusMessage(row, true, ""); strings.Contains(msg, "Reload") {
+		t.Errorf("suggested Reload while disabled: %q", msg)
+	}
+	row, ok := c.reloadPhoneSettings("one")
+	if !ok || row.Session != 2 || row.Settings.Enabled || len(commands) != 0 {
+		t.Fatal("Reload should only read the current session's settings")
+	}
+	editor.load(row)
+	if msg, stale := editor.statusMessage(row, true, ""); stale || !strings.Contains(msg, "Allow computer") {
+		t.Errorf("after read-only Reload: %q, stale=%v", msg, stale)
+	}
+}
+
+func TestPhoneSettingsDraftAfterOptOut(t *testing.T) {
+	for _, recovery := range []bool{false, true} {
+		name := "between renders"
+		if recovery {
+			name = "during recovery"
+		}
+		t.Run(name, func(t *testing.T) {
+			c, emit, commands := testController(t, nil)
+			emit(Event{Kind: "phones", Phones: []Phone{{Key: "one"}}})
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "one"})
+			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			on := DeviceConnection{Key: "one", Settings: controlSnapshot(), UpdatedAt: time.Now()}
+			report := func(row DeviceConnection) {
+				emit(Event{Kind: "phone_state", Session: 1, Connection: &row})
+			}
+			report(on)
+			editor := phoneSettingsEditor{key: on.Key}
+			editor.load(c.Snapshot().Connections[0])
+			key := editor.snapshot.Fields[0].Key
+			draft := json.RawMessage("false")
+			if recovery {
+				emit(Event{Kind: "session_status", Session: 1, State: "checking"})
+			}
+			off := copyConnection(on)
+			off.Settings.Enabled = false
+			off.Settings.Revision = strings.Repeat("b", 64)
+			report(off)
+			if recovery && phoneSettingsAvailable(c.Snapshot().Connections[0], time.Now()) {
+				t.Fatal("editor must remain hidden while recovering")
+			}
+			// No other field changed. The phone can send the original revision
+			// again before the next usable desktop render.
+			report(on)
+			if recovery {
+				emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			}
+			current := c.Snapshot().Connections[0]
+			if msg, stale := editor.statusMessage(current, true, ""); !stale || !strings.Contains(msg, "Reload") {
+				t.Errorf("old draft became editable again: %q", msg)
+			}
+			send := func() error {
+				return c.applyPhoneDraft(&editor, key, draft)
+			}
+			// A click can reach the controller before the next UI update.
+			if err := send(); err == nil || len(commands) != 0 {
+				t.Fatal("Apply queued the draft from before opt-out")
+			}
+			if !editor.refreshReadOnly(current) || editor.refreshReadOnly(current) {
+				t.Fatal("the editor should replace the old draft exactly once")
+			}
+			if _, stale := editor.statusMessage(current, true, ""); !stale || send() == nil || len(commands) != 0 {
+				t.Fatal("refresh enabled Apply without Reload")
+			}
+			row, ok := c.reloadPhoneSettings(on.Key)
+			if !ok {
+				t.Fatal("Reload unavailable")
+			}
+			editor.load(row)
+			if err := send(); err != nil || len(commands) != 1 {
+				t.Fatal("fresh edit after Reload", err)
+			}
+		})
+	}
+}
+
+func TestPhoneSettingsDraftSurvivesRecoveryWithoutOptOut(t *testing.T) {
+	c, emit, commands := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: "one"}, {Key: "two"}}})
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "one"})
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+	on := DeviceConnection{Key: "one", Settings: controlSnapshot(), UpdatedAt: time.Now()}
+	report := Event{Kind: "phone_state", Session: 1, Connection: &on}
+	emit(report)
+	row, _ := deviceByKey(c.Snapshot(), "one")
+	editor := phoneSettingsEditor{key: "one"}
+	editor.load(row)
+	emit(Event{Kind: "session_status", Session: 1, State: "checking"})
+	emit(Event{Kind: "phone_state", Session: 1, Connection: &DeviceConnection{Key: "one"}})
+	off := copyConnection(on)
+	off.Settings.Enabled = false
+	emit(Event{Kind: "phone_state", Session: 99, Connection: &off})
+	emit(Event{Kind: "session_begin", Session: 2, PhoneKey: "two"})
+	off.Key = "two"
+	emit(Event{Kind: "phone_state", Session: 2, Connection: &off})
+	emit(report)
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+	emit(report)
+	current, _ := deviceByKey(c.Snapshot(), "one")
+	if _, stale := editor.statusMessage(current, true, ""); stale || editor.refreshReadOnly(current) {
+		t.Fatal("a temporary gap or another phone's opt-out discarded the draft")
+	}
+	if err := c.applyPhoneDraft(&editor, editor.snapshot.Fields[0].Key, json.RawMessage("false")); err != nil || len(commands) != 1 {
+		t.Fatal("draft after recovery", err)
+	}
+}
+
 func TestExpiredAcknowledgedSettingsDoNotLockPhoneSettingsEditor(t *testing.T) {
 	c, emit, input := testController(t, nil)
 	emit(Event{Kind: "phones", Phones: []Phone{{Key: "one", Name: "Phone 1"}}})

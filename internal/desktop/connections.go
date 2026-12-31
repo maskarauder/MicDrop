@@ -33,6 +33,7 @@ type DeviceConnection struct {
 	SettingsMessage        string
 	settingsQueueFailed    bool
 	settingsReloaded       bool
+	settingsOptOut         uint64 // Local to this session, independent of settings revisions.
 }
 
 func copyNumber(value *float64) *float64 {

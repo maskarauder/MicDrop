@@ -156,10 +156,7 @@ func (u *desktopWindow) phoneSettingSelected() {
 	} else {
 		u.phoneEditor.field = field.Key
 		uiSetText(idPhoneFieldLabel, field.Label)
-		effect := "Saved for the next connection."
-		if field.Effect == "live" {
-			effect = "Applies to the current connection."
-		}
+		effect := phoneFieldEffect(*field)
 		if strings.Contains(strings.ToLower(field.Key), "volume") {
 			effect += " Changes Android system volume."
 		}
@@ -274,16 +271,7 @@ func (u *desktopWindow) applyPhoneSetting() {
 		u.updatePhoneEditor(state)
 		return
 	}
-	command := Command{
-		Action:  "phone_settings",
-		Value:   e.key,
-		Session: e.session,
-		Settings: &phonecontrol.Edit{
-			BaseRevision: e.snapshot.Revision,
-			Changes:      map[string]json.RawMessage{field.Key: value},
-		},
-	}
-	if err := u.controller.Command(command); err != nil {
+	if err := u.controller.applyPhoneDraft(e, field.Key, value); err != nil {
 		e.validationMessage = err.Error()
 		u.updatePhoneEditor(u.controller.Snapshot())
 		return
