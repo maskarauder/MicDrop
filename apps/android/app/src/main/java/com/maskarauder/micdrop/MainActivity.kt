@@ -380,7 +380,9 @@ open class MainActivity : ComponentActivity() {
             }, handler).build()
 
         createLayout(savedInstanceState)
-        VoiceSessionBridge.handoff.register(cancelVoiceSetup)
+        VoiceSessionBridge.handoff.register(cancelVoiceSetup, localOutputTest = { localProbe != null }) {
+            awaitingVoiceStart || voiceConfirmDialog != null || connectionSetupPending()
+        }
         updateControls()
         if (savedInstanceState == null) receiveVoiceCommand(intent)
     }
@@ -1213,15 +1215,14 @@ open class MainActivity : ComponentActivity() {
     private fun executeVoiceCommand(command: VoiceCommandHandoff.Command) {
         val action = command.action
         updateControls()
-        val busyConnecting = pendingConnect || pendingMicrophoneText != null ||
-            pendingOutputPermission != null || pendingInputChoice != null || pairingConnect.pending ||
-            savedState.pairing
+        val busyConnecting = connectionSetupPending() || savedState.pairing
         val state = VoiceCommandState(
             session = sessionView,
             microphone = microphoneView,
             preferences = preferences,
             hasSavedConnection = savedConnections.connection() != null,
-            busyConnecting = busyConnecting
+            busyConnecting = busyConnecting,
+            localOutputTest = VoiceSessionBridge.handoff.localOutputTestRunning()
         )
         val plan = VoiceCommandPlanner.plan(action, state)
         if (plan.effect != null && VoiceSessionBridge.blockedByLock(this, plan.effect)) {
@@ -1342,6 +1343,10 @@ open class MainActivity : ComponentActivity() {
                     clicked !== voiceConfirmDialog || clicked !== activeDialog) return@setPositiveButton
                 voiceConfirmDialog = null
                 updateControls()
+                if (VoiceSessionBridge.handoff.localOutputTestRunning()) {
+                    showVoiceFeedback(VoiceCommandPlanner.LOCAL_TEST_BUSY)
+                    return@setPositiveButton
+                }
                 if (effect != VoiceCommandEffect.ConnectSaved && VoiceSessionBridge.blockedByLock(this, effect)) {
                     showVoiceFeedback("Unlock your phone first.")
                     return@setPositiveButton
@@ -2401,9 +2406,16 @@ open class MainActivity : ComponentActivity() {
         updateControls()
     }
 
+    private val awaitingVoiceStart: Boolean
+        get() = pendingVoiceCommand?.action == VoiceCommandAction.CONNECT ||
+            pendingVoiceCommand?.action == VoiceCommandAction.RESUME
+
+    private fun connectionSetupPending(): Boolean =
+        pendingInputChoice != null || pendingMicrophoneText != null || pendingOutputPermission != null ||
+            pendingConnect || pairingConnect.pending
+
     private fun cancelPendingSetup(): Boolean {
-        val pending = pendingVoiceCommand != null || voiceConfirmDialog != null || pendingConnect || pairingConnect.pending ||
-            pendingMicrophoneText != null || pendingOutputPermission != null || pendingInputChoice != null ||
+        val pending = pendingVoiceCommand != null || voiceConfirmDialog != null || connectionSetupPending() ||
             (screenVisible && savedState.pairing) || localProbe != null
         if (!pending) return false
         handler.removeCallbacks(voiceCommandRunner)
@@ -2473,10 +2485,7 @@ open class MainActivity : ComponentActivity() {
             }
             preferences = AppAudioSettings.load(this)
             val local = localProbe != null
-            val awaitingVoiceStart = pendingVoiceCommand?.action == VoiceCommandAction.CONNECT ||
-                pendingVoiceCommand?.action == VoiceCommandAction.RESUME
-            val setupPending = awaitingVoiceStart || pendingInputChoice != null || pendingMicrophoneText != null ||
-                pendingOutputPermission != null || pendingConnect || pairingConnect.pending
+            val setupPending = awaitingVoiceStart || connectionSetupPending()
             val idle = !setupPending && !sessionView.busy && !microphoneView.ownsSession &&
                 !local && playback != null && !savedState.working
             val loadingChoices = idle && !sessionView.retained

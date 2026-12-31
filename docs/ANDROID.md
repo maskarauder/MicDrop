@@ -122,7 +122,12 @@ MicDrop supports voice controls and launcher shortcuts on Android:
   Voice commands and shortcuts can wait for the initial saved connection to
   load. If pairing or another change is in progress when you ask to connect,
   or the saved computer changes while MicDrop opens, try again after setup
-  finishes. Stop, Mute and Deafen remain available.
+  finishes. If MicDrop is waiting for your confirmation or an Android
+  permission, finish or cancel the request before asking to connect again.
+  While you wait, Unmute and Undeafen cannot enable audio for the next
+  connection. Stop, Mute and Deafen remain available.
+  If the local output test is running in Diagnostics, ask MicDrop to Stop
+  or tap **Stop** before using Connect or Resume.
 
 ## Settings and diagnostics
 
