@@ -2343,11 +2343,9 @@ open class MainActivity : ComponentActivity() {
             addView(help(R.string.address_explanation))
         }
         // Both values are prefilled, so hints alone never identify the fields.
-        fun field(label: Int, value: String, type: Int): EditText {
-            val input = EditText(this).apply {
+        fun field(label: Int, value: String, input: EditText): EditText {
+            input.apply {
                 id = View.generateViewId()
-                inputType = type
-                setSingleLine()
                 setText(value)
                 textDirection = View.TEXT_DIRECTION_LTR
             }
@@ -2355,9 +2353,11 @@ open class MainActivity : ComponentActivity() {
             fields.addView(input)
             return input
         }
-        val host = field(R.string.address_host, connection.host,
-            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-        val port = field(R.string.address_port, connection.port.toString(), android.text.InputType.TYPE_CLASS_NUMBER)
+        val host = field(R.string.address_host, connection.host, EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setSingleLine()
+        })
+        val port = field(R.string.address_port, connection.port.toString(), connectionNumberField(this))
         val dialog = AlertDialog.Builder(this).setTitle(R.string.change_address)
             .setView(ScrollView(this).apply { addView(fields) })
             .setNegativeButton(android.R.string.cancel, null)

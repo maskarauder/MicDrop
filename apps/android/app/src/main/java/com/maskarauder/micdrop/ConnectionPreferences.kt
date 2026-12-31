@@ -1,5 +1,9 @@
 package com.maskarauder.micdrop
 
+// Keep pasted signs and punctuation out of port and restart counts.
+internal fun connectionInteger(text: String, range: IntRange): Int? =
+    text.trim().takeIf { it.all(Char::isDigit) }?.toIntOrNull()?.takeIf { it in range }
+
 internal enum class ConnectionOrder(val label: String) {
     LAN_FIRST("LAN → rendezvous"), RENDEZVOUS_FIRST("Rendezvous → LAN")
 }
@@ -39,6 +43,20 @@ internal enum class ConnectionTimeout(val label: String, val defaultMs: Int, val
         val value = runCatching { text.toBigDecimal().movePointRight(3).intValueExact() }.getOrNull()
         return value?.takeIf { it in minimumMs..maximumMs }
     }
+
+    // Only the editor accepts localized input. Never strip punctuation or round.
+    fun parseUserSeconds(text: String, decimal: Char): Int? {
+        val field = text.trim()
+        if (field.length > 12) return null
+        val normalized = buildString {
+            for (c in field) append(when (c) {
+                decimal, '.' -> '.'
+                else -> c.digitToIntOrNull()?.digitToChar() ?: return null
+            })
+        }
+        return parseSeconds(normalized)
+    }
+
     companion object {
         fun seconds(ms: Int) = java.math.BigDecimal(ms).movePointLeft(3).stripTrailingZeros().toPlainString()
     }
@@ -55,6 +73,20 @@ internal data class ConnectionPreferences(
         require(timeouts.all { (key, value) -> value in key.minimumMs..key.maximumMs })
     }
     operator fun get(timeout: ConnectionTimeout): Int = timeouts[timeout] ?: timeout.defaultMs
+
+    // Windows can update settings while the dialog is open. Defaults explicitly
+    // replaces the visible group even if a value matches its opening value.
+    fun mergedOnto(latest: ConnectionPreferences, opened: ConnectionPreferences,
+        group: ConnectionSettingsGroup, restored: Boolean): ConnectionPreferences {
+        fun <T> recoveryField(value: T, original: T, current: T): T =
+            if (group == ConnectionSettingsGroup.RECOVERY && (restored || value != original)) value else current
+        val changed = ConnectionTimeout.entries.filter { it.group == group && (restored || this[it] != opened[it]) }
+        return latest.copy(
+            timeouts = latest.timeouts + changed.associateWith { this[it] },
+            initialOrder = recoveryField(initialOrder, opened.initialOrder, latest.initialOrder),
+            recoveryOrder = recoveryField(recoveryOrder, opened.recoveryOrder, latest.recoveryOrder),
+            maxRestarts = recoveryField(maxRestarts, opened.maxRestarts, latest.maxRestarts))
+    }
 
     fun probeTimeout(requestedMs: Int, stopping: Boolean, budget: (Long) -> Long): Int {
         val requested = requestedMs.coerceIn(1, get(ConnectionTimeout.LAN_PROBE))

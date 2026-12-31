@@ -59,6 +59,68 @@ class ConnectionPreferencesTest {
         assertTrue(custom.text(ConnectionDeadlines(90000, 45000, 95000, DeadlineState.CONFIRMED)).contains("bluetooth_recovery=60500"))
     }
 
+    @Test fun typedSecondsAcceptLocalDecimalMarksWithoutChangingCanonicalValues() {
+        val bluetooth = ConnectionTimeout.BLUETOOTH_RECOVERY
+        for (text in listOf("7,5", "7.5", " 7,500 ")) assertEquals(7500, bluetooth.parseUserSeconds(text, ','))
+        assertEquals(7500, bluetooth.parseUserSeconds("٧٫٥", '٫'))
+        assertEquals(250, ConnectionTimeout.LAN_PROBE.parseUserSeconds("0,250", ','))
+        assertNull(ConnectionTimeout.LAN_PROBE.parseUserSeconds("0,249", ','))
+        assertNull(bluetooth.parseUserSeconds("7,5", '.'))
+        assertNull(bluetooth.parseUserSeconds("٧٬٥", '٫'))
+        for (text in listOf("7,5", "٧٫٥", "７.５")) assertNull(bluetooth.parseSeconds(text))
+        for (text in listOf("1e2", "-5", "+5", "5,", ",5", "7,0001", "7..5", "7,5.0", "7.5,0", "7²", "7 5", "120,001"))
+            assertNull(text, bluetooth.parseUserSeconds(text, ','))
+        for (key in ConnectionTimeout.entries) for (ms in listOf(key.minimumMs, key.defaultMs, key.maximumMs)) {
+            val canonical = ConnectionTimeout.seconds(ms)
+            for (separator in listOf('.', ',', '٫')) {
+                assertEquals(ms, key.parseUserSeconds(canonical.replace('.', separator), separator))
+                assertEquals(ms, key.parseUserSeconds(canonical, separator))
+            }
+        }
+    }
+
+    @Test fun restartCountRejectsSignsFractionsAndInvalidPastes() {
+        assertEquals(10, connectionInteger(" 10 ", 1..10))
+        assertEquals(2, connectionInteger("٢", 1..10))
+        for (text in listOf("", "0", "11", "+2", "-2", "1.0", "1,0", "1e0", "x5", "²", "999999999999"))
+            assertNull(text, connectionInteger(text, 1..10))
+    }
+
+    @Test fun savingOneTimeoutPreservesWindowsChangesInTheSameDialog() {
+        val opened = ConnectionPreferences()
+        val latest = opened.copy(initialOrder = ConnectionOrder.RENDEZVOUS_FIRST, maxRestarts = 5,
+            timeouts = mapOf(ConnectionTimeout.RECOVERY to 60000, ConnectionTimeout.LAN_PROBE to 750))
+        val edited = opened.copy(timeouts = mapOf(ConnectionTimeout.RECOVERY to 30000, ConnectionTimeout.SETUP to 50000))
+        val result = edited.mergedOnto(latest, opened, ConnectionSettingsGroup.RECOVERY, restored = false)
+        val expected = latest.copy(timeouts = latest.timeouts + (ConnectionTimeout.SETUP to 50000))
+        assertEquals(expected.fields(), result.fields())
+        assertEquals(expected.offerHeaders(), result.offerHeaders())
+        assertEquals(expected.fields(), ConnectionPreferences.from(result.fields()).fields())
+    }
+
+    @Test fun localChangesWinAndDefaultsReplaceOnlyTheDisplayedGroup() {
+        val opened = ConnectionPreferences()
+        val latest = opened.copy(initialOrder = ConnectionOrder.RENDEZVOUS_FIRST,
+            recoveryOrder = ConnectionOrder.LAN_FIRST, maxRestarts = 4,
+            timeouts = ConnectionTimeout.entries.associateWith { it.maximumMs })
+        val edited = opened.copy(recoveryOrder = ConnectionOrder.LAN_FIRST, maxRestarts = 6,
+            timeouts = mapOf(ConnectionTimeout.RECOVERY to 45000))
+        val saved = edited.mergedOnto(latest, opened, ConnectionSettingsGroup.RECOVERY, restored = false)
+        assertEquals(latest.copy(maxRestarts = 6, timeouts = latest.timeouts + (ConnectionTimeout.RECOVERY to 45000)).fields(), saved.fields())
+        val changed = edited.mergedOnto(opened, opened, ConnectionSettingsGroup.RECOVERY, restored = false)
+        assertEquals(edited.fields(), changed.fields())
+        for (group in ConnectionSettingsGroup.entries) {
+            assertEquals(latest.fields(), opened.mergedOnto(latest, opened, group, restored = false).fields())
+            val result = opened.mergedOnto(latest, opened, group, restored = true)
+            for (key in ConnectionTimeout.entries)
+                assertEquals(if (key.group == group) key.defaultMs else latest[key], result[key])
+            val orders = if (group == ConnectionSettingsGroup.RECOVERY) opened else latest
+            assertEquals(orders.initialOrder, result.initialOrder)
+            assertEquals(orders.recoveryOrder, result.recoveryOrder)
+            assertEquals(orders.maxRestarts, result.maxRestarts)
+        }
+    }
+
     @Test fun legacyWindowsCannotSilentlyPromiseAnExtendedWindow() {
         val prefs = ConnectionPreferences(timeouts = mapOf(ConnectionTimeout.RECOVERY to 90000, ConnectionTimeout.SETUP to 90000))
         assertEquals(ConnectionDeadlines(30000, 45000, 35000, DeadlineState.LEGACY), prefs.negotiated(true, 0, 0, 0, 0))

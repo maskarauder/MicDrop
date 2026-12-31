@@ -10,7 +10,7 @@ internal sealed interface AddressEdit {
 
     companion object {
         fun check(originalHost: String, originalPort: Int, hostText: String, portText: String): AddressEdit {
-            val port = portText.trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: return InvalidPort
+            val port = connectionInteger(portText, 1..65535) ?: return InvalidPort
             val host = hostText.trim()
             try {
                 LanInvitation.validateEndpoint(host, port)

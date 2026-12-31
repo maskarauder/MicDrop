@@ -2,7 +2,6 @@ package com.maskarauder.micdrop
 
 import android.app.AlertDialog
 import android.content.Context
-import android.text.InputType
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -13,6 +12,9 @@ import android.widget.TextView
 internal object ConnectionSettingsDialog {
     fun create(context: Context, group: ConnectionSettingsGroup, saved: () -> Unit): AlertDialog {
         val current = AppConnectionSettings.load(context)
+        val decimal = connectionDecimalSeparator(context)
+        fun seconds(ms: Int) = ConnectionTimeout.seconds(ms).replace('.', decimal)
+        var restored = false
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             val padding = (20 * resources.displayMetrics.density).toInt()
@@ -43,18 +45,17 @@ internal object ConnectionSettingsDialog {
         val initial = if (group == ConnectionSettingsGroup.RECOVERY) order("Initial Connect / manual Reconnect", current.initialOrder) else null
         val recovery = if (group == ConnectionSettingsGroup.RECOVERY) order("Automatic recovery", current.recoveryOrder) else null
         val inputs = ConnectionTimeout.entries.filter { it.group == group }.associateWith { timeout ->
-            val heading = label("${timeout.label} (${ConnectionTimeout.seconds(timeout.minimumMs)}–${ConnectionTimeout.seconds(timeout.maximumMs)} s)")
-            EditText(context).apply {
+            val heading = label("${timeout.label} (${seconds(timeout.minimumMs)}–${seconds(timeout.maximumMs)} s)")
+            connectionNumberField(context, decimal = true).apply {
                 id = android.view.View.generateViewId(); heading.labelFor = id
-                inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-                setSingleLine(); setText(ConnectionTimeout.seconds(current[timeout])); body.addView(this)
+                setText(seconds(current[timeout])); body.addView(this)
             }
         }
         val restarts = if (group == ConnectionSettingsGroup.RECOVERY) {
             val heading = label("Maximum ICE restarts per interruption (1–10)")
-            EditText(context).apply {
+            connectionNumberField(context).apply {
                 id = android.view.View.generateViewId(); heading.labelFor = id
-                inputType = InputType.TYPE_CLASS_NUMBER; setSingleLine(); setText(current.maxRestarts.toString()); body.addView(this)
+                setText(current.maxRestarts.toString()); body.addView(this)
             }
         } else null
         val dialog = AlertDialog.Builder(context).setTitle(group.label)
@@ -63,29 +64,35 @@ internal object ConnectionSettingsDialog {
             .setPositiveButton("Save", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                for ((key, input) in inputs) input.setText(ConnectionTimeout.seconds(key.defaultMs))
+                restored = true
+                for ((key, input) in inputs) input.setText(seconds(key.defaultMs))
                 initial?.setSelection(ConnectionOrder.LAN_FIRST.ordinal)
                 recovery?.setSelection(ConnectionOrder.RENDEZVOUS_FIRST.ordinal)
                 restarts?.setText("2")
             }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                var valid = true
+                var firstInvalid: EditText? = null
                 val timeouts = inputs.mapValues { (key, input) ->
-                    val parsed = key.parseSeconds(input.text.toString().trim())
-                    input.error = if (parsed == null) "Enter ${ConnectionTimeout.seconds(key.minimumMs)}–${ConnectionTimeout.seconds(key.maximumMs)} seconds" else null
-                    if (parsed == null) valid = false
+                    val parsed = key.parseUserSeconds(input.text.toString(), decimal)
+                    input.error = if (parsed == null) "Enter ${seconds(key.minimumMs)}–${seconds(key.maximumMs)} seconds" else null
+                    if (parsed == null && firstInvalid == null) firstInvalid = input
                     parsed ?: key.defaultMs
                 }
-                val count = restarts?.text?.toString()?.toIntOrNull() ?: if (restarts == null) current.maxRestarts else 0
-                if (count !in 1..10) { restarts?.error = "Enter 1–10"; valid = false }
-                if (valid) {
-                    val latest = AppConnectionSettings.load(context)
-                    AppConnectionSettings.save(context, latest.copy(timeouts = latest.timeouts + timeouts,
-                        initialOrder = initial?.let { ConnectionOrder.entries[it.selectedItemPosition] } ?: latest.initialOrder,
-                        recoveryOrder = recovery?.let { ConnectionOrder.entries[it.selectedItemPosition] } ?: latest.recoveryOrder,
-                        maxRestarts = if (restarts != null) count else latest.maxRestarts))
-                    saved(); dialog.dismiss()
+                val count = restarts?.let { connectionInteger(it.text.toString(), 1..10) }
+                if (restarts != null) {
+                    restarts.error = if (count == null) "Enter 1–10" else null
+                    if (count == null && firstInvalid == null) firstInvalid = restarts
                 }
+                firstInvalid?.let {
+                    it.requestFocus()
+                    return@setOnClickListener
+                }
+                val edited = current.copy(timeouts = timeouts,
+                    initialOrder = initial?.let { ConnectionOrder.entries[it.selectedItemPosition] } ?: current.initialOrder,
+                    recoveryOrder = recovery?.let { ConnectionOrder.entries[it.selectedItemPosition] } ?: current.recoveryOrder,
+                    maxRestarts = count ?: current.maxRestarts)
+                AppConnectionSettings.save(context, edited.mergedOnto(AppConnectionSettings.load(context), current, group, restored))
+                saved(); dialog.dismiss()
             }
         }
         return dialog
