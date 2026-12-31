@@ -49,6 +49,7 @@ final class OutputRouteRecoveryTests: XCTestCase {
         private(set) var failures: [SessionFailure] = []
         private(set) var messages: [String] = []
         private(set) var closes: [StopReason] = []
+        private(set) var wakeCount = 0
 
         var isClosed: Bool { closed }
         var networkHeld: Bool { false }
@@ -79,7 +80,7 @@ final class OutputRouteRecoveryTests: XCTestCase {
         func outputStateChanged(pause: OutputPause?, protectedSpeaker: Bool) {
             reportedProtection = protectedSpeaker
         }
-        func wakeWorker() {}
+        func wakeWorker() { wakeCount += 1 }
 
         /// `SessionController.close`: marks the session closed and closes the output gates.
         private func end() {
@@ -108,6 +109,7 @@ final class OutputRouteRecoveryTests: XCTestCase {
 
         init(
             selection: OutputSelection, route: [RouteOutput], mode: StreamMode = .playback,
+            microphoneKind: MicrophoneKind = .builtIn,
             bluetoothRecoveryMs: Int64 = OutputRouteChange.bluetoothRecoveryMs
         ) {
             let clock = Clock()
@@ -120,7 +122,7 @@ final class OutputRouteRecoveryTests: XCTestCase {
             self.host = host
             self.playout = playout
             output = OutputRouteController(
-                mode: mode, microphoneKind: .builtIn, selection: selection, initiallyEnabled: true,
+                mode: mode, microphoneKind: microphoneKind, selection: selection, initiallyEnabled: true,
                 protectedDefaultSpeaker: false, host: host, engine: playout, inspector: inspector, clock: clock,
                 bluetoothRecoveryMs: bluetoothRecoveryMs)
             host.controller = output
@@ -374,6 +376,77 @@ final class OutputRouteRecoveryTests: XCTestCase {
         output.step()
         XCTAssertFalse(harness.muted, "B is the actual route")
         XCTAssertEqual(harness.host.selections.last, Self.pinB)
+    }
+
+    func testPlayoutStartWakesWorkerAndArmsProbingForDefaultOutput() {
+        let harness = Harness(selection: OutputSelection(), route: [Self.speaker])
+        let output = harness.output
+        defer { output.stopObservers() }
+
+        // Worker runs after the initial observer probe window has elapsed and before the first playout frame arrives:
+        // audio stays muted and probing is no longer active.
+        output.startObservers()
+        harness.clock.advance(OutputRouteController.probeWindowMs)
+        output.markMediaReady()
+        output.step()
+        XCTAssertTrue(harness.muted)
+        XCTAssertFalse(output.outputProbing())
+
+        // Playout starts: the worker is woken immediately and fast probing is armed until the route verifies.
+        let wakesBeforeStart = harness.host.wakeCount
+        output.playoutDidStart()
+        XCTAssertEqual(harness.host.wakeCount, wakesBeforeStart + 1)
+        XCTAssertTrue(output.outputProbing())
+        XCTAssertTrue(harness.muted)
+        output.step()
+        XCTAssertFalse(harness.muted, "default route verified immediately after wakeup")
+        XCTAssertFalse(output.outputProbing(), "settled default route clears fast probing")
+
+        // A steady-state playout restart (e.g., after an interruption) also wakes the worker instead of
+        // remaining muted for a full heartbeat wait.
+        let wakesBeforeRestart = harness.host.wakeCount
+        output.playoutDidStart()
+        XCTAssertEqual(harness.host.wakeCount, wakesBeforeRestart + 1)
+        XCTAssertTrue(output.outputProbing())
+        XCTAssertTrue(harness.muted)
+        output.step()
+        XCTAssertFalse(harness.muted)
+        XCTAssertFalse(output.outputProbing())
+    }
+
+    func testPlayoutStartWakesWorkerForPinnedOutputAndIgnoresClosedOrNonMediaSessions() {
+        let pinned = Harness(selection: Self.pinA, route: [Self.headsetA])
+        defer { pinned.output.stopObservers() }
+        pinned.start()
+        XCTAssertFalse(pinned.muted)
+        XCTAssertFalse(pinned.output.outputSwitchPending())
+
+        let wakesBeforeRestart = pinned.host.wakeCount
+        pinned.output.playoutDidStart()
+        XCTAssertEqual(pinned.host.wakeCount, wakesBeforeRestart + 1)
+        XCTAssertTrue(pinned.muted)
+        XCTAssertTrue(pinned.output.outputSwitchPending())
+        XCTAssertFalse(pinned.output.outputProbing(), "explicit pins use outputSwitchPending, not default probing")
+        pinned.output.step()
+        XCTAssertFalse(pinned.muted)
+        XCTAssertFalse(pinned.output.outputSwitchPending())
+
+        // Closed sessions do not wake the worker on late playout edges.
+        let wakesBeforeClosed = pinned.host.wakeCount
+        pinned.host.close(reason: .user)
+        pinned.output.playoutDidStart()
+        XCTAssertEqual(pinned.host.wakeCount, wakesBeforeClosed)
+        XCTAssertFalse(pinned.output.outputProbing())
+
+        // Sessions that do not use media output (mic-only or Bluetooth-headset duplex) ignore playout edges.
+        for (mode, micKind) in [(StreamMode.microphone, MicrophoneKind.builtIn), (.duplex, .sco)] {
+            let nonMedia = Harness(
+                selection: OutputSelection(), route: [Self.speaker], mode: mode, microphoneKind: micKind)
+            defer { nonMedia.output.stopObservers() }
+            nonMedia.output.playoutDidStart()
+            XCTAssertEqual(nonMedia.host.wakeCount, 0)
+            XCTAssertFalse(nonMedia.output.outputProbing())
+        }
     }
 }
 
