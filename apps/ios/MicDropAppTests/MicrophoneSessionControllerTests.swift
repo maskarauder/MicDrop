@@ -1007,6 +1007,70 @@ final class MicrophoneSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testInterruptionDuringInputChangeCannotReviveAnExpiredSwitch() throws {
+        for delay in [Int64(19_999), 20_000, 20_001] {
+            for focusReturnsFirst in [false, true] {
+                let made = Made()
+                let clock = Clock()
+                let controller = try makeController(made, clock: clock)
+                let worker = try connectPlaying(controller, made, mode: .duplex)
+                let token = try XCTUnwrap(controller.inputActionToken())
+                XCTAssertTrue(controller.switchInput(.builtIn, expectedToken: token))
+
+                // An interruption can reach the main actor before a delayed switch timer.
+                clock.advance(delay)
+                controller.handleInterruption(began: true, shouldResume: false)
+                clock.advance(10)
+                if focusReturnsFirst { controller.handleInterruption(began: false, shouldResume: true) }
+                let suffix = ReportText.StopConfirmation.retryOnConnect.suffix
+                worker.callbacks.onEnded(StreamEnd(reason: .pause, message: StopReason.pause.message + suffix))
+                if !focusReturnsFirst { controller.handleInterruption(began: false, shouldResume: true) }
+
+                if delay < MicrophoneSessionController.inputChangeTimeoutMs {
+                    XCTAssertEqual(made.configurations.count, 2)
+                    XCTAssertEqual(made.configurations.last?.resume, .focusRegain)
+                    controller.stop()
+                } else {
+                    XCTAssertEqual(made.configurations.count, 1)
+                    XCTAssertEqual(controller.view.session.phase, .ended)
+                    let expected = MicrophoneStatusText.Messages.switchTimedOut + suffix
+                    XCTAssertEqual(controller.view.session.message, expected)
+                    XCTAssertEqual(controller.view.session.failureId, token)
+                    XCTAssertFalse(controller.view.canResume)
+                    XCTAssertTrue(controller.view.muted)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testInterruptionDuringInputChangePreservesStopAndWorkerFailure() throws {
+        for userStopped in [false, true] {
+            let made = Made()
+            let clock = Clock()
+            let controller = try makeController(made, clock: clock)
+            let worker = try connectPlaying(controller, made, mode: .duplex)
+            let token = try XCTUnwrap(controller.inputActionToken())
+            XCTAssertTrue(controller.switchInput(.builtIn, expectedToken: token))
+            clock.advance(MicrophoneSessionController.inputChangeTimeoutMs)
+            if userStopped { controller.stop() }
+            controller.handleInterruption(began: true, shouldResume: false)
+            controller.handleInterruption(began: false, shouldResume: true)
+            let suffix = ReportText.StopConfirmation.retryOnConnect.suffix
+            let failure = "USB input failed."
+            let reason: StopReason = userStopped ? .pause : .failure
+            let message = userStopped ? StopReason.pause.message : failure
+            worker.callbacks.onEnded(StreamEnd(reason: reason, message: message + suffix))
+
+            let expected = userStopped ? StopReason.user.message : failure
+            XCTAssertEqual(controller.view.session.message, expected + suffix)
+            XCTAssertEqual(controller.view.session.failureId, userStopped ? nil : token)
+            XCTAssertEqual(controller.view.session.phase, .ended)
+            XCTAssertEqual(made.configurations.count, 1)
+        }
+    }
+
+    @MainActor
     func testInputChangePermissionLossKeepsTheStopWarningAndRequiresExplicitConnect() throws {
         let made = Made()
         let permission = Permission()

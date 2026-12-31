@@ -57,6 +57,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
         var tickets: PausedPlaybackStore?
         var denyBackgroundStart = false
         var duringLookup: (@MainActor () -> Void)?
+        var beforeOutputRefreshReturns: (@MainActor () -> Void)?
         var duringActivation: (@MainActor () -> Void)?
         var expireLease: (@MainActor () -> Void)?
         var unavailableOutput: OutputSelection?
@@ -131,7 +132,10 @@ final class PlaybackSessionControllerTests: XCTestCase {
                 return receiver
             },
             outputAvailable: { $0 != made.unavailableOutput },
-            outputRefresh: { selection in made.speakerPinnable || selection.kind != .phone ? selection : nil },
+            outputRefresh: { selection in
+                made.beforeOutputRefreshReturns?()
+                return made.speakerPinnable || selection.kind != .phone ? selection : nil
+            },
             loadSavedLink: {
                 made.duringLookup?()
                 return link
@@ -1346,6 +1350,52 @@ final class PlaybackSessionControllerTests: XCTestCase {
                 XCTAssertEqual(made.configurations.last?.resume, .manual)
             }
             controller.stop()
+        }
+    }
+
+    @MainActor
+    func testPlaybackRechecksFocusDeadlineAfterVerifyingTheRoute() throws {
+        for manual in [false, true] {
+            for delay: Int64 in [0, 1, 2] {
+                let made = Made()
+                let controller = try connectedController(made)
+                defer { controller.stop() }
+                let worker = try playing(made)
+                let ticket = try XCTUnwrap(made.tickets?.ticket())
+                controller.interruptionBegan()
+                let suffix = ReportText.StopConfirmation.retryOnConnect.suffix
+                worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused." + suffix))
+                XCTAssertEqual(controller.view.phase, .interrupted)
+
+                let clock = made.clock
+                clock.advance(PlaybackSessionController.interruptionWindowMs - 1)
+                var refreshed = false
+                made.beforeOutputRefreshReturns = {
+                    refreshed = true
+                    clock.advance(delay)
+                }
+                var activated = false
+                made.duringActivation = { activated = true }
+                if manual {
+                    controller.playFromMediaControls()
+                } else {
+                    controller.interruptionEnded(shouldResume: true)
+                }
+                XCTAssertTrue(refreshed)
+                XCTAssertEqual(activated, manual || delay == 0)
+                if manual || delay == 0 {
+                    XCTAssertEqual(made.configurations.map(\.resume), [nil, manual ? .manual : .focusRegain])
+                } else {
+                    XCTAssertEqual(controller.view.phase, .paused)
+                    XCTAssertEqual(controller.view.message, SessionLifecycle.Messages.paused + suffix)
+                    XCTAssertEqual(made.tickets?.ticket()?.id, ticket.id)
+                    controller.interruptionEnded(shouldResume: true)
+                    XCTAssertEqual(made.configurations.count, 1)
+                    controller.playFromMediaControls()
+                    waitUntil { made.configurations.count == 2 }
+                    XCTAssertEqual(made.configurations.last?.resume, .manual)
+                }
+            }
         }
     }
 

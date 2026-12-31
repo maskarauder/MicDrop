@@ -4,6 +4,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PendingRouteChangeTest {
+    @Test fun onlyALiveOutputCanPauseWithoutInterruptingTheMicrophone() {
+        val switching = SessionView(phase = SessionPhase.SWITCHING)
+        for (kind in MicrophoneKind.entries) {
+            val media = StreamMode.DUPLEX.usesMediaOutput(kind)
+            // The selected input already describes the replacement. The old
+            // receiver is still present but has closed both audio gates.
+            assertFalse(switching.hasLiveMediaOutput(media, hasReceiver = true, supersededReceiver = "old"))
+            assertFalse(switching.hasLiveMediaOutput(media, hasReceiver = false, supersededReceiver = null))
+            assertEquals(!kind.bluetooth, switching.hasLiveMediaOutput(media, true, null))
+        }
+        for (phase in listOf(SessionPhase.PAUSING, SessionPhase.STOPPING, SessionPhase.INTERRUPTED)) {
+            assertFalse(SessionView(phase).hasLiveMediaOutput(true, true, null))
+        }
+    }
+
+    @Test fun anExistingPlaybackInterruptionMovesToTheReplacementOnlyOnce() {
+        for (automatic in listOf(true, false)) {
+            val focus = MediaOutputFocus()
+            assertNull(focus.takeForInputSwitch())
+            focus.lose(automatic)
+            focus.lose(true)
+            assertEquals(if (automatic) OutputPause.FOCUS else OutputPause.FOCUS_MANUAL, focus.takeForInputSwitch())
+            assertNull(focus.takeForInputSwitch())
+            assertFalse(focus.gain())
+        }
+    }
+
     @Test fun aReplacementRequiresTheOldWorkerAndCannotConsumeAnotherGeneration() {
         val change = PendingRouteChange<MicrophoneSelection>()
         val target = MicrophoneSelection(MicrophoneKind.SCO, 40)
@@ -24,6 +51,32 @@ class PendingRouteChangeTest {
         assertFalse(change.expired(21999))
         assertTrue(change.expired(22000))
         assertNull(change.take("new", 3600000))
+    }
+
+    @Test fun interruptionCannotTurnAnExpiredInputSwitchIntoADuplexResume() {
+        for (delay in listOf(19_999L, 20_000L, 20_001L)) for (automatic in listOf(false, true)) {
+            val session = SessionLifecycle()
+            val change = PendingRouteChange<String>()
+            assertTrue(session.begin("old", "host"))
+            assertTrue(session.update("old", SessionPhase.PLAYING))
+            assertTrue(change.begin("old", "headset", 1000))
+            assertTrue(session.switchRoute("old"))
+            val timeout = Runnable {
+                change.cancel()
+                assertTrue(session.stopping("old"))
+            }
+            assertFalse(session.pauseDuplexForFocus("stale", automatic, change, 21_001, timeout))
+            assertTrue(change.matches("old"))
+            val timely = delay < 20_000
+            assertEquals(timely, session.pauseDuplexForFocus("old", automatic, change, 1000 + delay, timeout))
+            assertFalse(change.matches("old"))
+            assertEquals(if (timely) SessionPhase.PAUSING else SessionPhase.STOPPING, session.view.phase)
+            if (automatic) assertFalse(session.focusGained())
+            else assertEquals(timely, session.queuePlay("old"))
+            assertTrue(session.finish("old", "closed", failed = !timely))
+            assertEquals(timely, session.focusReturned || session.playAfterPause)
+            assertEquals(timely, session.view.retained)
+        }
     }
 
     @Test fun inputCleanupCommitsOnceAtTheDeadlineAndKeepsTheWorkerResult() {

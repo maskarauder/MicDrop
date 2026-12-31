@@ -272,29 +272,44 @@ class PlaybackService : MediaLibraryService() {
             adaptiveJitterHold = adaptiveJitterHold)
     }
 
+    private data class PlaybackCheck(val invitation: LanInvitation, val output: OutputSelection?, val denial: String?)
+
+    private fun checkPlayback(text: String, selected: OutputSelection): PlaybackCheck? = try {
+        val invitation = LanInvitation.parse(text)
+        require(!invitation.expired())
+        val denial = OutputPermissions.denial(selected.kind) {
+            checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+        val output = if (denial == null && !AppAudioSettings.load(this).needsOutputSelection(selected) &&
+            OutputDevices.available(this, selected)) OutputDevices.refresh(this, selected) else null
+        PlaybackCheck(invitation, output, denial)
+    } catch (_: Exception) { null }
+
     private fun beginConnection(text: String, fastRecovery: Boolean, baseline: OutputSnapshot?, keepFocus: Boolean, reconnect: Boolean,
         enabledOutput: Boolean = outputEnabled, selectedOutput: OutputSelection = outputSelection, resume: SessionResume.Reason? = null,
         adaptiveJitterHold: Boolean = this.adaptiveJitterHold) {
         // A retained playback card or delayed saved-link lookup cannot compete
         // with an explicit microphone/duplex session for focus or the audio ADM.
-        if (MicrophoneService.lastView.ownsSession) return
+        if (MicrophoneService.lastView.ownsSession || sessionState.view.active) return
         val id = UUID.randomUUID().toString()
-        if (!sessionState.begin(id, "")) return
-        link = null; resumable = false
-        try {
-            val invitation = LanInvitation.parse(text)
-            require(!invitation.expired())
-            outputSelection = selectedOutput
-            outputPause = if (selectedOutput.explicit) null else OutputPause.ROUTE
-            OutputPermissions.denial(outputSelection.kind) { checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }?.let {
-                finish(id, it, true); return
-            }
-            if (AppAudioSettings.load(this).needsOutputSelection(outputSelection) || !OutputDevices.available(this, outputSelection)) {
-                finish(id, getString(R.string.output_reselect), true)
+        val checked = checkPlayback(text, selectedOutput)
+        if (resume == SessionResume.Reason.FOCUS_REGAIN) {
+            if (!interruptionWindow.beginPlaybackFocusResume(sessionState, id, SystemClock.elapsedRealtime())) {
+                expireInterruptionIfNeeded()
                 return
             }
-            outputSelection = OutputDevices.refresh(this, outputSelection) ?: run {
-                finish(id, getString(R.string.output_reselect), true); return
+            handler.removeCallbacks(interruptionTimeout)
+            record("focus_resume")
+        } else if (!sessionState.begin(id, "")) return
+        link = null; resumable = false
+        val invalidLink = "The connection link is unavailable or expired. Paste a current link from the desktop app."
+        if (checked == null) { finish(id, invalidLink, true); return }
+        try {
+            val invitation = checked.invitation
+            outputSelection = selectedOutput
+            outputPause = if (selectedOutput.explicit) null else OutputPause.ROUTE
+            outputSelection = checked.output ?: run {
+                finish(id, checked.denial ?: getString(R.string.output_reselect), true); return
             }
             PausedPlayback.clear(this)
             link = text.trim(); fast = fastRecovery; this.adaptiveJitterHold = adaptiveJitterHold
@@ -305,7 +320,7 @@ class PlaybackService : MediaLibraryService() {
             publish()
             triggerNotificationUpdate()
         } catch (_: Exception) {
-            finish(id, "The connection link is unavailable or expired. Paste a current link from the desktop app.", true)
+            finish(id, invalidLink, true)
         }
     }
 
@@ -502,8 +517,10 @@ class PlaybackService : MediaLibraryService() {
         // Publishing the interrupted card runs observers synchronously. A
         // queued focus gain may have expired since the worker finished.
         if (!userRequested && expireInterruptionIfNeeded()) return
-        record(if (userRequested) "manual_resume" else "focus_resume")
-        cancelInterruption()
+        if (userRequested) {
+            record("manual_resume")
+            cancelInterruption()
+        }
         beginConnection(text, fast, null, !userRequested, true, resume = SessionResume.resumed(userRequested),
             adaptiveJitterHold = adaptiveJitterHold)
     }

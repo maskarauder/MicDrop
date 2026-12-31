@@ -88,6 +88,45 @@ class PauseWindowTest {
         assertEquals(SessionPhase.STOPPING, session.view.phase)
     }
 
+    @Test fun automaticPlaybackRechecksTheDeadlineAfterVerifyingTheOutput() {
+        for (queued in listOf(false, true)) for (delay in 0L..2L) {
+            val playback = SessionLifecycle()
+            playback.begin("first", "host")
+            playback.update("first", SessionPhase.PLAYING)
+            assertTrue(playback.pause("first", automatic = true))
+            val interruption = PauseWindow().apply { retain(1_000) }
+            if (queued) assertFalse(playback.focusGained())
+            assertTrue(playback.finish("first", "Paused.\nStop receipt"))
+            if (!queued) assertTrue(playback.focusGained())
+            assertFalse(interruption.expired(300_999))
+
+            val now = 300_999 + delay
+            val started = interruption.beginPlaybackFocusResume(playback, "next", now)
+            assertEquals(delay == 0L, started)
+            if (started) {
+                assertEquals(SessionPhase.CONNECTING, playback.view.phase)
+                assertEquals("next", playback.token)
+                assertNull(interruption.remainingMs(now))
+            } else {
+                assertTrue(interruption.expirePlayback(playback, "first", now))
+                assertEquals(SessionPhase.PAUSED, playback.view.phase)
+                assertEquals("first", playback.token)
+                assertEquals(PAUSED_MESSAGE + "\nStop receipt", playback.view.message)
+                assertFalse(playback.focusGained())
+                assertTrue(playback.begin("manual", "host"))
+            }
+        }
+    }
+
+    @Test fun pendingOrCancelledPlaybackCannotUseAnOldFocusGain() {
+        assertFalse(session.focusGained())
+        assertFalse(window.beginPlaybackFocusResume(session, "other", 2_000))
+        assertTrue(session.finish("live", "interrupted"))
+        window.clear()
+        assertFalse(window.beginPlaybackFocusResume(session, "other", 2_001))
+        assertEquals("live", session.token)
+    }
+
     @Test fun duplexResumeNeedsAnUnexpiredPauseAfterRouteChecks() {
         for (automatic in listOf(false, true)) for (delay in 0L..2L) {
             val call = SessionLifecycle()

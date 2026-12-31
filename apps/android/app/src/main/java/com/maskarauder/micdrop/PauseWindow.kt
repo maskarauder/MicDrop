@@ -26,6 +26,16 @@ internal class PauseWindow(val limitMs: Long = 5 * 60 * 1000L) {
         return true
     }
 
+    // Check after the route lookup and before replacing the interrupted token.
+    // On timeout the service still needs that token to publish the paused card.
+    fun beginPlaybackFocusResume(session: SessionLifecycle, id: String, nowMs: Long): Boolean {
+        if (deadlineMs == null || expired(nowMs) || session.view.phase != SessionPhase.INTERRUPTED ||
+            !session.resumeOnFocus || !session.focusReturned) return false
+        if (!session.begin(id, "")) return false
+        clear()
+        return true
+    }
+
     // Playback keeps a manual Play ticket. Duplex instead ends the session
     // when its microphone consent expires, even for an explicit Resume.
     fun expirePlayback(session: SessionLifecycle, id: String, nowMs: Long): Boolean {

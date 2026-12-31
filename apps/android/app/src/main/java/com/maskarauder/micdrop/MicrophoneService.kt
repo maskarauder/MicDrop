@@ -121,6 +121,20 @@ internal fun SessionLifecycle.cancelInvalidResume(current: MicrophoneView): Bool
     return pause(id, automatic = false, duplex = true)
 }
 
+internal fun SessionLifecycle.pauseDuplexForFocus(id: String, automatic: Boolean,
+    inputChange: PendingRouteChange<*>, nowMs: Long, onTimeout: Runnable): Boolean {
+    if (token != id) return false
+    // Focus loss may reach the main thread before a delayed timer. An expired
+    // input switch must not become a fresh five-minute opportunity to resume.
+    if (inputChange.matches(id) && inputChange.expired(nowMs)) {
+        onTimeout.run()
+        return false
+    }
+    if (!pause(id, automatic, duplex = true)) return false
+    inputChange.cancel()
+    return true
+}
+
 // A separate, nonexported microphone foreground service. Media resumption never
 // starts it; only a visible activity with an explicit permission/consent action
 // connects. Stop/force-stop destroys capture; the saved pairing is reusable.
@@ -473,6 +487,15 @@ class MicrophoneService : Service() {
             protectedDefaultSpeaker = true
         }
         AppAudioSettings.selectInput(this, selected)
+        if (inputChange.matches(expected)) {
+            // A call can start on either side of the selection. Changing the
+            // microphone is not a request to take audio back from another app.
+            mediaFocus.takeForInputSwitch()?.let { pause ->
+                val automatic = pause == OutputPause.FOCUS
+                pauseForFocus(expected, automatic, if (automatic) StopReason.FOCUS_TRANSIENT else StopReason.FOCUS_PERMANENT)
+                return true
+            }
+        }
         publish()
         return true
     }
@@ -526,11 +549,9 @@ class MicrophoneService : Service() {
     }
     private fun focusChanged(change: Int) {
         val id = state.token ?: return
-        // Media playback is independent of the explicitly selected
-        // non-Bluetooth microphone. Honor focus by silencing playback only;
-        // never turn a Bluetooth handover into a duplex Stop/new peer.
-        if (usesMediaOutput && receiver != null && state.view.active &&
-            state.view.phase !in listOf(SessionPhase.STOPPING, SessionPhase.PAUSING)) {
+        // A live media output can pause independently. During an input
+        // replacement the selected microphone describes the next worker.
+        if (state.view.hasLiveMediaOutput(usesMediaOutput, receiver != null, supersededReceiver)) {
             when (change) {
                 AudioManager.AUDIOFOCUS_GAIN -> if (mediaFocus.gain()) receiver?.setOutputFocus(null)
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
@@ -560,8 +581,9 @@ class MicrophoneService : Service() {
         if (mode != StreamMode.DUPLEX || !resumable || retainedLink == null) { stop(StopReason.FOCUS); return }
         if (state.view.phase == SessionPhase.PAUSED) return
         val firstPause = state.view.phase !in listOf(SessionPhase.PAUSING, SessionPhase.INTERRUPTED)
-        if (!state.pause(id, automatic, duplex = true)) return
-        inputChange.cancel(); handler.removeCallbacks(inputChangeTimeout)
+        if (!state.pauseDuplexForFocus(id, automatic, inputChange, android.os.SystemClock.elapsedRealtime(),
+                inputChangeTimeout)) return
+        handler.removeCallbacks(inputChangeTimeout)
         changing = receiver != null
         // Immediate sample gates, then worker-owned Stop/teardown releases SCO.
         // Never create the replacement peer until the old worker has finished.
