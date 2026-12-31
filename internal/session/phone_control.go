@@ -72,7 +72,7 @@ func (h *Host) phoneStatusFor(current *managedSession) *PhoneStatus {
 	}
 	s := current.server
 	s.mu.Lock()
-	if s.stopped {
+	if s.stopped || s.retiring.Load() {
 		s.mu.Unlock()
 		return nil
 	}
@@ -126,7 +126,7 @@ func (h *Host) QueuePhoneSettings(client string, sessionID uint64, edit phonecon
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	if !s.phoneControl || !s.answered || s.stopped || s.heartbeatExpired(now) || s.recoveryElapsed(now) {
+	if !s.phoneControl || !s.answered || s.stopped || s.retiring.Load() || s.heartbeatExpired(now) || s.recoveryElapsed(now) {
 		return "", errors.New("phone settings are unavailable; connect an updated phone app")
 	}
 	// A control report can arrive while media is still connecting, even

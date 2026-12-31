@@ -423,3 +423,77 @@ func TestPhoneControlBoundsAreCheckedBeforeMediaAllocation(t *testing.T) {
 		t.Fatal("invalid snapshot changed state")
 	}
 }
+
+func TestExactDuplicateStatusRetryDoesNotResurrectExpiredOrClobberNewerPhoneSettings(t *testing.T) {
+	h, now, _ := phoneControlHost(t, nil)
+	token, _ := phoneControlClaim(t, h, "phone", true)
+
+	snapA := settingsSnapshot()
+	var bodyA map[string]any
+	if err := json.Unmarshal([]byte(androidReport), &bodyA); err != nil {
+		t.Fatal(err)
+	}
+	bodyA["version"] = 3
+	bodyA["phone_control"] = snapA
+	payloadA, _ := json.Marshal(bodyA)
+
+	if w := microphoneCall(h, "phone", "/status", token, string(payloadA)); w.Code != 200 {
+		t.Fatalf("initial status: %d %s", w.Code, w.Body.String())
+	}
+	sessionID := h.PhoneStatus().Session
+	if _, err := h.QueuePhoneSettings("phone", sessionID, settingsEdit(snapA)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Expire the queued edit so stale pre-timeout settings are cleared, while
+	// an ordinary GET /status heartbeat keeps the session itself alive.
+	*now = now.Add(phonecontrol.CommandTimeout)
+	r := httptest.NewRequest("GET", "https://paired.test/status", nil)
+	r.Header.Set("X-Test-Verified-Identity", "phone")
+	r.Header.Set("Authorization", "Bearer "+token)
+	hb := httptest.NewRecorder()
+	h.ServeHTTP(hb, r)
+	if hb.Code != 200 {
+		t.Fatalf("heartbeat: %d %s", hb.Code, hb.Body.String())
+	}
+	if view := h.PhoneStatus(); view == nil || view.Control != nil {
+		t.Fatalf("expected nil Control after CommandTimeout, got %+v", view)
+	}
+
+	// Exact duplicate retry of (android seq=1, snapA) must not resurrect snapA.
+	*now = now.Add(time.Second)
+	if w := microphoneCall(h, "phone", "/status", token, string(payloadA)); w.Code != 200 {
+		t.Fatalf("duplicate retry: %d %s", w.Code, w.Body.String())
+	}
+	if view := h.PhoneStatus(); view == nil || view.Control != nil {
+		t.Fatalf("exact duplicate status resurrected expired settings: %+v", view)
+	}
+	if _, err := h.QueuePhoneSettings("phone", sessionID, settingsEdit(snapA)); err == nil {
+		t.Fatal("QueuePhoneSettings accepted edit against resurrected duplicate snapshot")
+	}
+
+	// Fresh phone_control-only snapshot snapB must not be clobbered by a delayed duplicate of (seq=1, snapA).
+	snapB := settingsSnapshot()
+	snapB.Revision = strings.Repeat("b", 64)
+	if w := microphoneCall(h, "phone", "/status", token, settingsBody(snapB)); w.Code != 200 {
+		t.Fatalf("fresh snapB: %d %s", w.Code, w.Body.String())
+	}
+	if w := microphoneCall(h, "phone", "/status", token, string(payloadA)); w.Code != 200 {
+		t.Fatalf("delayed duplicate payloadA: %d %s", w.Code, w.Body.String())
+	}
+	if view := h.PhoneStatus(); view == nil || view.Control == nil || view.Control.Revision != snapB.Revision {
+		t.Fatalf("delayed duplicate clobbered newer phone_control snapshot: %+v", view)
+	}
+
+	// A retry carrying an unacknowledged android report together with genuinely changed phone_control snapC is accepted.
+	snapC := settingsSnapshot()
+	snapC.Revision = strings.Repeat("c", 64)
+	bodyA["phone_control"] = snapC
+	payloadC, _ := json.Marshal(bodyA)
+	if w := microphoneCall(h, "phone", "/status", token, string(payloadC)); w.Code != 200 {
+		t.Fatalf("changed phone_control with repeated android seq: %d %s", w.Code, w.Body.String())
+	}
+	if view := h.PhoneStatus(); view == nil || view.Control == nil || view.Control.Revision != snapC.Revision {
+		t.Fatalf("fresh phone_control alongside repeated android seq was dropped: %+v", view)
+	}
+}

@@ -175,16 +175,143 @@ func TestOfferCancellationDuringFactoryOrNativeOfferSerializesCleanup(t *testing
 			}
 			close(release)
 			released = true
+			var offerRec *httptest.ResponseRecorder
 			select {
-			case <-done:
+			case offerRec = <-done:
 			case <-time.After(3 * time.Second):
 				t.Fatal("offer did not finish")
+			}
+			if offerRec.Code != 410 || strings.Contains(offerRec.Body.String(), `"session"`) {
+				t.Fatalf("cancelled %s returned %d %s, want 410 without session", phase, offerRec.Code, offerRec.Body.String())
 			}
 			waitSession(t, current)
 			if p.closes.Load() != 1 || current.server.EndReason() != "offer_cancelled" {
 				t.Fatal("cancelled setup was left for the answer watchdog")
 			}
 		})
+	}
+}
+
+type blockedMutePeer struct {
+	cyclePeer
+	muteEntered, muteRelease chan struct{}
+	mutes                    []bool
+	desktopMuted             bool
+}
+
+func (p *blockedMutePeer) SetMicrophoneMuted(muted bool) error {
+	p.mutes = append(p.mutes, muted)
+	if !muted && p.muteEntered != nil {
+		close(p.muteEntered)
+		p.muteEntered = nil
+		<-p.muteRelease
+	}
+	return nil
+}
+
+func (p *blockedMutePeer) SetDesktopMuted(muted bool) error {
+	p.desktopMuted = muted
+	return nil
+}
+
+func TestRetiringSessionRejectsInFlightMuteControlCheckAndPhoneSettings(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	p := &blockedMutePeer{
+		cyclePeer:   cyclePeer{fakePeer: fakePeer{status: rtc.Status{State: "connected"}}},
+		muteEntered: entered,
+		muteRelease: release,
+	}
+	h, err := NewPairedHost(microphoneAuthority{}, func(time.Time, OfferOptions) (Resources, error) {
+		return Resources{ID: 1, Peer: p}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.microphoneFactory = func(time.Time, OfferOptions) (Resources, error) {
+		return Resources{ID: 1, Peer: p}, nil
+	}
+	defer h.Close("test")
+
+	r := httptest.NewRequest("POST", "https://192.168.1.2/offer", strings.NewReader(`{"version":3,"microphone_return_version":1}`))
+	r.Header.Set("X-Test-Verified-Identity", "phone")
+	r.Header.Set("X-MicDrop-Phone-Control", "1")
+	offer := httptest.NewRecorder()
+	h.ServeHTTP(offer, r)
+	if offer.Code != 200 {
+		t.Fatalf("offer: %d %s", offer.Code, offer.Body.String())
+	}
+	var resp struct{ Session string }
+	if err := json.Unmarshal(offer.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if w := microphoneCall(h, "phone", "/answer", resp.Session, `{"version":3,"sdp":"ans"}`); w.Code != 200 {
+		t.Fatalf("answer: %d %s", w.Code, w.Body.String())
+	}
+	current := activeAttempt(h)
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		done <- microphoneCall(h, "phone", "/microphone", resp.Session, `{"version":3,"muted":false}`)
+	}()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("SetMicrophoneMuted(false) did not start")
+	}
+
+	// Retire the session while SetMicrophoneMuted(false) holds s.mu.
+	h.finish(current, "host_stopped")
+	close(release)
+
+	var micRec *httptest.ResponseRecorder
+	select {
+	case micRec = <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("/microphone did not finish")
+	}
+	if micRec.Code != 410 {
+		t.Fatalf("retiring /microphone returned %d %s, want 410", micRec.Code, micRec.Body.String())
+	}
+	waitSession(t, current)
+	if current.server.EndReason() != "host_stopped" {
+		t.Fatalf("end reason = %q, want host_stopped", current.server.EndReason())
+	}
+	if len(p.mutes) < 2 || !p.mutes[len(p.mutes)-1] {
+		t.Fatalf("expected protective re-mute on retiring unmute, mutes=%v", p.mutes)
+	}
+}
+
+func TestRetiringSessionBlocksWatchdogHostAudioAndPhoneControlBeforeAsyncEnd(t *testing.T) {
+	p := &blockedMutePeer{
+		cyclePeer: cyclePeer{fakePeer: fakePeer{status: rtc.Status{State: "connected"}}},
+	}
+	h, err := NewPairedHost(microphoneAuthority{}, func(time.Time, OfferOptions) (Resources, error) {
+		return Resources{ID: 1, Peer: p}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close("test")
+
+	token, current := phoneControlClaim(t, h, "phone", true)
+	if w := microphoneCall(h, "phone", "/status", token, settingsBody(settingsSnapshot())); w.Code != 200 {
+		t.Fatalf("status: %d %s", w.Code, w.Body.String())
+	}
+
+	// Simulate the window between Host.finish setting retiring=true and async end() acquiring s.mu.
+	current.server.retiring.Store(true)
+
+	if status, err := current.server.Check(); err == nil || status != nil {
+		t.Fatalf("Check on retiring server = (%+v, %v), want error", status, err)
+	}
+	if view := h.PhoneStatus(); view != nil {
+		t.Fatalf("PhoneStatus on retiring server = %+v, want nil", view)
+	}
+	if _, err := h.QueuePhoneSettings("phone", current.resources.ID, settingsEdit(settingsSnapshot())); err == nil {
+		t.Fatal("QueuePhoneSettings succeeded on retiring server")
+	}
+	if _, stopped, _, err := current.server.applyHostAudioMute(1, false, false); !stopped || err != nil {
+		t.Fatalf("applyHostAudioMute on retiring server = (stopped=%v, err=%v), want (true, nil)", stopped, err)
 	}
 }
 
