@@ -35,7 +35,7 @@ internal class RemoteTunnel(remote: RemoteConnection, private val checkpoint: ()
     private val ownedSocket = AtomicReference<Socket?>()
     private val queue = ArrayBlockingQueue<ByteBuffer>(8)
     @Volatile private var ready = false
-    @Volatile private var failed: IOException? = null
+    private val failed = AtomicReference<IOException?>(null)
     private var current = ByteBuffer.allocate(0)
     internal class BoundedDraft : Draft_6455(emptyList(), listOf(Protocol(PROTOCOL)), 65536) {
         private var fragmentedBytes = 0
@@ -102,13 +102,7 @@ internal class RemoteTunnel(remote: RemoteConnection, private val checkpoint: ()
         }
         override fun onClose(code: Int, reason: String, remote: Boolean) { stopped.set(true) }
         override fun onError(error: Exception) {
-            // Keep certificate errors distinguishable without relaying a URL,
-            // token, server-supplied reason or dependency diagnostic string.
-            failed = if (generateSequence<Throwable>(error) { it.cause }.take(8).any {
-                    it is javax.net.ssl.SSLException || it is java.security.cert.CertificateException })
-                SignalingTlsFailure.wrap(error, TlsLayer.RENDEZVOUS)
-                else SignalingIoFailure(signalingIoProblem(error))
-            stopped.set(true)
+            recordTransportError(error)
         }
     }.apply {
         isDaemon = true
@@ -134,7 +128,7 @@ internal class RemoteTunnel(remote: RemoteConnection, private val checkpoint: ()
         // onError publishes the cause before stopped. Read stopped first so
         // observing that publication cannot lose its TLS cause to a stale read.
         val ended = stopped.get()
-        failed?.let { throw it }
+        failed.get()?.let { throw it }
         if (ended) throw IOException("Rendezvous stream closed")
     }
     fun connect() {
@@ -146,7 +140,7 @@ internal class RemoteTunnel(remote: RemoteConnection, private val checkpoint: ()
         while (!current.hasRemaining()) {
             checkpoint()
             val ended = stopped.get()
-            failed?.let { throw it }
+            failed.get()?.let { throw it }
             val next = queue.poll(100, TimeUnit.MILLISECONDS)
             if (next != null) current = next else if (ended) return -1
         }
@@ -166,8 +160,30 @@ internal class RemoteTunnel(remote: RemoteConnection, private val checkpoint: ()
             while (client.hasBufferedData()) { check(); Thread.sleep(5) }
         }
     }
+    internal fun recordFailure(error: IOException) {
+        while (true) {
+            val current = failed.get()
+            if (current == null) {
+                if (failed.compareAndSet(null, error)) return
+            } else if (error is SignalingTlsFailure && current !is SignalingTlsFailure) {
+                if (failed.compareAndSet(current, error)) return
+            } else {
+                return
+            }
+        }
+    }
+    internal fun recordTransportError(error: Exception) {
+        // Keep certificate errors distinguishable without relaying a URL,
+        // token, server-supplied reason or dependency diagnostic string.
+        val failure = if (generateSequence<Throwable>(error) { it.cause }.take(8).any {
+                it is javax.net.ssl.SSLException || it is java.security.cert.CertificateException })
+            SignalingTlsFailure.wrap(error, TlsLayer.RENDEZVOUS)
+            else SignalingIoFailure(signalingIoProblem(error))
+        recordFailure(failure)
+        stopped.set(true)
+    }
     private fun abort() {
-        if (failed == null) failed = IOException("Invalid rendezvous stream")
+        recordFailure(IOException("Invalid rendezvous stream"))
         close()
     }
     internal fun deliverIncomingBinary(bytes: ByteBuffer) {

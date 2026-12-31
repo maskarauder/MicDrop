@@ -2,16 +2,19 @@ package com.maskarauder.micdrop
 
 import java.io.IOException
 import java.lang.reflect.Proxy
+import java.net.SocketException
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.SSLProtocolException
 import org.java_websocket.WebSocketImpl
 import org.java_websocket.WebSocketListener
 import org.java_websocket.exceptions.LimitExceededException
 import org.java_websocket.framing.BinaryFrame
 import org.java_websocket.framing.ContinuousFrame
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -136,6 +139,48 @@ class RemoteTunnelDraftTest {
         val error = assertThrows(IOException::class.java) {
             tunnel.read(ByteArray(16), 0, 16)
         }
+        assertTrue(error.message?.contains("Invalid rendezvous stream") == true)
+    }
+
+    @Test fun secondarySocketErrorDoesNotOverwriteSignalingTlsFailure() {
+        val tunnel = RemoteTunnel(RemoteConnection("https://relay.example.test", "A".repeat(43), false), checkpoint = {})
+        tunnel.recordTransportError(SSLProtocolException("bad record mac"))
+        tunnel.recordTransportError(SocketException("Socket closed"))
+        val error = assertThrows(SignalingTlsFailure::class.java) {
+            tunnel.read(ByteArray(16), 0, 16)
+        }
+        assertEquals(TlsLayer.RENDEZVOUS, error.layer)
+        assertEquals(TlsProblem.PROTOCOL, error.problem)
+    }
+
+    @Test fun tlsErrorUpgradesEarlierGenericSocketFailure() {
+        val tunnel = RemoteTunnel(RemoteConnection("https://relay.example.test", "A".repeat(43), false), checkpoint = {})
+        tunnel.recordTransportError(SocketException("Socket closed"))
+        tunnel.recordTransportError(SSLProtocolException("bad record mac"))
+        val error = assertThrows(SignalingTlsFailure::class.java) {
+            tunnel.read(ByteArray(16), 0, 16)
+        }
+        assertEquals(TlsLayer.RENDEZVOUS, error.layer)
+        assertEquals(TlsProblem.PROTOCOL, error.problem)
+    }
+
+    @Test fun secondarySocketErrorDoesNotOverwriteProtocolAbort() {
+        val tunnel = RemoteTunnel(RemoteConnection("https://relay.example.test", "A".repeat(43), false), checkpoint = {})
+        repeat(8) {
+            assertTrue(tunnel.enqueueIncoming(ByteBuffer.wrap(byteArrayOf(it.toByte()))))
+        }
+        val worker = Thread {
+            Thread.currentThread().interrupt()
+            tunnel.deliverIncomingBinary(ByteBuffer.wrap(byteArrayOf(9)))
+        }
+        worker.start()
+        worker.join(2000)
+        assertFalse("deliverIncomingBinary stayed blocked on interrupted thread", worker.isAlive)
+        tunnel.recordTransportError(SocketException("Socket closed"))
+        val error = assertThrows(IOException::class.java) {
+            tunnel.read(ByteArray(16), 0, 16)
+        }
+        assertFalse("secondary socket close must not overwrite protocol abort", error is SignalingIoFailure)
         assertTrue(error.message?.contains("Invalid rendezvous stream") == true)
     }
 }
