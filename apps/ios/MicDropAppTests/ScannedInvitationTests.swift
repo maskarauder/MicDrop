@@ -131,6 +131,58 @@
             scan(try invitation(expires: 1), into: screen)
             XCTAssertEqual(spoken, [Strings.scanExpired])
             XCTAssertFalse(screen.render.connectEnabled)
+
+            spoken.removeAll()
+            scan(try invitation(), into: screen)
+            screen.scenePhaseChanged(.inactive)
+            screen.refreshScannedCode(now: 4_102_444_800)
+            XCTAssertFalse(screen.render.connectEnabled)
+            XCTAssertEqual(screen.scanStatus, Strings.scanExpired)
+            XCTAssertEqual(spoken, [Strings.scanComplete])
+            XCTAssertNil(toasts.current)
+            screen.scenePhaseChanged(.active)
+            XCTAssertEqual(toasts.current?.text, Strings.scanExpired)
+            screen.scenePhaseChanged(.inactive)
+            screen.scenePhaseChanged(.active)
+            XCTAssertEqual(spoken, [Strings.scanComplete, Strings.scanExpired])
+        }
+
+        @MainActor
+        func testScanExpiryWhileInactiveRetiresObsoleteNotices() throws {
+            let screen = model()
+            let code = try invitation()
+            @MainActor
+            func expireWhileInactive() {
+                scan(code, into: screen)
+                screen.toasts.cancel()
+                screen.scenePhaseChanged(.inactive)
+                screen.refreshScannedCode(now: 4_102_444_800)
+            }
+
+            expireWhileInactive()
+            screen.clearScannedInvitation()
+            screen.scenePhaseChanged(.active)
+            XCTAssertNil(screen.toasts.current)
+
+            expireWhileInactive()
+            screen.invitationChanged("different manual entry")
+            screen.scenePhaseChanged(.active)
+            XCTAssertNil(screen.toasts.current)
+
+            expireWhileInactive()
+            screen.scenePhaseChanged(.background)
+            screen.scenePhaseChanged(.active)
+            XCTAssertNil(screen.toasts.current)
+
+            expireWhileInactive()
+            screen.toasts.show(Strings.defaultFailureNotice)
+            let failure = try XCTUnwrap(screen.toasts.current)
+            screen.scenePhaseChanged(.active)
+            XCTAssertEqual(screen.toasts.current?.id, failure.id)
+            screen.toasts.cancel()
+            screen.scenePhaseChanged(.inactive)
+            screen.scenePhaseChanged(.active)
+            XCTAssertNil(screen.toasts.current)
         }
 
         @MainActor
@@ -215,6 +267,33 @@
             XCTAssertEqual(screen.render.connectLabel, Strings.reconnect)
             XCTAssertTrue(screen.render.connectEnabled)
             XCTAssertEqual(screen.render.connectionSummary, previous)
+        }
+
+        @MainActor
+        func testScanExpiryOnReturnRejectsConnectWithASavedMicrophoneSession() throws {
+            let screen = model(.microphone)
+            let saved = screen.render.connectionSummary
+            XCTAssertEqual(screen.render.connectLabel, Strings.reconnect)
+            scan(try invitation(), into: screen)
+            screen.scenePhaseChanged(.inactive)
+            screen.refreshScannedCode(now: 4_102_444_800)
+            XCTAssertNil(screen.scanPreview?.endpoint)
+            XCTAssertNil(screen.toasts.current)
+
+            screen.scenePhaseChanged(.active)
+            let notice = try XCTUnwrap(screen.toasts.current)
+            XCTAssertEqual(notice.text, Strings.scanExpired)
+            XCTAssertFalse(screen.render.connectEnabled)
+            screen.connectTapped()
+            XCTAssertFalse(screen.isConnectPending)
+            XCTAssertEqual(screen.render.connectionSummary, Strings.scanExpiredTitle)
+            XCTAssertEqual(screen.toasts.current?.id, notice.id)
+
+            screen.clearScannedInvitation()
+            XCTAssertNil(screen.toasts.current)
+            XCTAssertEqual(screen.render.connectionSummary, saved)
+            XCTAssertEqual(screen.render.connectLabel, Strings.reconnect)
+            XCTAssertTrue(screen.render.connectEnabled)
         }
 
         @MainActor

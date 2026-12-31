@@ -20,6 +20,7 @@ final class MainViewModel {
     private(set) var invitationText = ""
     @ObservationIgnored private var scannedLink: String?
     @ObservationIgnored private var scanExpiryTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingScanExpiryNotice = false
     private(set) var scanPreview: ControlsInput.ScanPreview?
     /// Inline prompt shown below the invitation field when Connect needs a link (no failure toast).
     private(set) var invitationPrompt = ""
@@ -324,6 +325,7 @@ final class MainViewModel {
             consumeScanResult()
             consumeMicrophonePermission()
             consumeApprovedPairing()
+            announceScanExpiryIfNeeded()
         }
     }
 
@@ -459,9 +461,9 @@ final class MainViewModel {
             scannedLink = nil
             scanStatus = Strings.scanExpired
             derive()
-            if justScanned || toasts.current == nil || toasts.current?.text == Strings.scanComplete {
-                toasts.show(Strings.scanExpired, length: .long)
-            }
+            if justScanned || toasts.current?.text == Strings.scanComplete { toasts.cancel() }
+            pendingScanExpiryNotice = toasts.current == nil
+            announceScanExpiryIfNeeded()
             return
         }
         scanExpiryTask = Task { @MainActor [weak self] in
@@ -471,9 +473,18 @@ final class MainViewModel {
         }
     }
 
+    // A system alert can cover an inactive scene. Defer only the notice, never the expiry itself.
+    private func announceScanExpiryIfNeeded() {
+        guard screenResumed, pendingScanExpiryNotice else { return }
+        pendingScanExpiryNotice = false
+        guard toasts.current == nil else { return }
+        toasts.show(Strings.scanExpired, length: .long)
+    }
+
     private func resetScan() {
         scanExpiryTask?.cancel()
         scanExpiryTask = nil
+        pendingScanExpiryNotice = false
         if scanPreview != nil, let text = toasts.current?.text,
             text == Strings.scanComplete || text == Strings.scanInvalidTitle || text == Strings.scanExpired
         {
