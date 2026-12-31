@@ -338,6 +338,9 @@ func (c *Client) DownloadAndVerifyInstaller(ctx context.Context, rel Release, pr
 
 	resp, err := c.httpClient(downloadTimeout).Do(req)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", ctxErr
+		}
 		return "", fetchError(err, "could not download the MicDrop installer")
 	}
 	defer resp.Body.Close()
@@ -357,6 +360,9 @@ func (c *Client) DownloadAndVerifyInstaller(ctx context.Context, rel Release, pr
 	closeErr := out.Close()
 	if copyErr != nil || closeErr != nil {
 		_ = os.Remove(partialPath)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", ctxErr
+		}
 		return "", errors.New("installer download failed before completion")
 	}
 	if written != rel.AssetBytes {

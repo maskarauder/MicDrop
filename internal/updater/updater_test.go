@@ -316,3 +316,94 @@ func TestValidateReleaseURLHardening(t *testing.T) {
 		}
 	}
 }
+
+func TestCancelledOrInvalidAutoCheckPreservesCancellationAndDoesNotBurnThrottle(t *testing.T) {
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := hits.Add(1)
+		if n == 1 {
+			select {
+			case started <- struct{}{}:
+			default:
+			}
+			select {
+			case <-r.Context().Done():
+				return
+			case <-release:
+			}
+		}
+		_ = json.NewEncoder(w).Encode(Manifest{Schema: 1, Version: "0.2.0", Assets: []Asset{}})
+	}))
+	defer func() {
+		close(release)
+		srv.Close()
+	}()
+
+	now := time.Unix(1_800_000_000, 0)
+	client := &Client{
+		ManifestURL:    srv.URL + "/release-manifest.json",
+		CurrentVersion: "0.1.0",
+		StateDir:       t.TempDir(),
+		Now:            func() time.Time { return now },
+		allowLocalHTTP: true,
+	}
+
+	// 1. Pre-cancelled context must return context.Canceled and leave auto-check throttle untouched.
+	preCtx, preCancel := context.WithCancel(context.Background())
+	preCancel()
+	if _, err := client.Check(preCtx, false); !errors.Is(err, context.Canceled) {
+		t.Fatalf("pre-cancelled Check err = %v, want context.Canceled", err)
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("pre-cancelled Check made %d HTTP requests, want 0", hits.Load())
+	}
+
+	// 2. Invalid ManifestURL must not burn the 24h auto-check throttle.
+	badClient := &Client{
+		ManifestURL:    "http://evil.example.com/release-manifest.json",
+		CurrentVersion: "0.1.0",
+		StateDir:       t.TempDir(),
+		Now:            func() time.Time { return now },
+	}
+	if _, err := badClient.Check(context.Background(), false); err == nil {
+		t.Fatal("expected invalid URL error")
+	}
+	badClient.ManifestURL = srv.URL + "/release-manifest.json"
+	badClient.allowLocalHTTP = true
+
+	// 3. In-flight cancellation (e.g. toggling automatic checks off then back on) must return
+	// context.Canceled and allow an immediate re-check without hitting ErrCheckSkipped.
+	flightCtx, flightCancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := client.Check(flightCtx, false)
+		errCh <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("first automatic check did not reach server")
+	}
+	flightCancel()
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("in-flight cancelled Check err = %v, want context.Canceled", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("cancelled Check did not return")
+	}
+
+	rel, err := client.Check(context.Background(), false)
+	if err != nil || rel == nil || rel.Version != "0.2.0" {
+		t.Fatalf("re-enabled automatic Check after cancel = (%+v, %v), want 0.2.0", rel, err)
+	}
+
+	// Confirm the previously invalid-URL client was also not locked out for 24h.
+	rel2, err := badClient.Check(context.Background(), false)
+	if err != nil || rel2 == nil || rel2.Version != "0.2.0" {
+		t.Fatalf("automatic Check after invalid URL = (%+v, %v), want 0.2.0", rel2, err)
+	}
+}
