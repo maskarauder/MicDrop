@@ -150,8 +150,9 @@ The portable archive is built from the installer's curated payload list, not a
 live installation or user profile. Windows, Linux, and macOS executables,
 `MicDrop.app` metadata/signatures (and stapled notarization ticket when present),
 and installer metadata must match the selected version and source revision.
-Android package name, version name/code and APK signature are inspected before
-upload. The normal CI build exercises this staging path across Windows, Linux,
+Before upload, staging checks the development APK's package name, version name
+and code, signature, Android 12 minimum (API 31) and `arm64-v8a` support.
+The normal CI build exercises this staging path across Windows, Linux,
 macOS, and Android without creating a release or uploading release assets.
 
 New Linux and macOS host tarballs must include the launch guide generated

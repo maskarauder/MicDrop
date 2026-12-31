@@ -8,10 +8,10 @@ from check_android_page_sizes import (
     ELF_HEADER, PROGRAM_HEADER, PT_GNU_RELRO, PT_LOAD, check_apk, check_elf)
 
 
-def library(alignment=0x4000, address=0, relro_end=0x8000):
+def library(alignment=0x4000, address=0, relro_end=0x8000, machine=183):
     image = bytearray(512)
     ident = b"\x7fELF\x02\x01\x01" + bytes(9)
-    ELF_HEADER.pack_into(image, 0, ident, 3, 183, 1, 0, 64, 0, 0, 64, 56, 2, 0, 0, 0)
+    ELF_HEADER.pack_into(image, 0, ident, 3, machine, 1, 0, 64, 0, 0, 64, 56, 2, 0, 0, 0)
     PROGRAM_HEADER.pack_into(image, 64, PT_LOAD, 5, 0, address, 0, len(image), 0x10000, alignment)
     PROGRAM_HEADER.pack_into(image, 120, PT_GNU_RELRO, 4, 0, 0, 0, 0, relro_end, 1)
     return image
@@ -37,6 +37,25 @@ class AndroidPageSizeTest(unittest.TestCase):
             check_elf(b"\x7fELF")
         with self.assertRaisesRegex(ValueError, "program-header table"):
             check_elf(library()[:160])
+
+    def test_aligned_libraries_must_match_the_packaged_abi(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for filename, folder in (("app.apk", "lib"), ("app.aab", "base/lib")):
+                path = Path(directory) / filename
+                arm = f"{folder}/arm64-v8a/libaudio.so"
+                x86 = f"{folder}/x86_64/libaudio.so"
+                with self.subTest(filename=filename):
+                    with zipfile.ZipFile(path, "w") as package:
+                        package.writestr(arm, library(machine=183))
+                        package.writestr(x86, library(machine=62))
+                    check_apk(path)
+                    with zipfile.ZipFile(path, "w") as package:
+                        package.writestr(arm, library(machine=62))
+                        package.writestr(x86, library(machine=183))
+                    with self.assertRaises(ValueError) as failure:
+                        check_apk(path)
+                    self.assertIn(arm, str(failure.exception))
+                    self.assertIn(x86, str(failure.exception))
 
     def test_checks_every_packaged_library(self):
         with tempfile.TemporaryDirectory() as directory:

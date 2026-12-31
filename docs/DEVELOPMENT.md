@@ -869,12 +869,14 @@ on the strength of CI alone; investigate the exact reported file and detection.
 See [Microsoft's command reference](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus)
 and the [EICAR test-file description](https://www.eicar.org/download-anti-malware-testfile/).
 
-Before APK and Play AAB publication, CI checks every packaged native library's
-LOAD alignment, mapping congruence and RELRO end (`app-debug.apk` and
-`app-release.aab`), then runs SDK `zipalign` with `-P 16` on the APK. The
+Before APK and Play AAB publication, CI checks that each native library in
+`app-debug.apk` and `app-release.aab` matches its Android ABI folder. An
+x86_64 library in `lib/arm64-v8a` cannot run on an ARM64 phone even if its
+alignment is correct. CI also checks LOAD alignment, mapping congruence and
+the RELRO end, then runs SDK `zipalign` with `-P 16` on the APK. The
 prebuilt WebRTC library remains subject to these checks after removal
-of the AAudio JNI target. A misaligned prebuilt must be replaced or rebuilt. The checks
-cover binary/package alignment, not runtime behavior on a physical 16 KB device.
+of the AAudio JNI target. A misaligned prebuilt must be replaced or rebuilt.
+Runtime behavior on a physical 16 KB device needs a separate test.
 See [Android 16 KB page sizes](https://developer.android.com/guide/practices/page-sizes).
 
 The Gradle wrapper downloads the official Gradle 9.9.4 binary distribution

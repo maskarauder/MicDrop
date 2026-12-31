@@ -1,4 +1,4 @@
-"""Check every packaged native library's ELF LOAD and RELRO alignment for 16 KB."""
+"""Check Android native libraries against their ABI folders and 16 KB page alignment."""
 import argparse
 import struct
 import zipfile
@@ -6,17 +6,21 @@ from pathlib import Path, PurePosixPath
 
 PAGE_SIZE = 16 * 1024
 ELF_HEADER = struct.Struct("<16sHHIQQQIHHHHHH")
+ABI_BY_MACHINE = {62: "x86_64", 183: "arm64-v8a"}
 PROGRAM_HEADER = struct.Struct("<IIQQQQQQ")
 PT_LOAD = 1
 PT_GNU_RELRO = 0x6474E552
 
 
-def check_elf(data):
+def check_elf(data, *, expected_abi=None):
     if len(data) < ELF_HEADER.size:
         raise ValueError("Truncated ELF header")
     header = ELF_HEADER.unpack_from(data)
-    if data[:7] != b"\x7fELF\x02\x01\x01" or header[1] != 3 or header[2] not in (62, 183):
+    abi = ABI_BY_MACHINE.get(header[2])
+    if data[:7] != b"\x7fELF\x02\x01\x01" or header[1] != 3 or abi is None:
         raise ValueError("Expected an Android x86_64 or arm64 ELF64 shared library")
+    if expected_abi is not None and abi != expected_abi:
+        raise ValueError(f"ELF architecture {abi} does not match package ABI {expected_abi}")
     offset, entry_size, count = header[5], header[9], header[10]
     if (offset < ELF_HEADER.size or entry_size != PROGRAM_HEADER.size or count == 0
             or offset + entry_size * count > len(data)):
@@ -59,7 +63,8 @@ def check_apk(path):
             raise ValueError("APK/AAB contains no native libraries")
         for entry in libraries:
             try:
-                check_elf(apk.read(entry))
+                # APK lib/<abi> and AAB <module>/lib/<abi> use the same final directory.
+                check_elf(apk.read(entry), expected_abi=PurePosixPath(entry.filename).parent.name)
             except ValueError as error:
                 failures.append(f"{entry.filename}: {error}")
             else:
