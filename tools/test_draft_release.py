@@ -476,15 +476,22 @@ class DraftReleaseTests(unittest.TestCase):
         def command(args):
             if "badging" in args:
                 return ("package: name='com.maskarauder.micdrop.dev' versionCode='2' versionName='0.1.0-beta.1'\n"
-                        "sdkVersion:'31'\ntargetSdkVersion:'36'\nnative-code: 'arm64-v8a'\n")
+                        "minSdkVersion:'31'\ntargetSdkVersion:'36'\nnative-code: 'arm64-v8a'\n")
             return "Signer #1 certificate SHA-256 digest: " + "c" * 64 + "\n"
         with patch.dict(os.environ, {"ANDROID_HOME": str(self.root)}):
             paths = release.stage("android", self.artifacts, self.root / "good", 42, 1, SHA, IDENTITY, command)
             self.assertEqual(json.loads(paths[-1].read_text())["certificate_sha256"], "c" * 64)
+            legacy_paths = release.stage(
+                "android", self.artifacts, self.root / "legacy-key", 42, 1, SHA, IDENTITY,
+                lambda args: command(args).replace("minSdkVersion:'31'", "sdkVersion:'31'"),
+            )
+            self.assertEqual(json.loads(legacy_paths[-1].read_text())["certificate_sha256"], "c" * 64)
             for name, original, replacement, problem in (
                 ("version", "versionCode='2'", "versionCode='1'", "package/version"),
-                ("newer", "sdkVersion:'31'", "sdkVersion:'33'", "minimum SDK"),
-                ("missing-min", "sdkVersion:'31'", "", "minimum SDK"),
+                ("newer", "minSdkVersion:'31'", "minSdkVersion:'33'", "minimum SDK"),
+                ("newer-legacy", "minSdkVersion:'31'", "sdkVersion:'33'", "minimum SDK"),
+                ("conflicting-min", "minSdkVersion:'31'", "minSdkVersion:'31'\nsdkVersion:'33'", "minimum SDK"),
+                ("missing-min", "minSdkVersion:'31'", "", "minimum SDK"),
                 ("wrong-cpu", "native-code: 'arm64-v8a'", "native-code: 'x86_64'", "arm64-v8a"),
                 ("missing-cpu", "native-code: 'arm64-v8a'", "", "arm64-v8a"),
             ):
