@@ -266,6 +266,9 @@ open class MainActivity : ComponentActivity() {
     private var pendingConnect = false
     private var sessionView = PlaybackService.lastView
     private var showingMicrophone = microphoneView.ownsSession || microphoneEndCards.matches(microphoneView.session, sessionView)
+    // An ended microphone card can outlive service ownership. Keep controls tied to the live owner.
+    private val displayedSession: SessionView
+        get() = if (microphoneView.ownsSession || showingMicrophone) microphoneView.session else sessionView
     private var receivedSessionView = false
     private var screenVisible = false
     private var connectionToast: Toast? = null
@@ -1530,7 +1533,7 @@ open class MainActivity : ComponentActivity() {
                 changeOutput(enabled)
             }
             "status" -> {
-                val current = if (microphoneView.ownsSession) microphoneView.session else sessionView
+                val current = displayedSession
                 return "phase=${current.phase.name.lowercase()} saved=${savedState.available} build=${BuildConfig.REVISION}"
             }
             "report" -> {
@@ -2479,7 +2482,7 @@ open class MainActivity : ComponentActivity() {
             val selection = if (microphoneView.ownsSession) microphoneView.input else selectedMicrophone
             val inputNeedsSelection = if (microphoneView.ownsSession) selection.requiresReselection
                 else preferences.needsInputSelection(selection)
-            val current = if (microphoneView.ownsSession || showingMicrophone) microphoneView.session else sessionView
+            val current = displayedSession
             val mode = when {
                 microphoneView.ownsSession -> microphoneView.mode
                 sessionView.retained -> StreamMode.PLAYBACK
