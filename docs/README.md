@@ -1,8 +1,12 @@
 # MicDrop documentation
 
-These guides describe the Windows, Android, and iPhone (`v0.1.8`)
-implementations as well as the experimental Linux x64 and Apple Silicon macOS
-14.2+ hosts, along with each platform's verified scope and remaining checks.
+These guides follow the source code for Windows, Android and iPhone, plus the
+experimental Linux x64 and Apple Silicon macOS 14.2+ hosts. Some controls
+may differ from your download.
+For a released build, open the [release list](https://github.com/maskarauder/MicDrop/releases),
+choose its tag and open the `docs` folder. For example, the
+[v0.1.8 guides](https://github.com/maskarauder/MicDrop/tree/v0.1.8/docs)
+cover the desktop apps before the **Get phone app** tab was added.
 
 ## Use MicDrop
 

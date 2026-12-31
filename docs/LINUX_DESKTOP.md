@@ -4,6 +4,13 @@
 
 ## Capabilities and Design
 
+The [v0.1.8 downloads](https://github.com/maskarauder/MicDrop/releases/tag/v0.1.8)
+have no **Get phone app** tab. Use the [phone store links](../README.md#download--quick-start)
+to install MicDrop. For pairing, use **Phones → Pair a phone** on the computer
+and **Scan pairing QR** inside MicDrop on the phone. Check microphone status
+on the phone. The **Selected phone mic** display described below is new
+since that release.
+
 - **Native GTK3 UI (`internal/desktop/gtk_linux_amd64.c`, `ui_linux_amd64.go`, `phone_settings_unix.go`):**
   - While the host is running, **Mute/Deafen not saved** means a change is in effect in memory while MicDrop retries the save. This includes changes for offline phones. Check free space and write access to the settings folder. Wait for the warning to clear before quitting or upgrading. With the host stopped, a failed save leaves the previous setting in place.
   - Persistent header with host state, Start/Stop controls, connected device summary (up to 4 simultaneous paired phones), live transport metrics (`RTT`, `Jitter`, `Buffer`, `Queue`), `Device settings…`, and independent per-device **Mute** / **Deafen** controls (dispatched asynchronously per phone; active transitions show pending tags such as `[Muting…]` / `[Deafening…]` / `[Updating…]` and **Updating…** on the toggled button until confirmed, then persist in `desktop-v1.json` as `[Muted]` / `[Deafened]`, while offline toggles persist immediately).
@@ -13,7 +20,7 @@
   - **Connection:** Explicit private IPv4 LAN adapter picker, control port (`9844` default), opt-in remote connections toggle, `Import remote config…` (portal-aware `GtkFileChooserNative`), `Forget remote config`, and `Linux Firewall…` (`ufw` / `firewalld` port guidance).
   - **Phones:** Approved phone list (up to 16 paired phones, with clear guidance when the list is full before approving a new device) with revocation, private one-time QR code invitation (rendered with nearest-neighbor Cairo scaling), `Copy pairing link`, and request-ID verification (`Approve` / `Reject`).
   - **Options:** Opt-in per-user XDG login startup (`~/.config/autostart/micdrop.desktop` running `micdrop-host desktop --background`), freedesktop D-Bus desktop notifications (`org.freedesktop.Notifications`), connection log retention controls (with a **Log incomplete** footer warning beside **Open logs** if a session log could not finish cleanly), and default-on automatic update checks (once every 24 hours against GitHub Releases `release-manifest.json`, with a manual **Check for updates** button, dismissible top update banner opening the verified release page, and one-time notification per version).
-  - **Get phone app** shows the Google Play and App Store links. Scan with your phone camera to see the one-time price in your store. To pair, scan the private code from **Phones** inside MicDrop.
+  - **Get phone app**, when available, shows the Google Play and App Store links. Scan with your phone camera to see the one-time price in your store. These public codes cannot pair a phone.
   - **Phone Settings Editor:** Live/Audio/Advanced remote phone settings editing with revision locking and explicit `Reload` protection on concurrent phone-side changes.
 - **Zero Hard GUI Dependencies on the Binary:**
   - `micdrop-host` loads GTK3, GDK3, Cairo, GIO, GObject, and GLib at runtime via `dlopen` (`-ldl` only). Headless Linux servers and containers can run every CLI subcommand (`stream`, `doctor`, `rtc-check`, `devices`, `capture`, etc.) without GTK3, Wayland, or X11 libraries installed.

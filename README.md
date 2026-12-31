@@ -138,9 +138,10 @@ On iPhone, the unsigned IPA needs signing and periodic renewal.
    field labeled **Or paste a pairing link**.
 
    After scanning or pasting, tap **Connect** on the phone.
-4. **Compare the request IDs.** The computer replaces the QR with a request ID.
-   Click **Approve** only if it matches the one on the phone. Otherwise choose
-   **Reject**. Play audio on the computer and start with the phone volume low.
+4. **Compare the request IDs.** Find the request ID on the computer's **Phones**
+   page. The QR code may still be visible. Click **Approve** only if the ID
+   matches the one on the phone. Otherwise choose **Reject**.
+   Play audio on the computer and start with the phone volume low.
    If the phone saved the pairing but stayed idle, tap **Reconnect**. Use
    **Reconnect** next time too.
    - **Using your phone as a desktop microphone?** Follow

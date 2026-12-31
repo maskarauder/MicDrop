@@ -56,9 +56,11 @@ Fijate si el programa tiene activado el aviso sonoro. En el
 [mezclador de volumen de Windows](https://support.microsoft.com/es-es/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows),
 revisá el volumen y la salida del programa. El navegador puede usar los parlantes
 y el editor, unos auriculares USB. Para cambiar la salida que captura MicDrop,
-hacé clic en **Stop host**, elegí la salida correcta, guardá los cambios y
-hacé clic en **Start host**. Después reconectá el celu. Al detener la
-transmisión se desconectan todos los que están escuchando.
+hacé clic en **Stop host**. Se van a desconectar todos. Hacé clic en
+**Audio → Refresh devices** y esperá a que se actualice la lista. En
+**Desktop audio source**, elegí la salida que usa el programa. Hacé clic en
+**Save settings** y después en **Start host**. En cada celu vinculado,
+tocá **Reconnect**.
 
 Si el celu dice **Deafened by computer**, elegí ese celular en la compu y
 hacé clic en **Undeafen** para volver a escuchar. Si no aparece ese aviso,
