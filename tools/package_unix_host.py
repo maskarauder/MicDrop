@@ -44,7 +44,12 @@ def _launch_guide(platform, minimum_macos):
     if platform == "linux-x64":
         requirements = """Linux x64 (experimental)
 The desktop needs GTK 3 and a graphical session. For audio, use libpulse
-with PulseAudio or PipeWire's pipewire-pulse service."""
+with PulseAudio or PipeWire's pipewire-pulse service.
+
+If the terminal reports a missing version such as GLIBCXX_3.4.31, update
+libstdc++ through your distribution's package manager (libstdc++6 on
+Ubuntu and Debian). If the error persists, follow docs/DEVELOPMENT.md in
+the matching source to build micdrop-host and libmicdrop_rtc.so locally."""
         launcher = """
 To add or update the Linux applications menu shortcut, quit MicDrop
 and run the following command in this folder.

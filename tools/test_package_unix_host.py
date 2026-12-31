@@ -110,6 +110,11 @@ class PackageUnixHostTests(unittest.TestCase):
                 expected = ["./micdrop-host desktop"]
                 if platform == "linux-x64":
                     expected.append("./micdrop-host desktop --install-launcher")
+                    self.assertIn("GLIBCXX_3.4.31", guide)
+                    self.assertIn("libstdc++6", guide)
+                else:
+                    self.assertNotIn("GLIBCXX", guide)
+                    self.assertNotIn("libstdc++", guide)
                 self.assertEqual(commands, expected)
                 library = "libmicdrop_rtc.so" if platform == "linux-x64" else "libmicdrop_rtc.dylib"
                 self.assertTrue((folder / library).is_file())

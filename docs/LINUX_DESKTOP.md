@@ -40,7 +40,8 @@ screen. Refresh the audio devices and choose separate outputs for desktop
 audio and microphone return. Check the LAN adapter and, if enabled, the
 imported remote config in **Connection**. Then try enabling startup again.
 
-Runtime requirements for the desktop UI on Ubuntu/Debian-based distributions:
+**Desktop and audio packages on Ubuntu and Debian**
+
 - `libgtk-3-0t64` (Ubuntu 24.04+) or `libgtk-3-0` (Ubuntu 22.04 / Debian 12)
 - `libpulse0` with an active PipeWire (`pipewire-pulse`) or PulseAudio session
 - Optional panel tray indicator: `libayatana-appindicator3-1` (plus AppIndicator/KStatusNotifierItem support in your desktop shell)
@@ -52,6 +53,13 @@ Runtime requirements for the desktop UI on Ubuntu/Debian-based distributions:
 Keep this terminal open while listening. Closing it can stop the host.
 When upgrading, choose **Quit** in the old copy first. Check the version in
 the new window's title. Closing the window can leave the old copy in the tray.
+
+**Missing `GLIBCXX` version at startup?** Update the C++ runtime through your
+distribution's package manager (`libstdc++6` on Ubuntu and Debian). In the
+v0.1.8 Linux download, both `micdrop-host` and `libmicdrop_rtc.so` require
+`GLIBCXX_3.4.31` from `libstdc++.so.6`. If your distribution lacks that version,
+[build both files locally](DEVELOPMENT.md#linux-and-macos-cli-host) from the
+same source revision.
 
 For a shell shortcut, you can link the executable as `MicDrop` or
 `micdrop-desktop` to open the desktop UI by default. If `~/.local/bin`
