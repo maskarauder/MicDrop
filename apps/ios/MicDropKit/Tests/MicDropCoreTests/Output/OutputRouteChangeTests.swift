@@ -169,7 +169,8 @@ final class OutputRouteChangeTextTests: XCTestCase {
     private typealias Text = OutputRouteChange.Text
 
     func testStatusAndFailureTextsUseTheIOSWording() {
-        XCTAssertEqual(Text.switching, "Changing playback device. Audio stays silenced until iOS verifies the route…")
+        XCTAssertEqual(
+            Text.switching, "Changing playback device. Desktop audio stays silenced until iOS verifies the route…")
         XCTAssertEqual(Text.bluetoothReturned, "Bluetooth output returned. Following iPhone media output…")
         XCTAssertEqual(
             Text.selectFailed,

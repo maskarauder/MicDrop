@@ -23,7 +23,8 @@ public enum OutputPause: String, CaseIterable, Sendable {
             return "Playback paused while iOS changes the media output."
         case .bluetooth:
             return "Playback paused to avoid the iPhone speaker. "
-                + "Connect a Bluetooth output, or choose iPhone speaker explicitly."
+                + "Reconnect wired headphones, a USB audio output or Bluetooth audio. "
+                + "To play aloud, choose iPhone speaker."
         case .unavailable:
             return "Playback paused because iOS audio output is unavailable. Reconnect an output or choose it again."
         case .selectedBluetooth:

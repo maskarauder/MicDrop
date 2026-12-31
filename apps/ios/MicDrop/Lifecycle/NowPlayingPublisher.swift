@@ -113,10 +113,14 @@ final class NowPlayingPublisher {
             playbackActive: view.phase == .playing && view.outputEnabled && !presentation.buffering,
             microphoneActive: false)
         let off = view.phase == .playing && !view.outputEnabled
+        let route = view.outputPauseDetail
+        // A paused ticket may retain speaker protection without a live route check.
+        let liveHold = route != nil && view.active && view.phase != .pausing && !view.playLookupPending
+        let explainOff = off || (liveHold && !view.outputEnabled)
         let status = MediaPresentation.nowPlayingStatus(view, automatic: state.automatic, queued: state.queued)
         return Card(
             title: playbackTitle,
-            artist: off ? "Play desktop audio is off" : view.outputPauseDetail ?? notice ?? defaultArtist,
+            artist: explainOff ? "Play desktop audio is off" : route ?? notice ?? defaultArtist,
             album: off ? Strings.audioSilenced : (notice == nil ? status : Strings.audioPaused),
             rate: presentation.playWhenReady ? 1 : 0,
             contentIdentifier: "live/\(token)")
@@ -139,10 +143,12 @@ final class NowPlayingPublisher {
         let outputOn = view.mode == .duplex && view.session.outputEnabled
         let listening = outputOn && !view.playbackHeld && !view.session.hostDeafened
         let held = !listening && (view.microphoneHeld || (outputOn && view.muted && !view.changing))
+        let silenced = view.mode == .duplex && !outputOn && view.muted && !view.changing
+        let status = phase == .playing && held ? Strings.audioPaused : phase.label
         return Card(
             title: title,
             artist: detail,
-            album: phase == .playing && held ? Strings.audioPaused : phase.label,
+            album: phase == .playing && !held && silenced ? Strings.audioSilenced : status,
             rate: live.contains(phase) ? 1 : 0,
             contentIdentifier: "live/microphone")
     }

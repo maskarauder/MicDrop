@@ -168,6 +168,8 @@ final class MainViewModel {
     @ObservationIgnored private var microphoneRetry: MicrophoneRetry?
     /// A failed pick or a live switch can show the same text as a failed Connect check.
     @ObservationIgnored private var routeBlockedConnect = false
+    /// Only the output picker owns this warning. A microphone switch can fail with identical text.
+    @ObservationIgnored private var liveOutputWarning: (message: String, owner: AnyObject, revision: UInt64)?
     /// The last failure shown needs the iOS `Open Settings` link (denied permission).
     @ObservationIgnored private var failureNeedsSettings = false
     /// Keep only the validation message and toast ID, never the submitted link.
@@ -723,7 +725,7 @@ final class MainViewModel {
         do {
             outputChoicesDialog = try outputs.choices()
         } catch {
-            showConnectionFailure(Strings.outputChangeUnavailable)
+            showConnectionFailure(Strings.outputChangeUnavailable, outputPicker: true)
         }
     }
 
@@ -955,9 +957,18 @@ final class MainViewModel {
         if newFailure { showConnectionNotice() }
     }
 
+    /// An explicit Windows choice can look identical to an automatic return or the current route.
+    private func retireOutputWarning(for owner: any OutputChoiceTracking, view: SessionView) {
+        guard let warning = liveOutputWarning, warning.owner === owner else { return }
+        guard view.phase == .ended || (view.retained && owner.outputChoiceRevision != warning.revision) else { return }
+        liveOutputWarning = nil
+        if idleMessage == warning.message { idleMessage = nil }
+    }
+
     /// Playback observer (`MainActivity.kt:181-195`). Also runs after every Windows phone settings command
     /// (`PhoneControlBinding.changed` republishes), so the derive below refreshes the Advanced summary.
     private func playbackChanged(_ view: SessionView) {
+        retireOutputWarning(for: playback, view: view)
         let newFailure = view.failureId != nil && view.failureId != sessionView.failureId
         sessionView = view
         pendingConnect = false
@@ -973,6 +984,7 @@ final class MainViewModel {
     /// Microphone observer (`MainActivity.kt:197-213`); like the playback observer, it also follows each Windows
     /// phone settings command.
     private func microphoneChanged(_ view: MicrophoneView) {
+        retireOutputWarning(for: microphone, view: view.session)
         let wasBusy = micView.ownsSession
         let failure = view.session.failureId != nil && view.session.failureId != micView.session.failureId
         micView = view
@@ -1000,6 +1012,7 @@ final class MainViewModel {
             stopLocalPlayback()
         case .routeChanged(let oldDeviceUnavailable):
             if oldDeviceUnavailable { stopLocalPlayback() }
+            playback.refreshPausedOutput()
             if screenVisible { derive() }
         }
     }
@@ -1210,6 +1223,7 @@ final class MainViewModel {
         }
         prefs = settings.load()
         let mode = prefs.connectionMode
+        if mode == .playback && sessionView.phase == .paused { playback.refreshPausedOutput() }
         if mode.hasPlayback && (!prefs.microphoneEnabled || !selectedMicrophone.kind.isBluetooth)
             && !checkOutputChoice()
         {
@@ -1462,7 +1476,7 @@ final class MainViewModel {
     /// `applyOutputChoice` (`MainActivity.kt:855-866`).
     private func applyOutputChoice(_ choice: OutputSelection) {
         guard let selected = outputs.refresh(choice) else {
-            showConnectionFailure(Strings.outputReselect)
+            showConnectionFailure(Strings.outputReselect, outputPicker: true)
             return
         }
         let accepted: Bool
@@ -1479,7 +1493,7 @@ final class MainViewModel {
             idleMessage = nil
             derive()
         } else {
-            showConnectionFailure(Strings.outputChangeUnavailable)
+            showConnectionFailure(Strings.outputChangeUnavailable, outputPicker: true)
         }
     }
 
@@ -1582,9 +1596,15 @@ final class MainViewModel {
     /// `showConnectionFailure` (`MainActivity.kt:992-997`).
     private func showConnectionFailure(
         _ detail: String, notice: String = Strings.defaultFailureNotice,
-        settingsLink: Bool = false, retry: MicrophoneRetry? = nil
+        settingsLink: Bool = false, retry: MicrophoneRetry? = nil, outputPicker: Bool = false
     ) {
         idleMessage = detail
+        if outputPicker && (sessionView.retained || micView.ownsSession) {
+            let owner: any OutputChoiceTracking = micView.ownsSession ? microphone : playback
+            liveOutputWarning = (detail, owner, owner.outputChoiceRevision)
+        } else {
+            liveOutputWarning = nil
+        }
         microphoneRetry = retry
         failureNeedsSettings = settingsLink
         routeBlockedConnect = false

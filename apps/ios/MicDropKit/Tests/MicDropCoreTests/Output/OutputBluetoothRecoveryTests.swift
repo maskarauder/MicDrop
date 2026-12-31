@@ -144,6 +144,14 @@ final class OutputBluetoothRecoveryTests: XCTestCase {
             let next = DefaultOutputPolicy(OutputSelection(), protectedSpeaker: policy.protectSpeakerOnResume)
             next.observe([.phone])
             XCTAssertEqual(next.held, kind != .phone && kind != .other, "\(kind)")
+            if kind == .wired || kind == .usb {
+                XCTAssertEqual(next.pause, .bluetooth)
+                let hint = SessionView(phase: .playing, outputPause: next.pause).outputPauseDetail ?? ""
+                XCTAssertTrue(hint.contains(kind.label), hint)
+                XCTAssertTrue(hint.contains("Bluetooth"), hint)
+                next.observe([kind])
+                XCTAssertFalse(next.held)
+            }
             next.observe([.wired])
             XCTAssertFalse(next.held)
         }

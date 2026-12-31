@@ -29,6 +29,7 @@ final class MicrophoneSessionController {
 
     /// Published state (`lastView`); observers are called synchronously from every publish.
     private(set) var view = MicrophoneView()
+    @ObservationIgnored private(set) var outputChoiceRevision: UInt64 = 0
 
     private let dependencies: Dependencies
 
@@ -223,6 +224,9 @@ final class MicrophoneSessionController {
         self.mode = mode
         self.input = input
         outputSelection = selectedOutput
+        // A new activation cannot inherit the old worker's route check. Keep a default
+        // speaker warning until the replacement begins its own route verification.
+        if !followsDefaultMedia || outputPause != .bluetooth { outputPause = nil }
         retainedLink = ConnectionLink.trimmed(text)
         resumable = false
         muted = initiallyMuted
@@ -562,6 +566,8 @@ final class MicrophoneSessionController {
             input = selection
             changing = true
             receiver?.close(.pause)
+            // Playback stays gated during replacement, but the Bluetooth timer ended at close.
+            if outputPause == .selectedBluetooth { outputPause = .route }
             retainSpeakerProtection()
             scheduleInputChangeTimeout()
         }
@@ -639,7 +645,10 @@ final class MicrophoneSessionController {
             let refreshed = dependencies.refreshOutput(selection, input)
         else { return false }
         outputSelection = refreshed
+        outputChoiceRevision &+= 1
         if selection.kind == .phone { protectedDefaultSpeaker = false }
+        // A paused session has no worker to retire the old default-route warning.
+        if receiver == nil && refreshed.explicit { outputPause = nil }
         dependencies.rememberOutput(refreshed)
         if !input.isBluetooth { receiver?.setOutputSelection(refreshed) }
         publish()
@@ -727,6 +736,7 @@ final class MicrophoneSessionController {
         }
         guard lifecycle.finish(id, message: message, failed: failed, diagnostics: end.diagnostics) else { return }
         receiver = nil
+        bluetoothRecoveryMs = nil
         captureRetainedWhileMuted = false
         pendingActivation = nil
         pendingLink = nil
@@ -892,15 +902,18 @@ final class MicrophoneSessionController {
     /// Advanced keep-alive setting is on: iOS may refuse the background start, and headset recovery pauses capture.
     var nowPlayingDetail: String {
         MicrophoneStatusText.detail(
-            view, keptOpenForBackground: !applicationActive && view.mode == .microphone && captureRetainedWhileMuted)
+            view, keptOpenForBackground: !applicationActive && view.mode == .microphone && captureRetainedWhileMuted,
+            replacingInput: supersededReceiver != nil)
     }
 
     // MARK: - Internals
 
     /// The last verified route may still be queued when the old worker closes. A closed worker can add
-    /// protection for this duplex session, but cannot undo a newer unplug or override an explicit output.
+    /// protection for this duplex session, but cannot undo a newer unplug or override a pinned output.
     private func retainSpeakerProtection() {
-        if followsDefaultMedia, receiver?.protectSpeakerOnResume == true {
+        if usesMediaOutput, outputSelection.followsSystemRoute, receiver?.protectSpeakerOnResume == true {
+            // Bluetooth already returned on the worker. Never revive its temporary fallback.
+            if outputSelection.temporarySpeaker { outputSelection = .default }
             protectedDefaultSpeaker = true
         }
     }
@@ -1045,6 +1058,12 @@ final class MicrophoneSessionController {
         session.outputEnabled = outputEnabled
         session.outputSelection = outputSelection
         session.outputPause = outputPause
+        // An explicit output is held until verification, even when the route policy has no pause.
+        // The worker can verify before the next phase change. An input replacement closes it instead.
+        let replacingInput = session.phase == .switching && supersededReceiver != nil
+        if mode == .duplex, outputPause == nil, replacingInput || receiver?.outputSwitchPending() == true {
+            session.outputPause = .route
+        }
         session.networkHeld = receiver?.networkHeld == true
         session.bluetoothRecoveryMs = bluetoothRecoveryMs
         var result = MicrophoneView(session: session, muted: muted, changing: changing, mode: mode, input: input)
