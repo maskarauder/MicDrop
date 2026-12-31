@@ -94,6 +94,39 @@ class StopReportJournalTest {
         assertFalse(early.contains("App audio output:"))
     }
 
+    @Test fun stopAfterAChangeKeepsSampledOutputSeparateFromTheUnverifiedRequest() {
+        val route = OutputRouteChange(OutputSelection(OutputKind.BLUETOOTH))
+        assertTrue(route.recoverBluetooth(route.ticket, 1_000))
+        val earlier = listOf(OutputPause.SELECTED_BLUETOOTH.detail,
+            "App output selection: Bluetooth media output · restoring selected output",
+            "Selected output identity: original port only · Nearby devices permission: granted")
+        val snapshot = (listOf("Desktop playback: running") + earlier + listOf(
+            "Output recovery: playout recreations requested=0", "System Bluetooth route: original route identified",
+            "System Bluetooth media routes visible: 3 (does not establish microphone support)")).joinToString("\n")
+        assertTrue(route.request(OutputSelection(OutputKind.PHONE)))
+        assertTrue(route.pending)
+        route.stop() // Clears pending without verifying the new choice.
+        val latest = "Output recovery: playout recreations requested=1"
+        val expected = listOf("Desktop playback: running") + earlier.map { "At last sample: $it" } +
+            listOf("Output requested at stop: phone speaker", latest)
+        val text = terminalOutputText(snapshot, route.selection.kind, latest)
+        assertEquals(expected, text.lines())
+        assertEquals(text, terminalOutputText(text, route.selection.kind, latest))
+        val early = terminalOutputText("", OutputKind.DEFAULT, latest)
+        assertFalse(early.contains("At last sample:"))
+        assertTrue(early.contains("Output requested at stop: Android media output"))
+    }
+
+    @Test fun bluetoothVisibilityIsReplacedAlongWithTheRestOfTheRouteAtStop() {
+        fun recovery(count: Int) = "Output recovery: playout recreations requested=0\n" +
+            "System Bluetooth route: identity unavailable\n" +
+            "System Bluetooth media routes visible: $count (does not establish microphone support)"
+        val text = terminalOutputText("Measurements\n" + recovery(2), OutputKind.LE, recovery(1))
+        assertEquals(listOf("System Bluetooth media routes visible: 1 (does not establish microphone support)"),
+            text.lines().filter { it.startsWith("System Bluetooth media routes visible:") })
+        assertTrue(text.endsWith(recovery(1)))
+    }
+
     @Test fun nativeFailureLeavesTheLastPreCleanupCheckpointReadableAfterRecreation() {
         val directory = Files.createTempDirectory("synthetic-stop-report").toFile()
         val file = File(directory, "report")

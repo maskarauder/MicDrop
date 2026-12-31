@@ -931,15 +931,15 @@ internal class StreamReceiver(
                     if (usesMediaOutput && includeOutputControl) outputControlSnapshot() else null,
                     initialGathering)
             }.getOrNull()
-            val finalOutputRecovery = if (usesMediaOutput) outputRecoveryText() else null
             var finalSnapshot = if (microphoneReturn && microphoneSelection.kind.bluetooth) {
                 lastDiagnostics.lineSequence().filterNot { it.startsWith("Selected headset recovery:") ||
                     it.startsWith("Selected headset identity:") }.joinToString("\n") +
                     "\n${headsetRecovery.text()}\n${microphoneRouting.identityText()}"
             } else lastDiagnostics
-            if (finalOutputRecovery != null) finalSnapshot = finalSnapshot.lineSequence().filterNot {
-                it.startsWith("Output recovery:") || it.startsWith("System Bluetooth route:")
-            }.joinToString("\n") + "\n$finalOutputRecovery"
+            if (usesMediaOutput) {
+                val requested = synchronized(audioLock) { outputRoute.selection.kind }
+                finalSnapshot = terminalOutputText(finalSnapshot, requested, outputRecoveryText())
+            }
             lastSignalingFailure?.let { detail ->
                 finalSnapshot = finalSnapshot.lineSequence().filterNot { it.startsWith("Secure signaling failure:") }
                     .joinToString("\n") + "\n$detail"

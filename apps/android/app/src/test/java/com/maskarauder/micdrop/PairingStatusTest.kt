@@ -67,6 +67,40 @@ class PairingStatusTest {
         assertFalse(MicrophoneEndCard(stopped, playback).matches(stopped, stopped))
     }
 
+    @Test fun detachedMicEndSurvivesEitherServiceBindingFirst() {
+        val playback = SessionView(SessionPhase.ENDED, "Older playback", failureId = "old")
+        for (failed in listOf(false, true)) {
+            val state = SessionLifecycle()
+            assertTrue(state.begin("mic", ""))
+            val message = if (failed) "Microphone disconnected." else "Stopped.\nReceipt"
+            assertTrue(state.finish("mic", message, failed))
+            val mic = state.view
+            val cards = MicrophoneEndCard.Handoff()
+            assertFalse(cards.matches(mic, playback))
+            cards.micEnded(mic, playback) // No screen was observing when the service stopped.
+            assertTrue(cards.matches(mic, playback))
+            cards.playbackPublished(playback.copy(diagnostics = "Updated report"))
+            assertTrue(cards.matches(mic.copy(), playback))
+            assertFalse(cards.matches(mic, playback.copy(failureId = "new")))
+            cards.clear() // Explicit playback Connect before the first service update.
+            assertFalse(cards.matches(mic, playback))
+        }
+    }
+
+    @Test fun newerPlaybackWinsEvenWhenBothPlaybackStopsLookIdentical() {
+        val stopped = SessionView(SessionPhase.ENDED, "Stopped.")
+        val mic = stopped.copy(message = "Lost microphone.", failureId = "mic")
+        val cards = MicrophoneEndCard.Handoff()
+        cards.micEnded(mic, stopped)
+        assertTrue(cards.matches(mic, stopped))
+        cards.playbackPublished(SessionView(SessionPhase.CONNECTING))
+        cards.playbackPublished(stopped.copy())
+        assertFalse(cards.matches(mic, stopped))
+        cards.micEnded(mic, stopped)
+        cards.playbackPublished(stopped.copy(failureId = "later"))
+        assertFalse(cards.matches(mic, stopped))
+    }
+
     @Test fun failedReplacementIdentifiesWhatReconnectWillUseWithoutStartingIt() {
         val saved = SavedConnectionView("Paired computer: 192.0.2.10:8443", true, true, false, paired = true,
             pairingSuccessId = 3)

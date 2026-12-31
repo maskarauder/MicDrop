@@ -150,6 +150,7 @@ public struct ControlsRender: Equatable, Sendable {
     public var diagnosticsSummary = ""
     public var buildLabel = ""
     public var copyEnabled = false
+    public var copyLabel = Strings.copyDiagnostics
     public var copyCrashEnabled = true
     public var localTestEnabled = false
     /// Play click is enabled only while the local output probe runs (`MainActivity.kt:1367`).

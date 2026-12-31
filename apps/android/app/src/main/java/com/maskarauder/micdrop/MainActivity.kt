@@ -268,7 +268,10 @@ open class MainActivity : ComponentActivity() {
     private var bound = false
     private var pendingConnect = false
     private var sessionView = PlaybackService.lastView
-    private var showingMicrophone = microphoneView.ownsSession || rememberedCard?.matches(microphoneView.session, sessionView) == true
+    private var showingMicrophone = microphoneView.ownsSession || microphoneEndCards.matches(microphoneView.session, sessionView)
+    // An ended microphone card can outlive service ownership. Keep controls tied to the live owner.
+    private val displayedSession: SessionView
+        get() = if (microphoneView.ownsSession || showingMicrophone) microphoneView.session else sessionView
     private var receivedSessionView = false
     private var screenVisible = false
     private var connectionToast: Toast? = null
@@ -281,8 +284,7 @@ open class MainActivity : ComponentActivity() {
         if (view.retained && !microphoneView.ownsSession) {
             selectedOutput = view.outputSelection; rememberedOutput = selectedOutput
         }
-        if (view.retained || newFailure || rememberedCard?.matches(microphoneView.session, view) == false) {
-            rememberedCard = null
+        if (view.retained || newFailure || !microphoneEndCards.matches(microphoneView.session, view)) {
             if (!microphoneView.ownsSession) showingMicrophone = false
         }
         if (localProbe == null && !microphoneView.ownsSession && !showingMicrophone) {
@@ -293,20 +295,18 @@ open class MainActivity : ComponentActivity() {
         if (newFailure) showConnectionNotice()
     }
     private val microphoneObserver: (MicrophoneView) -> Unit = { view ->
-        val wasBusy = microphoneView.ownsSession
+        val wasBusy = receivedMicrophoneView && microphoneView.ownsSession
         val failure = receivedMicrophoneView && view.session.failureId != null && view.session.failureId != microphoneView.session.failureId
         receivedMicrophoneView = true; microphoneView = view
         if (view.ownsSession) {
             selectedMicrophone = view.input; rememberedInput = view.input
             selectedOutput = view.session.outputSelection; rememberedOutput = selectedOutput
         }
-        val restoring = rememberedCard?.matches(view.session, sessionView) == true
+        val restoring = microphoneEndCards.matches(view.session, sessionView)
         if ((view.ownsSession || wasBusy || failure || restoring) && !sessionView.retained) {
             showingMicrophone = true
-            rememberedCard = if (view.session.phase == SessionPhase.ENDED) MicrophoneEndCard(view.session, sessionView) else null
             latestDiagnostics = view.session.diagnostics ?: latestDiagnostics
-        } else if (sessionView.retained || rememberedCard != null) {
-            rememberedCard = null
+        } else {
             showingMicrophone = false
         }
         updateControls()
@@ -1062,6 +1062,10 @@ open class MainActivity : ComponentActivity() {
         // Initial snapshots retain the reason without replaying an old toast
         // after rotation or returning from the background.
         receivedSavedView = false; receivedSessionView = false; receivedMicrophoneView = false
+        // Both services can finish while unbound. Read the pair before either binder replies.
+        sessionView = PlaybackService.lastView
+        microphoneView = MicrophoneService.lastView
+        showingMicrophone = microphoneView.ownsSession || microphoneEndCards.matches(microphoneView.session, sessionView)
         savedConnections.observe(savedObserver)
         bound = bindService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.ACTION_LOCAL_BIND), serviceConnection, BIND_AUTO_CREATE)
         microphoneBound = bindService(Intent(this, MicrophoneService::class.java), microphoneConnection, BIND_AUTO_CREATE)
@@ -1545,7 +1549,7 @@ open class MainActivity : ComponentActivity() {
                 changeOutput(enabled)
             }
             "status" -> {
-                val current = if (microphoneView.ownsSession) microphoneView.session else sessionView
+                val current = displayedSession
                 return "phase=${current.phase.name.lowercase()} saved=${savedState.available} build=${BuildConfig.REVISION}"
             }
             "report" -> {
@@ -1612,7 +1616,7 @@ open class MainActivity : ComponentActivity() {
         showingMicrophone = false
         localBaseline = null
         latestDiagnostics = null
-        reportCopy.reset()
+        reportCopy.reset(localTest = scene == "diagnostics")
         discoveryView = DiscoveryView()
         setStatusNote(discoveryStatusView, "")
         discoveryButton.setText(R.string.find_windows)
@@ -1807,7 +1811,7 @@ open class MainActivity : ComponentActivity() {
         }
         idleMessage = null
         showingMicrophone = false
-        rememberedCard = null
+        microphoneEndCards.clear()
         pendingConnect = true
         updateControls()
         try {
@@ -2395,7 +2399,7 @@ open class MainActivity : ComponentActivity() {
         fastRecovery.isEnabled = false; adaptiveJitterHold.isEnabled = false; keepMicrophoneActive.isEnabled = false
         invitationInput.isEnabled = false; stopButton.isEnabled = true
         clickButton.isEnabled = true
-        reportCopy.reset()
+        reportCopy.reset(localTest = true)
         localBaseline = null; latestDiagnostics = null; copyButton.isEnabled = false
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         idleMessage = null
@@ -2405,7 +2409,7 @@ open class MainActivity : ComponentActivity() {
                 val report = "Local output baseline · phone uptime ${snapshot.capturedUptimeMs} ms\n" +
                     getString(R.string.local_output_instructions) + "\n" + snapshot.text()
                 reportCopy.probe(report)
-                latestDiagnostics = report; updateControls()
+                updateControls()
             }
         } }, { message -> handler.post {
             if (current == generation) { stopPlayback(); showConnectionFailure(message) }
@@ -2512,7 +2516,7 @@ open class MainActivity : ComponentActivity() {
             val selection = if (microphoneView.ownsSession) microphoneView.input else selectedMicrophone
             val inputNeedsSelection = if (microphoneView.ownsSession) selection.requiresReselection
                 else preferences.needsInputSelection(selection)
-            val current = if (microphoneView.ownsSession || showingMicrophone) microphoneView.session else sessionView
+            val current = displayedSession
             val mode = when {
                 microphoneView.ownsSession -> microphoneView.mode
                 sessionView.retained -> StreamMode.PLAYBACK
@@ -2687,7 +2691,6 @@ open class MainActivity : ComponentActivity() {
             invitationInput.isEnabled = idle
             clickButton.isEnabled = localProbe != null
             clickButton.visibility = if (localProbe != null) View.VISIBLE else View.GONE
-            copyButton.isEnabled = reportCopy.text != null
             val canPause = !microphoneView.ownsSession && !pendingConnect && playback != null && sessionView.phase in
                 listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.SWITCHING, SessionPhase.INTERRUPTED, SessionPhase.PAUSING)
             pauseButton.visibility = if (canPause) View.VISIBLE else View.GONE
@@ -2932,9 +2935,10 @@ open class MainActivity : ComponentActivity() {
             else -> getString(R.string.status_not_paired)
         }
         setStatusBody(body)
-        val details = listOfNotNull(idleMessage, message.takeIf { current.phase == SessionPhase.ENDED }, latestDiagnostics)
-            .distinct().joinToString("\n\n")
-        diagnosticsView.text = details.ifBlank { getString(R.string.no_report) }
+        val panel = reportCopy.panel(idleMessage, message.takeIf { current.phase == SessionPhase.ENDED }, latestDiagnostics)
+        copyButton.isEnabled = panel.canCopy
+        copyButton.setText(if (panel.localTest) R.string.copy_local_report else R.string.copy_diagnostics)
+        diagnosticsView.text = panel.details.ifBlank { getString(R.string.no_report) }
     }
 
     private fun abandonFocus() {
@@ -2946,8 +2950,5 @@ open class MainActivity : ComponentActivity() {
         // only an input kind cannot authorize a different physical headset.
         var rememberedInput: MicrophoneSelection? = null
         var rememberedOutput: OutputSelection? = null
-
-        // Phase and IDs only, never saved to a Bundle or storage.
-        var rememberedCard: MicrophoneEndCard? = null
     }
 }

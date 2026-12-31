@@ -384,7 +384,8 @@ public enum ControlsDeriver {
         // MARK: Diagnostics text
         // Kotlin `listOfNotNull(...).distinct()`: exact (UTF-16) equality, first occurrence kept.
         var details: [String] = []
-        for item in [input.idleMessage, current.phase == .ended ? message : nil, input.latestDiagnostics] {
+        let ended = current.phase == .ended && input.includeSessionEndInDiagnostics ? message : nil
+        for item in [input.idleMessage, ended, input.latestDiagnostics] {
             if let item, !details.contains(where: { $0.utf16.elementsEqual(item.utf16) }) { details.append(item) }
         }
         let joined = details.joined(separator: "\n\n")

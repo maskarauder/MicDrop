@@ -216,9 +216,10 @@ public enum Strings {
         "Scanned computer at \(endpoint). Tap Connect."
     }
     public static let copyDiagnostics = "Copy last stream report"  // (74)
+    public static let copyLocalReport = "Copy local test report"
     public static let copyCrashDiagnostics = "Copy crash report"  // (75)
     public static let crashDiagnosticsCopied = "Crash diagnostics copied. Keep this report private."  // (76)
-    public static let diagnosticsCopied = "Playback snapshot copied. Host address and invitation excluded."  // (77)
+    public static let diagnosticsCopied = "Report copied. Host address and invitation excluded."  // (77)
     // (78)
     public static let invalidInvitation =
         "Paste the complete pairing or connection link from the desktop app, then tap Connect."

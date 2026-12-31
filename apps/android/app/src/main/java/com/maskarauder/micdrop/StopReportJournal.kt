@@ -10,6 +10,17 @@ internal fun streamReportText(snapshot: String, mode: StreamMode, outputEnabled:
     return listOfNotNull(snapshot, output, notice, signaling).joinToString("\n")
 }
 
+// Stop clears pending verification. Keep the last observed route and pause
+// for troubleshooting without presenting a later request as verified.
+internal fun terminalOutputText(snapshot: String, requested: OutputKind, recovery: String): String =
+    snapshot.lineSequence().filterNot {
+        it.startsWith("Output requested at stop:") || it.startsWith("Output recovery:") ||
+            it.startsWith("System Bluetooth route:") || it.startsWith("System Bluetooth media routes visible:")
+    }.joinToString("\n") { line ->
+        if (line.startsWith("App output selection:") || line.startsWith("Selected output identity:") ||
+            line.startsWith("Playback paused ")) "At last sample: $line" else line
+    } + "\nOutput requested at stop: ${requested.label}\n$recovery"
+
 // Written by the session owner before each teardown boundary. Persistence is
 // best effort; failure must not prevent local gates, Stop, or media destruction.
 internal class StopReportJournal(private val header: String, private val save: (String) -> Unit) {

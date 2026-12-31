@@ -29,20 +29,38 @@ internal class StreamReportCopies {
         return bytes.copyOf(end)
     }
 
+    data class Panel(val details: String, val canCopy: Boolean, val localTest: Boolean)
+
     // Screen-local selection. Connect and a local test supersede the old
     // report until the next journal write, even if stale UI callbacks arrive.
     inner class Selection(saved: String?) {
         private var revision = 0L
+        private var showSelected = false
         // Older files can end in a partial UTF-8 character, which expands on decode.
         private var local = saved?.let { clean(boundedUTF8(it)) }
-        val text: String? get() = current.let { if (it.revision == revision) local else it.text }
+        private fun selected(snapshot: Snapshot) = if (snapshot.revision == revision) local else snapshot.text
+        val text: String? get() = selected(current)
 
-        fun reset() {
+        fun reset(localTest: Boolean = false) {
             revision = current.revision
+            showSelected = localTest
             local = null
         }
 
         fun probe(report: String) { local = clean(boundedUTF8(report)) }
+
+        // Rebinding after a local test can replay either service's previous
+        // Stop. Use the same selection as Copy until Connect resets it. A
+        // stream's control history remains on screen only.
+        fun panel(idleMessage: String?, endedMessage: String?, stream: String?): Panel {
+            // Use one journal revision for the text, button label and enabled state.
+            val snapshot = current
+            val report = selected(snapshot)
+            val details = if (showSelected) listOfNotNull(idleMessage, report)
+                else listOfNotNull(idleMessage, endedMessage, stream)
+            return Panel(details.distinct().joinToString("\n\n"), report != null,
+                showSelected && snapshot.revision == revision)
+        }
     }
 }
 

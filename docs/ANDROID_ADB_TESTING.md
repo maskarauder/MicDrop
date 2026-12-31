@@ -62,7 +62,7 @@ are discarded.
 | `stop` | None | Cancel pending pairing/setup or stop the current session |
 | `microphone` | `--ez enabled true/false` | Unmute/mute an existing microphone session |
 | `output` | `--ez enabled true/false` | Change the existing output control or next-connection option |
-| `status` | None | Log fixed phase, saved-connection availability and build |
+| `status` | None | Log the phase of the session shown on the card, saved-connection availability and build |
 | `report` | None | Copy the stored stream report to private `no_backup/adb-session-report.txt` |
 
 `connect`/`pair` return `busy_stop_first` if a session is still retained. Wait for
@@ -82,20 +82,55 @@ micdrop --es command pair --es mode playback --es invitation 'micdrop://remote/v
 That invitation is a secret: do not include it in shared command transcripts.
 The app logs only fixed command/result labels, never intent contents or links.
 
+## Check the session after a microphone Stop
+
+1. Start with a paired development app in a fresh process. Leave playback idle
+   with no paused card. Use a private [microphone test setup](BETA_TESTING.md#optional-second-session)
+   and allow notifications. In a second terminal, run `adb logcat -T 1 -s MicDropAdb:I`
+   and watch only new results.
+2. Run `micdrop --es command connect --es mode duplex`. Once connected, run
+   `micdrop --es command status` and check for `phase=playing`.
+3. Press Home and tap **Stop** in the MicDrop notification. Wait for the
+   notification to disappear. Keep the app process alive. Run the status command
+   again. Expect **Stopped** and `phase=ended`. Rotate and repeat the status check.
+4. Save the report below. Start playback with `micdrop --es command connect --es mode playback`.
+   Once connected, check that status follows the new session with `phase=playing`.
+   Tap **Stop**. Once the card reads **Stopped**, check for `phase=ended`.
+
 ## Retrieve the report without waking the phone
 
-The debug APK continuously maintains a bounded private report. These commands
-work independently of the activity and preserve screen-off testing:
+Copy reports before reconnecting. This Windows PowerShell example reads the
+development app's private files without opening the activity. Each run gets
+a separate folder in your local profile. Keep the files private.
 
 ```powershell
-adb exec-out run-as com.maskarauder.micdrop.dev cat no_backup/last-stream-report.txt > micdrop-report.txt
-adb exec-out run-as com.maskarauder.micdrop.dev cat no_backup/last-java-crash.txt > micdrop-java-crash.txt
+$run = Join-Path $env:LOCALAPPDATA ("MicDrop-QA-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+New-Item -ItemType Directory -Path $run -ErrorAction Stop
+$headers = @{
+    'last-stream-report.txt' = '^MicDrop '
+    'last-java-crash.txt' = '^Java crash captured at: '
+}
+foreach ($name in $headers.Keys) {
+    $lines = @(adb exec-out run-as com.maskarauder.micdrop.dev cat "no_backup/$name")
+    if ($LASTEXITCODE -ne 0 -or $lines.Count -eq 0 -or $lines[0] -notmatch $headers[$name]) {
+        Write-Host "Skipped absent or unreadable $name"
+        continue
+    }
+    $lines | Out-File -LiteralPath (Join-Path $run $name) -Encoding utf8 -NoClobber -ErrorAction Stop
+}
 ```
 
-The crash file exists only after a recorded Java crash. Copy the stream report
-before reconnecting, which starts a new report. The explicit `report` command is
-optional; after its `report_saved` result, its private copy can likewise be read
-with `run-as`. ADB cannot read these private files from a non-debuggable release.
+Compare the build, **Session mode** and **Session started at** (UTC) with the
+run you tested. An early failure or storage error can leave an older report
+on disk. Check **Worker cleanup: completed** before treating a Stop report
+as final. Check **Windows Stop** separately for the computer's reply.
+If storage failed, try **Diagnostics → Copy last stream report** before leaving
+the app. A Java crash file appears only after a recorded Java crash. Check
+**Java crash captured at** to exclude a crash from an earlier run.
+
+The optional `report` command copies the last saved stream report. After a
+fresh `report_saved` result, read `no_backup/adb-session-report.txt` with the
+same checks. ADB cannot read these private files from a non-debuggable release.
 
 For a controlled handoff, start the saved remote connection, then change Wi-Fi
 using the phone's settings. Test audio in both directions, return to Wi-Fi, and
