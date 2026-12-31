@@ -97,6 +97,7 @@ open class MainActivity : ComponentActivity() {
     private var renderingControls = false
     private var idleMessage: String? = null
     private var routeBlockedConnect = false
+    private var liveOutputWarning: LiveOutputWarning? = null
     private lateinit var stopButton: Button
     private lateinit var pauseButton: Button
     private lateinit var connectButton: Button
@@ -1892,6 +1893,12 @@ open class MainActivity : ComponentActivity() {
         return null
     }
 
+    private fun showOutputChoiceFailure(detail: String, action: OutputPermissionAction = OutputPermissionAction.SELECT) {
+        showConnectionFailure(detail, routeBlocked = action == OutputPermissionAction.CONNECT)
+        if (action == OutputPermissionAction.SELECT)
+            liveOutputWarning = LiveOutputWarning.forPicker(detail, sessionView, microphoneView)
+    }
+
     private fun selectOutput() {
         if (!screenResumed || !outputDeviceButton.isEnabled) return
         try {
@@ -1910,7 +1917,7 @@ open class MainActivity : ComponentActivity() {
                 }.setNeutralButton(R.string.more_bluetooth_devices) { _, _ -> showBluetoothDeviceHelp() }
                 .setNegativeButton(android.R.string.cancel, null).create(), menu)
         } catch (_: RuntimeException) {
-            showConnectionFailure(getString(R.string.output_change_unavailable))
+            showOutputChoiceFailure(getString(R.string.output_change_unavailable))
         }
     }
 
@@ -1961,8 +1968,7 @@ open class MainActivity : ComponentActivity() {
     private fun requestOutputConsent(pending: PendingOutputPermission): Boolean {
         if (pending.selection.requiresReselection) {
             outputSection.expand(true)
-            showConnectionFailure(getString(R.string.output_reselect),
-                routeBlocked = pending.action == OutputPermissionAction.CONNECT)
+            showOutputChoiceFailure(getString(R.string.output_reselect), pending.action)
             return true
         }
         val missing = OutputPermissions.missing(pending.selection.kind, ::permissionGranted)
@@ -1994,8 +2000,7 @@ open class MainActivity : ComponentActivity() {
         }
         val selected = OutputDevices.refresh(this, pending.selection, revealAddress = true)
             ?: run {
-                showConnectionFailure(getString(R.string.output_reselect),
-                    routeBlocked = pending.action == OutputPermissionAction.CONNECT)
+                showOutputChoiceFailure(getString(R.string.output_reselect), pending.action)
                 updateControls()
                 return
             }
@@ -2022,7 +2027,7 @@ open class MainActivity : ComponentActivity() {
     }
     private fun applyOutputChoice(choice: OutputSelection) {
         val selected = OutputDevices.refresh(this, choice, revealAddress = true)
-            ?: run { showConnectionFailure(getString(R.string.output_reselect)); updateControls(); return }
+            ?: run { showOutputChoiceFailure(getString(R.string.output_reselect)); updateControls(); return }
         val accepted = when {
             microphoneView.ownsSession -> microphone?.setOutputSelection(selected) == true
             sessionView.retained -> playback?.setOutputSelection(selected) == true
@@ -2037,7 +2042,9 @@ open class MainActivity : ComponentActivity() {
             selectedOutput = selected; rememberedOutput = selected
             if (microphoneRetry == null) idleMessage = null
         }
-        else showConnectionFailure(getString(R.string.output_change_unavailable))
+        // The setter can expire a paused session and publish its ending before it returns.
+        else if (microphoneView.ownsSession || sessionView.retained)
+            showOutputChoiceFailure(getString(R.string.output_change_unavailable))
         updateControls()
     }
 
@@ -2197,6 +2204,7 @@ open class MainActivity : ComponentActivity() {
 
     private fun showConnectionFailure(detail: String, notice: Int = R.string.connection_failed, routeBlocked: Boolean = false) {
         routeBlockedConnect = routeBlocked
+        liveOutputWarning = null
         idleMessage = detail
         setStatusBody(detail)
         statusTitle.text = "Connection needs attention"
@@ -2456,6 +2464,13 @@ open class MainActivity : ComponentActivity() {
         if (renderingControls) return
         renderingControls = true
         try {
+            liveOutputWarning?.let { warning ->
+                if (idleMessage != warning.message) liveOutputWarning = null
+                else if (warning.resolved(sessionView, microphoneView)) {
+                    idleMessage = null
+                    liveOutputWarning = null
+                }
+            }
             preferences = AppAudioSettings.load(this)
             val local = localProbe != null
             val awaitingVoiceStart = pendingVoiceCommand?.action == VoiceCommandAction.CONNECT ||

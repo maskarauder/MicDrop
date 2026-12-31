@@ -43,6 +43,24 @@ internal enum class StatusTone {
     ATTENTION,
 }
 
+// Keep a rejected live pick until the owner accepts another choice or ends.
+// Use the published views so a correction made while the screen is away counts too.
+internal class LiveOutputWarning private constructor(val message: String, private val microphone: Boolean,
+    private val revision: Long) {
+    fun resolved(playback: SessionView, mic: MicrophoneView): Boolean {
+        val current = if (microphone) mic.session else playback
+        return !current.retained || current.outputChoiceRevision != revision
+    }
+
+    companion object {
+        fun forPicker(message: String, playback: SessionView, mic: MicrophoneView): LiveOutputWarning? = when {
+            mic.ownsSession -> LiveOutputWarning(message, true, mic.session.outputChoiceRevision)
+            playback.retained -> LiveOutputWarning(message, false, playback.outputChoiceRevision)
+            else -> null
+        }
+    }
+}
+
 // Only a failed Connect describes the saved output. A picker can reject a
 // different device even while the current output is still available.
 internal fun outputWarningResolved(

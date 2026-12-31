@@ -208,6 +208,13 @@ can add substantial delay outside MicDrop's network path.
   does not expose remote system-volume control or LE Audio microphone input, and
   wired device selections without persistent OS identifiers are not saved across
   app relaunches.
+  - On Android while listening, open the output picker. If Nearby devices
+    permission is requested, disconnect the chosen Bluetooth device before
+    granting it. Once the phone asks you to choose again, change the live output
+    from the desktop. The picker warning should clear. Verify that a route
+    check or a desktop Deafen message is visible when applicable. Repeat with
+    **Listen & Talk** and a phone microphone. A failed change should keep the
+    warning. Ending the stream should show the reason it ended.
 - Test voice commands and shortcuts where available:
   - **iPhone (Siri & Apple Shortcuts):** Try `"Connect MicDrop"`, `"Mute MicDrop"`, `"Deafen MicDrop"`, `"Undeafen MicDrop"`, `"Pause MicDrop"` (listen-only), `"Resume MicDrop"`, and `"Stop MicDrop"`. Verify that `Stop`/`Pause`/`Mute`/`Deafen` run in the background without opening MicDrop, while `Connect`/`Resume`/`Unmute`/`Undeafen` require unlocking the iPhone and open MicDrop in the foreground.
   - **Android (launcher shortcuts & Android 16+ AppFunctions):** Long-press the MicDrop app icon to test **Connect** (verifying the in-app confirmation prompt before starting audio/mic), **Stop**, **Mute**, and **Deafen**. On Android 16+, optionally verify registered AppFunctions via `adb shell cmd app_function list-app-functions` and confirm locked-screen requests block audio-enabling commands while active-session Stop/Mute/Deafen still work.

@@ -512,6 +512,7 @@ class MicrophoneService : Service() {
         outputSelection = refreshed
         if (selected.kind == OutputKind.PHONE) protectedDefaultSpeaker = false
         AppAudioSettings.selectOutput(this, refreshed)
+        state.acceptOutputChoice()
         // Bluetooth microphone playback stays on its coupled communication sink.
         // Keep the media choice for a later switch to a phone/wired/USB input.
         if (!input.kind.bluetooth) receiver?.setOutputSelection(refreshed)

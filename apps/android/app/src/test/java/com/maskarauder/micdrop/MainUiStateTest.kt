@@ -321,4 +321,50 @@ class MainUiStateTest {
             local = false, pendingConnect = false, pendingPermission = false, pairing = false,
             hasSession = true, phase = SessionPhase.PAUSED, idleMessage = null))
     }
+
+    @Test fun livePickerWarningWaitsForAnAcceptedChoiceFromItsOwner() {
+        assertNull(LiveOutputWarning.forPicker("pick", SessionView(), MicrophoneView()))
+        for (duplex in listOf(false, true)) {
+            val owner = SessionLifecycle()
+            assertTrue(owner.begin("first", "test"))
+            assertTrue(owner.update("first", SessionPhase.PLAYING))
+            fun playback(view: SessionView) = if (duplex) SessionView() else view
+            fun microphone(view: SessionView) =
+                if (duplex) MicrophoneView(view, mode = StreamMode.DUPLEX) else MicrophoneView()
+            val speaker = owner.view.copy(outputSelection = OutputSelection.fallbackSpeaker())
+            val warning = requireNotNull(LiveOutputWarning.forPicker("pick", playback(speaker), microphone(speaker)))
+            fun resolved(view: SessionView) = warning.resolved(playback(view), microphone(view))
+            assertFalse(resolved(speaker))
+            // An automatic return to Default and host status changes cannot confirm a choice.
+            assertTrue(owner.update("first", hostDeafened = true))
+            assertFalse(resolved(owner.view))
+            assertFalse(resolved(owner.view.copy(phase = SessionPhase.PAUSED)))
+            owner.acceptOutputChoice()
+            assertTrue(resolved(owner.view))
+            val next = requireNotNull(LiveOutputWarning.forPicker("pick", playback(owner.view), microphone(owner.view)))
+            assertFalse(next.resolved(playback(owner.view), microphone(owner.view)))
+            assertTrue(owner.finish("first", "ended", failed = true))
+            assertTrue(next.resolved(playback(owner.view), microphone(owner.view)))
+            assertEquals("ended", owner.view.message)
+        }
+    }
+
+    @Test fun whileTheScreenIsAwayOnlyAnAcceptedChoiceOrEndResolvesTheWarning() {
+        for (prior in listOf(false, true)) for (corrected in listOf(false, true)) {
+            val state = SessionLifecycle()
+            assertTrue(state.begin("before", "test"))
+            assertTrue(state.update("before", SessionPhase.PLAYING))
+            if (prior) state.acceptOutputChoice()
+            val first = requireNotNull(LiveOutputWarning.forPicker("pick", state.view, MicrophoneView()))
+            if (corrected) state.acceptOutputChoice()
+            assertTrue(state.pause("before", automatic = true))
+            assertTrue(state.finish("before", "interruption"))
+            assertTrue(state.begin("after", "test"))
+            assertTrue(state.update("after", SessionPhase.PLAYING))
+            assertEquals(corrected, first.resolved(state.view, MicrophoneView()))
+            assertTrue(state.finish("after", "ended"))
+            assertTrue(state.begin("new", "test"))
+            assertTrue(first.resolved(state.view, MicrophoneView()))
+        }
+    }
 }
