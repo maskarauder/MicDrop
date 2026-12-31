@@ -6,7 +6,7 @@ or do both. You can [share PC audio with up to four phones](docs/SHARE_PC_AUDIO.
 at once, including a mix of Android phones and iPhones.
 
 **[Download the free Windows 11 x64 installer (.exe)][windows-setup]**
-· [v0.1.8 release notes](https://github.com/maskarauder/MicDrop/releases/tag/v0.1.8)
+· [v0.1.10 release notes](https://github.com/maskarauder/MicDrop/releases/tag/v0.1.10)
 · [Latest release and other downloads](https://github.com/maskarauder/MicDrop/releases/latest)
 
 **Get the phone app** · [Pair your phone](#setup-in-4-steps)
@@ -14,8 +14,8 @@ at once, including a mix of Android phones and iPhones.
 - Android 12+ arm64 · [MicDrop: PC Audio & Phone Mic on Google Play](https://play.google.com/store/apps/details?id=com.maskarauder.micdrop)
 - iPhone with iOS 17+ · [MicDrop Audio on the App Store](https://apps.apple.com/us/app/micdrop-audio/id6834570593)
 
-[windows-setup]: https://github.com/maskarauder/MicDrop/releases/download/v0.1.8/MicDrop-0.1.8-windows-x64-setup.exe
-[windows-zip]: https://github.com/maskarauder/MicDrop/releases/download/v0.1.8/MicDrop-0.1.8-windows-x64-portable.zip
+[windows-setup]: https://github.com/maskarauder/MicDrop/releases/download/v0.1.10/MicDrop-0.1.10-windows-x64-setup.exe
+[windows-zip]: https://github.com/maskarauder/MicDrop/releases/download/v0.1.10/MicDrop-0.1.10-windows-x64-portable.zip
 
 Listening needs the free desktop app and a phone app. The store apps are
 one-time purchases. [Do I need to buy it for each phone?](docs/SHARE_PC_AUDIO.md#do-i-need-to-buy-it-for-each-phone)

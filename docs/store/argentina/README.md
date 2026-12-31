@@ -1,9 +1,9 @@
 # MicDrop para Argentina · Español rioplatense
 
-En [MicDrop 0.1.8](https://github.com/maskarauder/MicDrop/releases/tag/v0.1.8)
-las guías de audio y micrófono están en español rioplatense. Los botones
-siguen en inglés. Antes de publicar el texto en cada tienda, verificá qué
-versión recibe la gente en Argentina.
+En [MicDrop 0.1.10](https://github.com/maskarauder/MicDrop/releases/tag/v0.1.10)
+(disponibles desde v0.1.8) las guías de audio y micrófono están en español
+rioplatense. Los botones siguen en inglés. Antes de publicar el texto en cada
+tienda, verificá qué versión recibe la gente en Argentina.
 
 ## Cómo encontrar la guía en el celu
 
