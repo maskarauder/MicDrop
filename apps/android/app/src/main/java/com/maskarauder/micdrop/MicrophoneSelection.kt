@@ -56,6 +56,11 @@ internal data class MicrophoneSelection(val kind: MicrophoneKind = MicrophoneKin
     fun sameDevice(other: MicrophoneSelection): Boolean = kind == other.kind &&
         deviceId == other.deviceId && deviceType == other.deviceType
 
+    // Windows can change the next LE profile while a different input is live.
+    // Keep the exact headset choice even when a fresh picker row reuses its ID.
+    fun sameInputRoute(other: MicrophoneSelection): Boolean = sameDevice(other) &&
+        headsetEndpoint === other.headsetEndpoint && leStereoRequested == other.leStereoRequested
+
     fun matchesOutput(device: MicrophoneDevice?): Boolean = kind.bluetooth && device != null &&
         !device.source && device.id == deviceId && device.type == deviceType &&
         MicrophoneKind.forType(device.type) == kind

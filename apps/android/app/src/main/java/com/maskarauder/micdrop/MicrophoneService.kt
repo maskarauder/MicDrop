@@ -467,7 +467,7 @@ class MicrophoneService : Service() {
         if (mode.usesMediaOutput(selected.kind) && AppAudioSettings.load(this).needsOutputSelection(outputSelection)) return false
         val mediaOutput = devices.outputForInputSwitch(mode, outputSelection,
             { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) { OutputDevices.refresh(this, it) } ?: return false
-        if (selected == input) return true
+        if (selected.sameInputRoute(input)) return true
         val previous = input.kind
         if (state.view.phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED)) {
             input = selected; outputSelection = mediaOutput

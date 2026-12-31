@@ -20,6 +20,11 @@ internal fun microphoneIndicator(checked: Boolean, setupPending: Boolean, mic: M
     else -> MicIndicator.ON
 }
 
+// Muting desktop audio during duplex leaves playback available. Only a
+// microphone-only session selects the LE input profile without playout.
+internal val MicrophoneView.leMicOnly: Boolean get() =
+    ownsSession && mode == StreamMode.MICROPHONE && input.kind == MicrophoneKind.LE
+
 // Both services cache a last view. Restore the microphone card only while
 // both still match. A clean Stop also supersedes an older playback failure.
 internal class MicrophoneEndCard(mic: SessionView, playback: SessionView) {
