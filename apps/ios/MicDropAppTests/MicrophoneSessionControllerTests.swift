@@ -86,6 +86,8 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         var beforeActivationCompletes: (@MainActor () -> Void)?
         var nextAdvanced: AdvancedAudioPreferences?
         var beforeOutputRefreshReturns: (@MainActor () -> Void)?
+        var beforeInputAvailableReturns: (@MainActor () -> Void)?
+        var beforeOutputAvailableReturns: (@MainActor () -> Void)?
         /// Background tasks currently begun through the lease backend.
         var leases = 0
         /// `reloadKeepAlive` calls (one per new connection).
@@ -120,8 +122,14 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         return MicrophoneSessionController(
             dependencies: MicrophoneSessionController.Dependencies(
                 clock: clock, permission: permission,
-                inputAvailable: { _ in true },
-                outputAvailable: { _, _ in true },
+                inputAvailable: { _ in
+                    made.beforeInputAvailableReturns?()
+                    return true
+                },
+                outputAvailable: { _, _ in
+                    made.beforeOutputAvailableReturns?()
+                    return true
+                },
                 refreshOutput: { selection, _ in
                     made.beforeOutputRefreshReturns?()
                     return selection
@@ -1240,6 +1248,124 @@ final class MicrophoneSessionControllerTests: XCTestCase {
             XCTAssertEqual(made.configurations.last?.outputSelection, speaker)
             XCTAssertEqual(made.configurations.last?.protectedDefaultSpeaker, false)
             controller.stop()
+        }
+    }
+
+    #if DEBUG
+        @MainActor
+        func testReselectingTheLiveMicrophoneSupersedesOnlyTheSavedInput() throws {
+            enum Pick: CaseIterable { case none, missing, live, paused }
+            for pick in Pick.allCases {
+                let fixture = try PhoneControlFixture(self)
+                let made = Made()
+                let controller = try makeController(made)
+                defer { controller.stop() }
+                let store = try XCTUnwrap(made.store)
+                let usb = try XCTUnwrap(MicrophoneSelection(port: PhoneControlFixture.usbPort))
+                let mode: StreamMode = pick == .paused ? .duplex : .microphone
+                store.update { _ in AudioPreferences(outputEnabled: mode.hasPlayback, microphoneEnabled: true) }
+                store.rememberInput(usb)
+                var deps = ScreenshotEnvironment(
+                    launch: ScreenshotLaunch(scene: .connection, readyFileName: nil)
+                ).dependencies
+                deps.settings = store
+                deps.microphone = controller
+                deps.inputs = fixture.inventory
+                let screen = MainViewModel(dependencies: deps, toasts: ToastCenter(announce: { _ in }))
+                screen.scenePhaseChanged(.active)
+                let worker = try connectPlaying(controller, made, mode: mode, port: PhoneControlFixture.usbPort)
+
+                // Windows saves the built-in mic for the next Connect, leaving the live USB mic alone.
+                fixture.route.value = [PhoneControlFixture.bluetooth]
+                var environment = fixture.environment
+                environment.audio = { store.load() }
+                environment.saveAudio = { try store.saveForNextConnection($0) }
+                environment.savedInput = { store.restoredMicrophoneSelection() }
+                environment.savedOutput = { store.restoredOutputSelection() }
+                let adapter = fixture.adapter(environment: environment, binding: try Self.binding(made))
+                let snapshot = adapter.current()
+                let input = try XCTUnwrap(snapshot.settings.first { $0.key == PhoneControlKeys.input })
+                let builtIn = try XCTUnwrap(input.choices.first { $0.label == MicrophoneChoice.builtInTitle })
+                var edits: [(String, ControlJSON.Value)] = [(input.key, .string(builtIn.value))]
+                if mode == .microphone {
+                    let output = try XCTUnwrap(snapshot.settings.first { $0.key == PhoneControlKeys.output })
+                    let pin = try XCTUnwrap(output.choices.first { $0.value != output.value.stringValue })
+                    edits.append((output.key, .string(pin.value)))
+                }
+                adapter.receiveOnMain(PhoneControlFixture.command(1, base: snapshot.revision, edits))
+                XCTAssertEqual(adapter.acknowledgment?.status, .applied)
+                XCTAssertEqual(store.restoredMicrophoneSelection(), .builtIn)
+                XCTAssertEqual(controller.view.input, usb)
+                if pick == .paused {
+                    controller.handleInterruption(began: true, shouldResume: false)
+                    worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                    controller.handleInterruption(began: false, shouldResume: false)
+                    XCTAssertEqual(controller.view.session.phase, .paused)
+                }
+                let closes = worker.closes
+                screen.microphoneInputTapped()
+                let row = try XCTUnwrap(screen.inputChoicesDialog?.first { $0.selection == usb })
+                if pick == .missing { fixture.ports.value = [PhoneControlFixture.builtInPort] }
+                if pick != .none { screen.chooseMicrophone(row) }
+                XCTAssertEqual(worker.closes, closes)
+                XCTAssertTrue(worker.muteRequests.isEmpty)
+                XCTAssertEqual(made.configurations.count, 1)
+                controller.stop()
+                if pick != .paused { worker.callbacks.onEnded(StreamEnd(reason: .user, message: "Stopped.")) }
+
+                let expected: MicrophoneSelection = pick == .live || pick == .paused ? usb : .builtIn
+                let title = try XCTUnwrap(fixture.inventory.choices().first { $0.selection == expected }?.title)
+                XCTAssertEqual(screen.render.inputButtonLabel, Strings.selectedMicrophone(title), "\(pick)")
+                store.reset()
+                XCTAssertEqual(store.restoredMicrophoneSelection(), expected, "\(pick)")
+                XCTAssertEqual(store.load().connectionMode, mode)
+                if mode == .microphone {
+                    XCTAssertEqual(store.restoredOutputSelection(), PhoneControlFixture.bluetoothPin)
+                }
+            }
+        }
+    #endif
+
+    @MainActor
+    func testInputChoiceRechecksDuplexExpiryAfterPortQueries() throws {
+        let usb = try XCTUnwrap(MicrophoneSelection(port: Self.usb))
+        for reselect in [false, true] {
+            for duringOutput in [false, true] {
+                for expires in [false, true] {
+                    let made = Made()
+                    let clock = Clock()
+                    let controller = try makeController(made, clock: clock)
+                    defer { controller.stop() }
+                    let store = try XCTUnwrap(made.store)
+                    let port = reselect ? Self.usb : PhoneControlFixture.builtInPort
+                    let worker = try connectPlaying(controller, made, mode: .duplex, port: port)
+                    try store.saveForNextConnection(.init(input: .builtIn))
+                    controller.handleInterruption(began: true, shouldResume: false)
+                    worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                    if reselect { controller.handleInterruption(began: false, shouldResume: false) }
+                    let phase = controller.view.session.phase
+                    XCTAssertEqual(phase, reselect ? .paused : .interrupted)
+
+                    clock.advance(299_998)
+                    let token = try XCTUnwrap(controller.inputActionToken())
+                    let before = clock.nowMs()
+                    let delay: Int64 = expires ? 2 : 1
+                    if duringOutput {
+                        made.beforeOutputAvailableReturns = { clock.advance(delay) }
+                    } else {
+                        made.beforeInputAvailableReturns = { clock.advance(delay) }
+                    }
+                    XCTAssertEqual(controller.switchInput(usb, expectedToken: token), !expires)
+                    XCTAssertEqual(clock.nowMs(), before + delay)
+                    XCTAssertEqual(controller.view.session.phase, expires ? .ended : phase)
+                    XCTAssertEqual(store.restoredMicrophoneSelection(), expires ? .builtIn : usb)
+                    XCTAssertEqual(made.configurations.count, 1)
+                    if expires {
+                        XCTAssertEqual(
+                            controller.view.session.message, MicrophoneStatusText.Messages.duplexPauseExpired)
+                    }
+                }
+            }
         }
     }
 

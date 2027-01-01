@@ -535,7 +535,7 @@ final class MicrophoneSessionController {
     /// `switchInputFromActivity(selected, expected)` (`:246-272`): token must equal `inputActionToken()`,
     /// `inputAvailable(selected)` and permission granted; duplex with a non-Bluetooth target also needs a valid media
     /// output; iOS also refuses a Bluetooth target while a non-Bluetooth session runs (limitation). Same selection →
-    /// true. PAUSED/INTERRUPTED → retain only. Otherwise `inputChange.begin(expected, selected, now)`,
+    /// save only. PAUSED/INTERRUPTED → retain only. Otherwise `inputChange.begin(expected, selected, now)`,
     /// `lifecycle.switchRoute(expected)` (else cancel, false), `supersededReceiver = inputSwitchActionOrigin =
     /// expected`, `input = selected`, `changing = true`, `receiver.close(.pause)`, 20 s timeout (`inputChangeTimedOut =
     /// true; inputChange.cancel(); stop(.failure)`). Persist the identity and `preferredInputKind` (`rememberInput`);
@@ -551,9 +551,15 @@ final class MicrophoneSessionController {
                 dependencies.outputAvailable(outputSelection, selection)
             else { return false }
         }
+        // The duplex pause can expire while iOS checks the input and output ports.
+        guard inputActionToken() == expectedToken else { return false }
         let paused = lifecycle.view.phase == .paused || lifecycle.view.phase == .interrupted
         if !paused && selection.isBluetooth && !input.isBluetooth { return false }
-        if input.sameDevice(selection) { return true }
+        if input.sameDevice(selection) {
+            // The computer may have saved a different microphone for the next Connect.
+            dependencies.rememberInput(selection)
+            return true
+        }
         let wasHeadset = input.isBluetooth
         if paused {
             input = selection

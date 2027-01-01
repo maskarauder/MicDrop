@@ -472,10 +472,16 @@ class MicrophoneService : Service() {
         val selected = devices.input
         if (inputActionToken() != expected || !MicrophoneRouting.available(this, selected) ||
             MicrophonePermissions.denial(selected.kind) { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED } != null) return false
-        if (mode.usesMediaOutput(selected.kind) && AppAudioSettings.load(this).needsOutputSelection(outputSelection)) return false
+        val saved = AppAudioSettings.load(this)
+        if (mode.usesMediaOutput(selected.kind) && saved.needsOutputSelection(outputSelection)) return false
         val mediaOutput = devices.outputForInputSwitch(mode, outputSelection,
             { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) { OutputDevices.refresh(this, it) } ?: return false
-        if (selected.sameInputRoute(input)) return true
+        // Device queries can use up the rest of a duplex pause.
+        if (inputActionToken() != expected) return false
+        devices.reselectedInput(input, saved)?.let {
+            AppAudioSettings.selectInput(this, it)
+            return true
+        }
         val previous = input.kind
         if (state.view.phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED)) {
             input = selected; outputSelection = mediaOutput

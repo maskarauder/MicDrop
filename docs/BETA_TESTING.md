@@ -215,6 +215,14 @@ can add substantial delay outside MicDrop's network path.
   does not expose remote system-volume control or LE Audio microphone input, and
   wired device selections without persistent OS identifiers are not saved across
   app relaunches.
+  - On Android and iPhone, connect with a USB microphone and leave it attached.
+    From Windows, choose the built-in microphone for the next connection.
+    On the phone, select the live USB microphone again. Audio should continue
+    without a reconnect. Tap **Stop** and check that the phone still shows USB.
+    **Reconnect** should use USB. Repeat without selecting USB again on the
+    phone and check that the Windows choice takes effect instead.
+    If a Listen & Talk pause expires while the phone checks a microphone,
+    the pending tap should leave the saved choice alone.
   - On Android while listening, open the output picker. If Nearby devices
     permission is requested, disconnect the chosen Bluetooth device before
     granting it. Once the phone asks you to choose again, change the live output
