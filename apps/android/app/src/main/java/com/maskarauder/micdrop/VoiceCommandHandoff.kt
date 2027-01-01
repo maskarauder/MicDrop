@@ -47,6 +47,11 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
         private val current: () -> Boolean = { true }
     ) {
         val action get() = target.action
+        val dispatchBeforeBinding: Boolean
+            get() = target is Target.Shortcut && when (action) {
+                VoiceCommandAction.STOP, VoiceCommandAction.MUTE, VoiceCommandAction.DEAFEN -> true
+                else -> false
+            }
         val requiresConnectConfirmation: Boolean
             get() = target is Target.Shortcut && action == VoiceCommandAction.CONNECT
 
@@ -57,8 +62,8 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
             // the rest of the launch window after delivery or the last binding check.
             if (expired()) return false
             return when (target) {
-                // Shortcuts first learn the session when the services bind, but the saved
-                // computer must still be the one selected when the intent arrived.
+                // Starts wait for binding. The saved computer must still be
+                // the one selected when the intent arrived.
                 is Target.Shortcut -> when (action) {
                     VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME -> target.revision == revision
                     else -> true

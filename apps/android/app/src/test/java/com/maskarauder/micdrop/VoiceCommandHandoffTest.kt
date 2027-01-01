@@ -220,6 +220,16 @@ class VoiceCommandHandoffTest {
         }
     }
 
+    @Test fun protectiveShortcutsReachTheRegisteredSessionBeforeBindingOrSaving() {
+        // A moved computer can still be saving while its microphone is already live.
+        val saving = VoiceCommandHandoff.startRevision(4L, initialReadRevision = 1L, working = true)
+        assertNull(saving)
+        val immediate = VoiceCommandAction.entries.filter { handoff.shortcut(it, saving).dispatchBeforeBinding }
+        assertEquals(setOf(VoiceCommandAction.STOP, VoiceCommandAction.MUTE, VoiceCommandAction.DEAFEN), immediate.toSet())
+        assertFalse(handoff.take(handoff.begin(saved), connect)!!.dispatchBeforeBinding)
+        assertFalse(handoff.take(handoff.begin(paused), resume)!!.dispatchBeforeBinding)
+    }
+
     @Test fun pendingPairingDoesNotBlockProtectiveShortcuts() {
         val stop = handoff.shortcut(VoiceCommandAction.STOP, revision = null)
         assertTrue(stop.matches(VoiceCommandEffect.Stop, idle, 4L))

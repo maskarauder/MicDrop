@@ -575,6 +575,15 @@ prompt is pending where the system allows it. A late answer must leave the
 session stopped. Try another manual connection and verify that only its own
 permission flow can start it.
 
+On an Android debug build, set a thread-only breakpoint on `writeLink(normalized)`
+in `SavedConnections.remember`. With a consenting tester, use **Find computer
+on Wi-Fi** to start listening and talking to a saved computer at a new address.
+While only the save worker is paused, go Home, long-press MicDrop and tap
+**Mute**. Verify the mic goes silent while playback continues. Go Home again
+and use **Deafen** to silence playback too. If the launcher omits a shortcut,
+mark that check as skipped. After five seconds, resume the worker and verify
+that each silenced direction stays off.
+
 The portable Swift package `apps/ios/MicDropKit` (protocol, identity and TLS transport) builds and
 tests on Linux. With Docker Desktop on Windows, from the repository root:
 

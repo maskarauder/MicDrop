@@ -1173,8 +1173,8 @@ open class MainActivity : ComponentActivity() {
         super.onPostResume()
         screenResumed = true
         refreshScannedCode()
-        // Stop must win over results which became ready while a permission dialog was open.
-        if (pendingVoiceCommand?.action == VoiceCommandAction.STOP) runVoiceStop()
+        // Apply Stop or changed audio choices before consuming a pending grant.
+        if (pendingVoiceCommand?.dispatchBeforeBinding == true) runProtectiveShortcut()
         consumeInputChoice()
         consumeOutputPermission()
         consumeScanResult()
@@ -1216,7 +1216,7 @@ open class MainActivity : ComponentActivity() {
         handler.removeCallbacks(voiceCommandRunner)
         pendingVoiceCommand = command
         if (screenResumed) {
-            if (parsed == VoiceCommandAction.STOP) runVoiceStop()
+            if (command.dispatchBeforeBinding) runProtectiveShortcut()
             else {
                 updateControls()
                 handler.post(voiceCommandRunner)
@@ -1224,13 +1224,13 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun runVoiceStop() {
+    private fun runProtectiveShortcut() {
         val command = pendingVoiceCommand ?: return
         pendingVoiceCommand = null
         if (command.expired()) return
-        // Service registration can precede binding. Use the same Stop as AppFunctions
-        // without waiting for both bindings or the saved-link read to finish.
-        val outcome = VoiceSessionBridge.executeFromAppFunction(this, VoiceCommandAction.STOP)
+        // The session can already be live while the activity binds or a moved
+        // computer is being saved. Target its registered owner as AppFunctions do.
+        val outcome = VoiceSessionBridge.executeFromAppFunction(this, command.action)
         updateControls()
         showVoiceFeedback(outcome.render(this))
     }
