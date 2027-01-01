@@ -147,8 +147,9 @@ class PlaybackService : MediaLibraryService() {
         expireInterruptionIfNeeded()
         if (destroyed || !sessionState.view.canSetOutput) return
         outputEnabled = enabled
-        AppAudioSettings.update(this) { it.afterOutput(enabled, fromWindows) }
-        receiver?.setOutputEnabled(enabled)
+        applyOutputSetting(enabled, { receiver?.setOutputEnabled(it) }) {
+            AppAudioSettings.update(this) { it.afterOutput(enabled, fromWindows) }
+        }
         publish()
     }
     internal fun setOutputSelection(selected: OutputSelection): Boolean {

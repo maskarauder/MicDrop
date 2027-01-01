@@ -171,8 +171,7 @@ internal object VoiceSessionBridge {
             is VoiceCommandEffect.SetDeafened -> {
                 if (microphone != null) {
                     if (blockedByLock(appContext, effect)) return unlockRequired()
-                    microphone.setOutputEnabled(effect.outputEnabled)
-                    effect.microphoneMuted?.let { microphone.setMuted(it) }
+                    microphone.setDeafened(effect)
                     plan.outcome
                 } else {
                     VoiceCommandOutcome(false, "MicDrop session is not active.",

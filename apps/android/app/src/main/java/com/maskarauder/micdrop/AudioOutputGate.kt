@@ -1,5 +1,13 @@
 package com.maskarauder.micdrop
 
+internal inline fun applyOutputSetting(enabled: Boolean, request: (Boolean) -> Unit, update: () -> Unit) {
+    // A worker can verify a new track during the settings update. Close its
+    // gate first. Enabling still waits for preferences and any focus request.
+    if (!enabled) request(false)
+    update()
+    if (enabled) request(true)
+}
+
 // StreamReceiver serializes this with its native audio lock. User silence is
 // independent of a temporary route hold; verification cannot undo that silence.
 internal class AudioOutputGate(enabled: Boolean = true, held: Boolean = false) {
