@@ -235,6 +235,27 @@ class SessionLifecycleTest {
         assertTrue(session.playAfterPause)
     }
 
+    @Test fun blockedPlayAfterCleanupCanReturnToManualPauseWithTheSameCardAndReceipt() {
+        for (queued in listOf(true, false)) {
+            val session = SessionLifecycle()
+            assertTrue(session.begin("card", "host"))
+            assertTrue(session.pause("card", automatic = true))
+            if (queued) assertTrue(session.queuePlay("card")) else assertFalse(session.focusGained())
+            val receipt = "\nYour computer confirmed the stream ended."
+            assertTrue(session.finish("card", "Stopped.$receipt"))
+            // Output permission is checked after teardown, before replacing this session.
+            assertFalse(session.pause("stale", automatic = false))
+            assertTrue(session.pause("card", automatic = false))
+            assertEquals("card", session.token)
+            assertEquals(PAUSED_MESSAGE + receipt, session.view.message)
+            assertFalse(session.focusGained() || session.resumeOnFocus || session.focusReturned || session.playAfterPause)
+            assertEquals(MediaPresentation(true, false, false, false),
+                MediaPresentation.of(session.view, session.resumeOnFocus, session.playAfterPause))
+            assertFalse(session.pause("card", automatic = true))
+            assertTrue(session.begin("retry", "host"))
+        }
+    }
+
     @Test fun mediaCardShowsPlayBeforeCleanupAndKeepsTransientIntentCancellable() {
         for (phase in listOf(SessionPhase.PAUSING, SessionPhase.PAUSED)) {
             assertEquals(MediaPresentation(true, false, false, false), MediaPresentation.of(phase, false, false))

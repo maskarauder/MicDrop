@@ -283,12 +283,15 @@ class PlaybackService : MediaLibraryService() {
     private fun checkPlayback(text: String, selected: OutputSelection): PlaybackCheck? = try {
         val invitation = LanInvitation.parse(text)
         require(!invitation.expired())
-        val denial = OutputPermissions.denial(selected.kind) {
+        fun denial() = OutputPermissions.denial(selected.kind) {
             checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED
         }
-        val output = if (denial == null && !AppAudioSettings.load(this).needsOutputSelection(selected) &&
+        val before = denial()
+        val output = if (before == null && !AppAudioSettings.load(this).needsOutputSelection(selected) &&
             OutputDevices.available(this, selected)) OutputDevices.refresh(this, selected) else null
-        PlaybackCheck(invitation, output, denial)
+        // Nearby access can lapse during a device query, even when it returns a matching port.
+        val blocked = before ?: denial()
+        PlaybackCheck(invitation, output.takeIf { blocked == null }, blocked)
     } catch (_: Exception) { null }
 
     private fun beginConnection(text: String, fastRecovery: Boolean, baseline: OutputSnapshot?, keepFocus: Boolean, reconnect: Boolean,
@@ -300,6 +303,16 @@ class PlaybackService : MediaLibraryService() {
         if (MicrophoneService.lastView.ownsSession || sessionState.view.active) return
         val id = UUID.randomUUID().toString()
         val checked = checkPlayback(text, selectedOutput)
+        // Nearby access can change while paused. Keep the existing media card
+        // and permission request target without queuing a start on later grant.
+        if (resume != null && checked?.denial != null) {
+            if (expireInterruptionIfNeeded()) return
+            val pausedId = sessionState.token ?: return
+            VoiceSessionBridge.handoff.cancelPlaybackResume(pausedId)
+            sessionState.pause(pausedId, automatic = false)
+            if (link != null) completePause() else publish()
+            return
+        }
         if (resume == SessionResume.Reason.FOCUS_REGAIN) {
             if (!interruptionWindow.beginPlaybackFocusResume(sessionState, id, SystemClock.elapsedRealtime())) {
                 expireInterruptionIfNeeded()
