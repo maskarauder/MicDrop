@@ -1652,6 +1652,51 @@ final class PlaybackSessionControllerTests: XCTestCase {
         }
     }
 
+    /// Reaching Playing a second time retries the save. The previous computer can still be the one saved.
+    @MainActor
+    func testBluetoothFailureAfterRetainedPlaybackResumesChecksTheSavedComputer() throws {
+        let played = try Self.pairedLink()
+        let link = try ConnectionLink.parse(played)
+        let previous = link.withEndpoint(try LANEndpoint(host: "192.168.1.3", port: 8443))
+        for queued in [false, true] {
+            for sameComputer in [false, true] {
+                let made = Made()
+                let saved = try (sameComputer ? link : previous).pairedRecord()
+                let controller = try makeController(made, savedRecord: saved)
+                defer { controller.stop() }
+                controller.connect(
+                    text: played, fastRecovery: true, baseline: nil, reconnect: false,
+                    outputEnabled: true, outputSelection: OutputSelection())
+                let worker = try playing(made)
+                XCTAssertTrue(controller.setOutputSelection(Self.pin))
+                if queued {
+                    controller.pause()
+                    controller.playFromMediaControls()
+                    worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
+                } else {
+                    controller.interruptionBegan()
+                    worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                    controller.interruptionEnded(shouldResume: true)
+                }
+                XCTAssertEqual(made.configurations.map(\.reconnect), [false, true])
+                XCTAssertTrue(made.configurations.last?.linkText == played)
+                XCTAssertEqual(made.configurations.last?.outputSelection, Self.pin)
+                let resumed = try playing(made)
+                resumed.callbacks.onPhase(.routeRecovering)
+                let message = OutputRouteChange.Text.bluetoothRestoreTimeout(seconds: "7.5")
+                let report = message + ReportText.StopConfirmation.watchdog.suffix
+                resumed.callbacks.onEnded(StreamEnd(reason: .failure, message: report))
+                let input = ControlsInput(
+                    session: controller.view, saved: .init(available: true, working: false, paired: true))
+                let card = ControlsDeriver.derive(input)
+                XCTAssertEqual(card.connectLabel, Strings.reconnect)
+                XCTAssertEqual(card.statusText.contains(Strings.reconnect), sameComputer, card.statusText)
+                XCTAssertTrue(card.statusText.contains("7.5"))
+                XCTAssertEqual(card.diagnosticsText, report)
+            }
+        }
+    }
+
     /// Every interruption resume carries its specific reason: `focusRegain` for focus return, `manual` for a user Play
     /// while INTERRUPTED and `manual` for a Play after the 5-minute window turned the interruption into PAUSED.
     @MainActor

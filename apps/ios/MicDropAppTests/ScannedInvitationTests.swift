@@ -21,6 +21,25 @@
         }
 
         @MainActor
+        func testRetryChecksLegacyExpiryWhileTheSavedViewStillShowsReady() throws {
+            var now: Int64 = 99
+            let link = try invitation(expires: 100, legacy: true)
+            let view = SavedConnectionView.saved(try ConnectionLink.parse(link), now: now)
+            func matches(_ saved: String?) -> Bool {
+                SavedConnectionStore.matchesSavedLink(link, saved: saved, view: view, now: now)
+            }
+            XCTAssertTrue(matches(link))
+            XCTAssertTrue(matches(" \n\(link)\t"))
+            XCTAssertFalse(matches(nil))
+            XCTAssertFalse(matches(try invitation(expires: 101, legacy: true)))
+            now = 100
+            XCTAssertTrue(view.available)
+            XCTAssertFalse(matches(link))
+            now = 101
+            XCTAssertFalse(matches(link))
+        }
+
+        @MainActor
         private func model(_ scene: ScreenshotScene = .connection, saved: PendingStore? = nil) -> MainViewModel {
             let fixture = ScreenshotEnvironment(
                 launch: ScreenshotLaunch(scene: scene, readyFileName: nil),

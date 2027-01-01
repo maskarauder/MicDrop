@@ -143,7 +143,15 @@ public final class SavedConnectionStore {
 
     /// Read the confirmed destination without publishing a new saved view during session teardown.
     func matchesSavedLink(_ normalized: String) -> Bool {
-        !view.working && view.available && link == normalized
+        Self.matchesSavedLink(normalized, saved: link, view: view, now: dependencies.now())
+    }
+
+    /// A legacy link may expire while playback restarts, before the next Reconnect refreshes the view.
+    static func matchesSavedLink(_ normalized: String, saved: String?, view: SavedConnectionView, now: Int64) -> Bool {
+        guard !view.working, view.available, let saved, ConnectionLink.trimmed(saved) == normalized,
+            let parsed = try? ConnectionLink.parse(saved)
+        else { return false }
+        return !parsed.isExpired(now: now)
     }
 
     /// Only the startup read can finish without changing the intended target of a voice start.

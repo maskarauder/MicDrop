@@ -952,9 +952,9 @@ final class PlaybackSessionController {
     private func finish(_ id: String, message: String, failed: Bool, diagnostics: String? = nil) {
         guard lifecycle.token == id else { return }
         // Reconnect on the wire does not establish that the button targets this computer.
-        // The earlier save can settle while the retained link is reconnecting.
-        if failed, beganWithPaste, lifecycle.view.savedPlayback == true, rememberedToken != id,
-            let link, !dependencies.matchesSavedLink(link)
+        // Even after Playing, the latest attempt to save the link may have failed.
+        if failed, beganWithPaste, lifecycle.view.savedPlayback == true, let link,
+            !dependencies.matchesSavedLink(link)
         {
             lifecycle.setDestination(id, lifecycle.view.destination, savedPlayback: false)
         }
