@@ -288,6 +288,11 @@ func (c *Controller) snapshotLocked() Snapshot {
 			row := &s.Connections[i]
 			row.Session, row.State = 0, "disconnected"
 			row.clearSettingsCommand()
+			// The command loop can drop queued changes. Show only the last
+			// saved controls here, leaving in-flight replies tracked in c.
+			row.HostAudioPending = false
+			row.HostAudioMutePending, row.HostAudioDeafenPending = false, false
+			row.HostAudioDesired = DeviceAudioState{}
 		}
 	}
 	if len(c.deviceAudioPending) != 0 {

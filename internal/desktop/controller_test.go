@@ -427,6 +427,46 @@ func TestStopClearsPhoneIndicatorsBeforeCleanupFinishes(t *testing.T) {
 	}
 }
 
+func TestListenerCleanupRetiresPendingAudioTargets(t *testing.T) {
+	c, emit, commands := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: "a", Name: "Alpha"}, {Key: "b", Name: "Beta"}}})
+	c.SyncDeviceAudio("b", DeviceAudioState{Deafened: true})
+	for i, key := range []string{"a", "b"} {
+		id := uint64(i + 1)
+		emit(Event{Kind: "session_begin", Session: id, PhoneKey: key})
+		emit(Event{Kind: "session_status", Session: id, State: "connected"})
+	}
+	// Mute reached the worker. The listener stops before the command
+	// loop can dispatch Deafen, and peer cleanup outlasts a UI tick.
+	if err := c.Command(Command{Action: "device_audio", Value: "a", AudioOnly: MuteOnly, Audio: &DeviceAudioState{Muted: true}}); err != nil {
+		t.Fatal(err)
+	}
+	mute := <-commands
+	if err := c.Command(Command{Action: "device_audio", Value: "a", AudioOnly: DeafenOnly, Audio: &DeviceAudioState{Muted: true, Deafened: true}}); err != nil {
+		t.Fatal(err)
+	}
+	emit(Event{Kind: "listener_stopped"})
+	check := func(muted bool) {
+		t.Helper()
+		s := c.Snapshot()
+		if s.Phase != "stopping" || !s.HasActiveSession() || len(s.Connections) != 2 {
+			t.Fatalf("lost cleanup guard or phone list: %+v", s)
+		}
+		a, b := s.Connections[0], s.Connections[1]
+		if a.Session != 0 || a.State != "disconnected" || a.HostMuted != muted || a.HostDeafened ||
+			a.HostAudioPending || a.HostAudioMutePending || a.HostAudioDeafenPending || a.HostAudioDesired != (DeviceAudioState{}) {
+			t.Errorf("offline row %q, want only confirmed controls (muted=%v)", deviceRowLabel(a), muted)
+		}
+		if b.Session != 0 || b.State != "disconnected" || b.HostMuted || !b.HostDeafened {
+			t.Errorf("other phone changed: %q", deviceRowLabel(b))
+		}
+	}
+	check(false)
+	// The snapshot must not discard tracking for an in-flight confirmation.
+	emit(Event{Kind: "device_audio", PhoneKey: "a", RequestID: mute.RequestID, Audio: mute.Audio})
+	check(true)
+}
+
 func TestConnectionNotificationsDescribeTransitionsNotPolling(t *testing.T) {
 	c, emit, _ := testController(t, nil)
 	emit(Event{Kind: "session_begin", Session: 1})
