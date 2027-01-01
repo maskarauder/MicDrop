@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/maskarauder/MicDrop/internal/diagnostics"
@@ -297,6 +299,34 @@ func TestHostBusyUntilNativeCleanupCompletes(t *testing.T) {
 	h.Close("test")
 }
 
+func TestHostCloseVisibleToPendingFactory(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		entered, release := make(chan struct{}), make(chan struct{})
+		ended := make(chan string, 1)
+		var h *Host
+		h = NewHost(reusableToken, time.Now().Add(time.Hour), func(time.Time, OfferOptions) (Resources, error) {
+			if h.Closing() {
+				t.Error("open host reported shutdown")
+			}
+			close(entered)
+			<-release
+			if !h.Closing() {
+				t.Error("factory could not observe shutdown after device lookup")
+			}
+			return Resources{End: func(reason string, _ error, _ *rtc.Status) { ended <- reason }}, ErrHostStopping
+		})
+		response := make(chan int, 1)
+		go func() { response <- hostCall(h, "POST", "/offer", reusableToken, `{"version":2}`).Code }()
+		<-entered
+		go h.Close("listener_stopped")
+		synctest.Wait() // Close has recorded the reason and is waiting for this factory.
+		close(release)
+		if code, reason := <-response, <-ended; code != 410 || reason != "listener_stopped" {
+			t.Fatalf("got %d, %q, want 410 and original listener failure", code, reason)
+		}
+	})
+}
+
 func TestHostShutdownDuringInitialization(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	p := &cyclePeer{}
@@ -314,13 +344,7 @@ func TestHostShutdownDuringInitialization(t *testing.T) {
 	closed := make(chan struct{})
 	go func() { h.Close("host_stopped"); close(closed) }()
 	// Synchronize with the closed state without sleeps or changing production state.
-	for {
-		h.mu.Lock()
-		stopped := h.closed != ""
-		h.mu.Unlock()
-		if stopped {
-			break
-		}
+	for !h.Closing() {
 		runtime.Gosched()
 	}
 	close(release)
@@ -481,6 +505,37 @@ func TestPairedHostIsolatesUnauthenticatedAndContendingRequestBudgets(t *testing
 	}
 	if stop := call("POST", "/stop", "phone-a", offer.Session, `{}`); stop.Code != 200 {
 		t.Fatalf("active session stop starved: %d", stop.Code)
+	}
+}
+
+func TestHostStopDuringFactoryBeforeClose(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		err    error
+		code   int
+		reason string
+	}{
+		{"host stopped", ErrHostStopping, 410, "host_stopped"},
+		{"lookup canceled independently", context.Canceled, 500, "session_initialization_failed"},
+		{"missing device", errors.New("device unavailable"), 500, "session_initialization_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ended := make(chan string, 1)
+			h := NewHost(reusableToken, time.Now().Add(time.Minute), func(time.Time, OfferOptions) (Resources, error) {
+				return Resources{End: func(reason string, _ error, _ *rtc.Status) { ended <- reason }}, tc.err
+			})
+			// The factory sees cancellation before the stream loop calls Close.
+			w := hostCall(h, "POST", "/offer", reusableToken, `{"version":2}`)
+			h.Close("test")
+			select {
+			case reason := <-ended:
+				if w.Code != tc.code || reason != tc.reason {
+					t.Fatalf("got %d, %q, want %d, %q", w.Code, reason, tc.code, tc.reason)
+				}
+			default:
+				t.Fatal("factory resources were not released")
+			}
+		})
 	}
 }
 

@@ -113,6 +113,7 @@ type desktopWindow struct {
 	busy, closing, destroyed   bool
 	checkingInventory          bool
 	pendingStart               startAction
+	cancelRouteCheck           func()
 	modal                      bool
 	requestShow                atomic.Bool
 	requestQuit                atomic.Bool
@@ -855,6 +856,9 @@ func (u *desktopWindow) tick() {
 		u.closing = true
 		u.updates.Close()
 		u.controller.Stop()
+	}
+	if u.closing {
+		u.cancelStart()
 	}
 	if u.closing && u.modal {
 		C.md_app_dismiss_modal()

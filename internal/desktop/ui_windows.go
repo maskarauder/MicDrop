@@ -221,6 +221,7 @@ type desktopWindow struct {
 	busy, closing, destroyed, modal     bool
 	checkingInventory                   bool
 	pendingStart                        startAction
+	cancelRouteCheck                    func()
 	resumeHost                          atomic.Pointer[stoppedHost] // The running host that an install stopped.
 	updateErr                           error                       // That install's failure, until failedUpdate lets it be shown.
 	jobs                                chan uiResult
@@ -1145,6 +1146,9 @@ func (u *desktopWindow) recoverPairingFocus() {
 func (u *desktopWindow) tick() {
 	if u.hwnd == 0 || u.destroyed || len(u.controls) == 0 {
 		return
+	}
+	if u.closing {
+		u.cancelStart()
 	}
 	select {
 	case r := <-u.jobs:

@@ -162,9 +162,16 @@ func TestLinuxDesktopControls(t *testing.T) {
 
 	var cableMissing, moved atomic.Bool
 	currentLAN := Network{Interface: "Test LAN", Address: "192.168.1.4"}
+	holdNetworks := make(chan func(), 1)
+	var deviceChecks atomic.Int32
 	holdDevices := make(chan (<-chan struct{}), 1)
 	backend := Backend{
 		Networks: func() ([]Network, error) {
+			select {
+			case hold := <-holdNetworks:
+				hold()
+			default:
+			}
 			if moved.Load() {
 				return []Network{currentLAN}, nil
 			}
@@ -190,6 +197,7 @@ func TestLinuxDesktopControls(t *testing.T) {
 			}
 		},
 		Devices: func() ([]AudioDevice, error) {
+			deviceChecks.Add(1)
 			select {
 			case resume := <-holdDevices:
 				<-resume
@@ -835,6 +843,33 @@ func TestLinuxDesktopControls(t *testing.T) {
 		})
 	}
 	checkInventory(false)
+
+	// If cancellation arrives during the adapter check, don't leave the
+	// form locked for another potentially slow device enumeration.
+	for _, tc := range []struct{ begin, cancel int }{{idStart, idStop}, {idStartup, idStartup}} {
+		entered, resume := make(chan struct{}), make(chan struct{})
+		release := sync.OnceFunc(func() { close(resume) })
+		defer release()
+		holdNetworks <- func() {
+			close(entered)
+			<-resume
+		}
+		before := deviceChecks.Load()
+		uiClick(tc.begin)
+		select {
+		case <-entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("start did not check the adapter")
+		}
+		uiClick(tc.cancel)
+		release()
+		wait(func() bool { return uiEnabledAt(idSave) })
+		if deviceChecks.Load() != before {
+			t.Errorf("device enumeration started after canceling control %d", tc.begin)
+		}
+		checkUnchanged()
+		checkInventory(false)
+	}
 
 	// Stop or clearing the checkbox must cancel a pending sign-in change
 	// even if the check later succeeds.

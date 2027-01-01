@@ -57,7 +57,7 @@ func TestStartupValidatesOnlySelectedRoutes(t *testing.T) {
 			s := Defaults()
 			s.Interface, s.AddressHint = nets[0].Interface, nets[0].Address
 			s.CaptureDevice, s.MicrophoneDevice = tc.capture, tc.mic
-			err := b.checkRoutes(s).err
+			err := b.checkRoutes(t.Context(), s).err
 			if tc.want == "" {
 				if err != nil {
 					t.Fatal(err)

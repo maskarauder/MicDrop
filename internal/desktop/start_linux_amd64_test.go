@@ -5,7 +5,9 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -65,21 +67,35 @@ func TestManualStartKeepsOfflineAudioChanges(t *testing.T) {
 
 func TestLinuxQuitDuringStartChecks(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		action startAction
-		stop   bool
+		name           string
+		action         startAction
+		stop, adapters bool
 	}{
-		{"start", startNow, false},
-		{"canceled start", startNow, true},
-		{"sign-in", startAtSignIn, false},
+		{name: "start", action: startNow},
+		{name: "canceled start", action: startNow, stop: true},
+		{name: "sign-in", action: startAtSignIn},
+		{name: "adapter check", action: startNow, adapters: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-			release := make(chan struct{})
+			entered, resume := make(chan struct{}), make(chan struct{})
+			release := sync.OnceFunc(func() { close(resume) })
+			defer release()
 			b := Backend{
-				Networks: testLAN,
+				Networks: func() ([]Network, error) {
+					if tc.adapters {
+						close(entered)
+						<-resume
+					}
+					return testLAN()
+				},
 				Devices: func() ([]AudioDevice, error) {
-					<-release
+					if tc.adapters {
+						t.Error("Quit during adapter check still started device enumeration")
+					} else {
+						close(entered)
+						<-resume
+					}
 					return []AudioDevice{{ID: "speaker", Default: true}}, nil
 				},
 			}
@@ -90,20 +106,28 @@ func TestLinuxQuitDuringStartChecks(t *testing.T) {
 			}
 			draft := u.settings.Clone()
 			draft.Interface, draft.Port = "Test LAN", 9876
-			u.pendingStart = tc.action
-			u.work(func() uiResult { return b.checkRoutes(draft) })
+			u.beginRouteCheck(tc.action, draft)
+			select {
+			case <-entered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("start check never entered the inventory")
+			}
 			if tc.stop {
 				u.action(idStop)
 			}
 			u.action(idExit)
-			close(release)
+			release()
 			if !u.destroyed {
 				t.Error("Quit waited for a read-only start check")
 			}
 			select {
 			case result := <-u.jobs:
-				if result.err != nil {
-					t.Fatal(result.err)
+				var want error
+				if tc.adapters {
+					want = context.Canceled
+				}
+				if !result.start || !errors.Is(result.err, want) {
+					t.Fatalf("unexpected Start result after Quit: %+v", result)
 				}
 				u.jobs <- result
 			case <-time.After(5 * time.Second):
