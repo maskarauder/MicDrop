@@ -61,7 +61,7 @@ func (s *Server) recoverOffer(w http.ResponseWriter, r *http.Request) {
 		Version    int    `json:"version"`
 		Generation uint64 `json:"generation"`
 	}
-	if !readJSONLimit(w, r, &request, 1024) || request.Version != 3 || request.Generation == 0 || request.Generation > 1_000_000 {
+	if !s.readBodyLocked(w, r, &request, 1024) || request.Version != 3 || request.Generation == 0 || request.Generation > 1_000_000 {
 		http.Error(w, "Invalid recovery request", 400)
 		return
 	}
@@ -136,7 +136,7 @@ func (s *Server) recoverAnswer(w http.ResponseWriter, r *http.Request) {
 		Generation uint64 `json:"generation"`
 		SDP        string `json:"sdp"`
 	}
-	if !readJSON(w, r, &request) || request.Version != 3 || request.Generation == 0 ||
+	if !s.readBodyLocked(w, r, &request, MaxBody) || request.Version != 3 || request.Generation == 0 ||
 		request.Generation != s.recovery.generation || len(request.SDP) == 0 || len(request.SDP) > 65536 || strings.ContainsRune(request.SDP, 0) {
 		http.Error(w, "Invalid recovery answer", 400)
 		return
