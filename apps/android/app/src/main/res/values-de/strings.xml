@@ -415,6 +415,8 @@
   <string name="playback_start_failed_action">Android konnte die Wiedergabe nicht starten. Halte MicDrop geöffnet und versuche %1$s erneut.</string>
   <string name="playback_start_denied">Android konnte die Hintergrundwiedergabe nicht starten. Öffne MicDrop und verbinde erneut.</string>
   <string name="playback_link_unavailable">Der Verbindungslink ist nicht verfügbar oder abgelaufen. Füge einen aktuellen Link aus der Desktop-App ein.</string>
+  <string name="playback_resume_differs">Die Wiedergabe konnte nicht fortgesetzt werden. Die gespeicherte Verbindung stimmt nicht mit dieser Sitzung überein. Prüfe vor dem erneuten Verbinden die Adresse des Computers.</string>
+  <string name="playback_resume_unavailable">Die Wiedergabe konnte nicht fortgesetzt werden. Prüfe die gespeicherte Verbindung in MicDrop.</string>
   <string name="playback_start_error">Wiedergabe konnte nicht gestartet werden. Öffne MicDrop und prüfe den Kopplungslink.</string>
   <string name="playback_not_ready_action">Android hat die Wiedergabe nicht bereitgestellt. Öffne MicDrop und versuche %1$s.</string>
   <string name="playback_not_ready_no_action">Android hat die Wiedergabe nicht bereitgestellt. Öffne MicDrop.</string>

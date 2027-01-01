@@ -551,6 +551,9 @@ internal object AppStrings {
         findLabel: String? = null,
     ): String {
         if (current.message.contains(" snapshot:")) return context.getString(R.string.stop_user)
+        current.failedPlayFindLabel(savedRevision, reconnectOffered, findLabel)?.let {
+            return context.getString(R.string.stop_failure_action, it)
+        }
         val moved = current.needsDiscovery(savedRevision)
         return when (val ui = current.uiMessage) {
             null -> endedStatus(current, reconnectOffered, savedRevision, findLabel)

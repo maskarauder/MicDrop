@@ -451,8 +451,9 @@ class PlaybackService : MediaLibraryService() {
             // connection() can publish an expiry update. Unsubscribe first.
             saved.removeObserver(observer)
             val text = saved.connection()
-            if (destroyed || PausedPlayback.ticket(this)?.id != ticket.id || text == null || !ticket.matches(text))
+            if (destroyed || PausedPlayback.ticket(this)?.id != ticket.id || text == null)
                 result.setException(IllegalStateException("The saved connection expired, changed or was forgotten."))
+            else if (!ticket.matches(text)) result.setException(PlaybackLinkMismatch())
             else result.set(text)
         }
         result.addListener({ saved.removeObserver(observer); handler.removeCallbacks(timeout); lookups.remove(result) }, mainExecutor)
@@ -474,11 +475,11 @@ class PlaybackService : MediaLibraryService() {
         if (sessionState.view.phase == SessionPhase.INTERRUPTED) { resumeInterrupted(true); return }
         if (sessionState.view.phase != SessionPhase.PAUSED) return
         val ticket = PausedPlayback.ticket(this) ?: run {
-            stopSession(id, StopReason.FAILURE); return
+            stopSession(id, StopReason.FAILURE, playbackResumeFailure()); return
         }
-        playLookup.start(mainExecutor, { loadSaved(ticket) }) { text ->
+        playLookup.start(mainExecutor, { loadSaved(ticket) }) { text, error ->
             if (destroyed || sessionState.token != id || sessionState.view.phase != SessionPhase.PAUSED) return@start
-            if (text == null) stopSession(id, StopReason.FAILURE)
+            if (text == null) stopSession(id, StopReason.FAILURE, playbackResumeFailure(error))
             else beginConnection(text, ticket.fast, null, false, true, resume = SessionResume.Reason.MANUAL,
                 adaptiveJitterHold = ticket.adaptiveJitterHold)
         }
@@ -535,15 +536,15 @@ class PlaybackService : MediaLibraryService() {
             adaptiveJitterHold = adaptiveJitterHold)
     }
 
-    private fun stopSession(id: String, reason: StopReason) {
+    private fun stopSession(id: String, reason: StopReason, lookupFailure: StreamEnd? = null) {
         if (!sessionState.stopping(id, reason)) return
         record("stop_${reason.wire}")
         pending = null; cancelLookups(); cancelInterruption(); handler.removeCallbacks(startTimeout)
         PausedPlayback.clear(this)
         receiver?.close(reason)
         publish()
-        if (receiver == null) finish(id, reason.message, reason == StopReason.FAILURE,
-            uiMessage = UiText.StopEnded(StreamMode.PLAYBACK, reason))
+        if (receiver == null) finish(id, lookupFailure?.message ?: reason.message, reason == StopReason.FAILURE,
+            uiMessage = lookupFailure?.uiMessage ?: UiText.StopEnded(StreamMode.PLAYBACK, reason))
     }
 
     private fun finish(id: String, message: String, failed: Boolean = false, diagnostics: String? = null,

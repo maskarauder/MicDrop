@@ -418,6 +418,8 @@
   <string name="playback_start_failed_action">Android could not start playback. Keep MicDrop open and try %1$s again.</string>
   <string name="playback_start_denied">Android could not start background playback. Open MicDrop and connect again.</string>
   <string name="playback_link_unavailable">The connection link is unavailable or expired. Paste a current link from the desktop app.</string>
+  <string name="playback_resume_differs">Playback could not resume. The saved connection differs from this session. Check the computer address before reconnecting.</string>
+  <string name="playback_resume_unavailable">Playback could not resume. Check the saved connection in MicDrop.</string>
   <string name="playback_start_error">Playback could not start. Open MicDrop and check the pairing link.</string>
   <string name="playback_not_ready_action">Android did not make playback ready. Open MicDrop and try %1$s.</string>
   <string name="playback_not_ready_no_action">Android did not make playback ready. Open MicDrop.</string>

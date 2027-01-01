@@ -14,7 +14,7 @@ class PlaybackLookupTest {
     private val results = mutableListOf<String?>()
 
     private fun play() = SettableFuture.create<String>().also { future ->
-        lookup.start(executor, { future }) { results.add(it) }
+        lookup.start(executor, { future }) { text, _ -> results.add(text) }
     }
 
     private val usb = OutputSelection(OutputKind.USB, 7, AudioDeviceInfo.TYPE_USB_HEADSET)
@@ -90,7 +90,7 @@ class PlaybackLookupTest {
             fun toggle(link: SettableFuture<String>) {
                 // Two separate media button presses. Media3 dispatches from playWhenReady.
                 if (card.playWhenReady) control.clear()
-                else control.start(executor, { link }) { text ->
+                else control.start(executor, { link }) { text, _ ->
                     attempts.add(text)
                     if (text != null) session.begin("next", "host")
                 }
@@ -173,7 +173,7 @@ class PlaybackLookupTest {
             val next = play()
             queue.removeFirst().run()
             assertTrue(results.isEmpty())
-            lookup.start(executor, { error("second lookup already pending") }) { fail() }
+            lookup.start(executor, { error("second lookup already pending") }) { _, _ -> fail() }
             next.set("new")
             queue.removeFirst().run()
             assertEquals(listOf("new"), results)
@@ -190,5 +190,56 @@ class PlaybackLookupTest {
         play().set("retry")
         queue.removeFirst().run()
         assertEquals(listOf(null, "retry"), results)
+    }
+
+    @Test fun failedPlayNeverDirectsTheUserToADifferentSavedComputer() {
+        val mismatch = "Playback could not resume. The saved connection differs from this session. " +
+            "Check the computer address before reconnecting."
+        val unavailable = "Playback could not resume. Check the saved connection in MicDrop."
+        for ((cause, expected) in listOf(PlaybackLinkMismatch() to mismatch,
+                IllegalStateException("The saved connection could not be loaded.") to unavailable)) {
+            val session = SessionLifecycle().apply { restorePause("paused") }
+            val saved = SettableFuture.create<String>()
+            lookup.start(executor, { saved }) { text, error ->
+                assertNull(text)
+                val failure = playbackResumeFailure(error)
+                assertTrue(session.stopping("paused", failure.reason))
+                assertTrue(session.finish("paused", failure.message, failed = true, uiMessage = failure.uiMessage))
+            }
+            saved.setException(cause)
+            queue.removeFirst().run()
+            assertEquals("paused", session.view.failureId)
+            assertNull(session.token)
+            assertEquals(expected, endedStatus(session.view, reconnectOffered = true))
+            assertEquals(expected, endedStatus(session.view, reconnectOffered = false))
+            val moved = session.view.copy(discoveryRevision = 2L)
+            val find = "Find computer on Wi-Fi"
+            assertEquals(expected, endedStatus(moved, true, 3L, find))
+            assertEquals(expected, endedStatus(moved, false, 2L, find))
+            assertEquals(expected, endedStatus(moved, true, 2L, null))
+            if (cause is PlaybackLinkMismatch) {
+                assertEquals(UiText.Res(R.string.playback_resume_differs), moved.uiMessage)
+                assertEquals("Connection ended. Use $find when ready.", endedStatus(moved, true, 2L, find))
+            } else {
+                assertEquals(UiText.Res(R.string.playback_resume_unavailable), moved.uiMessage)
+                assertEquals(expected, endedStatus(moved, true, 2L, find))
+            }
+        }
+        assertEquals(unavailable, playbackResumeFailure().message)
+    }
+
+    @Test fun aSupersededMismatchCannotReportFailureForANewerPlay() {
+        val stale = SettableFuture.create<String>()
+        lookup.start(executor, { stale }) { _, _ -> fail("The original Play was cancelled") }
+        stale.setException(PlaybackLinkMismatch())
+        lookup.clear()
+        val next = SettableFuture.create<String>()
+        lookup.start(executor, { next }) { text, error ->
+            assertNull(error)
+            results.add(text)
+        }
+        next.set("current")
+        repeat(2) { queue.removeFirst().run() }
+        assertEquals(listOf("current"), results)
     }
 }

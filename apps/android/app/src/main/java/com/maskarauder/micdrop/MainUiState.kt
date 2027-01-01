@@ -214,6 +214,12 @@ internal fun pausedStatus(message: String, reconnectOffered: Boolean,
 internal fun SessionView.needsDiscovery(savedRevision: Long?) =
     discoveryRevision != null && discoveryRevision == savedRevision
 
+// A mismatch alone does not imply a move. Keep the specific Find advice
+// only while this session still owns the unsaved move and Find is available.
+internal fun SessionView.failedPlayFindLabel(savedRevision: Long?, reconnectOffered: Boolean, findLabel: String?) =
+    findLabel?.takeIf { reconnectOffered && needsDiscovery(savedRevision) &&
+        (uiMessage as? UiText.Res)?.resId == R.string.playback_resume_differs }
+
 internal const val PLAYBACK_START_FAILED = "Android could not start playback. Keep MicDrop open and try Connect again."
 
 // A new invitation still requires Connect even if another link is saved.
@@ -271,6 +277,9 @@ private fun retryLine(line: String, action: String?, moved: Boolean, headline: B
 internal fun endedStatus(current: SessionView, reconnectOffered: Boolean,
     savedRevision: Long? = null, findLabel: String? = null): String {
     if (current.message.contains(" snapshot:")) return "Stopped."
+    current.failedPlayFindLabel(savedRevision, reconnectOffered, findLabel)?.let {
+        return "Connection ended. Use $it when ready."
+    }
     val lines = current.message.lineSequence().iterator()
     val headline = lines.next()
     val moved = current.needsDiscovery(savedRevision)
