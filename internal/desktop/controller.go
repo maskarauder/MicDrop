@@ -797,6 +797,31 @@ func (c *Controller) publish(generation uint64, e Event) {
 		}
 	}
 	c.state.Revision++
+	// A watchdog sample describes one route. Publish its details and
+	// connection state together, before the UI can observe a recovery.
+	if e.Kind == "session_status" && e.Connection != nil {
+		sess := c.sessions[e.Session]
+		if sess == nil || e.Connection.Session != e.Session || e.Connection.Key != sess.key || c.removed(sess.key) {
+			return
+		}
+		previous := c.connection(sess.key)
+		if previous.SettingsCommandID != "" && previous.SettingsCommandID != e.Connection.SettingsCommandID {
+			if !previous.SettingsPending {
+				return
+			}
+			// Watchdog samples are ordered per session, but the command
+			// worker can queue a change after sampling. Only use the media.
+			row := copyConnection(*e.Connection)
+			previous.Mode, previous.MetricsAt, previous.Metrics = row.Mode, row.MetricsAt, row.Metrics
+			c.connections[sess.key] = previous
+		} else {
+			c.applyEventLocked(Event{Kind: "phone_state", Session: e.Session, Connection: e.Connection})
+		}
+	}
+	c.applyEventLocked(e)
+}
+
+func (c *Controller) applyEventLocked(e Event) {
 	switch e.Kind {
 	case "ready":
 		starting := c.state.Phase == "starting"

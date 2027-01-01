@@ -70,6 +70,15 @@ func desktopSessionStatus(entry session.SessionStatus) desktop.Event {
 	return desktop.Event{Kind: "session_status", Session: entry.Session, PhoneKey: entry.Client, State: state}
 }
 
+func (d *desktopStream) publishWatchdog(entry session.SessionStatus, phone *session.PhoneStatus) {
+	event := desktopSessionStatus(entry)
+	if phone != nil {
+		row := desktopPhoneState(phone, &entry.Status)
+		event.Connection = &row
+	}
+	d.emit(event)
+}
+
 // Only authenticated offer metadata reaches the desktop; the resume reason is
 // one of the host's fixed labels, never raw header text.
 func desktopSessionBegin(offer session.OfferOptions) desktop.Event {

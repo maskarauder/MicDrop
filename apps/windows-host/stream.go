@@ -596,15 +596,9 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 				return 0
 			}
 		case update := <-watchdogCh:
-			entry := update.status
-			status := entry.Status
-			ui.emit(desktopSessionStatus(entry))
-			if update.phone != nil {
-				row := desktopPhoneState(update.phone, &status)
-				ui.emit(desktop.Event{Kind: "phone_state", Session: entry.Session, PhoneKey: entry.Client, Connection: &row})
-			}
+			ui.publishWatchdog(update.status, update.phone)
 			if !*paired {
-				_ = writeJSON(stdout, &status)
+				_ = writeJSON(stdout, &update.status.Status)
 			}
 		}
 	}
