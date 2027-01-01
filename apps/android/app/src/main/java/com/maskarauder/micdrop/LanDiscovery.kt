@@ -11,17 +11,19 @@ import java.net.Inet4Address
 import java.util.concurrent.Executor
 
 internal data class DiscoveryView(val searching: Boolean = false, val message: String = "",
-    val hosts: List<DiscoveredHost> = emptyList())
+    val hosts: List<DiscoveredHost> = emptyList(), val uiMessage: UiText? = null)
 
 // The latest callback can describe a different computer, or no usable address.
 internal fun DiscoveryIndex.searchingView(unresolved: Boolean = false): DiscoveryView {
     val rows = hosts()
-    val message = when {
-        rows.isNotEmpty() -> "Select your computer below. Its identity will be checked when connecting."
-        unresolved -> "A computer address could not be resolved. Still searching. You can also scan a QR code or paste an invitation."
-        else -> "Looking for computers on your local network…"
+    val (message, uiMessage) = when {
+        rows.isNotEmpty() -> "Select your computer below. Its identity will be checked when connecting." to
+            UiText.Res(R.string.discovery_found)
+        unresolved -> "A computer address could not be resolved. Still searching. You can also scan a QR code or paste an invitation." to
+            UiText.Res(R.string.discovery_unresolved)
+        else -> "Looking for computers on your local network…" to UiText.Res(R.string.discovery_searching)
     }
-    return DiscoveryView(searching = true, message = message, hosts = rows)
+    return DiscoveryView(searching = true, message = message, hosts = rows, uiMessage = uiMessage)
 }
 
 // One process-wide NSD owner bounds legacy (API 31–33) uncancellable resolution
@@ -38,13 +40,17 @@ internal class LanDiscovery private constructor(context: Context) {
     private val watches = mutableMapOf<DiscoveryIndex.Ticket, () -> Unit>()
     private val queue = ArrayDeque<Pair<DiscoveryIndex.Ticket, NsdServiceInfo>>()
     private var legacyBusy = false
-    private val timeout = Runnable { finish("Search finished. Tap Find again to refresh. QR or paste also work.") }
+    private val timeout = Runnable {
+        finish("Search finished. Tap Find again to refresh. QR or paste also work.",
+            UiText.Res(R.string.discovery_finished), timedOut = true)
+    }
 
     fun start(onUpdate: (DiscoveryView) -> Unit) {
         update = onUpdate
         if (browser != null) {
             browser?.requestStop()
-            emit("The previous search is stopping. Tap Find again in a moment.")
+            emit("The previous search is stopping. Tap Find again in a moment.",
+                UiText.Res(R.string.discovery_prev_stopping))
             return
         }
         ++generation
@@ -57,26 +63,30 @@ internal class LanDiscovery private constructor(context: Context) {
         try { manager.discoverServices(DiscoveryRecord.TYPE, NsdManager.PROTOCOL_DNS_SD, task) }
         catch (_: SecurityException) {
             browser = null
-            finish("Android blocked local network discovery. Check network access in Settings, or use QR/paste.")
+            finish("Android blocked local network discovery. Check network access in Settings, or use QR/paste.",
+                UiText.Res(R.string.discovery_blocked))
         } catch (_: RuntimeException) {
             browser = null
-            finish("Local network discovery could not start. Try again, or use QR/paste.")
+            finish("Local network discovery could not start. Try again, or use QR/paste.",
+                UiText.Res(R.string.discovery_start_failed))
         }
     }
 
-    fun stop() { finish("Search stopped. Tap Find again to refresh.") }
+    fun stop() { finish("Search stopped. Tap Find again to refresh.", UiText.Res(R.string.discovery_stopped_refresh)) }
 
     fun detach() {
         update = null
-        finish("")
+        finish("", null)
         index.clear()
     }
 
-    private fun emit(message: String) { update?.invoke(DiscoveryView(searching, message, index.hosts())) }
+    private fun emit(message: String, uiMessage: UiText? = null) {
+        update?.invoke(DiscoveryView(searching, message, index.hosts(), uiMessage))
+    }
 
     private fun emitResults(unresolved: Boolean = false) { update?.invoke(index.searchingView(unresolved)) }
 
-    private fun finish(message: String) {
+    private fun finish(message: String, uiMessage: UiText? = null, timedOut: Boolean = false) {
         searching = false
         ++generation
         main.removeCallbacks(timeout)
@@ -84,9 +94,12 @@ internal class LanDiscovery private constructor(context: Context) {
         val closing = watches.values.toList()
         watches.clear(); queue.clear()
         closing.forEach { it() }
-        emit(if (message.startsWith("Search finished") && index.hosts().isEmpty())
-            "No computers found. Check that both devices share the same Wi-Fi and firewall access is allowed. QR or paste still work."
-            else message)
+        if (timedOut && index.hosts().isEmpty()) {
+            emit("No computers found. Check that both devices share the same Wi-Fi and firewall access is allowed. QR or paste still work.",
+                UiText.Res(R.string.discovery_none_found))
+        } else {
+            emit(message, uiMessage)
+        }
     }
 
     private fun key(info: NsdServiceInfo): String = info.serviceName +
@@ -131,7 +144,8 @@ internal class LanDiscovery private constructor(context: Context) {
             if (browser === this) {
                 val wasCurrent = current()
                 browser = null
-                if (wasCurrent) finish("Android could not start local network discovery. Check network access, or use QR/paste.")
+                if (wasCurrent) finish("Android could not start local network discovery. Check network access, or use QR/paste.",
+                    UiText.Res(R.string.discovery_android_start_failed))
             }
         } }
         override fun onDiscoveryStopped(type: String) { main.post {
@@ -139,7 +153,8 @@ internal class LanDiscovery private constructor(context: Context) {
             if (browser === this) {
                 val wasCurrent = current()
                 browser = null
-                if (wasCurrent) finish("Discovery stopped. Tap Find to try again.")
+                if (wasCurrent) finish("Discovery stopped. Tap Find to try again.",
+                    UiText.Res(R.string.discovery_stopped_retry))
             }
         } }
         override fun onStopDiscoveryFailed(type: String, code: Int) { main.post {
@@ -150,7 +165,8 @@ internal class LanDiscovery private constructor(context: Context) {
                 return@post
             }
             if (browser === this) {
-                emit("Android could not stop discovery yet. Leave this screen and try again.")
+                emit("Android could not stop discovery yet. Leave this screen and try again.",
+                    UiText.Res(R.string.discovery_stop_failed))
                 main.postDelayed(stopFallback, 2_000)
             }
         } }

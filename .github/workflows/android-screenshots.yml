@@ -13,6 +13,8 @@ on:
       - 'apps/android/app/src/main/AndroidManifest.xml'
       - 'apps/android/app/src/main/java/com/maskarauder/micdrop/MainActivity.kt'
       - 'apps/android/app/src/main/java/com/maskarauder/micdrop/MainUiState.kt'
+      - 'apps/android/app/src/main/java/com/maskarauder/micdrop/AppStrings.kt'
+      - 'apps/android/app/src/main/java/com/maskarauder/micdrop/UiText.kt'
       - 'apps/android/app/src/main/java/com/maskarauder/micdrop/SettingsSection.kt'
       - 'apps/android/app/src/main/java/com/maskarauder/micdrop/SetupGuide.kt'
       - 'apps/android/app/src/main/java/com/maskarauder/micdrop/ConnectionSettingsDialog.kt'

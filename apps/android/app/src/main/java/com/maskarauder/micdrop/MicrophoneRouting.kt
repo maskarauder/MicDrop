@@ -318,9 +318,10 @@ internal class MicrophoneRouting(private val context: Context, private val selec
                 selection.refreshBluetooth(devices.map { it.descriptor(addresses) }, revealAddress)
             } else selection.takeIf { attached(manager, it) }
         }
-        fun choices(context: Context): List<MicrophoneChoice> {
+        fun choices(context: Context, localized: Boolean = false): List<MicrophoneChoice> {
             val manager = context.getSystemService(AudioManager::class.java)
-            val choices = mutableListOf(MicrophoneChoice(MicrophoneSelection(), "Built-in phone microphone"))
+            val builtInTitle = if (localized) context.getString(R.string.built_in_phone_microphone) else "Built-in phone microphone"
+            val choices = mutableListOf(MicrophoneChoice(MicrophoneSelection(), builtInTitle))
             val direct = manager.getDevices(AudioManager.GET_DEVICES_INPUTS).filter {
                 it.isSource && MicrophoneKind.forType(it.type) in listOf(MicrophoneKind.WIRED, MicrophoneKind.USB)
             }
@@ -332,9 +333,15 @@ internal class MicrophoneRouting(private val context: Context, private val selec
                 val kind = requireNotNull(MicrophoneKind.forType(device.type))
                 val name = device.productName.toString().filter { !it.isISOControl() }.take(60)
                 val number = choices.count { it.selection.kind == kind } + 1
+                val kindLabel = if (localized) kind.localizedLabel(context) else kind.label
+                val title = if (name.isEmpty()) {
+                    if (localized) context.getString(R.string.device_numbered, kindLabel, number) else "$kindLabel $number"
+                } else {
+                    if (localized) context.getString(R.string.device_numbered_named, kindLabel, number, name) else "$kindLabel $number · $name"
+                }
                 choices.add(MicrophoneChoice(MicrophoneSelection(kind, device.id, device.type,
                     headsetEndpoint = if (kind.bluetooth) HeadsetEndpoint(device.descriptor(addresses)) else null),
-                    "${kind.label} $number${if (name.isEmpty()) "" else " · $name"}"))
+                    title))
             }
             return choices
         }

@@ -49,7 +49,8 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
     }
     fun withResumeNotice(): MicrophoneView {
         val issue = resumeIssue ?: return this
-        return copy(session = session.copy(message = session.message.withStopHeadline(issue)))
+        val ui = UiText.Res(if (needsResumeOutput) R.string.mic_resume_choose_output else R.string.mic_resume_choose_input)
+        return copy(session = session.copy(message = session.message.withStopHeadline(issue), uiMessage = ui))
     }
     // A local Mute can cancel Unmute even while a network hold or host reply
     // delays capture. Unmute must still wait for a pending Mute to finish.
@@ -236,8 +237,10 @@ class MicrophoneService : Service() {
             lostInput -> {
                 // An active worker supplies its own failure headline. The
                 // service also cancels any replacement already in teardown.
-                receiver?.stopForInputRouteChange("The selected microphone was disconnected.")
-                stop(StopReason.FAILURE, MicrophoneRouteProblem.UNAVAILABLE.detail)
+                receiver?.stopForInputRouteChange("The selected microphone was disconnected.",
+                    UiText.Res(R.string.stream_input_disconnected))
+                stop(StopReason.FAILURE, MicrophoneRouteProblem.UNAVAILABLE.detail,
+                    UiText.Res(R.string.mic_route_unavailable))
             }
             usesMediaOutput -> stop(StopReason.OUTPUT)
             else -> publish()
@@ -290,13 +293,14 @@ class MicrophoneService : Service() {
         } else outputSelection
         val id = UUID.randomUUID().toString()
         val destination = "Computer: ${invitation.host}:${invitation.port}"
+        val uiDestination = UiText.Res(R.string.status_computer, invitation.host, invitation.port)
         if (resume == SessionResume.Reason.MANUAL || resume == SessionResume.Reason.FOCUS_REGAIN) {
-            if (!pauseWindow.beginDuplexResume(state, id, destination, android.os.SystemClock.elapsedRealtime())) {
+            if (!pauseWindow.beginDuplexResume(state, id, destination, android.os.SystemClock.elapsedRealtime(), uiDestination)) {
                 interruptionTimeout.run()
                 return
             }
         } else {
-            check(state.begin(id, destination, discoveryRevision = discoveryRevision))
+            check(state.begin(id, destination, discoveryRevision = discoveryRevision, uiDestination = uiDestination))
         }
         outputSelection = selectedOutput
         mode = requestedMode
@@ -313,7 +317,7 @@ class MicrophoneService : Service() {
             // stays inside this existing foreground microphone service; no
             // restart ticket or saved consent survives Stop/process death.
             getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL, "MicDrop microphone", NotificationManager.IMPORTANCE_LOW))
+                NotificationChannel(CHANNEL, getString(R.string.mic_channel_name), NotificationManager.IMPORTANCE_LOW))
             val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
                 (if (mode.playback) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
             if (!foregroundActive) {
@@ -336,7 +340,9 @@ class MicrophoneService : Service() {
                     }, handler).build()
                 focus = request
                 if (getSystemService(AudioManager::class.java).requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                    finish(id, StreamEnd(StopReason.FAILURE, "Android did not grant audio focus. Stop other playback, keep MicDrop open and tap ${mode.reconnectAction} again."))
+                    finish(id, StreamEnd(StopReason.FAILURE, "Android did not grant audio focus. Stop other playback, keep MicDrop open and tap ${mode.reconnectAction} again.",
+                        uiMessage = UiText.Retryable(R.string.mic_focus_denied_action, R.string.mic_focus_denied_no_action,
+                            defaultIsReconnect = mode == StreamMode.PLAYBACK)))
                     return
                 }
                 mediaFocus.granted()
@@ -355,7 +361,7 @@ class MicrophoneService : Service() {
             outputPause = if (usesMediaOutput) outputFocusPause ?: (if (followsDefaultMedia) OutputPause.ROUTE else null) else null
             var remembered = false
             receiver = StreamReceiver(applicationContext, invitation, fastRecovery, null,
-                { message -> handler.post { if (acceptReceiverUpdate(id) && state.update(id, message = message)) publish() } },
+                { message, uiMessage -> handler.post { if (acceptReceiverUpdate(id) && state.update(id, message = message, uiMessage = uiMessage)) publish() } },
                 { report -> handler.post { if (acceptReceiverUpdate(id) && state.update(id, diagnostics = report)) publish() } },
                 { phase -> handler.post { if (acceptReceiverUpdate(id) && state.update(id, phase = phase)) {
                     if (phase == SessionPhase.PLAYING) {
@@ -428,8 +434,8 @@ class MicrophoneService : Service() {
                 } },
                 wakeLockHeld = { wakeLock?.isHeld ?: false },
                 foregroundTypes = { foregroundServiceType },
-                onNetworkStatus = { message -> handler.post {
-                    if (acceptReceiverUpdate(id) && state.update(id, networkStatus = message)) publish()
+                onNetworkStatus = { message, uiNetwork -> handler.post {
+                    if (acceptReceiverUpdate(id) && state.update(id, networkStatus = message, uiNetworkStatus = uiNetwork)) publish()
                 } },
                 onHostAudioState = { hostMuted, hostDeafened -> handler.post {
                     if (acceptReceiverUpdate(id) && state.update(id, hostMuted = hostMuted, hostDeafened = hostDeafened)) publish()
@@ -450,7 +456,8 @@ class MicrophoneService : Service() {
                 } })
             publish(); receiver?.start()
         } catch (_: Exception) {
-            finish(id, StreamEnd(StopReason.FAILURE, "Microphone return could not start. Keep MicDrop open, grant microphone permission and check Android's microphone privacy setting."))
+            finish(id, StreamEnd(StopReason.FAILURE, "Microphone return could not start. Keep MicDrop open, grant microphone permission and check Android's microphone privacy setting.",
+                uiMessage = UiText.Res(R.string.mic_start_failed)))
         }
     }
 
@@ -623,11 +630,13 @@ class MicrophoneService : Service() {
             val keepFocus = keepDuplexFocus(userRequested, held?.usage, held?.contentType, needed.usage, needed.contentType)
             beginConnection(text, mode, input, muted, keepFocus, resume = SessionResume.resumed(userRequested))
         } catch (_: Exception) {
-            stop(StopReason.FAILURE, "Listen & talk could not resume. Check microphone permission and the selected input, then tap Connect again.")
+            stop(StopReason.FAILURE, "Listen & talk could not resume. Check microphone permission and the selected input, then tap Connect again.",
+                UiText.Retryable(R.string.mic_resume_failed_action, R.string.mic_resume_failed_no_action, defaultIsReconnect = false))
         }
     }
     private val interruptionTimeout = Runnable {
-        stop(StopReason.FOCUS, "Listen & talk pause ended after 5 minutes. Tap Connect to start again.")
+        stop(StopReason.FOCUS, "Listen & talk pause ended after 5 minutes. Tap Connect to start again.",
+            UiText.Retryable(R.string.mic_pause_expired_action, R.string.mic_pause_expired_no_action, defaultIsReconnect = false))
     }
     private fun expirePauseIfNeeded(): Boolean {
         if (!pauseWindow.expired(android.os.SystemClock.elapsedRealtime())) return false
@@ -637,10 +646,11 @@ class MicrophoneService : Service() {
     internal fun stopFromActivity() {
         stop(StopReason.USER)
     }
-    private fun stop(reason: StopReason, message: String? = null) {
+    private fun stop(reason: StopReason, message: String? = null, uiMessage: UiText? = null) {
         val id = state.token ?: return
         if (!state.stopping(id)) return
-        requestedStop = StreamEnd(reason, message ?: mode.endedMessage(reason))
+        val endUi = uiMessage ?: UiText.StopEnded(mode, reason)
+        requestedStop = StreamEnd(reason, message ?: mode.endedMessage(reason), uiMessage = endUi)
         inputSwitchActionOrigin = null
         inputChange.cancel(); handler.removeCallbacks(inputChangeTimeout)
         handler.removeCallbacks(interruptionTimeout)
@@ -649,7 +659,7 @@ class MicrophoneService : Service() {
         changing = true; muted = true
         receiver?.close(reason)
         publish()
-        if (receiver == null) finish(id, StreamEnd(reason, message ?: mode.endedMessage(reason)))
+        if (receiver == null) finish(id, StreamEnd(reason, message ?: mode.endedMessage(reason), uiMessage = endUi))
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (expirePauseIfNeeded()) return START_NOT_STICKY
@@ -677,14 +687,16 @@ class MicrophoneService : Service() {
         val now = android.os.SystemClock.elapsedRealtime()
         val switchExpired = inputChangeTimedOut || (inputChange.matches(id) && inputChange.expired(now))
         val stop = if (switchExpired) StreamEnd(StopReason.FAILURE,
-            "Microphone change timed out. Capture stayed stopped. Tap Connect when ready.") else requestedStop
+            "Microphone change timed out. Capture stayed stopped. Tap Connect when ready.",
+            uiMessage = UiText.Retryable(R.string.mic_switch_timeout_action, R.string.mic_switch_timeout_no_action,
+                defaultIsReconnect = false)) else requestedStop
         val result = end.withRequestedStop(stop)
         val nextInput = if (state.view.phase == SessionPhase.SWITCHING && result.reason != StopReason.FAILURE)
             inputChange.take(id, now) else null
         inputChange.cancel(); handler.removeCallbacks(inputChangeTimeout)
         val failed = result.reason == StopReason.FAILURE
         val pausing = state.view.phase == SessionPhase.PAUSING && !failed
-        if (!state.finish(id, result.message, failed, result.diagnostics)) return
+        if (!state.finish(id, result.message, failed, result.diagnostics, result.uiMessage, result.uiConfirmation)) return
         receiver = null; changing = false
         handler.removeCallbacks(renewWakeLock)
         wakeLock?.let { if (it.isHeld) it.release() }; wakeLock = null
@@ -698,8 +710,10 @@ class MicrophoneService : Service() {
                     // Old worker is gone; a failed new preflight ends without capture.
                     state.restorePause(id); state.stopping(id)
                     val failure = end.withRequestedStop(StreamEnd(StopReason.FAILURE,
-                        "The selected input could not reconnect. Check permission and the media output, then tap Connect."))
-                    state.finish(id, failure.message, true, failure.diagnostics)
+                        "The selected input could not reconnect. Check permission and the media output, then tap Connect.",
+                        uiMessage = UiText.Retryable(R.string.mic_switch_reconnect_failed_action,
+                            R.string.mic_switch_reconnect_failed_no_action, defaultIsReconnect = false)))
+                    state.finish(id, failure.message, true, failure.diagnostics, failure.uiMessage, failure.uiConfirmation)
                 }
             }
         }
@@ -736,27 +750,29 @@ class MicrophoneService : Service() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     private fun notification(id: String): Notification {
         val view = currentView()
-        val text = view.notificationText()
+        val text = view.localizedNotificationText(this)
         val open = PendingIntent.getActivity(this, 203, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_microphone)
-            .setContentTitle(if (mode.playback) "MicDrop desktop audio + microphone" else "MicDrop microphone")
+            .setContentTitle(getString(if (mode.playback) R.string.mic_notif_title_duplex else R.string.mic_notif_title_mic))
             .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_SERVICE)
         if (view.canSetMuted(!muted)) {
             val name = if (muted) ACTION_UNMUTE else ACTION_MUTE
-            val muteAction = Notification.Action.Builder(null, if (muted) "Unmute" else "Mute", action(id, name, if (muted) 204 else 205))
+            val muteAction = Notification.Action.Builder(null,
+                getString(if (muted) R.string.mic_notif_action_unmute else R.string.mic_notif_action_mute),
+                action(id, name, if (muted) 204 else 205))
                 .apply { if (muted) setAuthenticationRequired(true) }.build()
             builder.addAction(muteAction)
         }
         if (view.canResume)
-            builder.addAction(Notification.Action.Builder(null, "Resume listen & talk", action(id, ACTION_RESUME, 207))
+            builder.addAction(Notification.Action.Builder(null, getString(R.string.resume_listen_and_talk), action(id, ACTION_RESUME, 207))
                 .setAuthenticationRequired(true).build())
         if (canResumeOutputFocus())
-            builder.addAction(Notification.Action.Builder(null, "Resume audio", action(id, ACTION_RESUME_AUDIO, 208))
+            builder.addAction(Notification.Action.Builder(null, getString(R.string.mic_notif_action_resume_audio), action(id, ACTION_RESUME_AUDIO, 208))
                 .setAuthenticationRequired(true).build())
-        builder.addAction(Notification.Action.Builder(null, "Stop", action(id, ACTION_STOP, 206)).build())
+        builder.addAction(Notification.Action.Builder(null, getString(R.string.stop), action(id, ACTION_STOP, 206)).build())
         return builder.build()
     }
     private val renewWakeLock = object : Runnable {
@@ -787,7 +803,8 @@ class MicrophoneService : Service() {
         if (state.view.retained) {
             lastView = MicrophoneView(SessionView(SessionPhase.ENDED,
                 mode.endedMessage(StopReason.SERVICE), state.view.diagnostics, outputEnabled = outputEnabled,
-                outputSelection = outputSelection), mode = mode, input = input)
+                outputSelection = outputSelection, uiMessage = UiText.StopEnded(mode, StopReason.SERVICE)),
+                mode = mode, input = input)
             microphoneEndCards.micEnded(lastView.session, PlaybackService.lastView)
         }
         observers.clear(); super.onDestroy()

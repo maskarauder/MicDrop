@@ -36,12 +36,14 @@ internal fun String.withStopHeadline(headline: String): String {
     return if (feedback.isEmpty()) headline else "$headline\n$feedback"
 }
 
-internal data class StreamEnd(val reason: StopReason, val message: String, val diagnostics: String? = null) {
+internal data class StreamEnd(val reason: StopReason, val message: String, val diagnostics: String? = null,
+    val uiMessage: UiText? = null, val uiConfirmation: UiText? = null) {
     // A worker failure can win the close race before the service sees its
     // callback. Otherwise use the requested stop and keep the worker's receipt.
     fun withRequestedStop(stop: StreamEnd?): StreamEnd {
         if (stop == null || reason == StopReason.FAILURE) return this
-        return copy(reason = stop.reason, message = message.withStopHeadline(stop.message))
+        return copy(reason = stop.reason, message = message.withStopHeadline(stop.message),
+            uiMessage = stop.uiMessage ?: uiMessage)
     }
 }
 
@@ -66,7 +68,9 @@ internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val outputPause: OutputPause? = null, val networkStatus: String = "",
     val outputChoiceRevision: Long = 0,
     val hostMuted: Boolean = false, val hostDeafened: Boolean = false,
-    val audioHolds: AudioHolds? = null, val bluetoothRecoveryMs: Int? = null) {
+    val audioHolds: AudioHolds? = null, val bluetoothRecoveryMs: Int? = null,
+    val uiMessage: UiText? = null, val uiDestination: UiText? = null,
+    val uiNetworkStatus: UiText? = null, val uiConfirmation: UiText? = null) {
     val active: Boolean get() = phase in listOf(SessionPhase.CONNECTING, SessionPhase.PLAYING,
         SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.SWITCHING, SessionPhase.PAUSING, SessionPhase.STOPPING)
     val busy: Boolean get() = active || phase == SessionPhase.INTERRUPTED
@@ -104,7 +108,8 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     // Voice Stop can clear the ticket while PlaybackService is gone. Its cached
     // view has no control token. Only restorePause can make it resumable again.
     var view = if (initial.phase == SessionPhase.PAUSED) {
-        initial.copy(phase = SessionPhase.ENDED, message = initial.message.withStopHeadline(StopReason.USER.message))
+        initial.copy(phase = SessionPhase.ENDED, message = initial.message.withStopHeadline(StopReason.USER.message),
+            uiMessage = UiText.Res(R.string.stop_user))
     } else initial
         private set(next) {
             // A replacement after focus returns creates a new view. Keep the
@@ -130,27 +135,34 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     var playAfterPause = false
         private set
     private var stopHeadline: String? = null
-    fun begin(id: String, destination: String, resumingDuplex: Boolean = false, discoveryRevision: Long? = null): Boolean {
+    private var stopUiHeadline: UiText? = null
+    fun begin(id: String, destination: String, resumingDuplex: Boolean = false, discoveryRevision: Long? = null,
+        uiDestination: UiText? = null): Boolean {
         if (view.active) return false
         duplexResumeOrigin = token.takeIf { resumingDuplex &&
             (view.phase == SessionPhase.PAUSED || view.phase == SessionPhase.INTERRUPTED) }
         resumeOnFocus = false; focusReturned = false; playAfterPause = false
         token = id; view = SessionView(SessionPhase.CONNECTING, "Connecting securely to your computer…", destination = destination,
-            discoveryRevision = if (resumingDuplex) view.discoveryRevision else discoveryRevision)
+            discoveryRevision = if (resumingDuplex) view.discoveryRevision else discoveryRevision,
+            uiMessage = UiText.Res(R.string.session_connecting_securely), uiDestination = uiDestination)
         return true
     }
     fun update(id: String, phase: SessionPhase? = null, message: String? = null, diagnostics: String? = null,
-        networkStatus: String? = null, hostMuted: Boolean? = null, hostDeafened: Boolean? = null): Boolean {
+        networkStatus: String? = null, hostMuted: Boolean? = null, hostDeafened: Boolean? = null,
+        uiMessage: UiText? = null, uiNetworkStatus: UiText? = null): Boolean {
         if (token != id || !view.active || view.phase in listOf(SessionPhase.STOPPING, SessionPhase.PAUSING)) return false
         if (phase == SessionPhase.PLAYING) duplexResumeOrigin = null
         view = view.copy(phase = phase ?: view.phase, message = message ?: view.message,
             diagnostics = diagnostics ?: view.diagnostics, networkStatus = networkStatus ?: view.networkStatus,
-            hostMuted = hostMuted ?: view.hostMuted, hostDeafened = hostDeafened ?: view.hostDeafened)
+            hostMuted = hostMuted ?: view.hostMuted, hostDeafened = hostDeafened ?: view.hostDeafened,
+            uiMessage = if (message != null) uiMessage else view.uiMessage,
+            uiNetworkStatus = if (networkStatus != null) uiNetworkStatus else view.uiNetworkStatus)
         return true
     }
-    fun setDestination(id: String, destination: String, discoveryRevision: Long? = null, savedPlayback: Boolean? = null) {
+    fun setDestination(id: String, destination: String, discoveryRevision: Long? = null, savedPlayback: Boolean? = null,
+        uiDestination: UiText? = null) {
         if (token == id) view = view.copy(destination = destination, discoveryRevision = discoveryRevision,
-            savedPlayback = savedPlayback)
+            savedPlayback = savedPlayback, uiDestination = uiDestination)
     }
     // An accepted choice can repeat the same endpoint. Automatic route changes,
     // including the return from a temporary speaker to Default, are not choices.
@@ -160,7 +172,8 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     fun switchRoute(id: String): Boolean {
         if (token != id || view.phase !in listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING)) return false
         resumeOnFocus = false; focusReturned = false; playAfterPause = false
-        view = view.copy(phase = SessionPhase.SWITCHING, message = "Changing microphone. Finishing the current stream before reconnecting…")
+        view = view.copy(phase = SessionPhase.SWITCHING, message = "Changing microphone. Finishing the current stream before reconnecting…",
+            uiMessage = UiText.Res(R.string.session_switching_mic))
         return true
     }
     fun stopping(id: String, reason: StopReason? = null): Boolean {
@@ -174,11 +187,18 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
             StopReason.FOCUS_TRANSIENT, StopReason.FOCUS_PERMANENT -> "Stopped after audio focus changed."
             else -> reason?.message?.takeIf { view.phase == SessionPhase.PAUSING }
         }
+        stopUiHeadline = when (reason) {
+            StopReason.PAUSE -> UiText.Res(R.string.session_stopped_no_pause)
+            StopReason.FOCUS_TRANSIENT, StopReason.FOCUS_PERMANENT -> UiText.Res(R.string.session_stopped_focus)
+            else -> reason?.takeIf { view.phase == SessionPhase.PAUSING }?.let { UiText.StopEnded(StreamMode.PLAYBACK, it) }
+        }
         resumeOnFocus = false; focusReturned = false; playAfterPause = false
-        view = view.copy(phase = SessionPhase.STOPPING, message = "Stopping locally and notifying your computer…")
+        view = view.copy(phase = SessionPhase.STOPPING, message = "Stopping locally and notifying your computer…",
+            uiMessage = UiText.Res(R.string.session_stopping_notifying))
         return true
     }
-    fun finish(id: String, message: String, failed: Boolean = false, diagnostics: String? = null): Boolean {
+    fun finish(id: String, message: String, failed: Boolean = false, diagnostics: String? = null,
+        uiMessage: UiText? = null, uiConfirmation: UiText? = null): Boolean {
         if (token != id || !view.active) return false
         duplexResumeOrigin = null
         view = view.copy(diagnostics = diagnostics ?: view.diagnostics, hostMuted = false, hostDeafened = false)
@@ -186,14 +206,18 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
             // Both services pass the worker's result. Keep the latest local
             // resume instructions and the worker's receipt.
             view = view.copy(phase = if (resumeOnFocus) SessionPhase.INTERRUPTED else SessionPhase.PAUSED,
-                message = message.withStopHeadline(view.message))
+                message = message.withStopHeadline(view.message), uiConfirmation = uiConfirmation)
         } else {
             // Playback may already have sent Pause to Windows. A later Stop
             // revokes Play, but keep the worker's confirmation or failure.
             val headline = stopHeadline
+            val uiHeadline = stopUiHeadline
             stopHeadline = null
+            stopUiHeadline = null
             val result = if (failed || headline == null) message else message.withStopHeadline(headline)
-            view = view.copy(phase = SessionPhase.ENDED, message = result, failureId = if (failed) id else null)
+            val uiResult = if (failed || uiHeadline == null) uiMessage else uiHeadline
+            view = view.copy(phase = SessionPhase.ENDED, message = result, failureId = if (failed) id else null,
+                uiMessage = uiResult, uiConfirmation = uiConfirmation)
             token = null; resumeOnFocus = false; focusReturned = false; playAfterPause = false
         }
         return true
@@ -210,10 +234,18 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
         val hint = if (duplex) duplexPausedMessage(resumeOnFocus)
             else if (resumeOnFocus) "Interrupted. Will resume when Android returns audio focus (up to 5 minutes)."
             else PAUSED_MESSAGE
+        val uiHint = UiText.Res(when {
+            duplex && resumeOnFocus -> R.string.session_duplex_paused_auto
+            duplex -> R.string.session_duplex_paused_manual
+            resumeOnFocus -> R.string.session_interrupted_auto
+            else -> R.string.session_paused_play
+        })
         // Only an already interrupted session has received the worker's result.
         val finished = view.phase == SessionPhase.INTERRUPTED
         view = view.copy(phase = if (!finished) SessionPhase.PAUSING else if (automatic) SessionPhase.INTERRUPTED else SessionPhase.PAUSED,
-            message = if (finished) view.message.withStopHeadline(hint) else hint)
+            message = if (finished) view.message.withStopHeadline(hint) else hint,
+            uiMessage = uiHint,
+            uiConfirmation = if (finished) view.uiConfirmation else null)
         return true
     }
 
@@ -228,13 +260,15 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     fun restorePause(id: String) {
         if (view.busy) return
         token = id; resumeOnFocus = false; focusReturned = false; playAfterPause = false
-        view = view.copy(phase = SessionPhase.PAUSED, message = PAUSED_MESSAGE, failureId = null, restoredPause = true)
+        view = view.copy(phase = SessionPhase.PAUSED, message = PAUSED_MESSAGE, failureId = null, restoredPause = true,
+            uiMessage = UiText.Res(R.string.session_paused_play), uiConfirmation = null)
     }
 
     fun queuePlay(id: String): Boolean {
         if (token != id || view.phase != SessionPhase.PAUSING) return false
         playAfterPause = true; resumeOnFocus = false; focusReturned = false
-        view = view.copy(message = "Play requested. Finishing the previous stream before reconnecting…")
+        view = view.copy(message = "Play requested. Finishing the previous stream before reconnecting…",
+            uiMessage = UiText.Res(R.string.session_play_requested))
         return true
     }
 }
@@ -273,6 +307,16 @@ internal object SessionShutdown {
         retryRecorded -> "\nThe stream ended on this phone. Your computer did not confirm. " +
             "MicDrop can retry if you reconnect to the same computer soon."
         else -> "\nThe stream ended on this phone. Your computer did not confirm. Any remaining session will time out."
+    }
+
+    fun confirmationUi(hasToken: Boolean, pendingCancellation: Boolean,
+        acknowledged: Boolean, retryRecorded: Boolean): UiText? = when {
+        !hasToken && !pendingCancellation -> null
+        !hasToken && acknowledged -> UiText.Res(R.string.stop_confirm_cancel_ack)
+        !hasToken -> UiText.Res(R.string.stop_confirm_cancel_unconfirmed)
+        acknowledged -> UiText.Res(R.string.stop_confirm_stream_ack)
+        retryRecorded -> UiText.Res(R.string.stop_confirm_stream_retry)
+        else -> UiText.Res(R.string.stop_confirm_stream_timeout)
     }
 
     // A LAN-only Stop has no fallback route. Keep the offer cancellation policy.

@@ -25,43 +25,43 @@ internal object ConnectionSettingsDialog {
             setPadding(0, (12 * resources.displayMetrics.density).toInt(), 0, 0)
             body.addView(this)
         }
-        label("Changes apply on the next connection. If connected, tap Stop, then Reconnect. " +
-            "Use Connect for a new link. Times are in seconds and can include decimals.")
+        label(context.getString(R.string.conn_settings_intro))
         if (group == ConnectionSettingsGroup.RECOVERY) {
-            label("The desktop app must also be updated to extend its deadlines. Its missing-heartbeat limit follows the recovery window plus 5 seconds. A longer window waits for connectivity; Android still chooses when to leave Wi-Fi.")
+            label(context.getString(R.string.conn_settings_recovery_note))
         }
         if (group == ConnectionSettingsGroup.AUDIO) {
-            label("How long to wait for the selected Bluetooth device to return. Audio stays gated until that device is verified. This is separate from network recovery and does not extend initial route verification or input-switch teardown.")
+            label(context.getString(R.string.conn_settings_audio_note))
         }
         fun order(title: String, value: ConnectionOrder): Spinner {
             val heading = label(title)
             return Spinner(context).apply {
                 id = android.view.View.generateViewId(); heading.labelFor = id
                 adapter = ArrayAdapter(context, android.R.layout.simple_spinner_item,
-                    ConnectionOrder.entries.map { it.label }).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+                    ConnectionOrder.entries.map { it.localizedLabel(context) }).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
                 setSelection(value.ordinal); body.addView(this)
             }
         }
-        val initial = if (group == ConnectionSettingsGroup.RECOVERY) order("Initial Connect / manual Reconnect", current.initialOrder) else null
-        val recovery = if (group == ConnectionSettingsGroup.RECOVERY) order("Automatic recovery", current.recoveryOrder) else null
+        val initial = if (group == ConnectionSettingsGroup.RECOVERY) order(context.getString(R.string.conn_settings_initial_order), current.initialOrder) else null
+        val recovery = if (group == ConnectionSettingsGroup.RECOVERY) order(context.getString(R.string.conn_settings_recovery_order), current.recoveryOrder) else null
         val inputs = ConnectionTimeout.entries.filter { it.group == group }.associateWith { timeout ->
-            val heading = label("${timeout.label} (${seconds(timeout.minimumMs)}–${seconds(timeout.maximumMs)} s)")
+            val heading = label(context.getString(R.string.conn_settings_seconds_range,
+                timeout.localizedLabel(context), seconds(timeout.minimumMs), seconds(timeout.maximumMs)))
             connectionNumberField(context, decimal = true).apply {
                 id = android.view.View.generateViewId(); heading.labelFor = id
                 setText(seconds(current[timeout])); body.addView(this)
             }
         }
         val restarts = if (group == ConnectionSettingsGroup.RECOVERY) {
-            val heading = label("Maximum ICE restarts per interruption (1–10)")
+            val heading = label(context.getString(R.string.conn_settings_max_restarts))
             connectionNumberField(context).apply {
                 id = android.view.View.generateViewId(); heading.labelFor = id
                 setText(current.maxRestarts.toString()); body.addView(this)
             }
         } else null
-        val dialog = AlertDialog.Builder(context).setTitle(group.label)
+        val dialog = AlertDialog.Builder(context).setTitle(group.localizedLabel(context))
             .setView(ScrollView(context).apply { addView(body) })
-            .setNegativeButton(android.R.string.cancel, null).setNeutralButton("Defaults", null)
-            .setPositiveButton("Save", null).create()
+            .setNegativeButton(android.R.string.cancel, null).setNeutralButton(R.string.defaults, null)
+            .setPositiveButton(R.string.save, null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 restored = true
@@ -74,13 +74,14 @@ internal object ConnectionSettingsDialog {
                 var firstInvalid: EditText? = null
                 val timeouts = inputs.mapValues { (key, input) ->
                     val parsed = key.parseUserSeconds(input.text.toString(), decimal)
-                    input.error = if (parsed == null) "Enter ${seconds(key.minimumMs)}–${seconds(key.maximumMs)} seconds" else null
+                    input.error = if (parsed == null) context.getString(R.string.conn_settings_enter_seconds,
+                        seconds(key.minimumMs), seconds(key.maximumMs)) else null
                     if (parsed == null && firstInvalid == null) firstInvalid = input
                     parsed ?: key.defaultMs
                 }
                 val count = restarts?.let { connectionInteger(it.text.toString(), 1..10) }
                 if (restarts != null) {
-                    restarts.error = if (count == null) "Enter 1–10" else null
+                    restarts.error = if (count == null) context.getString(R.string.conn_settings_enter_restarts) else null
                     if (count == null && firstInvalid == null) firstInvalid = restarts
                 }
                 firstInvalid?.let {

@@ -40,6 +40,40 @@ internal enum class MicrophoneRouteProblem(val detail: String) {
 }
 internal class MicrophoneRouteException(val problem: MicrophoneRouteProblem) : Exception()
 
+internal enum class FailureLabel { STAGE, CONNECTION_CONTROL, SECURE_SIGNALING }
+
+internal enum class FailureReason {
+    SIGNALING_UNAVAILABLE,
+    MICROPHONE_ROUTE,
+    PAIRING_KEY_UPDATE,
+    HTTP_401,
+    HTTP_403,
+    ENDED_LINK,
+    BUSY_SESSION,
+    HTTP_400,
+    HTTP_BUSY,
+    HTTP_OTHER,
+    CERTIFICATE_TIME,
+    ICE_CLOCK,
+    TLS_IDENTITY,
+    TLS_CONNECTION,
+    SIGNALING_ENDED,
+    HOST_UNREACHABLE,
+    TIMEOUT_PAIRING,
+    TIMEOUT_STAGE,
+    NATIVE_LOAD,
+    NETWORK_IO,
+    SETUP_FAILED,
+}
+
+internal data class FailureInfo(
+    val stage: ConnectionStage,
+    val label: FailureLabel,
+    val code: String,
+    val reason: FailureReason,
+    val micProblem: MicrophoneRouteProblem? = null,
+)
+
 internal object ConnectionFailure {
     fun retryableStatus(error: Throwable, establishedSession: Boolean = false): Boolean {
         val causes = generateSequence(error) { it.cause }.take(8).toList()
@@ -69,53 +103,91 @@ internal object ConnectionFailure {
         else -> null
     }
 
-    fun describe(stage: ConnectionStage, error: Throwable, reconnectAction: String = "Reconnect"): String {
+    fun classify(stage: ConnectionStage, error: Throwable): FailureInfo {
         // Inspect types only. Exception messages may contain URLs, SDP, or
         // credentials, so neither the UI nor logcat receives those messages.
         val causes = generateSequence(error) { it.cause }.take(8).toList()
         val http = causes.filterIsInstance<HttpFailure>().firstOrNull()
         val tls = causes.filterIsInstance<SignalingTlsFailure>().firstOrNull()
-        val (code, detail) = when {
-            causes.any { it is SignalingRoutesUnavailable } -> "SIGNALING_UNAVAILABLE" to
-                "The control request could not complete through rendezvous or direct LAN. Copy the session report, then tap $reconnectAction."
-            causes.any { it is MicrophoneRouteException } -> "MICROPHONE_ROUTE" to
-                causes.filterIsInstance<MicrophoneRouteException>().first().problem.detail
-            stage == ConnectionStage.INPUT_ROUTE -> "MICROPHONE_ROUTE" to MicrophoneRouteProblem.UNVERIFIED.detail
-            causes.any { it is PairingKeyUpgradeRequired } || tls?.problem == TlsProblem.KEY_UPDATE -> "PAIRING_KEY_UPDATE" to
-                "This phone identity was created by an older build without TLS signing support. Tap Forget saved connection, then paste a new pairing invitation from the desktop app and tap Connect."
-            http != null -> "HTTP_${http.status}" to when (http.status) {
-                401 -> "The connection link was rejected. Paste a new invitation from the running desktop app."
-                403 -> "This phone is not approved on your computer, or its pairing was revoked. In the desktop app, open Phones → Pair a phone and pair again."
-                409, 410 -> endedLink(reconnectAction)
-                423 -> busySession(reconnectAction)
-                400 -> "Your computer rejected a connection request. Copy the session report and check that both apps are up to date."
-                429, 503 -> "Your computer is busy. Wait briefly, then try connecting again."
-                else -> "Your computer could not complete this request. Check the desktop app, then try $reconnectAction."
+        val label = if (causes.any { it is SignalingRoutesUnavailable }) FailureLabel.CONNECTION_CONTROL
+            else if (tls != null || causes.any { it is SSLException || it is SignalingStreamEnded }) FailureLabel.SECURE_SIGNALING
+            else FailureLabel.STAGE
+        return when {
+            causes.any { it is SignalingRoutesUnavailable } ->
+                FailureInfo(stage, label, "SIGNALING_UNAVAILABLE", FailureReason.SIGNALING_UNAVAILABLE)
+            causes.any { it is MicrophoneRouteException } ->
+                FailureInfo(stage, label, "MICROPHONE_ROUTE", FailureReason.MICROPHONE_ROUTE,
+                    causes.filterIsInstance<MicrophoneRouteException>().first().problem)
+            stage == ConnectionStage.INPUT_ROUTE ->
+                FailureInfo(stage, label, "MICROPHONE_ROUTE", FailureReason.MICROPHONE_ROUTE, MicrophoneRouteProblem.UNVERIFIED)
+            causes.any { it is PairingKeyUpgradeRequired } || tls?.problem == TlsProblem.KEY_UPDATE ->
+                FailureInfo(stage, label, "PAIRING_KEY_UPDATE", FailureReason.PAIRING_KEY_UPDATE)
+            http != null -> {
+                val reason = when (http.status) {
+                    401 -> FailureReason.HTTP_401
+                    403 -> FailureReason.HTTP_403
+                    409, 410 -> FailureReason.ENDED_LINK
+                    423 -> FailureReason.BUSY_SESSION
+                    400 -> FailureReason.HTTP_400
+                    429, 503 -> FailureReason.HTTP_BUSY
+                    else -> FailureReason.HTTP_OTHER
+                }
+                FailureInfo(stage, label, "HTTP_${http.status}", reason)
             }
             causes.any { it is CertificateExpiredException || it is CertificateNotYetValidException } || tls?.problem == TlsProblem.CERTIFICATE_TIME ->
-                "CERTIFICATE_TIME" to "A secure connection certificate is outside its validity period. Check device clocks and the server certificate, then try connecting again."
+                FailureInfo(stage, label, "CERTIFICATE_TIME", FailureReason.CERTIFICATE_TIME)
             causes.any { it is IceClockFailure } ->
-                "ICE_CONFIGURATION_CLOCK" to "The STUN / TURN configuration from the rendezvous server is outside the time window this phone accepts. Check the date and time on this phone and on the server, then try connecting again."
+                FailureInfo(stage, label, "ICE_CONFIGURATION_CLOCK", FailureReason.ICE_CLOCK)
             tls?.problem == TlsProblem.IDENTITY || causes.any { it is java.security.cert.CertificateException || it is javax.net.ssl.SSLPeerUnverifiedException } ->
-                "TLS_IDENTITY" to "The secure connection identity could not be verified. Check the saved connection and server certificate before trying again."
+                FailureInfo(stage, label, "TLS_IDENTITY", FailureReason.TLS_IDENTITY)
             causes.any { it is SSLException } ->
-                "TLS_CONNECTION" to "The secure signaling connection failed. Copy the last stream report for details, then try reconnecting."
+                FailureInfo(stage, label, "TLS_CONNECTION", FailureReason.TLS_CONNECTION)
             causes.any { it is SignalingStreamEnded } ->
-                "NETWORK_IO" to "The secure signaling connection was interrupted. Check network access and try reconnecting."
+                FailureInfo(stage, label, "NETWORK_IO", FailureReason.SIGNALING_ENDED)
             causes.any { it is ConnectException || it is NoRouteToHostException } ->
-                "HOST_UNREACHABLE" to "Cannot reach your computer. Check the displayed IP, the running desktop app, Wi-Fi, and your firewall rules."
+                FailureInfo(stage, label, "HOST_UNREACHABLE", FailureReason.HOST_UNREACHABLE)
             causes.any { it is SocketTimeoutException || it is TimeoutException } ->
-                "TIMEOUT" to if (stage == ConnectionStage.PAIRING)
-                    "Your computer did not respond in time. Check its IP, Wi-Fi/client isolation, and firewall, then try connecting again."
-                else "This connection stage timed out. Check the desktop app and try connecting again."
+                FailureInfo(stage, label, "TIMEOUT", if (stage == ConnectionStage.PAIRING) FailureReason.TIMEOUT_PAIRING else FailureReason.TIMEOUT_STAGE)
             causes.any { it is LinkageError } ->
-                "NATIVE_LOAD" to "The native audio library could not load. Reinstall the latest Android arm64 APK."
+                FailureInfo(stage, label, "NATIVE_LOAD", FailureReason.NATIVE_LOAD)
             causes.any { it is IOException } ->
-                "NETWORK_IO" to "The network connection stopped. Check the desktop app and network access, then try connecting again."
-            else -> "SETUP_FAILED" to "Audio connection setup failed. Report this stage and code, and the desktop app status, without the invitation."
+                FailureInfo(stage, label, "NETWORK_IO", FailureReason.NETWORK_IO)
+            else -> FailureInfo(stage, label, "SETUP_FAILED", FailureReason.SETUP_FAILED)
         }
-        val label = if (causes.any { it is SignalingRoutesUnavailable }) "Connection control"
-            else if (tls != null || causes.any { it is SSLException || it is SignalingStreamEnded }) "Secure signaling" else stage.label
-        return "$label failed [$code].\n$detail"
+    }
+
+    fun describe(stage: ConnectionStage, error: Throwable, reconnectAction: String = "Reconnect"): String {
+        val info = classify(stage, error)
+        val detail = when (info.reason) {
+            FailureReason.SIGNALING_UNAVAILABLE ->
+                "The control request could not complete through rendezvous or direct LAN. Copy the session report, then tap $reconnectAction."
+            FailureReason.MICROPHONE_ROUTE -> (info.micProblem ?: MicrophoneRouteProblem.UNVERIFIED).detail
+            FailureReason.PAIRING_KEY_UPDATE ->
+                "This phone identity was created by an older build without TLS signing support. Tap Forget saved connection, then paste a new pairing invitation from the desktop app and tap Connect."
+            FailureReason.HTTP_401 -> "The connection link was rejected. Paste a new invitation from the running desktop app."
+            FailureReason.HTTP_403 -> "This phone is not approved on your computer, or its pairing was revoked. In the desktop app, open Phones → Pair a phone and pair again."
+            FailureReason.ENDED_LINK -> endedLink(reconnectAction)
+            FailureReason.BUSY_SESSION -> busySession(reconnectAction)
+            FailureReason.HTTP_400 -> "Your computer rejected a connection request. Copy the session report and check that both apps are up to date."
+            FailureReason.HTTP_BUSY -> "Your computer is busy. Wait briefly, then try connecting again."
+            FailureReason.HTTP_OTHER -> "Your computer could not complete this request. Check the desktop app, then try $reconnectAction."
+            FailureReason.CERTIFICATE_TIME -> "A secure connection certificate is outside its validity period. Check device clocks and the server certificate, then try connecting again."
+            FailureReason.ICE_CLOCK -> "The STUN / TURN configuration from the rendezvous server is outside the time window this phone accepts. Check the date and time on this phone and on the server, then try connecting again."
+            FailureReason.TLS_IDENTITY -> "The secure connection identity could not be verified. Check the saved connection and server certificate before trying again."
+            FailureReason.TLS_CONNECTION -> "The secure signaling connection failed. Copy the last stream report for details, then try reconnecting."
+            FailureReason.SIGNALING_ENDED -> "The secure signaling connection was interrupted. Check network access and try reconnecting."
+            FailureReason.HOST_UNREACHABLE -> "Cannot reach your computer. Check the displayed IP, the running desktop app, Wi-Fi, and your firewall rules."
+            FailureReason.TIMEOUT_PAIRING -> "Your computer did not respond in time. Check its IP, Wi-Fi/client isolation, and firewall, then try connecting again."
+            FailureReason.TIMEOUT_STAGE -> "This connection stage timed out. Check the desktop app and try connecting again."
+            FailureReason.NATIVE_LOAD -> "The native audio library could not load. Reinstall the latest Android arm64 APK."
+            FailureReason.NETWORK_IO -> "The network connection stopped. Check the desktop app and network access, then try connecting again."
+            FailureReason.SETUP_FAILED -> "Audio connection setup failed. Report this stage and code, and the desktop app status, without the invitation."
+        }
+        val label = when (info.label) {
+            FailureLabel.CONNECTION_CONTROL -> "Connection control"
+            FailureLabel.SECURE_SIGNALING -> "Secure signaling"
+            FailureLabel.STAGE -> info.stage.label
+        }
+        return "$label failed [${info.code}].\n$detail"
     }
 }

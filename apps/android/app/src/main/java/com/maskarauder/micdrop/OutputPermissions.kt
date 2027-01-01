@@ -3,7 +3,7 @@ package com.maskarauder.micdrop
 import android.Manifest
 
 internal object OutputPermissions {
-    private const val DENIED = "Allow Nearby devices permission to identify and restore your selected Bluetooth output. Android media output still works without it."
+    internal const val DENIED = "Allow Nearby devices permission to identify and restore your selected Bluetooth output. Android media output still works without it."
 
     fun required(kind: OutputKind): List<String> =
         if (kind.bluetooth) listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN) else emptyList()

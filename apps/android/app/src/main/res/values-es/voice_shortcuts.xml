@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_functions_description">Controla por voz la transmisión de audio del equipo y las sesiones de micrófono de MicDrop.</string>
+
+  <string name="shortcut_connect_short">Conectar</string>
+  <string name="shortcut_connect_long">Conectar MicDrop</string>
+  <string name="shortcut_stop_short">Detener</string>
+  <string name="shortcut_stop_long">Detener MicDrop</string>
+  <string name="shortcut_mute_short">Silenciar</string>
+  <string name="shortcut_mute_long">Silenciar micrófono</string>
+  <string name="shortcut_deafen_short">Ensordecer</string>
+  <string name="shortcut_deafen_long">Ensordecer MicDrop</string>
+
+  <string-array name="voice_shortcut_connect_synonyms">
+    <item>conectar</item>
+    <item>iniciar</item>
+    <item>conectar MicDrop</item>
+    <item>iniciar MicDrop</item>
+  </string-array>
+  <string-array name="voice_shortcut_stop_synonyms">
+    <item>detener</item>
+    <item>desconectar</item>
+    <item>detener MicDrop</item>
+    <item>desconectar MicDrop</item>
+  </string-array>
+  <string-array name="voice_shortcut_mute_synonyms">
+    <item>silenciar</item>
+    <item>silenciar micro</item>
+    <item>silenciar micrófono</item>
+    <item>silenciar MicDrop</item>
+  </string-array>
+  <string-array name="voice_shortcut_deafen_synonyms">
+    <item>ensordecer</item>
+    <item>ensordecer MicDrop</item>
+  </string-array>
+</resources>

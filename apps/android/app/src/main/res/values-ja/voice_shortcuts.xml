@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_functions_description">MicDropのPC音声ストリーミングとスマホのマイクセッションを音声で操作します。</string>
+
+  <string name="shortcut_connect_short">接続</string>
+  <string name="shortcut_connect_long">MicDropに接続</string>
+  <string name="shortcut_stop_short">停止</string>
+  <string name="shortcut_stop_long">MicDropを停止</string>
+  <string name="shortcut_mute_short">ミュート</string>
+  <string name="shortcut_mute_long">マイクをミュート</string>
+  <string name="shortcut_deafen_short">消音</string>
+  <string name="shortcut_deafen_long">MicDropを消音</string>
+
+  <string-array name="voice_shortcut_connect_synonyms">
+    <item>接続</item>
+    <item>開始</item>
+    <item>MicDropに接続</item>
+    <item>MicDropを開始</item>
+  </string-array>
+  <string-array name="voice_shortcut_stop_synonyms">
+    <item>停止</item>
+    <item>切断</item>
+    <item>MicDropを停止</item>
+    <item>MicDropを切断</item>
+  </string-array>
+  <string-array name="voice_shortcut_mute_synonyms">
+    <item>ミュート</item>
+    <item>マイクをミュート</item>
+    <item>MicDropをミュート</item>
+  </string-array>
+  <string-array name="voice_shortcut_deafen_synonyms">
+    <item>消音</item>
+    <item>MicDropを消音</item>
+  </string-array>
+</resources>

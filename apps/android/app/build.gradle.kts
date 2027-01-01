@@ -19,6 +19,14 @@ android {
   buildToolsVersion = "36.0.0"
   ndkVersion = "27.0.12077973"
   buildFeatures { buildConfig = true }
+  androidResources {
+    localeFilters += listOf("en", "es", "de", "ja")
+  }
+  bundle {
+    language {
+      enableSplit = false
+    }
+  }
 
   val emulatorScreenshots = providers.gradleProperty("micdropEmulatorScreenshots").orNull == "true"
 

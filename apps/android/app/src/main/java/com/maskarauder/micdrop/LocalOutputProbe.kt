@@ -12,6 +12,8 @@ import kotlin.math.sin
 
 internal object AudioSessionOwner { val lock = Semaphore(1) }
 
+internal const val LOCAL_OUTPUT_STOPPED = "Local output test stopped."
+
 // Main thread only. Android can queue a loss by listener ID, so give each test
 // its own listener and ignore callbacks already dispatched to an old one.
 internal class LocalOutputFocus<T : Any>(
@@ -63,7 +65,7 @@ internal class LocalOutputProbe(private val onSnapshot: (OutputSnapshot) -> Unit
 
     private fun run() {
         var ownsSession = false
-        var message = "Local output test stopped."
+        var message = LOCAL_OUTPUT_STOPPED
         try {
             AudioSessionOwner.lock.acquire(); ownsSession = true
             if (closed.get()) return
