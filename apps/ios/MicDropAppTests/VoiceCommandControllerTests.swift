@@ -88,6 +88,11 @@ final class VoiceCommandControllerTests: XCTestCase {
                         self.actions.append("micOut(\(enabled))")
                         self.microphone.session.outputEnabled = enabled
                     },
+                    deafenDuplex: { mute in
+                        self.actions.append("deafen(\(mute))")
+                        if mute { self.microphone.muted = true }
+                        self.microphone.session.outputEnabled = false
+                    },
                     refreshUI: { self.actions.append("refresh") },
                     foregroundWaitDeadlineNs: foregroundWaitDeadlineNs,
                     pollIntervalNs: 10_000_000,
@@ -654,16 +659,14 @@ final class VoiceCommandControllerTests: XCTestCase {
 
         let deafen = await controller.perform(.deafen)
         XCTAssertTrue(deafen.performed)
-        XCTAssertTrue(harness.actions.contains("micOut(false)"))
-        XCTAssertTrue(harness.actions.contains("micMuted(true)"))
+        XCTAssertTrue(harness.actions.contains("deafen(true)"))
         XCTAssertFalse(harness.microphone.session.outputEnabled)
         XCTAssertTrue(harness.microphone.muted)
 
         harness.actions.removeAll()
         let undeafen = await controller.perform(.undeafen)
         XCTAssertTrue(undeafen.performed)
-        XCTAssertTrue(harness.actions.contains("micOut(true)"))
-        XCTAssertTrue(harness.actions.contains("micMuted(false)"))
+        XCTAssertEqual(harness.actions.filter { $0.hasPrefix("mic") }, ["micOut(true)", "micMuted(false)"])
         XCTAssertTrue(harness.microphone.session.outputEnabled)
         XCTAssertFalse(harness.microphone.muted)
     }

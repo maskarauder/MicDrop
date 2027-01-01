@@ -583,10 +583,8 @@ final class MicrophoneSessionController {
 
     // MARK: - Mute and output
 
-    /// `setMuted(value)` (`:288-298`): expired → return; requires `canSetMuted(value)`; `muted = value`;
-    /// preference `microphoneEnabled = !value`; while PAUSED/INTERRUPTED/PAUSING only the retained
-    /// preference changes (`changing = phase == .pausing`), else `changing = true` and
-    /// `receiver.setMicrophoneMuted(value)`; publish.
+    /// Mute reaches the worker before saving. Unmute waits for the save before starting verification.
+    /// While pausing, paused or interrupted only the retained choice changes.
     func setMuted(_ muted: Bool) {
         setMuted(muted, saves: true)
     }
@@ -596,7 +594,8 @@ final class MicrophoneSessionController {
     private func setMuted(_ muted: Bool, saves: Bool) {
         if expirePauseIfNeeded() { return }
         guard shownView().canSetMuted(muted) else { return }
-        self.muted = muted
+        // A write can block while an older Unmute finishes. Close the gate first.
+        if muted { requestMute(true) }
         if saves {
             dependencies.updatePreferences { preferences in
                 var updated = preferences
@@ -604,6 +603,12 @@ final class MicrophoneSessionController {
                 return updated
             }
         }
+        if !muted { requestMute(false) }
+        publish()
+    }
+
+    private func requestMute(_ muted: Bool) {
+        self.muted = muted
         let phase = lifecycle.view.phase
         if phase == .paused || phase == .interrupted || phase == .pausing {
             changing = phase == .pausing
@@ -611,11 +616,26 @@ final class MicrophoneSessionController {
             changing = true
             receiver?.setMicrophoneMuted(muted)
         }
+    }
+
+    /// Siri Deafen closes both requested gates before one save and one publication.
+    /// An existing Mute may still be changing. Leave its pending acknowledgment alone.
+    func deafenDuplex(muteMicrophone: Bool) {
+        guard !expirePauseIfNeeded(), !terminating, mode == .duplex, lifecycle.view.canSetOutput else { return }
+        let mute = muteMicrophone && shownView().canSetMuted(true)
+        if mute { requestMute(true) }
+        outputEnabled = false
+        if lifecycle.view.phase != .pausing { receiver?.setOutputEnabled(false) }
+        dependencies.updatePreferences { preferences in
+            var updated = preferences
+            updated.outputEnabled = false
+            if mute { updated.microphoneEnabled = false }
+            return updated
+        }
         publish()
     }
 
-    /// `setOutputEnabled(enabled)` (`:299-306`): duplex only, `canSetOutput`; persists and forwards. iOS never holds a
-    /// FOCUS_MANUAL output pause, so no focus re-request.
+    /// Duplex "Play desktop audio": silence before saving, enable only after the save.
     func setOutputEnabled(_ enabled: Bool) {
         setOutputEnabled(enabled, saves: true)
     }
@@ -625,6 +645,8 @@ final class MicrophoneSessionController {
     private func setOutputEnabled(_ enabled: Bool, saves: Bool) {
         if expirePauseIfNeeded() || terminating || mode == .microphone || !lifecycle.view.canSetOutput { return }
         outputEnabled = enabled
+        // The worker can finish verifying its route during a preference write.
+        if !enabled { receiver?.setOutputEnabled(false) }
         if saves {
             dependencies.updatePreferences { preferences in
                 var updated = preferences
@@ -632,7 +654,7 @@ final class MicrophoneSessionController {
                 return updated
             }
         }
-        receiver?.setOutputEnabled(enabled)
+        if enabled { receiver?.setOutputEnabled(true) }
         publish()
     }
 

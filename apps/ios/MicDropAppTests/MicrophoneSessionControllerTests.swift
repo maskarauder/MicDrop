@@ -84,6 +84,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         var unavailableOutput: OutputSelection?
         /// Deliver a route change while the next audio activation is pending.
         var beforeActivationCompletes: (@MainActor () -> Void)?
+        var beforePreferencesSave: (@MainActor () -> Void)?
         var nextAdvanced: AdvancedAudioPreferences?
         var beforeOutputRefreshReturns: (@MainActor () -> Void)?
         /// Background tasks currently begun through the lease backend.
@@ -127,7 +128,10 @@ final class MicrophoneSessionControllerTests: XCTestCase {
                     return selection
                 },
                 loadPreferences: { store.load() },
-                updatePreferences: { change in _ = store.update(change) },
+                updatePreferences: { change in
+                    made.beforePreferencesSave?()
+                    _ = store.update(change)
+                },
                 activateAudio: { _, completion in
                     made.beforeActivationCompletes?()
                     completion(.success)
@@ -319,29 +323,33 @@ final class MicrophoneSessionControllerTests: XCTestCase {
 
     @MainActor
     func testDuplexDeafenMatchesTheLockScreenAfterTheWorkerConfirmsMute() throws {
-        let made = Made()
-        let controller = try makeController(made)
-        defer { controller.stop() }
-        let worker = try connectPlaying(controller, made, mode: .duplex)
-        worker.callbacks.onOutputState(nil, false)
-        func card() throws -> NowPlayingPublisher.Card {
-            try XCTUnwrap(
-                NowPlayingPublisher.microphoneCard(
-                    controller.view, title: controller.nowPlayingTitle, detail: controller.nowPlayingDetail))
+        for together in [false, true] {
+            let made = Made()
+            let controller = try makeController(made)
+            defer { controller.stop() }
+            let worker = try connectPlaying(controller, made, mode: .duplex)
+            worker.callbacks.onOutputState(nil, false)
+            func card() throws -> NowPlayingPublisher.Card {
+                try XCTUnwrap(
+                    NowPlayingPublisher.microphoneCard(
+                        controller.view, title: controller.nowPlayingTitle, detail: controller.nowPlayingDetail))
+            }
+            if together {
+                controller.deafenDuplex(muteMicrophone: true)
+            } else {
+                controller.setOutputEnabled(false)
+                XCTAssertEqual(try card().album, SessionPhase.playing.label, "The microphone still sends")
+                controller.setMuted(true)
+            }
+            XCTAssertTrue(controller.view.changing)
+            worker.callbacks.onMicrophoneState(true, false)
+            XCTAssertEqual(try card().artist, Self.silenced)
+            XCTAssertEqual(try card().album, Strings.audioSilenced)
+            XCTAssertEqual(try card().rate, 1)
+            controller.setOutputEnabled(true)
+            XCTAssertEqual(try card().album, SessionPhase.playing.label, "Listening with a muted mic")
+            XCTAssertEqual(worker.muteRequests, [true])
         }
-        let plan = VoiceCommandPlanner.plan(.deafen, state: .init(microphone: controller.view))
-        guard case .setDeafened(let output, let mute) = plan.effect else { return XCTFail("Expected Deafen") }
-        controller.setOutputEnabled(output)
-        XCTAssertEqual(try card().album, SessionPhase.playing.label, "The microphone still sends")
-        controller.setMuted(try XCTUnwrap(mute))
-        XCTAssertTrue(controller.view.changing)
-        worker.callbacks.onMicrophoneState(true, false)
-        XCTAssertEqual(try card().artist, Self.silenced)
-        XCTAssertEqual(try card().album, Strings.audioSilenced)
-        XCTAssertEqual(try card().rate, 1)
-        controller.setOutputEnabled(true)
-        XCTAssertEqual(try card().album, SessionPhase.playing.label, "Listening with a muted mic")
-        XCTAssertEqual(worker.muteRequests, [true])
     }
 
     @MainActor
@@ -550,6 +558,47 @@ final class MicrophoneSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testMuteReachesTheWorkerBeforeSavingEvenDuringAnUnmute() throws {
+        enum Request: CaseIterable { case local, pendingUnmute, windows }
+        for mode in [StreamMode.microphone, .duplex] {
+            for request in Request.allCases {
+                let made = Made()
+                let controller = try makeController(made)
+                let receiver = try connectPlaying(controller, made, mode: mode)
+                let binding = try Self.binding(made)
+                if request == .pendingUnmute {
+                    controller.setMuted(true)
+                    receiver.callbacks.onMicrophoneState(true, false)
+                    controller.setMuted(false)
+                    XCTAssertTrue(controller.view.changing)
+                }
+                let before = receiver.muteRequests
+                var saves = 0
+                made.beforePreferencesSave = {
+                    saves += 1
+                    XCTAssertTrue(receiver.microphoneMuteRequested, "\(mode) \(request)")
+                }
+                if request == .windows {
+                    try binding.apply(PhoneLiveSettings(microphoneMuted: true))
+                } else {
+                    controller.setMuted(true)
+                }
+                made.beforePreferencesSave = nil
+                XCTAssertEqual(saves, 1)
+                XCTAssertEqual(receiver.muteRequests, before + [true])
+                XCTAssertEqual(made.store?.load().microphoneEnabled, false)
+                receiver.callbacks.onMicrophoneState(false, false)
+                XCTAssertTrue(controller.view.muted)
+                XCTAssertTrue(controller.view.changing)
+                receiver.callbacks.onMicrophoneState(true, false)
+                XCTAssertFalse(controller.view.changing)
+                controller.stop()
+                receiver.callbacks.onEnded(StreamEnd(reason: .user, message: "Stopped."))
+            }
+        }
+    }
+
+    @MainActor
     func testLocalMuteSupersedesAnUnconfirmedUnmuteAndItsLateCallback() throws {
         for phase in [SessionPhase.playing, .recovering] {
             let made = Made()
@@ -659,6 +708,36 @@ final class MicrophoneSessionControllerTests: XCTestCase {
 
         XCTAssertFalse(store.load().microphoneEnabled)
         XCTAssertEqual(store.load().connectionMode, .playback, "the next Connect starts no microphone")
+    }
+
+    @MainActor
+    func testDuplexSilencesBeforeSavingAndWaitsToEnableOutput() throws {
+        let made = Made()
+        let controller = try makeController(made)
+        defer { controller.stop() }
+        let worker = try connectPlaying(controller, made, mode: .duplex)
+        let store = try XCTUnwrap(made.store)
+        worker.onOutputChange = {
+            // Off must reach the worker before the save. On must wait for it.
+            XCTAssertTrue(store.load().outputEnabled)
+        }
+        controller.setOutputEnabled(false)
+        XCTAssertFalse(store.load().outputEnabled)
+        controller.setOutputEnabled(true)
+        XCTAssertTrue(store.load().outputEnabled)
+        XCTAssertEqual(worker.outputEnabled, [false, true])
+        XCTAssertTrue(worker.muteRequests.isEmpty)
+
+        controller.handleInterruption(began: true, shouldResume: false)
+        worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+        controller.setOutputEnabled(false)
+        XCTAssertEqual(worker.outputEnabled, [false, true])
+        XCTAssertEqual(controller.view.session.phase, .interrupted)
+        XCTAssertEqual(made.configurations.count, 1)
+        controller.handleInterruption(began: false, shouldResume: true)
+        XCTAssertEqual(made.configurations.count, 2)
+        XCTAssertEqual(made.configurations.last?.initiallyOutputEnabled, false)
+        XCTAssertEqual(made.configurations.last?.initiallyMicrophoneMuted, false)
     }
 
     /// for "Play desktop audio" in duplex: the phone turned it off (saved, so the next Connect would be
@@ -1918,6 +1997,76 @@ final class MicrophoneSessionControllerTests: XCTestCase {
             monitor: AudioSessionEventMonitor(center: NotificationCenter()),
             nowPlaying: NowPlayingPublisher(), commands: RemoteCommandRouter(),
             controlLog: controlLog)
+    }
+
+    @MainActor
+    func testVoiceDeafenSilencesDuplexBeforeSavingOrPublishing() async throws {
+        enum Scenario: CaseIterable { case playing, muting, unmuting, pausing, interrupted }
+        for scenario in Scenario.allCases {
+            let made = Made()
+            let controller = try makeController(made)
+            let store = try XCTUnwrap(made.store)
+            store.update { _ in AudioPreferences(outputEnabled: true, microphoneEnabled: true) }
+            let receiver = try connectPlaying(controller, made, mode: .duplex)
+            switch scenario {
+            case .playing: break
+            case .muting: controller.setMuted(true)
+            case .unmuting:
+                controller.setMuted(true)
+                receiver.callbacks.onMicrophoneState(true, false)
+                controller.setMuted(false)
+            case .pausing, .interrupted:
+                controller.handleInterruption(began: true, shouldResume: false)
+                if scenario == .interrupted {
+                    receiver.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                }
+            }
+            let voice = VoiceCommandController(
+                dependencies: .init(
+                    expireDeadlines: { _ = controller.expirePauseIfNeeded() }, sessionView: { SessionView() },
+                    microphoneView: { controller.view }, loadPreferences: { store.load() },
+                    updatePreferences: { _ in XCTFail("A live command cannot use idle preferences") },
+                    awaitSavedConnection: { nil }, savedConnection: { nil }, voiceStartRevision: { nil },
+                    sessionToken: { controller.outputActionToken() }, playbackPauseRevision: { 0 },
+                    isConnectPending: { false }, localOutputTest: { .idle }, isScreenResumed: { false },
+                    connectSaved: { nil }, resumePlayback: {}, resumeDuplex: {}, pausePlayback: {}, stop: {},
+                    setMicrophoneMuted: { controller.setMuted($0) }, setPlaybackOutputEnabled: { _ in XCTFail() },
+                    setMicrophoneOutputEnabled: { controller.setOutputEnabled($0) },
+                    deafenDuplex: { controller.deafenDuplex(muteMicrophone: $0) }, refreshUI: {}))
+            var changes: [MicrophoneView] = []
+            let token = controller.observe { changes.append($0) }
+            changes.removeAll()
+            var saves = 0
+            made.beforePreferencesSave = {
+                saves += 1
+                if scenario != .pausing && scenario != .interrupted {
+                    XCTAssertTrue(receiver.microphoneMuteRequested, "\(scenario)")
+                    XCTAssertEqual(receiver.outputEnabled, [false], "\(scenario)")
+                }
+            }
+            let result = await voice.perform(.deafen)
+            made.beforePreferencesSave = nil
+            token.cancel()
+            XCTAssertTrue(result.performed)
+            XCTAssertEqual(saves, 1)
+            XCTAssertEqual(changes.count, 1)
+            XCTAssertTrue(changes.allSatisfy { $0.muted && !$0.session.outputEnabled })
+            XCTAssertFalse(store.load().outputEnabled || store.load().microphoneEnabled)
+            if scenario == .pausing || scenario == .interrupted {
+                XCTAssertTrue(receiver.muteRequests.isEmpty && receiver.outputEnabled.isEmpty)
+                controller.handleInterruption(began: false, shouldResume: true)
+                if scenario == .pausing {
+                    receiver.callbacks.onMicrophoneState(false, false)
+                    receiver.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                }
+                XCTAssertEqual(made.configurations.count, 2)
+                XCTAssertEqual(made.configurations.last?.initiallyMicrophoneMuted, true)
+                XCTAssertEqual(made.configurations.last?.initiallyOutputEnabled, false)
+            } else {
+                XCTAssertEqual(receiver.muteRequests, scenario == .unmuting ? [true, false, true] : [true])
+            }
+            controller.stop()
+        }
     }
 
     @MainActor

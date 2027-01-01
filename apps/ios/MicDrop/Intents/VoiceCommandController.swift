@@ -34,6 +34,7 @@ final class VoiceCommandController {
         var setMicrophoneMuted: (Bool) -> Void
         var setPlaybackOutputEnabled: (Bool) -> Void
         var setMicrophoneOutputEnabled: (Bool) -> Void
+        var deafenDuplex: (_ muteMicrophone: Bool) -> Void
         var refreshUI: () -> Void
         var foregroundWaitDeadlineNs: UInt64 = 1_500_000_000
         var pollIntervalNs: UInt64 = 50_000_000
@@ -109,6 +110,7 @@ final class VoiceCommandController {
                 setMicrophoneOutputEnabled: { enabled in
                     microphone.setOutputEnabled(enabled)
                 },
+                deafenDuplex: { microphone.deafenDuplex(muteMicrophone: $0) },
                 refreshUI: {
                     mainViewModel.derive()
                 }))
@@ -271,9 +273,11 @@ final class VoiceCommandController {
             dependencies.refreshUI()
             return refreshedPlan.outcome
         case .setDeafened(let outputEnabled, let microphoneMuted):
-            dependencies.setMicrophoneOutputEnabled(outputEnabled)
-            if let microphoneMuted {
-                dependencies.setMicrophoneMuted(microphoneMuted)
+            if outputEnabled {
+                dependencies.setMicrophoneOutputEnabled(true)
+                if let microphoneMuted { dependencies.setMicrophoneMuted(microphoneMuted) }
+            } else {
+                dependencies.deafenDuplex(microphoneMuted == true)
             }
             dependencies.refreshUI()
             return refreshedPlan.outcome
