@@ -25,8 +25,15 @@ internal class BluetoothMediaInventory(private var fallbackPorts: Set<Pair<Int, 
 // Under the receiver's audio lock. Invalidate the old speaker ticket as soon
 // as a return is observed, before native verification or Pause can win the race.
 internal fun OutputRouteChange.acceptBluetoothReturn(generation: Long, baseline: Long,
-    policy: DefaultOutputPolicy, gate: AudioOutputGate): Boolean {
-    if (!returnToDefault(ticket, generation > baseline)) return false
+    policy: DefaultOutputPolicy, gate: AudioOutputGate, servicePhase: SessionPhase? = null): Boolean {
+    val observed = when (servicePhase) {
+        null -> generation > baseline
+        SessionPhase.CONNECTING -> true
+        // The phase can lag both a fresh choice and its first verification.
+        SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.SWITCHING -> choiceWasVerified
+        else -> false
+    }
+    if (!returnToDefault(ticket, observed)) return false
     policy.select(selection, protectSpeakerOnReturn = true)
     gate.hold()
     return true

@@ -45,16 +45,21 @@ internal inline fun SessionView.withPlaybackAudio(enabled: Boolean, selected: Ou
 // A pause or input replacement closes the worker. Playback also waits for
 // foreground promotion before creating one. Live workers own their route checks.
 internal fun SessionView.protectOnPlaybackAddition(selected: OutputSelection, added: List<OutputDevice>,
-    replacingInput: Boolean = false, awaitingPromotion: Boolean = false): Boolean {
+    replacingInput: Boolean = false, awaitingPromotion: Boolean = false, worker: ((SessionPhase) -> Unit)? = null): Boolean {
     if (!canSetOutput || !selected.temporarySpeaker) return false
-    if (runningWithDevices && !(phase == SessionPhase.SWITCHING && replacingInput) &&
-        !(phase == SessionPhase.CONNECTING && awaitingPromotion)) return false
     // The initial callback can repeat ports present at the speaker choice.
     val before = selected.fallbackPorts ?: return false
-    return added.any { port ->
+    val returned = added.any { port ->
         port.sink && port.id > 0 && OutputKind.forType(port.type)?.bluetooth == true &&
             (port.id to port.type) !in before && added.count { it.id == port.id } == 1
     }
+    if (!returned) return false
+    if (!runningWithDevices || (phase == SessionPhase.SWITCHING && replacingInput) ||
+        (phase == SessionPhase.CONNECTING && awaitingPromotion)) return true
+    // The worker can miss a short return before its first scan or between
+    // inventory reads. Only it can retire the pin and gate the current track.
+    if (phase != SessionPhase.ROUTE_RECOVERING) worker?.invoke(phase)
+    return false
 }
 
 // An unplugged direct port cannot return by ID alone. Keep the pause ticket,
@@ -175,7 +180,7 @@ class PlaybackService : MediaLibraryService() {
         val id = sessionState.token ?: return
         val awaitingPromotion = pending?.id == id && receiver == null
         if (destroyed || !sessionState.view.protectOnPlaybackAddition(outputSelection, added,
-                awaitingPromotion = awaitingPromotion)) return
+                awaitingPromotion = awaitingPromotion, worker = { receiver?.bluetoothReturnedByService(it) })) return
         rememberOutputProtection(true)
         // beginConnection has already cleared the paused ticket. Show the
         // same route check as any other pending DEFAULT start.
