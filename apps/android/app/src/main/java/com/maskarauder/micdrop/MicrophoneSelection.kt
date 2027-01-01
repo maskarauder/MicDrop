@@ -25,6 +25,11 @@ internal data class MicrophoneDevice(val id: Int, val type: Int, val source: Boo
 // One explicit Connect or input change. Redraws and callbacks can still
 // hold masked ports. The service must recheck the pair resolved after consent.
 internal class MicrophoneDevices(val input: MicrophoneSelection, val output: OutputSelection) {
+    // A tap on the current route still chooses the next input. Windows can
+    // have saved a different port or changed the independent LE profile.
+    fun reselectedInput(current: MicrophoneSelection, saved: AudioPreferences): MicrophoneSelection? =
+        if (input.sameInputRoute(current)) input.copy(leStereo = saved.leStereo) else null
+
     fun outputForInputSwitch(mode: StreamMode, current: OutputSelection, granted: (String) -> Boolean,
         refresh: (OutputSelection) -> OutputSelection?): OutputSelection? {
         if (!mode.usesMediaOutput(input.kind)) return current

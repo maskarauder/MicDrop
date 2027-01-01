@@ -141,6 +141,23 @@ class AudioSettingsStoreTest {
         }
     }
 
+    @Test fun reselectingTheLiveMicReplacesOnlyTheNextInputEvenForAnotherUsbPort() {
+        val usb = chosen(usbMic)
+        for (active in listOf(MicrophoneSelection(), chosen(wiredMic), usb)) {
+            val prefs = Preferences()
+            prefs.store.selectInput(active)
+            val picked = MicrophoneDevices(active, prefs.output())
+            // Windows edits the next input and LE profile without changing the live route.
+            prefs.store.selectInput(chosen(usbMicOther, leStereo = false))
+            val before = prefs.store.load()
+            assertEquals(usbMicOther.id, prefs.input().deviceId)
+            assertNull(picked.reselectedInput(prefs.input(), before))
+            prefs.store.selectInput(requireNotNull(picked.reselectedInput(active, before)))
+            assertEquals(active.copy(leStereo = false), prefs.input())
+            assertEquals(before.copy(preferredInputKind = active.kind), prefs.store.load())
+        }
+    }
+
     @Test fun inputReselectionStillDistinguishesPortsHeadsetChoicesAndRealLeChanges() {
         val usb = chosen(usbMic)
         val picked = usb.copy(leStereo = false)

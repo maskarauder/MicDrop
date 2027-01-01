@@ -483,6 +483,7 @@ final class VoiceCommandControllerTests: XCTestCase {
             for (duplex, message, guidance) in [
                 (true, SessionLifecycle.Messages.duplexResumeFailed, "microphone access"),
                 (true, SessionLifecycle.Messages.duplexPauseExpired, "5 minutes"),
+                (true, SessionLifecycle.Messages.outputReselect, "audio output"),
                 (false, SessionLifecycle.Messages.outputReselect, "audio output"),
                 (false, "Private computer name and connection details", "check the connection"),
             ] {

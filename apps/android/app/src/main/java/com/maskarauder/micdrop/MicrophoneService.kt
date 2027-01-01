@@ -284,12 +284,9 @@ class MicrophoneService : Service() {
         if (!MicrophoneRouting.available(this, requestedInput))
             throw MicrophoneRouteException(MicrophoneRouteProblem.UNAVAILABLE)
         val selectedOutput = if (requestedMode.usesMediaOutput(requestedInput.kind)) {
-            if (AppAudioSettings.load(this).needsOutputSelection(outputSelection))
-                throw IllegalStateException("Output selection unavailable")
             // A live input change may spend several seconds closing the old peer.
-            OutputPermissions.whileGranted(outputSelection.kind, { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
-                OutputDevices.refresh(this, outputSelection)
-            } ?: throw IllegalStateException("Output selection unavailable")
+            OutputPermissions.requireOutput(outputSelection, AppAudioSettings.load(this),
+                { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) { OutputDevices.refresh(this, it) }
         } else outputSelection
         val id = UUID.randomUUID().toString()
         val destination = "Computer: ${invitation.host}:${invitation.port}"
@@ -472,10 +469,16 @@ class MicrophoneService : Service() {
         val selected = devices.input
         if (inputActionToken() != expected || !MicrophoneRouting.available(this, selected) ||
             MicrophonePermissions.denial(selected.kind) { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED } != null) return false
-        if (mode.usesMediaOutput(selected.kind) && AppAudioSettings.load(this).needsOutputSelection(outputSelection)) return false
+        val saved = AppAudioSettings.load(this)
+        if (mode.usesMediaOutput(selected.kind) && saved.needsOutputSelection(outputSelection)) return false
         val mediaOutput = devices.outputForInputSwitch(mode, outputSelection,
             { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) { OutputDevices.refresh(this, it) } ?: return false
-        if (selected.sameInputRoute(input)) return true
+        // Device queries can use up the rest of a duplex pause.
+        if (inputActionToken() != expected) return false
+        devices.reselectedInput(input, saved)?.let {
+            AppAudioSettings.selectInput(this, it)
+            return true
+        }
         val previous = input.kind
         if (state.view.phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED)) {
             input = selected; outputSelection = mediaOutput
@@ -516,7 +519,9 @@ class MicrophoneService : Service() {
                 SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.PAUSED, SessionPhase.INTERRUPTED) ||
             (input.kind.bluetooth && selected.temporarySpeaker) ||
             OutputPermissions.denial(selected.kind) { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED } != null) return false
-        val refreshed = OutputDevices.refresh(this, selected) ?: return false
+        val refreshed = OutputDevices.refresh(this, selected)
+        // Even a failed route lookup can outlast a duplex pause.
+        if (expirePauseIfNeeded() || refreshed == null) return false
         outputSelection = refreshed
         if (selected.kind == OutputKind.PHONE) protectedDefaultSpeaker = false
         AppAudioSettings.selectOutput(this, refreshed)
@@ -629,7 +634,13 @@ class MicrophoneService : Service() {
             val needed = MicrophoneRouting.attributes(input)
             val keepFocus = keepDuplexFocus(userRequested, held?.usage, held?.contentType, needed.usage, needed.contentType)
             beginConnection(text, mode, input, muted, keepFocus, resume = SessionResume.resumed(userRequested))
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (expirePauseIfNeeded()) return
+            if (error is OutputPermissions.Unavailable) {
+                val ui = if (error.denial != null) UiText.Res(R.string.perm_output_denied) else UiText.Res(R.string.output_reselect)
+                stop(StopReason.FAILURE, error.denial ?: getString(R.string.output_reselect), ui)
+                return
+            }
             stop(StopReason.FAILURE, "Listen & talk could not resume. Check microphone permission and the selected input, then tap Connect again.",
                 UiText.Retryable(R.string.mic_resume_failed_action, R.string.mic_resume_failed_no_action, defaultIsReconnect = false))
         }

@@ -535,7 +535,7 @@ final class MicrophoneSessionController {
     /// `switchInputFromActivity(selected, expected)` (`:246-272`): token must equal `inputActionToken()`,
     /// `inputAvailable(selected)` and permission granted; duplex with a non-Bluetooth target also needs a valid media
     /// output; iOS also refuses a Bluetooth target while a non-Bluetooth session runs (limitation). Same selection →
-    /// true. PAUSED/INTERRUPTED → retain only. Otherwise `inputChange.begin(expected, selected, now)`,
+    /// save only. PAUSED/INTERRUPTED → retain only. Otherwise `inputChange.begin(expected, selected, now)`,
     /// `lifecycle.switchRoute(expected)` (else cancel, false), `supersededReceiver = inputSwitchActionOrigin =
     /// expected`, `input = selected`, `changing = true`, `receiver.close(.pause)`, 20 s timeout (`inputChangeTimedOut =
     /// true; inputChange.cancel(); stop(.failure)`). Persist the identity and `preferredInputKind` (`rememberInput`);
@@ -551,9 +551,15 @@ final class MicrophoneSessionController {
                 dependencies.outputAvailable(outputSelection, selection)
             else { return false }
         }
+        // The duplex pause can expire while iOS checks the input and output ports.
+        guard inputActionToken() == expectedToken else { return false }
         let paused = lifecycle.view.phase == .paused || lifecycle.view.phase == .interrupted
         if !paused && selection.isBluetooth && !input.isBluetooth { return false }
-        if input.sameDevice(selection) { return true }
+        if input.sameDevice(selection) {
+            // The computer may have saved a different microphone for the next Connect.
+            dependencies.rememberInput(selection)
+            return true
+        }
         let wasHeadset = input.isBluetooth
         if paused {
             input = selection
@@ -643,9 +649,10 @@ final class MicrophoneSessionController {
     /// `audio.output` choice takes this same path (`applyPhoneOutput`).
     func setOutputSelection(_ selection: OutputSelection) -> Bool {
         if expirePauseIfNeeded() || terminating || mode == .microphone { return false }
-        guard lifecycle.view.phase.acceptsOutputChoice,
-            let refreshed = dependencies.refreshOutput(selection, input)
-        else { return false }
+        guard lifecycle.view.phase.acceptsOutputChoice else { return false }
+        let refreshed = dependencies.refreshOutput(selection, input)
+        // A slow route query can outlast the pause, even if the output disappeared.
+        guard !expirePauseIfNeeded(), let refreshed else { return false }
         outputSelection = refreshed
         outputChoiceRevision &+= 1
         if selection.kind == .phone { protectedDefaultSpeaker = false }
@@ -952,7 +959,7 @@ final class MicrophoneSessionController {
     /// `resumeConnection(userRequested)` (`:367-375`): expired → return; only from PAUSED/INTERRUPTED with
     /// a retained link; `beginConnection(link, mode, input, muted, keepFocus: !userRequested, resume: SessionResume.resumed(userRequested:))`
     /// (`MicrophoneService.kt:389`: in-app Resume, lock-screen Play, `.resumeDuplex`, a queued Play and focus
-    /// return); failure → `stop(.failure, Messages.duplexResumeFailed)`.
+    /// return). A failed output check identifies the missing route unless the pause already expired.
     private func resumeConnection(userRequested: Bool) {
         if expirePauseIfNeeded() { return }
         let phase = lifecycle.view.phase
@@ -962,7 +969,13 @@ final class MicrophoneSessionController {
                 text: text, mode: mode, input: input, initiallyMuted: muted, keepFocus: !userRequested,
                 resume: SessionResume.resumed(userRequested: userRequested))
         } catch {
-            stop(.failure, message: MicrophoneStatusText.Messages.duplexResumeFailed)
+            // A failed route query can also outlast the pause window.
+            if expirePauseIfNeeded() { return }
+            if let refusal = error as? PreflightError, refusal == .outputUnavailable {
+                stop(.failure, message: SessionLifecycle.Messages.outputReselect)
+            } else {
+                stop(.failure, message: MicrophoneStatusText.Messages.duplexResumeFailed)
+            }
         }
     }
 

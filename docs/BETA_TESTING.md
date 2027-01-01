@@ -215,6 +215,28 @@ can add substantial delay outside MicDrop's network path.
   does not expose remote system-volume control or LE Audio microphone input, and
   wired device selections without persistent OS identifiers are not saved across
   app relaunches.
+  - On Android and iPhone, connect with a USB microphone and leave it attached.
+    From Windows, choose the built-in microphone for the next connection.
+    On the phone, select the live USB microphone again. Audio should continue
+    without a reconnect. Tap **Stop** and check that the phone still shows USB.
+    **Reconnect** should use USB. Repeat without selecting USB again on the
+    phone and check that the Windows choice takes effect instead.
+    If a Listen & Talk pause expires while the phone checks a microphone,
+    the pending tap should leave the saved choice alone. Repeat with an
+    output selection at the same deadline. Check the saved output after
+    the pause ends, including when the selected device disappears during
+    the check. A valid selection made before the limit should still work.
+  - Start **Listen & Talk** with the built-in microphone and a separate
+    media output. Try a remembered Bluetooth headset on Android. During
+    a full pause, disconnect that output. Check which button appears.
+    - If Android shows **Choose audio output**, as it can after a USB
+      disconnect, check that the session stays paused. Choose an available
+      output, then tap **Resume listen & talk**.
+    - If **Resume listen & talk** is still available, tap it before five
+      minutes. A failed output check should identify the missing output or
+      the lost Nearby devices permission on Android. Check that the original
+      choice is kept and the microphone stays off. If verification finishes
+      at or after the limit, expect the pause expiry message instead.
   - On Android while listening, open the output picker. If Nearby devices
     permission is requested, disconnect the chosen Bluetooth device before
     granting it. Once the phone asks you to choose again, change the live output
