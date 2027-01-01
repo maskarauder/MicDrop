@@ -235,6 +235,8 @@
 "session.msg_link_unavailable" = "Der Verbindungslink ist nicht verfügbar oder abgelaufen. Füge einen aktuellen Link aus der Desktop-App ein.";
 "session.msg_output_reselect" = "Die gewählte Medienausgabe ist nicht verfügbar. Verbinde sie erneut oder wähle eine andere Ausgabe. Blendet iOS ein verbundenes Gerät aus, nutze AirPlay- & Bluetooth-Ausgabe…, um es als iPhone-Ausgabe festzulegen (tippe zuerst auf Stoppen, wenn eine Sitzung läuft oder pausiert ist), und wähle es dann aus.";
 "session.msg_paused" = "Pausiert. Wiedergabe verbindet erneut mit Live-Audio.";
+"session.msg_playback_resume_different" = "Die Wiedergabe konnte nicht fortgesetzt werden. Die gespeicherte Verbindung stimmt nicht mit dieser Sitzung überein. Prüfe vor dem erneuten Verbinden die Adresse des Computers.";
+"session.msg_playback_resume_unavailable" = "Die Wiedergabe konnte nicht fortgesetzt werden. Prüfe die gespeicherte Verbindung in MicDrop.";
 "session.msg_playback_start_failed" = "Wiedergabe konnte nicht gestartet werden. Öffne MicDrop und prüfe den Kopplungslink.";
 "session.msg_queued_play" = "Wiedergabe angefordert. Vorheriger Stream wird vor dem erneuten Verbinden beendet…";
 "session.msg_saved_connection_unavailable" = "Gespeicherte Verbindung konnte nicht geladen werden.";
@@ -485,7 +487,7 @@
 "ui.status_not_paired" = "Scanne unten einen QR-Code oder füge einen Link zum Koppeln ein.";
 "ui.status_pairing" = "Kopplung mit Computer";
 "ui.status_paused_different_connection" = "Pausiert. Die gespeicherte Verbindung weicht von dieser Sitzung ab.";
-"ui.status_paused_find" = "Pausiert. Tippe auf %1$@, um weiterzuhören.";
+"ui.status_paused_find" = "Pausiert. Tippe auf %1$@ und wähle dann deinen Computer aus.";
 "ui.status_paused_reconnect" = "Pausiert. Tippe hier auf %1$@ oder auf Wiedergabe in der Mediensteuerung.";
 "ui.status_paused_short" = "Pausiert.";
 "ui.status_probe_running" = "Tippe unter Diagnose auf Klick abspielen. Stoppen beendet den Test.";

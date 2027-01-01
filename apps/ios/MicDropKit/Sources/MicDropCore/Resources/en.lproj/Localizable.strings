@@ -235,6 +235,8 @@
 "session.msg_link_unavailable" = "The connection link is unavailable or expired. Paste a current link from the desktop app.";
 "session.msg_output_reselect" = "The selected media output is unavailable. Reconnect it or choose another output. If iOS is hiding a connected device, use AirPlay & Bluetooth output… to make it the iPhone output (tap Stop first if a session is running or paused), then choose it.";
 "session.msg_paused" = "Paused. Play reconnects to live audio.";
+"session.msg_playback_resume_different" = "Playback could not resume. The saved connection differs from this session. Check the computer address before reconnecting.";
+"session.msg_playback_resume_unavailable" = "Playback could not resume. Check the saved connection in MicDrop.";
 "session.msg_playback_start_failed" = "Playback could not start. Open MicDrop and check the pairing link.";
 "session.msg_queued_play" = "Play requested. Finishing the previous stream before reconnecting…";
 "session.msg_saved_connection_unavailable" = "Saved connection could not be loaded.";
@@ -485,7 +487,7 @@
 "ui.status_not_paired" = "Scan a QR code or paste a link below to pair.";
 "ui.status_pairing" = "Pairing with computer";
 "ui.status_paused_different_connection" = "Paused. The saved connection differs from this session.";
-"ui.status_paused_find" = "Paused. Tap %1$@ to listen again.";
+"ui.status_paused_find" = "Paused. Tap %1$@, then select your computer.";
 "ui.status_paused_reconnect" = "Paused. Tap %1$@ here or Play in the media controls.";
 "ui.status_paused_short" = "Paused.";
 "ui.status_probe_running" = "Tap Play click in Diagnostics. Stop ends the test.";

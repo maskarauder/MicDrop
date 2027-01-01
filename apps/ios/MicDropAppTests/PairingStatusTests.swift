@@ -512,7 +512,7 @@
                         playback.view = SessionView(phase: .connecting)
                     } else {
                         saved.view.saveFailed()
-                        let retry = "Paused. Tap \(Strings.findWindows) to listen again." + receipt
+                        let retry = Strings.statusPausedFind + receipt
                         XCTAssertEqual(screen.render.statusText, retry)
                         screen.renderDiscovery(DiscoveryView(searching: true, message: Strings.Discovery.looking))
                         XCTAssertEqual(screen.render.statusText, "Paused." + receipt)
