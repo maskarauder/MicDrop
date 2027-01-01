@@ -102,6 +102,35 @@ class VoiceCommandTest {
     )
 
     @Test
+    fun duplexResumeConfirmsQueuedPlayAndAcceptedStartsButNotExpiredAttempts() {
+        for (elapsed in listOf(299_999L, 300_000L)) {
+            val state = SessionLifecycle()
+            val window = PauseWindow().apply { retain(1_000L) }
+            assertTrue(state.begin("held", "host"))
+            assertTrue(state.update("held", SessionPhase.PLAYING))
+            assertTrue(state.pause("held", automatic = false, duplex = true))
+            assertTrue(state.queuePlay("held"))
+            assertNull(state.view.duplexResumeFailure())
+            assertTrue(state.finish("held", "Paused."))
+            if (window.beginDuplexResume(state, "resumed", "host", 1_000L + elapsed)) {
+                assertEquals(299_999L, elapsed)
+                assertNull(state.view.duplexResumeFailure())
+                assertTrue(state.update("resumed", SessionPhase.PLAYING))
+                assertNull(state.view.duplexResumeFailure())
+            } else {
+                assertEquals(300_000L, elapsed)
+                assertTrue(state.stopping("held"))
+                assertEquals(UiText.Res(R.string.voice_session_unavailable), state.view.duplexResumeFailure()?.uiMessage)
+                val expiry = UiText.Retryable(R.string.mic_pause_expired_action, R.string.mic_pause_expired_no_action, false)
+                assertTrue(state.finish("held", "Expired.", uiMessage = expiry))
+                assertEquals(UiText.Res(R.string.mic_pause_expired_no_action), state.view.duplexResumeFailure()?.uiMessage)
+                val failed = state.view.copy(uiMessage = UiText.Res(R.string.mic_start_failed))
+                assertEquals(UiText.Res(R.string.voice_session_unavailable), failed.duplexResumeFailure()?.uiMessage)
+            }
+        }
+    }
+
+    @Test
     fun aDuplexAudioReplyBelongsToThePauseThatAcceptedTheChange() {
         val expiry = UiText.Retryable(R.string.mic_pause_expired_action, R.string.mic_pause_expired_no_action, false)
         val ended = SessionView(SessionPhase.ENDED, uiMessage = expiry)

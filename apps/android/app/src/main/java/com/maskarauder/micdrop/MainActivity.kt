@@ -1311,8 +1311,7 @@ open class MainActivity : ComponentActivity() {
                     return
                 }
                 if (command.expired()) return
-                microphone?.resumeFromActivity()
-                showVoiceFeedback(renderedOutcome)
+                resumeDuplexFromVoice(renderedOutcome)
             }
             VoiceCommandEffect.PausePlayback -> {
                 playback?.pauseFromActivity()
@@ -1430,8 +1429,7 @@ open class MainActivity : ComponentActivity() {
                                 OutputPermissionAction.RESUME_DUPLEX, voiceResume = true))) {
                             return@setPositiveButton
                         }
-                        microphone?.resumeFromActivity()
-                        showVoiceFeedback(confirmationMessage)
+                        resumeDuplexFromVoice(confirmationMessage)
                     }
                     else -> Unit
                 }
@@ -1444,6 +1442,13 @@ open class MainActivity : ComponentActivity() {
             if (activeDialog === dialog) activeDialog = null
             if (voiceConfirmDialog === dialog) voiceConfirmDialog = null
         }
+    }
+
+    private fun resumeDuplexFromVoice(confirmation: String) {
+        // The pause can expire before the timer runs or during a route check.
+        // The service publishes its result synchronously to microphoneObserver.
+        microphone?.resumeFromActivity()
+        showVoiceFeedback(microphoneView.session.duplexResumeFailure()?.render(this) ?: confirmation)
     }
 
     private fun dismissVoiceConfirmDialog() {
