@@ -41,18 +41,18 @@ enum class DrainOutcome { kSucceeded, kCancelled, kTimeout, kUnavailable, kFaile
 constexpr int kDrainPollSliceUsec = 50000;
 
 // Bounds the microsecond timeout passed to pa_mainloop_prepare so stalled
-// playback writes and drains always wake to enforce deadlines and cancellation.
+// playback writes, controls and drains wake to enforce deadlines and cancellation.
 inline int BoundedPollTimeoutUsec(int64_t remaining_usec, int max_slice_usec = kDrainPollSliceUsec) {
   if (remaining_usec <= 0 || max_slice_usec <= 0) return 0;
   if (remaining_usec > static_cast<int64_t>(max_slice_usec)) return max_slice_usec;
   return static_cast<int>(remaining_usec);
 }
 
-// Drives a PulseAudio stream drain operation while enforcing cancellation,
+// Drives a PulseAudio drain, cork or flush while enforcing cancellation,
 // stream health (not moved/suspended/failed), context readiness, and deadline.
 template <typename IsCancelled, typename RemainingUsec, typename StreamHealthy,
           typename ContextReady, typename OpState, typename PollOnce>
-DrainOutcome WaitStreamDrain(
+DrainOutcome WaitStreamOperation(
     IsCancelled&& is_cancelled,
     RemainingUsec&& remaining_usec,
     StreamHealthy&& stream_healthy,
@@ -67,7 +67,7 @@ DrainOutcome WaitStreamDrain(
     if (state == 2 /* PA_OPERATION_CANCELLED */ || (done && !status.Succeeded())) {
       return DrainOutcome::kFailed;
     }
-    // The same dispatch can complete the drain and report a lost endpoint.
+    // The same dispatch can complete the operation and report a lost endpoint.
     // Check both before accepting success. The deadline only limits waiting.
     if (!context_ready()) return DrainOutcome::kFailed;
     if (!stream_healthy()) return DrainOutcome::kUnavailable;

@@ -533,17 +533,7 @@ struct PulseSession {
     return api.mainloop_dispatch(loop) >= 0;
   }
 
-  bool wait_stream_op(
-      pa_operation* op, micdrop::pulse::StreamOpStatus& op_status, mdw_cancel* cancel, const char* label) {
-    if (!wait_operation(op, cancel, label)) return false;
-    if (!op_status.Succeeded()) {
-      const int err = api.context_errno(context);
-      fail_throw(err ? -err : kErrFail, label);
-    }
-    return true;
-  }
-
-  micdrop::pulse::DrainOutcome wait_stream_drain(
+  micdrop::pulse::DrainOutcome wait_stream_operation(
       pa_operation* op,
       micdrop::pulse::StreamOpStatus& op_status,
       pa_stream* stream,
@@ -563,7 +553,7 @@ struct PulseSession {
       }
     } guard{api, op};
 
-    return micdrop::pulse::WaitStreamDrain(
+    return micdrop::pulse::WaitStreamOperation(
         [cancel]() { return cancel && cancel->is_cancelled(); },
         [deadline]() {
           return std::chrono::duration_cast<std::chrono::microseconds>(
@@ -1281,7 +1271,7 @@ extern "C" int mdw_bridge_check(
     }
 
     micdrop::pulse::StreamOpStatus drain_status{};
-    const auto drain_result = session.wait_stream_drain(
+    const auto drain_result = session.wait_stream_operation(
         api.stream_drain(stream.stream, on_stream_op_done, &drain_status),
         drain_status, stream.stream, moved, deadline, cancel, "Drain bridge playback stream");
     switch (drain_result) {
@@ -1412,12 +1402,34 @@ extern "C" int mdw_bridge_live(
       return true;
     };
 
+    // A peer timing out does not stop a shared renderer. Bound each transition
+    // as a whole, including when unrelated server events keep waking the loop.
+    auto control = [&](auto deadline, const char* label, auto issue) {
+      using micdrop::pulse::DrainOutcome;
+      if (cancel->is_cancelled()) return false;
+      if (std::chrono::steady_clock::now() >= deadline) fail_throw(kErrTimeout, label);
+      micdrop::pulse::StreamOpStatus op_status{};
+      const auto result = session.wait_stream_operation(
+          issue(&op_status), op_status, stream.stream, moved, deadline, cancel, label);
+      if (result == DrainOutcome::kCancelled || cancel->is_cancelled()) return false;
+      if (result == DrainOutcome::kTimeout || std::chrono::steady_clock::now() >= deadline) {
+        fail_throw(kErrTimeout, label);
+      }
+      if (result == DrainOutcome::kUnavailable) {
+        fail_throw(kErrFail, "Selected microphone cable became unavailable");
+      }
+      if (result == DrainOutcome::kFailed) {
+        const int err = api.context_errno(session.context);
+        fail_throw(err ? -err : kErrFail, label);
+      }
+      return true;
+    };
+    const auto start_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     uint64_t revision = gate(context);
     write_frames(report.buffer_frames);
-    micdrop::pulse::StreamOpStatus start_status{};
-    if (!session.wait_stream_op(
-            api.stream_cork(stream.stream, 0, on_stream_op_done, &start_status),
-            start_status, cancel, "Uncork microphone cable renderer")) {
+    if (!control(start_deadline, "Uncork microphone cable renderer", [&](auto* op) {
+          return api.stream_cork(stream.stream, 0, on_stream_op_done, op);
+        })) {
       return 2;
     }
     if (!check_renderer()) return 2;
@@ -1430,24 +1442,22 @@ extern "C" int mdw_bridge_live(
 
       const uint64_t current = gate(context);
       if (current != revision) {
-        micdrop::pulse::StreamOpStatus cork_status{};
-        if (!session.wait_stream_op(
-                api.stream_cork(stream.stream, 1, on_stream_op_done, &cork_status),
-                cork_status, cancel, "Stop microphone cable for mute change")) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        if (!control(deadline, "Stop microphone cable for mute change", [&](auto* op) {
+              return api.stream_cork(stream.stream, 1, on_stream_op_done, op);
+            })) {
           return 2;
         }
-        micdrop::pulse::StreamOpStatus flush_status{};
-        if (!session.wait_stream_op(
-                api.stream_flush(stream.stream, on_stream_op_done, &flush_status),
-                flush_status, cancel, "Discard queued microphone audio")) {
+        if (!control(deadline, "Discard queued microphone audio", [&](auto* op) {
+              return api.stream_flush(stream.stream, on_stream_op_done, op);
+            })) {
           return 2;
         }
         revision = current;
         write_frames(report.buffer_frames);
-        micdrop::pulse::StreamOpStatus uncork_status{};
-        if (!session.wait_stream_op(
-                api.stream_cork(stream.stream, 0, on_stream_op_done, &uncork_status),
-                uncork_status, cancel, "Restart microphone cable after mute change")) {
+        if (!control(deadline, "Restart microphone cable after mute change", [&](auto* op) {
+              return api.stream_cork(stream.stream, 0, on_stream_op_done, op);
+            })) {
           return 2;
         }
         if (!check_renderer()) return 2;

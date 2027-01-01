@@ -104,7 +104,7 @@ static bool test_pulse_status_contracts() {
   using micdrop::pulse::BoundedPollTimeoutUsec;
   using micdrop::pulse::DrainOutcome;
   using micdrop::pulse::kDrainPollSliceUsec;
-  using micdrop::pulse::WaitStreamDrain;
+  using micdrop::pulse::WaitStreamOperation;
 
   ok = ok && BoundedPollTimeoutUsec(-100) == 0;
   ok = ok && BoundedPollTimeoutUsec(0) == 0;
@@ -117,7 +117,7 @@ static bool test_pulse_status_contracts() {
     int64_t remaining = 120000;
     int polls = 0;
     StreamOpStatus st{};
-    const auto out = WaitStreamDrain(
+    const auto out = WaitStreamOperation(
         []() { return false; },
         [&]() { return remaining; },
         []() { return true; },
@@ -133,11 +133,38 @@ static bool test_pulse_status_contracts() {
     ok = ok && out == DrainOutcome::kTimeout && polls == 3 && remaining == 0;
   }
 
+  // Cork, flush and restart use one budget. Unrelated dispatches during the
+  // final operation cannot buy another full polling interval.
+  {
+    int64_t remaining = 120000;
+    int polls = 0;
+    auto run = [&](bool complete) {
+      StreamOpStatus st{};
+      return WaitStreamOperation(
+          []() { return false; },
+          [&]() { return remaining; },
+          []() { return true; },
+          []() { return true; },
+          [&]() { return st.invoked ? 1 : 0; },
+          st,
+          [&](int timeout_usec) {
+            ++polls;
+            if (timeout_usec <= 0 || timeout_usec > remaining) return false;
+            remaining -= timeout_usec;
+            if (complete) st.OnDone(1);
+            return true;
+          });
+    };
+    ok = ok && run(true) == DrainOutcome::kSucceeded && remaining == 70000;
+    ok = ok && run(true) == DrainOutcome::kSucceeded && remaining == 20000;
+    ok = ok && run(false) == DrainOutcome::kTimeout && remaining == 0 && polls == 3;
+  }
+
   // Stream moved / suspended / disconnected during drain reports unavailable.
   {
     int polls = 0;
     StreamOpStatus st{};
-    const auto out = WaitStreamDrain(
+    const auto out = WaitStreamOperation(
         []() { return false; },
         []() { return int64_t{500000}; },
         [&]() { return polls == 0; },
@@ -155,7 +182,7 @@ static bool test_pulse_status_contracts() {
   {
     StreamOpStatus st{};
     int state = 0;
-    const auto out = WaitStreamDrain(
+    const auto out = WaitStreamOperation(
         []() { return false; },
         []() { return int64_t{500000}; },
         []() { return true; },
@@ -172,7 +199,7 @@ static bool test_pulse_status_contracts() {
   {
     StreamOpStatus st{};
     st.OnDone(0);
-    const auto out = WaitStreamDrain(
+    const auto out = WaitStreamOperation(
         []() { return false; },
         []() { return int64_t{500000}; },
         []() { return true; },
@@ -201,7 +228,7 @@ static bool test_pulse_status_contracts() {
     for (const auto& test : cases) {
       StreamOpStatus st{};
       int polls = 0;
-      const auto out = WaitStreamDrain(
+      const auto out = WaitStreamOperation(
           [&]() { return polls != 0 && test.cancelled; },
           [&]() { return polls == 0 ? int64_t{50000} : int64_t{0}; },
           [&]() { return polls == 0 || test.stream_healthy; },
@@ -224,7 +251,7 @@ static bool test_pulse_status_contracts() {
   {
     bool cancelled = false;
     StreamOpStatus st{};
-    const auto out = WaitStreamDrain(
+    const auto out = WaitStreamOperation(
         [&]() { return cancelled; },
         []() { return int64_t{500000}; },
         []() { return true; },
