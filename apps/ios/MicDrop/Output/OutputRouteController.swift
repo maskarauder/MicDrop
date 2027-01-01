@@ -449,7 +449,10 @@ final class OutputRouteController: @unchecked Sendable {
     /// Watch refresh (rule 2). Record a Bluetooth return under the same lock as the inventory update:
     /// it may leave again before the worker runs, or Pause may close the gates first. Only the worker
     /// binds and verifies the new route.
-    func outputDevicesObserved(_ current: [RouteOutput], bluetoothRemoved: Bool, bluetoothAdded: Bool) {
+    func outputDevicesObserved(
+        _ current: [RouteOutput], bluetoothRemoved: Bool, bluetoothAdded: Bool,
+        bluetoothReturnedBeforeStart: Bool = false
+    ) {
         guard usesMediaOutput else { return }
         let now = clock.nowMs()
         var returned = false
@@ -458,7 +461,10 @@ final class OutputRouteController: @unchecked Sendable {
             let latest = Set(current.filter { $0.kind != nil })
             let previous = inventory.generation
             inventory.update(current, bluetoothAdded: bluetoothAdded)
-            guard latest != watchedPorts || bluetoothRemoved || bluetoothAdded else { return false }
+            // Only the initial ticket can inherit a return from before registration. A new
+            // request, even for another temporary speaker, supersedes the initial choice.
+            let missedReturn = bluetoothReturnedBeforeStart && route.ticket == 0 && route.selection.temporarySpeaker
+            guard latest != watchedPorts || bluetoothRemoved || bluetoothAdded || missedReturn else { return false }
             watchedPorts = latest
 
             if route.selection.kind.isBluetooth {
@@ -466,7 +472,8 @@ final class OutputRouteController: @unchecked Sendable {
             } else if route.selection.explicit {
                 guard route.selection.temporarySpeaker else { return false }
                 // Retire the temporary ticket before any in-flight speaker bind can release the gate.
-                if route.returnToDefault(route.ticket, bluetoothReturned: inventory.generation != previous) {
+                let bluetoothReturned = missedReturn || inventory.generation != previous
+                if route.returnToDefault(route.ticket, bluetoothReturned: bluetoothReturned) {
                     defaultOutput.select(.default, protectSpeakerOnReturn: true)
                     restarts.newRoute()
                     returned = true
@@ -611,9 +618,9 @@ final class OutputRouteController: @unchecked Sendable {
     // MARK: - Worker integration
 
     /// Starts the route-change sink (`StreamReceiver.kt:360`), only when `usesMediaOutput`.
-    func startObservers() {
+    func startObservers(bluetoothReturned: () -> Bool = { false }) {
         guard usesMediaOutput else { return }
-        observer.start()
+        observer.start(bluetoothReturned: bluetoothReturned)
     }
 
     /// Cleanup steps `output_observers_close` / `input_observers_close`, worker only: stops the sink, drops the routing

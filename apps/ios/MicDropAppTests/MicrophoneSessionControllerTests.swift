@@ -82,6 +82,9 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         var configurations: [SessionConfiguration] = []
         var tickets: PausedPlaybackStore?
         var unavailableOutput: OutputSelection?
+        var bluetoothMediaInRoute = false
+        var bluetoothMediaGeneration: UInt64 = 0
+        var beforeBluetoothReadReturns: (@MainActor () -> Void)?
         /// Deliver a route change while the next audio activation is pending.
         var beforeActivationCompletes: (@MainActor () -> Void)?
         var nextAdvanced: AdvancedAudioPreferences?
@@ -126,6 +129,11 @@ final class MicrophoneSessionControllerTests: XCTestCase {
                     made.beforeOutputRefreshReturns?()
                     return selection
                 },
+                bluetoothMediaInRoute: {
+                    made.beforeBluetoothReadReturns?()
+                    return made.bluetoothMediaInRoute
+                },
+                bluetoothMediaGeneration: { made.bluetoothMediaGeneration },
                 loadPreferences: { store.load() },
                 updatePreferences: { change in _ = store.update(change) },
                 activateAudio: { _, completion in
@@ -1478,6 +1486,100 @@ final class MicrophoneSessionControllerTests: XCTestCase {
                 XCTAssertEqual(next.protectedDefaultSpeaker, returned)
                 controller.stop()
             }
+        }
+    }
+
+    @MainActor
+    func testBluetoothReturnBetweenDuplexWorkersRetiresOnlyTheTemporarySpeaker() throws {
+        enum Arrival: CaseIterable {
+            case beforeChoice, paused, interrupted, activation, inputChange, newerPin, unrelatedUnplug
+        }
+        let builtIn = AudioPortDescriptor(uid: "mic", type: MicrophoneKind.PortType.builtInMic, isInput: true)
+        for route in Arrival.allCases {
+            let made = Made()
+            let controller = try makeController(made)
+            defer { controller.stop() }
+            let worker = try connectPlaying(
+                controller, made, mode: .duplex, port: route == .inputChange ? Self.usb : builtIn)
+            controller.setMuted(true)
+            worker.callbacks.onMicrophoneState(true, false)
+            worker.outputPause = .bluetooth
+            worker.callbacks.onOutputState(.bluetooth, true)
+            XCTAssertTrue(ControlsDeriver.canUsePhoneSpeaker(session: SessionView(), mic: controller.view))
+            if route == .beforeChoice { made.bluetoothMediaGeneration &+= 1 }
+            XCTAssertTrue(controller.setOutputSelection(.fallbackSpeaker()))
+            worker.outputPause = nil
+            worker.callbacks.onOutputState(nil, false)
+
+            if route == .inputChange {
+                let token = try XCTUnwrap(controller.inputActionToken())
+                XCTAssertTrue(controller.switchInput(.builtIn, expectedToken: token))
+                made.bluetoothMediaGeneration &+= 1
+                worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
+            } else {
+                controller.handleInterruption(began: true, shouldResume: false)
+                worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                if route == .paused || route == .newerPin {
+                    controller.handleInterruption(began: false, shouldResume: false)
+                    // The monitor saw A2DP return, then the speaker, before either main-queue callback.
+                    made.bluetoothMediaGeneration &+= 1
+                    if route == .newerPin { XCTAssertTrue(controller.setOutputSelection(.restored(.phone))) }
+                    controller.outputDeviceUnavailable()
+                    XCTAssertEqual(made.configurations.count, 1)
+                    controller.resume()
+                } else {
+                    if route == .interrupted {
+                        made.bluetoothMediaInRoute = true
+                        made.beforeOutputRefreshReturns = { [weak made] in made?.bluetoothMediaInRoute = false }
+                    }
+                    if route == .activation {
+                        made.beforeActivationCompletes = { [weak made] in made?.bluetoothMediaGeneration &+= 1 }
+                    }
+                    if route == .unrelatedUnplug { controller.outputDeviceUnavailable() }
+                    controller.handleInterruption(began: false, shouldResume: true)
+                }
+            }
+
+            XCTAssertEqual(made.configurations.count, 2)
+            let next = try XCTUnwrap(made.configurations.last)
+            XCTAssertTrue(next.initiallyMicrophoneMuted)
+            XCTAssertTrue(next.initiallyOutputEnabled)
+            let returned = [Arrival.paused, .interrupted, .activation, .inputChange].contains(route)
+            let speaker: OutputSelection = route == .newerPin ? .restored(.phone) : .fallbackSpeaker()
+            XCTAssertEqual(next.outputSelection, returned ? .default : speaker, "\(route)")
+            let baseline = next.outputSelection.temporarySpeaker ? made.bluetoothMediaGeneration : nil
+            XCTAssertEqual(next.speakerBluetoothGeneration, baseline)
+            XCTAssertEqual(made.outputSaves, route == .newerPin ? 2 : 1)
+            let policy = DefaultOutputPolicy(next.outputSelection, protectedSpeaker: next.protectedDefaultSpeaker)
+            policy.observe([.phone])
+            XCTAssertEqual(policy.held, returned, "\(route)")
+            policy.observe([.bluetooth])
+            XCTAssertFalse(policy.held)
+        }
+    }
+
+    @MainActor
+    func testBluetoothReadDuringDuplexCleanupCannotOfferAnExpiredResume() throws {
+        for delay: Int64 in [0, 1] {
+            let clock = Clock()
+            let made = Made()
+            let controller = try makeController(made, clock: clock)
+            let worker = try connectPlaying(controller, made, mode: .duplex)
+            XCTAssertTrue(controller.setOutputSelection(.fallbackSpeaker()))
+            controller.handleInterruption(began: true, shouldResume: false)
+            var phases: [SessionPhase] = []
+            let observation = controller.observe { phases.append($0.session.phase) }
+            defer { observation.cancel() }
+            clock.advance(299_999)
+            made.bluetoothMediaInRoute = true
+            made.beforeBluetoothReadReturns = { clock.advance(delay) }
+            worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+
+            XCTAssertEqual(made.configurations.count, 1)
+            XCTAssertEqual(phases.contains(.interrupted), delay == 0)
+            XCTAssertEqual(controller.view.canResume, delay == 0)
+            XCTAssertEqual(controller.view.session.phase, delay == 0 ? .interrupted : .ended)
+            controller.stop()
         }
     }
 

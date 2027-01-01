@@ -698,6 +698,7 @@ final class PlaybackSessionController {
                 initiallyOutputEnabled: outputEnabled,
                 outputSelection: outputSelection,
                 protectedDefaultSpeaker: protectedDefaultSpeaker,
+                speakerBluetoothGeneration: speakerBluetoothGeneration,
                 initialOutputFocus: nil,
                 microphoneSelection: .builtIn,
                 initiallyMicrophoneMuted: true,

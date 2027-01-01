@@ -45,6 +45,7 @@ final class MicrophoneSessionController {
     /// The effective Bluetooth route recovery window of the latest configured session (pause text).
     private var bluetoothRecoveryMs: Int64?
     private var protectedDefaultSpeaker = false
+    @ObservationIgnored private var speakerBluetoothGeneration: UInt64?
     private var fastRecovery = true
     private var changing = false
     /// Android `destroyed` (app termination).
@@ -173,6 +174,7 @@ final class MicrophoneSessionController {
         self.outputEnabled = outputEnabled && mode != .microphone
         self.fastRecovery = fastRecovery
         self.outputSelection = outputSelection
+        if outputSelection.temporarySpeaker { speakerBluetoothGeneration = dependencies.bluetoothMediaGeneration() }
         outputPause = nil
         protectedDefaultSpeaker = false
         try beginConnection(text: text, mode: mode, input: input, initiallyMuted: false, keepFocus: false)
@@ -202,6 +204,7 @@ final class MicrophoneSessionController {
         else { throw PreflightError.linkUnavailable }
         guard dependencies.permission.status == .granted else { throw PreflightError.permissionDenied }
         guard dependencies.inputAvailable(input) else { throw MicrophoneRouteError(.unavailable) }
+        if resume != nil { acceptBluetoothReturn() }
         let preferences = dependencies.loadPreferences()
         var selectedOutput = outputSelection
         if mode == .duplex && !input.isBluetooth {
@@ -295,11 +298,14 @@ final class MicrophoneSessionController {
         }
         pendingLink = nil
         pendingPlan = nil
+        // Activation can change the route again before the replacement starts watching it.
+        if pendingResume != nil { acceptBluetoothReturn() }
         outputPause = usesMediaOutput && followsDefaultMedia ? .route : nil
         let configuration = SessionConfiguration(
             link: link, linkText: text, mode: mode, reconnect: true, fastRecovery: fastRecovery,
             baseline: nil, initiallyOutputEnabled: outputEnabled, outputSelection: outputSelection,
-            protectedDefaultSpeaker: protectedDefaultSpeaker, initialOutputFocus: nil,
+            protectedDefaultSpeaker: protectedDefaultSpeaker, speakerBluetoothGeneration: speakerBluetoothGeneration,
+            initialOutputFocus: nil,
             microphoneSelection: input, initiallyMicrophoneMuted: muted, processing: plan.processing, plan: plan,
             connectionPreferences: ConnectionPreferencesStore.shared.load(),
             bluetoothRecoveryMs: dependencies.advancedAudio().bluetoothRecoveryWindowMs, resume: pendingResume,
@@ -648,6 +654,7 @@ final class MicrophoneSessionController {
         else { return false }
         outputSelection = refreshed
         outputChoiceRevision &+= 1
+        if refreshed.temporarySpeaker { speakerBluetoothGeneration = dependencies.bluetoothMediaGeneration() }
         if selection.kind == .phone { protectedDefaultSpeaker = false }
         // A paused session has no worker to retire the old default-route warning.
         if receiver == nil && refreshed.explicit { outputPause = nil }
@@ -762,6 +769,8 @@ final class MicrophoneSessionController {
         }
         if pausing {
             releaseTransport()
+            // A route read can use the last moment of the pause window.
+            acceptBluetoothReturn()
             if expirePauseIfNeeded() { return }
             publish()
             if lifecycle.playAfterPause {
@@ -909,6 +918,17 @@ final class MicrophoneSessionController {
     }
 
     // MARK: - Internals
+
+    /// While a duplex worker is absent, a Bluetooth media route can return and disappear before
+    /// either notification reaches the main actor. Retire only the temporary speaker choice.
+    private func acceptBluetoothReturn() {
+        guard receiver == nil, usesMediaOutput, outputSelection.temporarySpeaker,
+            dependencies.bluetoothMediaInRoute()
+                || speakerBluetoothGeneration.map({ $0 != dependencies.bluetoothMediaGeneration() }) == true
+        else { return }
+        outputSelection = .default
+        protectedDefaultSpeaker = true
+    }
 
     /// The last verified route may still be queued when the old worker closes. A closed worker can add
     /// protection for this duplex session, but cannot undo a newer unplug or override a pinned output.
@@ -1158,6 +1178,8 @@ extension MicrophoneSessionController {
         var outputAvailable: @MainActor (OutputSelection, MicrophoneSelection) -> Bool
         /// `OutputRouteProviding.refresh(_:)` for the given microphone input.
         var refreshOutput: @MainActor (OutputSelection, MicrophoneSelection) -> OutputSelection?
+        var bluetoothMediaInRoute: @MainActor () -> Bool
+        var bluetoothMediaGeneration: @MainActor () -> UInt64
         /// `AudioPreferencesStore.load()`.
         var loadPreferences: @MainActor () -> AudioPreferences
         /// `AudioPreferencesStore.update(_:)` (writes all eight keys).
@@ -1198,6 +1220,8 @@ extension MicrophoneSessionController {
             inputAvailable: @escaping @MainActor (MicrophoneSelection) -> Bool,
             outputAvailable: @escaping @MainActor (OutputSelection, MicrophoneSelection) -> Bool,
             refreshOutput: @escaping @MainActor (OutputSelection, MicrophoneSelection) -> OutputSelection?,
+            bluetoothMediaInRoute: @escaping @MainActor () -> Bool = { false },
+            bluetoothMediaGeneration: @escaping @MainActor () -> UInt64 = { 0 },
             loadPreferences: @escaping @MainActor () -> AudioPreferences,
             updatePreferences: @escaping @MainActor (_ change: (AudioPreferences) -> AudioPreferences) -> Void,
             activateAudio:
@@ -1222,6 +1246,8 @@ extension MicrophoneSessionController {
             self.inputAvailable = inputAvailable
             self.outputAvailable = outputAvailable
             self.refreshOutput = refreshOutput
+            self.bluetoothMediaInRoute = bluetoothMediaInRoute
+            self.bluetoothMediaGeneration = bluetoothMediaGeneration
             self.loadPreferences = loadPreferences
             self.updatePreferences = updatePreferences
             // Without the device-memory closures (test fakes) only the kinds are restored and saved.

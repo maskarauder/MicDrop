@@ -917,6 +917,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
             let next = try XCTUnwrap(made.configurations.last)
             let returned = order != .beforeChoice && order != .newerChoice
             XCTAssertEqual(next.outputSelection, returned ? .default : .fallbackSpeaker(), "\(order)")
+            XCTAssertEqual(next.speakerBluetoothGeneration, returned ? nil : inspector.bluetoothGeneration)
             let policy = DefaultOutputPolicy(next.outputSelection, protectedSpeaker: next.protectedDefaultSpeaker)
             policy.observe([.phone])
             XCTAssertEqual(policy.held, returned, "\(order)")

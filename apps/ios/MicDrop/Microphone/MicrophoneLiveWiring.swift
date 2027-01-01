@@ -127,6 +127,8 @@ extension MicrophoneSessionController.Dependencies {
         inventory: MicrophoneInventory,
         outputAvailable: @escaping @MainActor (OutputSelection, MicrophoneSelection) -> Bool,
         refreshOutput: @escaping @MainActor (OutputSelection, MicrophoneSelection) -> OutputSelection?,
+        bluetoothMediaInRoute: @escaping @MainActor () -> Bool,
+        bluetoothMediaGeneration: @escaping @MainActor () -> UInt64,
         sessionDependencies: @escaping @MainActor (SessionConfiguration) throws -> SessionDependencies,
         clock: any MonotonicClock = SystemMonotonicClock()
     ) -> MicrophoneSessionController.Dependencies {
@@ -137,6 +139,8 @@ extension MicrophoneSessionController.Dependencies {
             inputAvailable: { inventory.available($0) },
             outputAvailable: outputAvailable,
             refreshOutput: refreshOutput,
+            bluetoothMediaInRoute: bluetoothMediaInRoute,
+            bluetoothMediaGeneration: bluetoothMediaGeneration,
             loadPreferences: { preferences.load() },
             updatePreferences: { change in _ = preferences.update(change) },
             activateAudio: { plan, completion in

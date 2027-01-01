@@ -132,8 +132,8 @@ final class OutputRouteRecoveryTests: XCTestCase {
 
         /// Worker start (`StreamReceiver.kt:360, 550`): observers, `/answer` submitted, the first playout
         /// edge, then one worker step that verifies the initial route.
-        func start() {
-            output.startObservers()
+        func start(bluetoothReturned: () -> Bool = { false }) {
+            output.startObservers(bluetoothReturned: bluetoothReturned)
             output.markMediaReady()
             output.playoutDidStart()
             output.step()
@@ -328,6 +328,51 @@ final class OutputRouteRecoveryTests: XCTestCase {
         XCTAssertEqual(harness.host.messages, [OutputRouteChange.Text.bluetoothRestoreTimeout(seconds: "7.5")])
         XCTAssertTrue(harness.muted)
         XCTAssertEqual(harness.host.selections.last, Self.pinA, "B was never reported as verified")
+    }
+
+    func testTemporarySpeakerReturnAndLossBeforeRegistrationKeepsTheSpeakerMuted() {
+        for mode in [StreamMode.playback, .duplex] {
+            let harness = Harness(selection: .fallbackSpeaker(), route: [Self.speaker], mode: mode)
+            let output = harness.output
+            defer { output.stopObservers() }
+            // The session was configured, but the worker was still waiting for its audio permit.
+            let media = BluetoothRouteInventory()
+            let atChoice = media.generation
+            media.update([Self.headsetA])
+            media.update([Self.speaker])
+            XCTAssertFalse(output.observer.isStarted)
+            harness.start {
+                XCTAssertTrue(output.observer.isStarted)
+                return media.generation != atChoice
+            }
+
+            XCTAssertTrue(harness.muted, "\(mode)")
+            XCTAssertEqual(output.selection, .default, "\(mode)")
+            XCTAssertEqual(output.currentPause(), .bluetooth, "\(mode)")
+            XCTAssertTrue(output.protectSpeakerOnResume, "\(mode)")
+            XCTAssertTrue(output.outputEnabled())
+            harness.routeChanged(.newDeviceAvailable, to: [Self.headsetB])
+            XCTAssertTrue(harness.muted, "the new route must verify first")
+            output.step()
+            XCTAssertFalse(harness.muted)
+            XCTAssertNil(output.currentPause())
+        }
+    }
+
+    func testRegistrationKeepsANewerSpeakerChoiceAndHonorsClose() {
+        enum Control: CaseIterable { case beforeChoice, permanent, newerTemporary, closed }
+        for control in Control.allCases {
+            let choice = control == .permanent ? Self.phone : .fallbackSpeaker()
+            let harness = Harness(selection: choice, route: [Self.speaker])
+            let output = harness.output
+            defer { output.stopObservers() }
+            if control == .newerTemporary { output.setOutputSelection(choice) }
+            if control == .closed { harness.host.close(reason: .user) }
+            harness.start { control != .beforeChoice }
+            XCTAssertEqual(output.selection, choice)
+            XCTAssertFalse(output.protectSpeakerOnResume)
+            XCTAssertEqual(harness.muted, control == .closed)
+        }
     }
 
     func testTemporarySpeakerReturnAndLossBetweenStepsKeepsTheSpeakerMuted() {
