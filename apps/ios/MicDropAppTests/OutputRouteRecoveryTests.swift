@@ -55,7 +55,7 @@ final class OutputRouteRecoveryTests: XCTestCase {
         var afterNextUnlock: (() -> Void)?
 
         var isClosed: Bool { closed }
-        var networkHeld: Bool { false }
+        var networkHeld = false
         var headsetRecoveryPending: Bool { false }
 
         func withAudioLock<R>(_ body: () throws -> R) rethrows -> R {
@@ -105,7 +105,7 @@ final class OutputRouteRecoveryTests: XCTestCase {
         func restartPlayout() throws { restarts.withLock { $0 += 1 } }
         var playoutActive: Bool { false }
         var playoutGlitches: Int64 { 0 }
-        var interrupted: Bool { false }
+        var interrupted = false
     }
 
     private final class Harness {
@@ -467,6 +467,77 @@ final class OutputRouteRecoveryTests: XCTestCase {
         output.step()
         XCTAssertFalse(harness.muted)
         XCTAssertFalse(harness.host.closed)
+    }
+
+    func testInterruptedPinCannotReopenOnAnotherRouteBeforeVerification() {
+        for mode in [StreamMode.playback, .duplex] {
+            for port in [RouteOutput.PortType.headphones, RouteOutput.PortType.usbAudio] {
+                let device = RouteOutput(portType: port, uid: "test-output")
+                let kind: OutputKind = port == RouteOutput.PortType.headphones ? .wired : .usb
+                let pin = OutputSelection(kind: kind, portType: port, uid: device.uid)
+                let harness = Harness(selection: pin, route: [device], mode: mode)
+                let output = harness.output
+                defer { output.stopObservers() }
+                harness.start()
+                XCTAssertFalse(harness.muted)
+                output.setOutputEnabled(false)
+                // The synchronous route observer can run before the queued main-thread pause.
+                harness.playout.interrupted = true
+                harness.routeChanged(.routeConfigurationChange, to: [Self.speaker])
+                output.step()
+                XCTAssertFalse(harness.host.closed, "defer loss until the interruption ends")
+                harness.playout.interrupted = false
+                output.setOutputEnabled(true)
+                XCTAssertTrue(output.outputEnabled())
+                XCTAssertTrue(harness.muted, "\(mode) \(port)")
+                output.step()
+                XCTAssertEqual(harness.host.closes, [.output])
+                XCTAssertTrue(harness.muted)
+            }
+        }
+    }
+
+    func testInterruptedPinCanVerifyAgainAfterNetworkAudioResumes() {
+        let port = RouteOutput.PortType.usbAudio
+        let device = RouteOutput(portType: port, uid: "test-output")
+        let pin = OutputSelection(kind: .usb, portType: port, uid: device.uid)
+        let harness = Harness(selection: pin, route: [device])
+        let output = harness.output
+        defer { output.stopObservers() }
+        harness.start()
+        harness.host.networkHeld = true
+        output.applySpeakerMute()
+        XCTAssertTrue(harness.muted)
+        harness.playout.interrupted = true
+        harness.routeChanged(.override, to: [RouteOutput(portType: port, uid: "replacement")])
+        harness.host.networkHeld = false
+        output.applySpeakerMute()
+        XCTAssertTrue(harness.muted)
+        harness.routeChanged(.override, to: [device])
+        harness.playout.interrupted = false
+        output.step()
+        XCTAssertFalse(harness.muted)
+        XCTAssertFalse(harness.host.closed)
+    }
+
+    func testUnrelatedInterruptedChangesLeaveSpeakerAndBluetoothPinsUsable() {
+        for pin in [Self.phone, .fallbackSpeaker(), Self.pinA] {
+            let route = pin == Self.pinA ? [Self.headsetA] : [Self.speaker]
+            let harness = Harness(selection: pin, route: route)
+            let output = harness.output
+            defer { output.stopObservers() }
+            harness.start()
+            XCTAssertFalse(harness.muted)
+            harness.playout.interrupted = true
+            harness.routeChanged(.categoryChange, to: route)
+            output.setOutputEnabled(false)
+            harness.playout.interrupted = false
+            output.step()
+            XCTAssertTrue(harness.muted, "respect user silence")
+            XCTAssertEqual(output.selection, pin)
+            output.setOutputEnabled(true)
+            XCTAssertFalse(harness.muted)
+        }
     }
 
     func testOnlyThePlaybackCardRemembersTheLastVerifiedWiredRoute() {

@@ -504,7 +504,15 @@ final class OutputRouteController: @unchecked Sendable {
                 muteLocked()
                 outputProbeUntil = now + OutputRouteController.probeWindowMs
             }
-            if interruptedLocked { return true }
+            if interruptedLocked {
+                // The main-queue pause can still be pending. Keep user and network changes from
+                // reopening the pin until the worker verifies it again. Bluetooth has its own hold.
+                if selected.explicit && !selected.kind.isBluetooth {
+                    gate.hold()
+                    muteLocked()
+                }
+                return true
+            }
             if selected.kind.isBluetooth {
                 if !boundVerifiesLocked(ticket, selected) { holdSelectedBluetoothOutputLocked(now) }
             } else if selected.explicit && !boundVerifiesLocked(ticket, selected) {
