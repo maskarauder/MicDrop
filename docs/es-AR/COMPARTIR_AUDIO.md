@@ -20,8 +20,8 @@ puede llegar con distinta demora a cada celu. Mirá
   y la de [iPhone con iOS 17 o posterior](https://apps.apple.com/ar/app/micdrop-audio/id6834570593).
   En ambas tiendas la compra es por única vez, sin suscripción. También hay
   [versiones gratuitas para instalar por tu cuenta](../../README.md#download--quick-start).
-  La aplicación está en inglés. Acá vas a encontrar los nombres de los botones
-  tal como aparecen en pantalla.
+  La aplicación sigue el idioma del sistema en español, inglés, alemán y
+  japonés (en versiones anteriores como v0.1.10, la interfaz aparece en inglés).
 - Los celus y la compu en la misma red de casa. La compu puede estar conectada
   por cable de red. Evitá el wifi de invitados si no permite que los equipos
   se comuniquen entre sí. Para escuchar no necesitás crear una cuenta, instalar
@@ -50,16 +50,16 @@ por separado. La app gratuita de la compu admite **hasta cuatro celus a la vez**
 
 1. Abrí MicDrop en la compu. En **Audio**, elegí la salida por la que estás
    escuchando. Dejá desactivado el destino del micrófono del celu.
-2. En **Connection**, elegí el adaptador y la dirección de tu red de casa.
-   Guardá los cambios y hacé clic en **Start host**. Cuando Windows te lo pida,
+2. En **Conexión**, elegí el adaptador y la dirección de tu red de casa.
+   Guardá los cambios y hacé clic en **Iniciar host**. Cuando Windows te lo pida,
    permití el acceso en tu red privada de confianza.
-3. En el celu, activá **Audio output → Play desktop audio** y dejá desactivada
-   la opción **Microphone → Send microphone**. En el iPhone, permití el acceso a la red local.
-4. En la compu, abrí **Phones → Pair a phone**. En el celu, tocá
-   **Connection setup → Scan pairing QR**, escaneá el código privado y tocá **Connect**. Dejá MicDrop
+3. En el celu, activá **Salida de audio → Reproducir audio del escritorio** y dejá desactivada
+   la opción **Micrófono → Enviar micrófono**. En el iPhone, permití el acceso a la red local.
+4. En la compu, abrí **Teléfonos → Emparejar teléfono**. En el celu, tocá
+   **Configuración de conexión → Escanear QR de vinculación**, escaneá el código privado y tocá **Conectar**. Dejá MicDrop
    abierto. Compará los identificadores de la solicitud en las dos pantallas.
-   Aprobala en la compu solo si coinciden. Si en **Paired computer** figura
-   esta compu, pero el celu sigue sin conectarse, tocá **Reconnect**.
+   Aprobala en la compu solo si coinciden. Si tu compu ya figura como vinculada,
+   pero el celu sigue sin conectarse, tocá **Reconectar**.
 5. Bajá el volumen del celu y abrí la [prueba de sonido estéreo](https://maskarauder.com/tools/stereo-test/)
    **en el navegador de la compu**. Probá el auricular izquierdo y el derecho.
    Si abrís la prueba en el celu, no vas a saber si está llegando el audio de la PC.
@@ -72,24 +72,24 @@ Cada uno necesita su propio QR y su propia aprobación. Mantené los códigos
 y los enlaces de vinculación en privado.
 
 Para comprobar que los podés manejar por separado, seleccioná el segundo
-celu en la compu y hacé clic en **Deafen**. El primero tiene que seguir
-sonando. Desactivá **Deafen** y fijate si vuelve el audio al segundo. Si
+celu en la compu y hacé clic en **Ensordecer**. El primero tiene que seguir
+sonando. Hacé clic en **Oír audio** y fijate si vuelve el audio al segundo. Si
 son tres o cuatro, repetí el procedimiento con cada celu. La próxima vez,
-tocá **Reconnect** en los que ya estén vinculados.
+tocá **Reconectar** en los que ya estén vinculados.
 
 | Qué querés hacer | Cómo hacerlo |
 | --- | --- |
 | Subir o bajar el volumen de un solo celu | Ajustá el volumen multimedia en ese celu. |
-| Cortar el sonido que llega a un celu | Seleccionalo en la compu y usá **Deafen**. |
-| Silenciar la voz de una persona en la mezcla | En la compu, elegí su celu y usá **Mute**. Para dejar de enviar la voz desde el celu, desactivá **Send microphone**. |
-| Hacerle lugar a otra persona | Tocá **Stop** en un celu conectado. Va a quedar vinculado. |
-| Sacarle el acceso a un equipo | En **Phones**, verificá que sea el equipo correcto y elegí **Remove phone**. También se cierra la invitación que esté abierta. |
+| Cortar el sonido que llega a un celu | Seleccionalo en la compu y usá **Ensordecer**. |
+| Silenciar la voz de una persona en la mezcla | En la compu, elegí su celu y usá **Silenciar**. Para dejar de enviar la voz desde el celu, desactivá **Enviar micrófono**. |
+| Hacerle lugar a otra persona | Tocá **Detener** en un celu conectado. Va a quedar vinculado. |
+| Sacarle el acceso a un equipo | En **Teléfonos**, verificá que sea el equipo correcto y elegí **Eliminar teléfono**. También se cierra la invitación que esté abierta. |
 
 ## ¿Cómo hago para que no suenen los parlantes de la compu?
 
 Si los parlantes tienen una perilla de volumen, bajala sin silenciar Windows
 ni el reproductor. Fijate si la peli se sigue escuchando en cada celu.
-**Deafen** corta el audio de un celular, así que no te sirve para esto.
+**Ensordecer** corta el audio de un celular, así que no te sirve para esto.
 
 Si los parlantes están integrados y tenés otro par de auriculares USB,
 conectalo a la **compu**. Dejá los que van a usar conectados a los celus.
@@ -98,11 +98,11 @@ conectalo a la **compu**. Dejá los que van a usar conectados a los celus.
    Sistema → Sonido → Mezclador de volumen**. En **Aplicaciones**, anotá qué
    [salida](https://support.microsoft.com/es-es/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows)
    usa el reproductor y cambiala por los auriculares USB.
-2. Si ya estás transmitiendo, hacé clic en **Stop host** en la compu.
-   Se van a desconectar todos. Hacé clic en **Audio → Refresh devices** y
-   esperá a que se actualice la lista. En **Desktop audio source**, elegí
-   esos mismos auriculares. Hacé clic en **Save settings** y después en
-   **Start host**. En cada celu vinculado, tocá **Reconnect**.
+2. Si ya estás transmitiendo, hacé clic en **Detener host** en la compu.
+   Se van a desconectar todos. Hacé clic en **Audio → Actualizar dispositivos** y
+   esperá a que se actualice la lista. En **Fuente de audio del escritorio**, elegí
+   esos mismos auriculares. Hacé clic en **Guardar ajustes** y después en
+   **Iniciar host**. En cada celu vinculado, tocá **Reconectar**.
 3. Probá con la peli y fijate si se escucha algo en la habitación. Los
    auriculares de la compu siguen sonando. Todos pueden escuchar otras apps
    que usen [esa misma salida](https://learn.microsoft.com/es-es/windows/win32/coreaudio/loopback-recording).
@@ -115,14 +115,14 @@ la salida que usabas antes en el reproductor y en MicDrop.
 
 ## ¿Por qué se escucha en un solo celu?
 
-- **Uno solo muestra Connected.** Si el otro celu ya tiene guardada esta
-  compu, probá primero con **Reconnect**. Si sigue sin conectarse,
+- **Uno solo muestra Conectado.** Si el otro celu ya tiene guardada esta
+  compu, probá primero con **Reconectar**. Si sigue sin conectarse,
   revisá [la red local](https://maskarauder.com/guides/micdrop-connection-troubleshooting/).
   La PC puede recordar 16 celulares, pero solo cuatro pueden transmitir a la vez.
-- **Los dos muestran Connected.** En el que no se escucha, fijate si aparece
-  **Deafened by computer**. Revisá **Play desktop audio**, la salida elegida y
-  el volumen multimedia. La compu puede conservar los ajustes de **Mute** y
-  **Deafen** aunque la reinicies. Si no se escucha en ninguno, revisá
+- **Los dos muestran Conectado.** En el que no se escucha, fijate si aparece
+  **Ensordecido por el equipo** (o **Ensordecido desde el equipo**). Revisá **Reproducir audio del escritorio**, la salida elegida y
+  el volumen multimedia. La compu puede conservar los ajustes de **Silenciar** y
+  **Ensordecer** aunque la reinicies. Si no se escucha en ninguno, revisá
   [la salida de audio de Windows](https://maskarauder.com/guides/micdrop-no-sound/).
 - **El audio llega más tarde a uno de los dos.** Probá con auriculares con
   cable en ambos celus para descartar la demora de Bluetooth. Después,
@@ -136,7 +136,7 @@ por separado en la compu. Si usás VB-CABLE, con el host detenido elegí
 el host. En la aplicación de chat o grabación, elegí **CABLE Output** como
 micrófono. Dejá desactivado el monitoreo de la entrada para evitar acoples.
 
-En cada celu que vayan a usar para hablar, tocá **Stop**, activá **Send microphone**
-y tocá **Reconnect**. Usen auriculares. La compu recibe **una sola mezcla**
+En cada celu que vayan a usar para hablar, tocá **Detener**, activá **Enviar micrófono**
+y tocá **Reconectar**. Usen auriculares. La compu recibe **una sola mezcla**
 de los micrófonos activos. Si alguien solo quiere escuchar, puede dejar el suyo
 apagado.

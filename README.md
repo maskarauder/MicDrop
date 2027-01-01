@@ -54,9 +54,12 @@ Feedback from [Apple Silicon Mac testers](docs/MACOS_DESKTOP.md#hardware-testing
   and approve the device on your desktop host. Revoke paired phones anytime.
 - **Built for daily use:** Choose audio outputs and inputs from the phone, mute,
   pause/resume, keep streaming with the screen off, recover automatically from
-  brief Wi-Fi or headset interruptions, and follow built-in **offline setup
-  guides in 39 languages** on Android and iPhone (plus a desktop **Get phone
-  app** tab with store QR codes).
+  brief Wi-Fi or headset interruptions, use the **localized in-app interface in
+  English, Spanish, German, and Japanese** across Windows, macOS, Linux,
+  Android, and iPhone (following OS and per-app language settings, with
+  `MICDROP_LANG` override on desktop and fixed-English diagnostics/logs), and
+  follow built-in **offline setup guides in 39 languages** on Android and iPhone
+  (plus a desktop **Get phone app** tab with store QR codes).
 - **Voice commands & shortcuts:**
   - On **iPhone**, try “Pause MicDrop” with Siri during a listen-only session.
     Siri and Apple Shortcuts work immediately and can stop, mute or deafen an

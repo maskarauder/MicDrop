@@ -82,7 +82,7 @@
   "metrics.duplex_mic_waiting": "Mic seleccionado\nEsperando entrada",
   "metrics.audio_retry": "Silencio/Ensordecer sin guardar.\nReintentando. Revisa el disco.",
   "metrics.guide_stopped": "Elige un adaptador LAN en Conexión.\nLuego pulsa Iniciar host.",
-  "metrics.guide_pair": "Teléfonos → Emparejar teléfono\nEn la app, activa Reproducir audio del PC.",
+  "metrics.guide_pair": "Teléfonos → Emparejar teléfono\nEn la app, activa Reproducir audio del escritorio.",
   "metrics.guide_approve": "Aprueba solo si los ID coinciden.\nSi no, elige Rechazar en Teléfonos.",
   "metrics.guide_scan": "Escanea el QR en Teléfonos o\npega el enlace y pulsa Conectar.",
 

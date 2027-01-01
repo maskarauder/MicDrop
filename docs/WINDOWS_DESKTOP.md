@@ -96,6 +96,12 @@ and **Alt+T** stops it. On Phones, press **Tab** to focus **Pair a phone**,
 **Approve** or **Reject**, then **Space** to select it. Compare the request
 IDs before approving. **Alt+U** checks for updates only on Options.
 
+The desktop UI automatically follows your Windows display language for
+**English**, **Spanish**, **German**, and **Japanese** (falling back to
+English for other languages). Set `MICDROP_LANG` (`en`, `es`, `de`, or `ja`)
+before launching `MicDrop.exe` to override the UI language. CLI subcommands,
+connection logs, and diagnostic reports remain in English.
+
 ## Host ownership and settings
 
 **Start host** opens the paired listener. It does not itself start desktop or

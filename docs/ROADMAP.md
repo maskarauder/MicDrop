@@ -8,8 +8,10 @@ with **experimental** Linux x64 (GTK3 `micdrop-host desktop` + CLI) and Apple
 Silicon macOS 14.2+ (AppKit `MicDrop.app` + CLI) hosts. Features include desktop
 playback, phone microphone return and duplex, up to four simultaneous paired
 phones with independent per-device mute/deafen, paired LAN, opt-in remote access,
-native desktop controls, 39-language offline in-app setup guides, hands-free
-Siri voice commands/shortcuts and Android launcher shortcuts (plus Android 16+
+native desktop controls, in-app UI localization in English, Spanish, German,
+and Japanese across desktop, Android, and iPhone (with 39-language offline
+in-app setup guides), hands-free Siri voice commands/shortcuts and Android
+launcher shortcuts (plus Android 16+
 AppFunctions, pending Google Connected Apps Platform preview approval for live
 consumer Gemini routing), and phone diagnostics screens.
 

@@ -17,7 +17,7 @@ import org.json.JSONException
 import java.io.IOException
 import java.util.Locale
 
-/** The guide is local help. Its language never changes the session or the control labels. */
+/** The guide is local help. Its picker choice never changes the session or the app UI language. */
 internal data class SetupGuide(
     val id: String,
     val name: String,
