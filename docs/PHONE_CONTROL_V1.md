@@ -147,7 +147,11 @@ stand in for the unsent change.
 While computer changes are off, the desktop editor follows the phone's
 reported values. Turning off the option replaces any unsent draft with the
 phone's values. When you turn it back on, choose **Reload** before editing
-again. Refreshing the read-only view never confirms a pending change.
+again. This also applies if the host receives both changes between desktop
+refreshes. The host tracks those changes within the session, including while
+an edit waits for dispatch. The counter stays on the computer. A change that
+never reaches the host cannot be detected there. Refreshing the read-only
+view never confirms a pending change.
 
 Pausing closes the media/control session. Desktop apps keep a last-known Paused
 row, disable remote settings and mark old statistics stale. New edits require

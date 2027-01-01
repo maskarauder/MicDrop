@@ -58,7 +58,44 @@ func TestPatchLimitUsesCompleteSerializedCommand(t *testing.T) {
 }
 
 func testEdit(snapshot *Snapshot) Edit {
-	return Edit{BaseRevision: snapshot.Revision, Changes: map[string]json.RawMessage{"audio.fast": json.RawMessage("false")}}
+	return Edit{BaseRevision: snapshot.Revision, OptOutCount: snapshot.OptOutCount,
+		Changes: map[string]json.RawMessage{"audio.fast": json.RawMessage("false")}}
+}
+
+func TestPhoneSettingsReportKeepsOptOutLocalAcrossExpiry(t *testing.T) {
+	var state State
+	now := time.Now()
+	on := testSnapshot()
+	state.Receive(on, now)
+	off := CloneSnapshot(on)
+	off.Enabled = false
+	state.Receive(off, now)
+	state.Receive(off, now)
+	now = now.Add(CommandTimeout)
+	if expired, _, _ := state.View(now); expired != nil {
+		t.Fatal("read-only fields did not expire")
+	}
+	state.Receive(on, now)
+	fresh, _, _ := state.View(now)
+	if fresh.OptOutCount != 1 || on.OptOutCount != 0 || off.OptOutCount != 0 {
+		t.Fatal("lost the opt-out, counted a repeat, or modified the phone report")
+	}
+	if err := fresh.ValidateEdit(testEdit(on)); err == nil {
+		t.Fatal("an old draft survived the opt-out")
+	}
+	assertSameJSON := func(a, b any) {
+		t.Helper()
+		x, errX := json.Marshal(a)
+		y, errY := json.Marshal(b)
+		if errX != nil || errY != nil || string(x) != string(y) {
+			t.Fatal("local opt-out history changed the wire JSON")
+		}
+	}
+	assertSameJSON(on, fresh)
+	assertSameJSON(testEdit(on), testEdit(fresh))
+	if _, err := state.Queue(testEdit(fresh), now); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestSnapshotAndPatchRejectInvalidValues(t *testing.T) {
@@ -368,7 +405,8 @@ func TestLateAcknowledgmentCannotSettleAnExpiredOrCancelledEdit(t *testing.T) {
 			}
 			// A fresh edit after reloading must still be able to finish.
 			at := now.Add(tc.offset + 2*time.Second)
-			retry, err := state.Queue(testEdit(snapshot), at)
+			reloaded, _, _ := state.View(at)
+			retry, err := state.Queue(testEdit(reloaded), at)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -37,11 +37,16 @@ type Snapshot struct {
 	Enabled  bool    `json:"enabled"`
 	Fields   []Field `json:"fields"`
 	Ack      *Ack    `json:"ack,omitempty"`
+
+	// Host-local history for desktop drafts. The wire revision can repeat
+	// when the phone turns computer changes off and back on.
+	OptOutCount uint64 `json:"-"`
 }
 
 type Edit struct {
 	BaseRevision string                     `json:"base_revision"`
 	Changes      map[string]json.RawMessage `json:"changes"`
+	OptOutCount  uint64                     `json:"-"`
 }
 
 type Update struct {

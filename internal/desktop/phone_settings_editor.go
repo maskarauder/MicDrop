@@ -98,6 +98,7 @@ func (c *Controller) applyPhoneDraft(e *phoneSettingsEditor, key string, value j
 		Session: e.session,
 		Settings: &phonecontrol.Edit{
 			BaseRevision: e.snapshot.Revision,
+			OptOutCount:  e.snapshot.OptOutCount,
 			Changes:      map[string]json.RawMessage{key: value},
 		},
 	})

@@ -103,7 +103,7 @@ func (s Snapshot) ValidateEdit(edit Edit) error {
 	if !s.Enabled {
 		return errors.New("enable ‘Allow computer to change phone settings’ on the phone first")
 	}
-	if edit.BaseRevision != s.Revision {
+	if edit.BaseRevision != s.Revision || edit.OptOutCount != s.OptOutCount {
 		return errors.New("phone settings changed; reload them before saving")
 	}
 	if len(edit.Changes) == 0 || len(edit.Changes) > 64 {

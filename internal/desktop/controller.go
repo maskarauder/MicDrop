@@ -863,6 +863,10 @@ func (c *Controller) publish(generation uint64, e Event) {
 		if row.Settings != nil && !row.Settings.Enabled && (previous.Settings == nil || previous.Settings.Enabled) {
 			row.settingsOptOut++
 		}
+		// The host can see an entire off/on cycle between watchdog samples.
+		if row.Settings != nil {
+			row.settingsOptOut = max(row.settingsOptOut, row.Settings.OptOutCount)
+		}
 		// Keep controller's applied and pending deviceAudio authoritative so
 		// an in-flight watchdog snapshot cannot flicker or clear pending state.
 		row = c.applyDeviceAudioFields(row.Key, row)
