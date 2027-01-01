@@ -7,10 +7,13 @@ import (
 	"errors"
 	"time"
 
+	"github.com/maskarauder/MicDrop/internal/i18n"
 	qrcode "github.com/skip2/go-qrcode"
 )
 
 const qrPlaceholder = "Click Pair a phone to generate\na private QR code."
+
+func qrPlaceholderText() string { return i18n.T("phones.qr_placeholder") }
 
 // The host can replace an invitation between a render and a button click.
 // Bind the action to the last displayed value. Unrelated status updates
@@ -29,11 +32,11 @@ func (s Snapshot) pairingCard(canPair, canStart bool) pairingView {
 	if view.link == "" && !view.removing && !canPair {
 		switch {
 		case !canStart:
-			view.idleHint = "Please wait for MicDrop\nto finish."
+			view.idleHint = i18n.T("phones.idle_wait")
 		case s.Failed:
-			view.idleHint = "Check your settings,\nthen retry Start host."
+			view.idleHint = i18n.T("phones.idle_check_settings")
 		default:
-			view.idleHint = "In Connection, check\nyour LAN adapter.\nThen click Start host."
+			view.idleHint = i18n.T("phones.idle_choose_lan")
 		}
 	}
 	return view
@@ -69,7 +72,7 @@ func (u *desktopWindow) copyPairingLink(state Snapshot, write func(string) error
 func (u *desktopWindow) pairingDetails(state Snapshot, newline string, now time.Time) string {
 	if !u.copiedUntil.IsZero() {
 		if now.Before(u.copiedUntil) && u.pairing.canCopy(state) {
-			return "Link copied. Keep it private." + newline + "Paste in MicDrop and tap Connect."
+			return i18n.Tf("phones.copied", "nl", newline)
 		}
 		u.copiedUntil = time.Time{}
 	}
@@ -85,14 +88,12 @@ func (u *desktopWindow) removePhone(state Snapshot, idx int, newline string) err
 		return nil
 	}
 	if idx < 0 || idx >= len(u.phoneKeys) {
-		return errors.New("select a paired phone first")
+		return errors.New(i18n.T("errors.select_phone_first"))
 	}
 	// Keep the selected key across modal redraws. Even a different phone's
 	// request can arrive while the confirmation is open.
 	key := u.phoneKeys[idx]
-	prompt := "Remove this phone and stop its active stream?" + newline + newline +
-		"Any open QR code and copied pairing link will stop working. Any waiting request will be canceled." +
-		newline + newline + "Phone key: " + key
+	prompt := i18n.Tf("phones.remove_confirm", "nl", newline, "key", key)
 	if !u.askConfirm(prompt) {
 		return nil
 	}
@@ -110,9 +111,9 @@ func (u *desktopWindow) pairPhone(state Snapshot) error {
 		if view != u.pairing {
 			return nil // Refresh the unseen invitation or request before asking.
 		}
-		prompt := "Replace the pairing code? The current QR code and any copies of the link will stop working."
+		prompt := i18n.T("phones.replace_confirm")
 		if view.pending.ID != "" {
-			prompt = "Replace the pairing code and cancel request " + view.pending.ID + "? The phone will need the new QR code or link."
+			prompt = i18n.Tf("phones.replace_pending_confirm", "id", view.pending.ID)
 		}
 		if !u.askConfirm(prompt) || u.closing || u.destroyed {
 			return nil
@@ -137,23 +138,23 @@ func (c *Controller) pairIfCurrent(view pairingView) error {
 // Only show the host-generated request ID here, never the supplied phone name.
 func (v pairingView) qrDisplay() ([][]bool, string) {
 	if v.removing {
-		return nil, "Removing phone…"
+		return nil, i18n.T("phones.removing_phone")
 	}
 	if v.link == "" {
 		if v.idleHint != "" {
 			return nil, v.idleHint
 		}
-		return nil, qrPlaceholder
+		return nil, qrPlaceholderText()
 	}
 	if v.pending.deciding {
-		return nil, "Request ID\n" + v.pending.ID + "\n\nUpdating pairing…"
+		return nil, i18n.Tf("phones.qr_pending_deciding", "id", v.pending.ID)
 	}
 	if v.pending.ID != "" {
-		return nil, "Request ID\n" + v.pending.ID + "\n\nCompare with your phone.\nReject if the IDs differ."
+		return nil, i18n.Tf("phones.qr_pending_compare", "id", v.pending.ID)
 	}
 	code, err := qrcode.New(v.link, qrcode.Low)
 	if err != nil {
-		return nil, "Could not display the QR code.\nUse Copy pairing link."
+		return nil, i18n.T("phones.qr_render_error")
 	}
 	return code.Bitmap(), ""
 }

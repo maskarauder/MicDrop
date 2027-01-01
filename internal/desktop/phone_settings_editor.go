@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/maskarauder/MicDrop/internal/i18n"
 	"github.com/maskarauder/MicDrop/internal/phonecontrol"
 )
 
@@ -89,7 +90,7 @@ func (c *Controller) applyPhoneDraft(e *phoneSettingsEditor, key string, value j
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if e.stale || e.snapshot == nil || e.settingsOptOut != c.connections[e.key].settingsOptOut {
-		return errors.New("reload the phone's settings before making another change")
+		return errors.New(i18n.T("errors.reload_before_change"))
 	}
 	return c.commandLocked(Command{
 		Action:  "phone_settings",
@@ -139,32 +140,32 @@ func (e *phoneSettingsEditor) statusMessage(device DeviceConnection, available b
 	stale = e.stale || device.needsSettingsReload() || device.Session == 0 || e.session != device.Session ||
 		e.settingsOptOut != device.settingsOptOut ||
 		e.snapshot == nil || device.Settings == nil || device.Settings.Revision != e.snapshot.Revision
-	message = "Only this setting is sent; mic consent and phone permissions stay on the phone."
+	message = i18n.T("phone_settings.status_default")
 	switch {
 	case !available:
 		message = unavailable
 	case !device.Settings.Enabled && e.session != device.Session && !e.awaiting && !device.SettingsPending:
 		// A new session hides the old fields. Viewing the new ones needs
 		// only a Reload, even if the phone has never allowed edits.
-		message = "Phone reconnected. Choose Reload to view its read-only settings."
+		message = i18n.T("phone_settings.status_reconnected")
 	case !device.Settings.Enabled:
-		message = "Enable ‘Allow computer to change phone settings’ on the phone to edit here."
+		message = i18n.T("phone_settings.status_opt_in")
 	case e.awaiting || device.SettingsPending:
-		message = "Waiting for the phone to confirm…"
+		message = i18n.T("phone_settings.status_waiting")
 	case device.queueErrorNeedsReload() && device.Session == e.session:
 		stale = true
-		message = "Change not sent. Select Reload to try again."
+		message = i18n.T("phone_settings.status_unsent")
 		if device.SettingsMessage != "" {
-			message += " " + device.SettingsMessage
+			message += " " + phoneAckMessage(device.SettingsMessage)
 		}
 	case e.errorMessage != "" && device.Session == e.session:
-		message = e.errorMessage
+		message = phoneAckMessage(e.errorMessage)
 	case stale:
-		message = "Settings changed or unconfirmed. Reload before making another change."
+		message = i18n.T("phone_settings.status_stale")
 	case e.validationMessage != "":
 		message = e.validationMessage
 	case device.SettingsMessage != "" && device.settingsAcknowledged():
-		message = device.SettingsMessage
+		message = phoneAckMessage(device.SettingsMessage)
 	}
 	return message, stale
 }

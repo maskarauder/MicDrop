@@ -4,6 +4,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/maskarauder/MicDrop/internal/i18n"
 	"github.com/maskarauder/MicDrop/internal/phonecontrol"
 )
 
@@ -105,7 +106,7 @@ func (c *Controller) connection(key string) DeviceConnection {
 	if row, ok := c.connections[key]; ok {
 		return c.applyDeviceAudioFields(key, row)
 	}
-	row := DeviceConnection{Key: key, Name: "Paired phone", State: "disconnected"}
+	row := DeviceConnection{Key: key, Name: i18n.T("phones.paired_phone"), State: "disconnected"}
 	for _, phone := range c.state.Phones {
 		if phone.Key == key {
 			row.Name = phone.Name

@@ -3,13 +3,15 @@
 
 package desktop
 
+import "github.com/maskarauder/MicDrop/internal/i18n"
+
 // Row zero leaves the adapter unset. Keep a draft's original adapter and
 // address on a separate row if Refresh cannot resolve them unambiguously.
 func (u *desktopWindow) networkChoices(shown Settings, networks []Network) ([]string, int) {
 	u.networks = append([]Network{{}}, networks...)
-	labels := []string{"Choose your home LAN adapter"}
+	labels := []string{i18n.T("connection.choose_adapter")}
 	if len(networks) == 0 {
-		labels[0] = "No LAN address found — connect and click Refresh network"
+		labels[0] = i18n.T("connection.no_lan")
 	}
 	selection := 0
 	resolved, err := ResolveNetwork(shown, networks)
@@ -24,9 +26,9 @@ func (u *desktopWindow) networkChoices(shown Settings, networks []Network) ([]st
 		}
 	}
 	if shown.Interface != "" && err != nil {
-		prompt := "Adapter unavailable. Click Refresh network — " + shown.Interface
+		prompt := i18n.Tf("connection.adapter_unavailable", "name", shown.Interface)
 		if adapterPresent {
-			prompt = "Choose a LAN address for " + shown.Interface
+			prompt = i18n.Tf("connection.choose_address", "name", shown.Interface)
 		}
 		u.networks = append(u.networks, Network{shown.Interface, shown.AddressHint})
 		selection = len(labels)

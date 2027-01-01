@@ -14,6 +14,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/maskarauder/MicDrop/internal/i18n"
 	"github.com/maskarauder/MicDrop/internal/updater"
 	"github.com/maskarauder/MicDrop/internal/version"
 	"golang.org/x/sys/windows"
@@ -253,6 +254,7 @@ var desktopWndProc = windows.NewCallback(desktopProcedure)
 func ShowError(err error) { showError(0, err) }
 
 func Run(backend Backend, directory string, background bool) error {
+	i18n.InitSystemLocale()
 	if runtime.GOARCH != "amd64" {
 		return errors.New("MicDrop desktop requires Windows x64")
 	}
@@ -312,7 +314,7 @@ func runWindow(backend Backend, directory string, background bool, className str
 	defer func() { u.updates.Close(); activeWindow = nil; close(u.closed) }()
 	u.colors()
 	defer u.releaseGraphics()
-	windowTitle := wide("MicDrop " + version.Current().Version)
+	windowTitle := wide(i18n.Tf("app.window_title", "version", version.Current().Version))
 	hwnd, _, callErr := createWindow.Call(0x10000, uintptr(unsafe.Pointer(wc.ClassName)), uintptr(unsafe.Pointer(windowTitle)), 0xCF0000|0x02000000, 0x80000000, 0x80000000, 880, 750, 0, 0, uintptr(instance), 0)
 	runtime.KeepAlive(wc.ClassName)
 	runtime.KeepAlive(windowTitle)
@@ -349,7 +351,7 @@ func runWindow(backend Backend, directory string, background bool, className str
 	u.keepInsideWorkArea()
 	u.layout()
 	u.selectPage(0)
-	u.trayUpdate("Stopped")
+	u.trayUpdate(i18n.T("status.stopped"))
 	defer u.removeTray()
 	showWindow.Call(hwnd, 1)
 	setTimer.Call(hwnd, 1, 250, 0)
@@ -557,138 +559,138 @@ func (u *desktopWindow) build() error {
 	}
 
 	// Collapsible top update banner (page -2; visible only when an update is available).
-	add(idUpdateBannerText, "STATIC", "", 0, -2, 30, 18, -278, 20)
-	add(idUpdateBannerAction, "BUTTON", "Download update", 0x10000|0xB, -2, -266, 14, 152, 28)
+	add(idUpdateBannerText, "STATIC", "", 0, -2, 30, 16, -308, 24)
+	add(idUpdateBannerAction, "BUTTON", i18n.T("update.action_download"), 0x10000|0xB, -2, -296, 14, 172, 28)
 	u.setButtonRole(idUpdateBannerAction, buttonRolePrimary)
-	add(idUpdateBannerDismiss, "BUTTON", "Later", 0x10000|0xB, -2, -104, 14, 74, 28)
+	add(idUpdateBannerDismiss, "BUTTON", i18n.T("update.later"), 0x10000|0xB, -2, -114, 14, 84, 28)
 	u.setButtonRole(idUpdateBannerDismiss, buttonRoleDefault)
 
 	// Persistent header card & navigation tabs.
-	add(idTitle, "STATIC", "MicDrop", 0, -1, 30, 18, 148, 32)
+	add(idTitle, "STATIC", i18n.T("app.title"), 0, -1, 30, 18, 148, 32)
 	u.setLabelRole(idTitle, labelRoleTitle)
-	add(idStatus, "STATIC", "Stopped", 0, -1, 30, 54, 148, 40)
+	add(idStatus, "STATIC", i18n.T("status.stopped"), 0, -1, 30, 54, 148, 40)
 	u.setLabelRole(idStatus, labelRoleStatus)
 	add(idDeviceMicStatus, "STATIC", "", 0, -1, 30, 96, 148, 38)
 	u.setLabelRole(idDeviceMicStatus, labelRoleHint)
-	add(idDeviceCount, "STATIC", "0 devices connected", 0, -1, 188, 16, -268, 20)
-	add(idDeviceList, "LISTBOX", "", 0x10000|0x800000|0x200000|1|0x10|0x40, -1, 188, 38, -268, 52)
-	add(idDeviceMetrics, "STATIC", "Select a phone to view its connection.", 0, -1, 188, 96, -268, 38)
+	add(idDeviceCount, "STATIC", i18n.Plural("header.devices_connected", 0, "count", "0"), 0, -1, 188, 16, -286, 20)
+	add(idDeviceList, "LISTBOX", "", 0x10000|0x800000|0x200000|1|0x10|0x40, -1, 188, 38, -286, 52)
+	add(idDeviceMetrics, "STATIC", i18n.T("header.select_phone_metrics"), 0, -1, 188, 96, -286, 38)
 	u.setLabelRole(idDeviceMetrics, labelRoleHint)
-	button(idStart, "Start &host", buttonRolePrimary, -1, -252, 20, 106)
-	button(idStop, stopHostCaption, buttonRoleDestructive, -1, -136, 20, 106)
-	button(idDeviceSettings, "Device settings…", buttonRoleDefault, -1, -252, 58, 222)
-	button(idDeviceMute, "Mute", buttonRoleDefault, -1, -252, 96, 106)
-	button(idDeviceDeafen, "Deafen", buttonRoleDefault, -1, -136, 96, 106)
+	button(idStart, i18n.T("header.start_host.win"), buttonRolePrimary, -1, -274, 20, 118)
+	button(idStop, i18n.T("header.stop_host.win"), buttonRoleDestructive, -1, -148, 20, 118)
+	button(idDeviceSettings, i18n.T("header.device_settings"), buttonRoleDefault, -1, -274, 58, 244)
+	button(idDeviceMute, i18n.T("header.mute"), buttonRoleDefault, -1, -274, 96, 118)
+	button(idDeviceDeafen, i18n.T("header.deafen"), buttonRoleDefault, -1, -148, 96, 118)
 
-	button(idAudio, "&Audio", buttonRoleTab, -1, 16, 152, 108)
-	button(idConnection, "&Connection", buttonRoleTab, -1, 132, 152, 124)
-	button(idPhones, "&Phones", buttonRoleTab, -1, 264, 152, 108)
-	button(idOptions, "&Options", buttonRoleTab, -1, 380, 152, 108)
-	button(idGetApp, "Get phone app", buttonRoleTab, -1, 496, 152, 152)
+	button(idAudio, i18n.T("tabs.win.audio"), buttonRoleTab, -1, 16, 152, 104)
+	button(idConnection, i18n.T("tabs.win.connection"), buttonRoleTab, -1, 128, 152, 134)
+	button(idPhones, i18n.T("tabs.win.phones"), buttonRoleTab, -1, 270, 152, 112)
+	button(idOptions, i18n.T("tabs.win.options"), buttonRoleTab, -1, 390, 152, 112)
+	button(idGetApp, i18n.T("tabs.win.get_app"), buttonRoleTab, -1, 510, 152, 174)
 
 	// Page 0: Audio.
-	section("Audio routing", 0, 34, 208, -34, 24)
-	add(idCaptureLabel, "STATIC", "&Desktop audio source", 0, 0, 34, 244, -34, 20)
+	section(i18n.T("audio.section"), 0, 34, 208, -34, 24)
+	add(idCaptureLabel, "STATIC", i18n.T("audio.capture_label.win"), 0, 0, 34, 244, -34, 20)
 	combo(idCapture, 0, 34, 268, -34)
-	hint("Each connection uses the current Windows default unless you choose a specific device.", 0, 34, 304, -34, 22)
-	add(idMicrophoneLabel, "STATIC", "Phone &microphone destination", 0, 0, 34, 344, -34, 20)
+	hint(i18n.T("audio.capture_hint_windows"), 0, 34, 304, -34, 34)
+	add(idMicrophoneLabel, "STATIC", i18n.T("audio.mic_label.win"), 0, 0, 34, 344, -34, 20)
 	combo(idMicrophone, 0, 34, 368, -34)
-	hint("Select your virtual cable playback endpoint (e.g. CABLE Input); pick its recording end in voice apps.", 0, 34, 404, -34, 36)
-	button(idRefreshAudio, "&Refresh devices", buttonRoleDefault, 0, 34, 454, 148)
-	button(idCableHelp, "Cable setup…", buttonRoleDefault, 0, 194, 454, 136)
+	hint(i18n.T("audio.mic_hint_windows"), 0, 34, 404, -34, 36)
+	button(idRefreshAudio, i18n.T("audio.refresh.win"), buttonRoleDefault, 0, 34, 454, 178)
+	button(idCableHelp, i18n.T("audio.cable_help_windows"), buttonRoleDefault, 0, 224, 454, 164)
 
 	// Page 1: Connection.
-	section("Local network", 1, 34, 208, -34, 24)
-	add(idNetworkLabel, "STATIC", "LAN adapt&er", 0, 1, 34, 240, -34, 20)
-	combo(idNetwork, 1, 34, 264, -206)
-	button(idRefreshNetwork, "Refresh net&work", buttonRoleDefault, 1, -194, 264, 160)
-	label("Co&ntrol port", 1, 34, 308, 120, 20)
+	section(i18n.T("connection.section_lan"), 1, 34, 208, -34, 24)
+	add(idNetworkLabel, "STATIC", i18n.T("connection.adapter_label.win"), 0, 1, 34, 240, -34, 20)
+	combo(idNetwork, 1, 34, 264, -226)
+	button(idRefreshNetwork, i18n.T("connection.refresh.win"), buttonRoleDefault, 1, -214, 264, 180)
+	label(i18n.T("connection.port_label.win"), 1, 34, 308, 160, 20)
 	add(idPort, "EDIT", strconv.Itoa(u.settings.Port), 0x10000|0x800000|0x2000, 1, 34, 332, 112, 28)
-	button(idFirewall, "Windows Firewall…", buttonRoleDefault, 1, 162, 331, 176)
-	section("Remote access", 1, 34, 384, -34, 24)
-	add(idRemote, "BUTTON", "Ena&ble remote connections", 0x10000|3, 1, 34, 416, -34, 26)
-	add(idRemoteStatus, "STATIC", "Reading remote configuration…", 0, 1, 34, 448, -34, 34)
+	button(idFirewall, i18n.T("connection.firewall_windows"), buttonRoleDefault, 1, 162, 331, 196)
+	section(i18n.T("connection.section_remote"), 1, 34, 384, -34, 24)
+	add(idRemote, "BUTTON", i18n.T("connection.enable_remote.win"), 0x10000|3, 1, 34, 416, -34, 26)
+	add(idRemoteStatus, "STATIC", i18n.T("connection.reading_remote"), 0, 1, 34, 448, -34, 34)
 	u.setLabelRole(idRemoteStatus, labelRoleHint)
-	button(idImport, "&Import remote config…", buttonRoleDefault, 1, 34, 490, 196)
-	button(idForget, "Forget remote config", buttonRoleDestructive, 1, 242, 490, 184)
+	button(idImport, i18n.T("connection.import.win"), buttonRoleDefault, 1, 34, 490, 230)
+	button(idForget, i18n.T("connection.forget"), buttonRoleDestructive, 1, 276, 490, 220)
 
 	// Page 2: Phones.
-	section("Approved phones", 2, 34, 208, -312, 24)
+	section(i18n.T("phones.section_approved"), 2, 34, 208, -312, 24)
 	add(idPhoneList, "LISTBOX", "", 0x10000|0x800000|0x200000|1|0x10|0x40, 2, 34, 236, -312, 114)
-	button(idPair, "Pair a phone", buttonRolePrimary, 2, 34, 358, 144)
-	button(idRemove, "Remove phone", buttonRoleDestructive, 2, 190, 358, 152)
-	section("Pending approval", 2, 34, 402, -312, 22)
-	add(idPending, "EDIT", "No pending approval.", 0x10000|0x800000|0x200000|4|0x800|0x40, 2, 34, 430, -312, 68)
-	button(idApprove, "Approve", buttonRolePrimary, 2, 34, 508, 110)
-	button(idReject, "Reject", buttonRoleDestructive, 2, 156, 508, 110)
-	add(idInvitationTitle, "STATIC", "Pairing invitation", 0, 2, -282, 208, 248, 24)
+	button(idPair, i18n.T("phones.pair"), buttonRolePrimary, 2, 34, 358, 156)
+	button(idRemove, i18n.T("phones.remove"), buttonRoleDestructive, 2, 202, 358, 166)
+	section(i18n.T("phones.section_pending"), 2, 34, 402, -312, 22)
+	add(idPending, "EDIT", i18n.T("phones.no_pending"), 0x10000|0x800000|0x200000|4|0x800|0x40, 2, 34, 430, -312, 68)
+	button(idApprove, i18n.T("phones.approve"), buttonRolePrimary, 2, 34, 508, 124)
+	button(idReject, i18n.T("phones.reject"), buttonRoleDestructive, 2, 170, 508, 124)
+	add(idInvitationTitle, "STATIC", i18n.T("phones.section_invitation"), 0, 2, -282, 208, 248, 24)
 	u.setLabelRole(idInvitationTitle, labelRoleSection)
-	add(idQR, "STATIC", qrPlaceholder, 0xD, 2, -282, 236, 248, 248)
-	button(idCopy, "Copy pairing link", buttonRoleDefault, 2, -282, 494, 248)
-	add(idExpiry, "STATIC", "Pairing is closed.", 0, 2, -282, 532, 248, 22)
+	add(idQR, "STATIC", qrPlaceholderText(), 0xD, 2, -282, 236, 248, 248)
+	button(idCopy, i18n.T("phones.copy_link"), buttonRoleDefault, 2, -282, 494, 248)
+	add(idExpiry, "STATIC", i18n.T("phones.pairing_closed"), 0, 2, -282, 532, 248, 22)
 	u.setLabelRole(idExpiry, labelRoleHint)
 
 	// Page 3: Options.
-	section("Startup && notifications", 3, 34, 206, -34, 22)
-	add(idStartup, "BUTTON", "Start host when I sign in to Windows", 0x10000|3, 3, 34, 234, -34, 24)
-	add(idNotifications, "BUTTON", "Show connection, pairing, and update notifications", 0x10000|3, 3, 34, 262, -34, 24)
-	section("Connection logs", 3, 34, 298, -34, 22)
-	add(idSaveLogs, "BUTTON", "Save connection logs", 0x10000|3, 3, 34, 326, -34, 24)
-	label("Maximum saved lo&gs (0 keeps all)", 3, 34, 354, -34, 20)
+	section(i18n.EscapeWin32Ampersand(i18n.T("options.section_startup")), 3, 34, 206, -34, 22)
+	add(idStartup, "BUTTON", i18n.T("options.startup_windows"), 0x10000|3, 3, 34, 234, -34, 24)
+	add(idNotifications, "BUTTON", i18n.T("options.notifications"), 0x10000|3, 3, 34, 262, -34, 24)
+	section(i18n.T("options.section_logs"), 3, 34, 298, -34, 22)
+	add(idSaveLogs, "BUTTON", i18n.T("options.save_logs"), 0x10000|3, 3, 34, 326, -34, 24)
+	label(i18n.T("options.log_limit.win"), 3, 34, 354, -34, 20)
 	add(idLogRetention, "EDIT", strconv.Itoa(u.settings.LogRetention), 0x10000|0x800000|0x2000, 3, 34, 376, 112, 28)
-	hint("Prunes oldest logs above the limit; active and existing files are kept.", 3, 34, 408, -34, 22)
-	section("Updates", 3, 34, 442, -34, 22)
-	add(idCheckUpdates, "BUTTON", "Check for updates automatically", 0x10000|3, 3, 34, 470, -34, 24)
-	button(idCheckUpdatesNow, "Check for &updates", buttonRoleDefault, 3, 34, 500, 160)
-	add(idUpdateStatus, "STATIC", "", 0, 3, 206, 505, -34, 22)
+	hint(i18n.T("options.log_limit_hint"), 3, 34, 406, -34, 32)
+	section(i18n.T("options.section_updates"), 3, 34, 442, -34, 22)
+	add(idCheckUpdates, "BUTTON", i18n.T("options.auto_updates"), 0x10000|3, 3, 34, 470, -34, 24)
+	button(idCheckUpdatesNow, i18n.T("options.check_updates.win"), buttonRoleDefault, 3, 34, 500, 190)
+	add(idUpdateStatus, "STATIC", "", 0, 3, 236, 502, -34, 28)
 	u.setLabelRole(idUpdateStatus, labelRoleHint)
 
 	// Public store codes are separate from private pairing invitations.
-	add(idStoreGuide, "STATIC", storeGuide, 0, storePage, 34, 206, -34, 22)
+	add(idStoreGuide, "STATIC", storeGuideText(), 0, storePage, 34, 202, -34, 30)
 	u.storeCodes = make(map[int][][]bool)
-	for _, card := range storeCards {
+	for _, card := range localizedStoreCards() {
 		section(card.title, storePage, card.x, 234, 200, 22)
 		u.storeCodes[card.qr] = card.bitmap()
-		add(card.qr, "STATIC", card.title+" store code", 0xD, storePage, card.x, 258, 200, 200)
+		add(card.qr, "STATIC", i18n.Tf("store.code_label", "title", card.title), 0xD, storePage, card.x, 258, 200, 200)
 		button(card.button, card.action, buttonRoleDefault, storePage, card.x, 464, 200)
 	}
-	add(idStoreNext, "STATIC", storeNext, 0, storePage, 34, 502, -34, 22)
+	add(idStoreNext, "STATIC", storeNextText(), 0, storePage, 34, 496, -34, 30)
 	u.setLabelRole(idStoreNext, labelRoleHint)
 
 	// Page 4: Phone settings editor.
-	add(idPhoneSettingsTitle, "STATIC", "Phone settings", 0, 4, 34, 208, -162, 26)
+	add(idPhoneSettingsTitle, "STATIC", i18n.T("phone_settings.title"), 0, 4, 34, 208, -172, 26)
 	u.setLabelRole(idPhoneSettingsTitle, labelRoleSection)
-	button(idPhoneSettingsBack, "Back", buttonRoleDefault, 4, -146, 206, 112)
+	button(idPhoneSettingsBack, i18n.T("app.back"), buttonRoleDefault, 4, -156, 206, 122)
 	// Share one row above the list. Windows uses the static immediately
 	// before each picker in creation order as its accessible name.
-	add(idPhoneSettingsGroupLabel, "STATIC", "Group", 0, 4, 144, 251, 52, 22)
-	combo(idPhoneSettingsGroup, 4, 204, 246, 162)
-	add(idPhoneSettingsListLabel, "STATIC", "Settings", 0, 4, 34, 249, 102, 24)
+	add(idPhoneSettingsGroupLabel, "STATIC", i18n.T("phone_settings.group_label"), 0, 4, 154, 251, 64, 22)
+	combo(idPhoneSettingsGroup, 4, 222, 246, 144)
+	add(idPhoneSettingsListLabel, "STATIC", i18n.T("phone_settings.list_label"), 0, 4, 34, 249, 116, 24)
 	u.setLabelRole(idPhoneSettingsListLabel, labelRoleSection)
 	add(idPhoneSettingsList, "LISTBOX", "", 0x10000|0x800000|0x200000|1|0x10|0x40, 4, 34, 284, 332, 266)
-	add(idPhoneFieldLabel, "STATIC", "Select a setting.", 0, 4, 388, 246, -34, 44)
+	add(idPhoneFieldLabel, "STATIC", i18n.T("phone_settings.select_setting"), 0, 4, 388, 246, -34, 44)
 	u.setLabelRole(idPhoneFieldLabel, labelRoleSection)
 	// BS_AUTOCHECKBOX | BS_MULTILINE. Keep the center aligned with the
 	// other fields and allow two lines at the minimum window width.
 	add(idPhoneFieldBool, "BUTTON", "", 0x10000|3|0x2000, 4, 388, 290, -34, 44)
 	add(idPhoneFieldInt, "EDIT", "", 0x10000|0x800000, 4, 388, 298, 140, 28)
 	combo(idPhoneFieldChoice, 4, 388, 298, -34)
-	add(idPhoneFieldEffect, "STATIC", "", 0, 4, 388, 336, -34, 44)
+	add(idPhoneFieldEffect, "STATIC", "", 0, 4, 388, 336, -34, 50)
 	u.setLabelRole(idPhoneFieldEffect, labelRoleHint)
-	button(idPhoneSettingsApply, "Apply setting", buttonRolePrimary, 4, 388, 392, 148)
-	button(idPhoneSettingsReload, "Reload", buttonRoleDefault, 4, 548, 392, 112)
+	button(idPhoneSettingsApply, i18n.T("phone_settings.apply"), buttonRolePrimary, 4, 388, 392, 170)
+	button(idPhoneSettingsReload, i18n.T("app.reload"), buttonRoleDefault, 4, 566, 392, 104)
 	add(idPhoneSettingsStatus, "STATIC", "", 0, 4, 388, 436, -34, 114)
 	u.setLabelRole(idPhoneSettingsStatus, labelRoleHint)
 
 	// Windows follows creation order for Tab. Reach the active page's
 	// controls before Save, Open logs and Exit at the bottom of the window.
-	add(idMessage, "STATIC", "Select your audio devices and LAN adapter, then start the host.", 0, -1, 18, -76, -18, 26)
+	add(idMessage, "STATIC", i18n.T("footer.initial"), 0, -1, 18, -76, -18, 32)
 	u.setLabelRole(idMessage, labelRoleHint)
-	button(idSave, "&Save settings", buttonRolePrimary, -1, 16, -42, 136)
-	button(idLogs, "Open &logs", buttonRoleDefault, -1, 164, -42, 120)
-	add(idLogWarning, "STATIC", "", 0, -1, 296, -38, -124, 22)
+	button(idSave, i18n.T("footer.save.win"), buttonRolePrimary, -1, 16, -42, 176)
+	button(idLogs, i18n.T("footer.logs.win"), buttonRoleDefault, -1, 204, -42, 148)
+	add(idLogWarning, "STATIC", "", 0, -1, 364, -38, -132, 22)
 	u.setLabelRole(idLogWarning, labelRoleHint)
-	button(idExit, "E&xit", buttonRoleDefault, -1, -112, -42, 96)
+	button(idExit, i18n.T("footer.exit.win"), buttonRoleDefault, -1, -120, -42, 104)
 
 	if first != nil {
 		return first
@@ -699,7 +701,7 @@ func (u *desktopWindow) build() error {
 	check(u.controls[idCheckUpdates].handle, u.settings.CheckUpdates)
 	startup, err := startupEnabled()
 	if err != nil {
-		setText(u.controls[idMessage].handle, "Windows startup preference could not be read.")
+		setText(u.controls[idMessage].handle, i18n.T("options.startup_read_windows"))
 	}
 	u.setStartupChecked(startup)
 	u.tick()
@@ -874,8 +876,10 @@ func (u *desktopWindow) layout() {
 
 const windowsTabSelectedSuffix = " (selected)"
 
+func windowsTabSelectedSuffixText() string { return i18n.T("tabs.selected_suffix") }
+
 func windowsTabPaintedLabel(text string) string {
-	return strings.TrimSuffix(text, windowsTabSelectedSuffix)
+	return strings.TrimSuffix(text, windowsTabSelectedSuffixText())
 }
 
 func comboLabelTarget(id int) int {
@@ -900,7 +904,7 @@ func (u *desktopWindow) syncAccessText(id int, c control, visible bool) {
 		locked = !themeEnabled(u.controls[target].handle)
 	}
 	if !visible || locked {
-		title = strings.ReplaceAll(title, "&", "")
+		title = i18n.StripWin32Mnemonic(title)
 	}
 	if textAt(c.handle) != title {
 		setText(c.handle, title)
@@ -927,9 +931,9 @@ func (u *desktopWindow) selectPage(page int) {
 	}
 	for _, tab := range desktopTabs {
 		id := tab.id
-		text := tab.windowsLabel
+		text := desktopTabWindowsLabel(id)
 		if tab.page == page {
-			text += windowsTabSelectedSuffix
+			text += windowsTabSelectedSuffixText()
 		}
 		setText(u.controls[id].handle, text)
 		invalidateRect.Call(u.controls[id].handle, 0, 1)
@@ -962,7 +966,7 @@ func (u *desktopWindow) preferences() (Settings, error) {
 	s := u.inventorySettings()
 	port, err := strconv.Atoi(strings.TrimSpace(textAt(u.controls[idPort].handle)))
 	if err != nil {
-		return s, errors.New("enter a LAN port between 1 and 65535")
+		return s, errors.New(i18n.T("errors.invalid_port"))
 	}
 	s.Port = port
 	s.Remote = checked(u.controls[idRemote].handle)
@@ -1045,7 +1049,7 @@ func comboItems(hwnd uintptr, labels []string, selected int) {
 	}
 }
 func (u *desktopWindow) inventory(r uiResult) {
-	u.audioInventory(r, "Default Windows output", func(id int, labels []string, selected int) {
+	u.audioInventory(r, i18n.T("audio.default_windows"), func(id int, labels []string, selected int) {
 		comboItems(u.controls[id].handle, labels, selected)
 	})
 	labels, selection := u.networkChoices(r.shown, r.networks)
@@ -1212,9 +1216,9 @@ func (u *desktopWindow) tick() {
 	readOnly(u.controls[idPort].handle, !editable)
 	readOnly(u.controls[idLogRetention].handle, !editable || !checked(u.controls[idSaveLogs].handle))
 	stop := u.controls[idStop].handle
-	caption := stopHostCaption
+	caption := i18n.T("header.stop_host.win")
 	if !canStop && restartPending {
-		caption = "S&tay off"
+		caption = i18n.T("header.stay_off.win")
 	}
 	if textAt(stop) != caption {
 		setText(stop, caption)
@@ -1281,9 +1285,10 @@ func (u *desktopWindow) tick() {
 		setText(u.controls[idQR].handle, u.qrHint)
 		invalidateRect.Call(u.controls[idQR].handle, 0, 1)
 	}
-	expiry := "Pairing is closed."
+	expiry := i18n.T("phones.pairing_closed")
 	if state.Link != "" {
-		expiry = "Private · expires in " + strconv.Itoa(max(0, int(time.Until(state.Expires).Seconds()))) + " seconds"
+		secs := max(0, int(time.Until(state.Expires).Seconds()))
+		expiry = i18n.Plural("phones.expires_in", secs, "seconds", strconv.Itoa(secs))
 	}
 	if textAt(u.controls[idExpiry].handle) != expiry {
 		setText(u.controls[idExpiry].handle, expiry)
@@ -1482,13 +1487,13 @@ func (u *desktopWindow) action(id int) {
 		}
 		u.resumeHost.Store(nil)
 		u.work(func() uiResult {
-			return uiResult{err: u.backend.ImportRemote(path), message: "Remote config imported. Enable remote connections and save."}
+			return uiResult{err: u.backend.ImportRemote(path), message: i18n.T("connection.remote_imported")}
 		})
 	case idForget:
 		if state.Phase != "stopped" || u.busy {
 			return
 		}
-		if u.askConfirm(forgetRemotePrompt) {
+		if u.askConfirm(forgetRemotePromptText()) {
 			if u.closing || u.destroyed || u.busy || u.controller.Snapshot().Phase != "stopped" {
 				return
 			}
@@ -1513,7 +1518,7 @@ func (u *desktopWindow) action(id int) {
 		pending := state.Pending
 		action := "reject"
 		if id == idApprove {
-			if !u.askConfirm("Approve this phone only if its request ID matches:\r\n\r\n" + pending.ID + "\r\n\r\nUnverified name: " + pending.Name + "\r\nPhone key: " + pending.Key) {
+			if !u.askConfirm(i18n.Tf("phones.approve_confirm", "nl", "\r\n", "id", pending.ID, "name", pending.Name, "key", pending.Key)) {
 				return
 			}
 			action = "approve"
@@ -1538,13 +1543,8 @@ func (u *desktopWindow) action(id int) {
 	case idCableHelp:
 		if !u.modal {
 			u.modal = true
-			helpText := wide("1. Install a virtual audio cable separately. Restart Windows if prompted.\r\n" +
-				"2. " + refreshCable + "\r\n" +
-				"3. For Desktop audio source, choose the speakers or headphones playing your sound. If the cable is the Windows default, switch Windows back to those speakers or headphones.\r\n" +
-				"4. For Phone microphone destination, choose the cable's playback end (usually CABLE Input). Click Start host.\r\n" +
-				"5. In your voice app, choose the cable's recording end (usually CABLE Output). Keep Windows 'Listen to this device' off.\r\n\r\n" +
-				"Desktop playback works with microphone return disabled. MicDrop does not bundle a driver.")
-			helpTitle := wide("Microphone return setup")
+			helpText := wide(strings.ReplaceAll(i18n.Tf("audio.help_body_windows", "refresh", refreshCableText()), "\n", "\r\n"))
+			helpTitle := wide(i18n.T("audio.help_title_windows"))
 			messageBox.Call(u.hwnd, uintptr(unsafe.Pointer(helpText)), uintptr(unsafe.Pointer(helpTitle)), 0x40)
 			runtime.KeepAlive(helpText)
 			runtime.KeepAlive(helpTitle)
@@ -1571,7 +1571,7 @@ func (u *desktopWindow) action(id int) {
 				u.showErr(errActivePhone)
 				return
 			}
-			if !u.askConfirm("Download and install MicDrop " + snap.Available.Version + "?\r\n\r\nMicDrop will verify the installer's SHA-256 checksum and code signature before launching it. Settings and paired phones are preserved.") {
+			if !u.askConfirm(i18n.Tf("update.confirm_install", "version", snap.Available.Version, "nl", "\r\n")) {
 				return
 			}
 			if u.closing || u.destroyed {
@@ -1596,7 +1596,7 @@ func (u *desktopWindow) action(id int) {
 func (u *desktopWindow) trayData() iconData {
 	d := iconData{Window: u.hwnd, ID: 1, Flags: 1 | 2 | 4, Callback: wmTray, Icon: u.icon}
 	d.Size = uint32(unsafe.Sizeof(d))
-	copy(d.Tip[:], utf16Text("MicDrop · "+u.trayStatus))
+	copy(d.Tip[:len(d.Tip)-1], utf16Text(i18n.Tf("tray.header_format", "status", u.trayStatus)))
 	return d
 }
 func utf16Text(text string) []uint16 { value, _ := windows.UTF16FromString(text); return value }
@@ -1649,19 +1649,19 @@ func (u *desktopWindow) trayMenu() {
 		return
 	}
 	defer destroyMenu.Call(menu)
-	openLabel := wide("Open MicDrop")
+	openLabel := wide(i18n.T("tray.open"))
 	appendMenu.Call(menu, 0, wmShow, uintptr(unsafe.Pointer(openLabel)))
 	runtime.KeepAlive(openLabel)
 	action := idStart
-	label := "Start host"
+	label := i18n.T("tray.start")
 	if u.pendingStart != noStart || u.controller.Snapshot().Phase != "stopped" {
 		action = idStop
-		label = "Stop host"
+		label = i18n.T("tray.stop")
 	}
 	actionLabel := wide(label)
 	appendMenu.Call(menu, 0, uintptr(action), uintptr(unsafe.Pointer(actionLabel)))
 	runtime.KeepAlive(actionLabel)
-	exitLabel := wide("Exit")
+	exitLabel := wide(i18n.T("tray.exit"))
 	appendMenu.Call(menu, 0, uintptr(idExit), uintptr(unsafe.Pointer(exitLabel)))
 	runtime.KeepAlive(exitLabel)
 	var cursor point
@@ -1700,7 +1700,7 @@ func (u *desktopWindow) drawQR(item *drawItem) {
 		setTextColor.Call(item.DC, uintptr(u.palette.MutedText))
 		text := u.qrHint
 		if text == "" {
-			text = qrPlaceholder
+			text = qrPlaceholderText()
 		}
 		hint := wide(strings.ReplaceAll(text, "\n", "\r\n"))
 		user32.NewProc("DrawTextW").Call(item.DC, uintptr(unsafe.Pointer(hint)), ^uintptr(0), uintptr(unsafe.Pointer(&area)), 1|0x10|0x800)

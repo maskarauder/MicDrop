@@ -543,10 +543,28 @@ class StoreReviewTests(unittest.TestCase):
         state = android / "java/com/maskarauder/micdrop/MainUiState.kt"
         self.assertIn('RECONNECT_LABEL = "Reconnect"', state.read_text(encoding="utf-8"))
         self.assertIn('= "Reconnect"', strings)
-        for source in ("ui_windows.go", "ui_darwin_arm64.go"):
-            desktop = (self.root / "internal/desktop" / source).read_text(encoding="utf-8").replace("&", "")
-            for label in pc + ["Approve", "Stop host", "Phone microphone destination"]:
-                self.assertIn(f'"{label}"', desktop)
+        desktop_labels = pc + ["Approve", "Stop host", "Phone microphone destination"]
+        en_catalog = json.loads((self.root / "internal/i18n/locales/en.json").read_text(encoding="utf-8"))
+        en_values = {v.replace("&", "") for v in en_catalog.values()}
+        for label in desktop_labels:
+            self.assertIn(label, en_values)
+        desktop_keys = {
+            "ui_windows.go": [
+                "audio.capture_label.win", "connection.adapter_label.win", "footer.save.win",
+                "header.start_host.win", "phones.pair", "phones.approve", "header.stop_host.win",
+                "audio.mic_label.win",
+            ],
+            "ui_darwin_arm64.go": [
+                "audio.capture_label", "connection.adapter_label", "footer.save",
+                "header.start_host", "phones.pair", "phones.approve", "header.stop_host",
+                "audio.mic_label",
+            ],
+        }
+        for source, keys in desktop_keys.items():
+            desktop = (self.root / "internal/desktop" / source).read_text(encoding="utf-8")
+            for key in keys:
+                self.assertIn(f'"{key}"', desktop)
+                self.assertIn(en_catalog[key].replace("&", ""), desktop_labels)
 
 
 if __name__ == "__main__":

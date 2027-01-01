@@ -4,8 +4,9 @@
 package desktop
 
 import (
-	"fmt"
+	"strconv"
 
+	"github.com/maskarauder/MicDrop/internal/i18n"
 	"github.com/maskarauder/MicDrop/internal/pairing"
 	"github.com/maskarauder/MicDrop/internal/session"
 	qrcode "github.com/skip2/go-qrcode"
@@ -40,6 +41,23 @@ var desktopTabs = [...]struct {
 	{idGetApp, storePage, "Get phone app"},
 }
 
+func desktopTabWindowsLabel(id int) string {
+	switch id {
+	case idAudio:
+		return i18n.T("tabs.win.audio")
+	case idConnection:
+		return i18n.T("tabs.win.connection")
+	case idPhones:
+		return i18n.T("tabs.win.phones")
+	case idOptions:
+		return i18n.T("tabs.win.options")
+	case idGetApp:
+		return i18n.T("tabs.win.get_app")
+	default:
+		return ""
+	}
+}
+
 type storeCard struct {
 	qr, button, x      int
 	title, action, url string
@@ -50,6 +68,13 @@ type storeCard struct {
 var storeCards = [...]storeCard{
 	{idPlayQR, idPlayStore, 98, "Android 12+ (arm64)", "Open Google Play", playURL},
 	{idAppleQR, idAppleStore, -298, "iPhone (iOS 17+)", "Open App Store", appleURL},
+}
+
+func localizedStoreCards() []storeCard {
+	return []storeCard{
+		{idPlayQR, idPlayStore, 98, i18n.T("store.android_title"), i18n.T("store.android_action"), playURL},
+		{idAppleQR, idAppleStore, -298, i18n.T("store.iphone_title"), i18n.T("store.iphone_action"), appleURL},
+	}
 }
 
 func storeURL(button int) string {
@@ -81,6 +106,9 @@ const (
 	storeNext  = "In Connection, check your LAN adapter. Click Start host to pair or reconnect."
 )
 
+func storeGuideText() string { return i18n.T("store.guide") }
+func storeNextText() string  { return i18n.T("store.next") }
+
 // Pair a phone replaces a live invitation and can cancel a pending request.
 // Follow the same snapshot as the Phones tab without copying any private data.
 func (s Snapshot) storeStep(busy bool) string {
@@ -89,16 +117,16 @@ func (s Snapshot) storeStep(busy bool) string {
 	switch s.Phase {
 	case "stopped":
 		if busy {
-			return "Wait for MicDrop to finish. The next step will appear here."
+			return i18n.T("store.step_busy")
 		}
 		if s.Failed {
-			return "Check your settings, then retry Start host."
+			return i18n.T("store.step_failed")
 		}
-		return storeNext
+		return storeNextText()
 	case "starting":
-		return "Wait for the host to start, then open Phones."
+		return i18n.T("store.step_starting")
 	case "stopping":
-		return "Wait for the host to stop before starting it again."
+		return i18n.T("store.step_stopping")
 	case "ready":
 		// A connecting or recovering phone still uses a stream. Paused and
 		// offline phones only count against the separate saved-phone limit.
@@ -110,29 +138,29 @@ func (s Snapshot) storeStep(busy bool) string {
 		}
 		switch {
 		case s.removing != "":
-			return removalWait
+			return removalWaitText()
 		case s.Pending.deciding:
-			return decisionWait
+			return decisionWaitText()
 		case s.needsPairingSlot():
-			return "Phone list full. In Phones, review the request and the saved phones."
+			return i18n.T("store.step_list_full")
 		case s.Pending.ID != "":
-			return "Return to Phones to check the request IDs and pairing status."
+			return i18n.T("store.step_pending")
 		case streams >= session.MaxConcurrentSessions:
-			return fmt.Sprintf("%d streams in use. Tap Stop on one phone to make room for another.", session.MaxConcurrentSessions)
+			return i18n.Tf("store.step_streams_full", "count", strconv.Itoa(session.MaxConcurrentSessions))
 		case len(s.Phones) >= pairing.MaxDevices:
-			return fmt.Sprintf("%d saved phones. Only a new phone needs a free slot. Review the list in Phones.", pairing.MaxDevices)
+			return i18n.Tf("store.step_phones_full", "count", strconv.Itoa(pairing.MaxDevices))
 		case s.Link != "":
-			return "In MicDrop, scan the private code on the Phones tab, then tap Connect."
+			return i18n.T("store.step_scan")
 		case len(s.Phones) > 0 && !s.HasActiveSession():
 			// The phone's resume action depends on the audio mode.
 			if s.SessionState == "paused" || s.SessionState == "interrupted" {
-				return "Resume on your phone when ready. New phone? Choose Phones → Pair a phone."
+				return i18n.T("store.step_paused")
 			}
-			return "Paired phone? Tap Reconnect in MicDrop. New phone? Choose Phones → Pair a phone."
+			return i18n.T("store.step_paired")
 		default:
-			return "For a new phone, open Phones → Pair a phone. Scan the private code in MicDrop."
+			return i18n.T("store.step_new")
 		}
 	default:
-		return storeNext
+		return storeNextText()
 	}
 }

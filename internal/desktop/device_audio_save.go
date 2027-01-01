@@ -5,7 +5,10 @@ package desktop
 
 import (
 	"maps"
+	"strings"
 	"time"
+
+	"github.com/maskarauder/MicDrop/internal/i18n"
 )
 
 type audioButtons struct {
@@ -152,13 +155,13 @@ func (u *desktopWindow) confirmedDeviceAudio(state Snapshot) map[string]DeviceAu
 
 func (u *desktopWindow) deviceMetrics(state Snapshot, device DeviceConnection, found bool) string {
 	if !u.audioRetry.IsZero() {
-		return "Mute/Deafen not saved.\r\nRetrying. Check storage."
+		return strings.ReplaceAll(i18n.T("metrics.audio_retry"), "\n", "\r\n")
 	}
 	if found {
 		return connectionMetricsLabel(device, time.Now())
 	}
 	if len(state.Connections) != 0 {
-		return "Select a phone to view its connection."
+		return i18n.T("header.select_phone_metrics")
 	}
 	// The footer retains action errors and LAN warnings when the host
 	// stops. Avoid competing instructions while those messages are up.
@@ -168,22 +171,22 @@ func (u *desktopWindow) deviceMetrics(state Snapshot, device DeviceConnection, f
 	}
 	switch state.Phase {
 	case "stopped":
-		return "Choose a LAN adapter in Connection.\r\nThen select Start host."
+		return strings.ReplaceAll(i18n.T("metrics.guide_stopped"), "\n", "\r\n")
 	case "ready":
 		// The host can be ready before the saved phones arrive on restart.
 		if !state.PhonesLoaded || len(state.Phones) != 0 {
 			return ""
 		}
 		if state.Link == "" || !time.Now().Before(state.Expires) {
-			return "Phones → Pair a phone\r\nIn the app, turn on Play desktop audio."
+			return strings.ReplaceAll(i18n.T("metrics.guide_pair"), "\n", "\r\n")
 		}
 		if state.Pending.deciding {
-			return "Updating pairing…"
+			return i18n.T("status.updating_pairing")
 		}
 		if state.Pending.ID != "" {
-			return "Approve only if request IDs match.\r\nOtherwise choose Reject in Phones."
+			return strings.ReplaceAll(i18n.T("metrics.guide_approve"), "\n", "\r\n")
 		}
-		return "Scan the QR on the Phones tab\r\nor paste its link. Tap Connect."
+		return strings.ReplaceAll(i18n.T("metrics.guide_scan"), "\n", "\r\n")
 	}
 	return ""
 }

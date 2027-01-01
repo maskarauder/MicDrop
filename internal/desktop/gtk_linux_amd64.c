@@ -758,6 +758,58 @@ typedef struct {
 } MdAppState;
 
 static MdAppState gApp;
+
+typedef struct {
+  char* app_title;
+  char* cancel;
+  char* confirm;
+  char* import_title;
+  char* import_filter;
+  char* import_btn;
+  char* cancel_btn;
+  char* tray_open;
+  char* tray_start;
+  char* tray_stop;
+  char* tray_quit;
+  char* tray_stopped_header;
+} MdChromeStringsOwned;
+
+static MdChromeStringsOwned gStrings;
+
+static const char* mdChrome(const char* val, const char* fallback) {
+  return (val != NULL && val[0] != '\0') ? val : fallback;
+}
+
+static void mdSetOptStr(char** dst, const char* src) {
+  free(*dst);
+  *dst = NULL;
+  if (src != NULL && src[0] != '\0') {
+    size_t len = strlen(src);
+    char* copy = (char*)malloc(len + 1);
+    if (copy != NULL) {
+      memcpy(copy, src, len + 1);
+      *dst = copy;
+    }
+  }
+}
+
+void md_ui_set_strings(const MdChromeStrings* s) {
+  if (s == NULL) {
+    return;
+  }
+  mdSetOptStr(&gStrings.app_title, s->app_title);
+  mdSetOptStr(&gStrings.cancel, s->cancel);
+  mdSetOptStr(&gStrings.confirm, s->confirm);
+  mdSetOptStr(&gStrings.import_title, s->import_title);
+  mdSetOptStr(&gStrings.import_filter, s->import_filter);
+  mdSetOptStr(&gStrings.import_btn, s->import_btn);
+  mdSetOptStr(&gStrings.cancel_btn, s->cancel_btn);
+  mdSetOptStr(&gStrings.tray_open, s->tray_open);
+  mdSetOptStr(&gStrings.tray_start, s->tray_start);
+  mdSetOptStr(&gStrings.tray_stop, s->tray_stop);
+  mdSetOptStr(&gStrings.tray_quit, s->tray_quit);
+  mdSetOptStr(&gStrings.tray_stopped_header, s->tray_stopped_header);
+}
 static int gTestSimIndicator = 0;
 static int gTestHostOverride = -1;
 static char* gTestDBusAddr = NULL;
@@ -1418,7 +1470,7 @@ static void mdSetupTray(void) {
     mdTrackTrayObject(ind, 0);
     if (is_real) {
       if (gGtk.app_indicator_set_title != NULL) {
-        gGtk.app_indicator_set_title(ind, "MicDrop");
+        gGtk.app_indicator_set_title(ind, mdChrome(gStrings.app_title, "MicDrop"));
       }
       gGtk.app_indicator_set_status(ind, MD_APP_INDICATOR_STATUS_ACTIVE);
       gGtk.g_signal_connect_data(ind, "connection-changed", (GCallback)mdOnIndicatorConnectionChanged, NULL, NULL, 0);
@@ -1427,22 +1479,22 @@ static void mdSetupTray(void) {
     void* menu = gGtk.gtk_menu_new();
     mdTrackTrayObject(menu, 1);
 
-    void* header = gGtk.gtk_menu_item_new_with_label("MicDrop · Stopped");
+    void* header = gGtk.gtk_menu_item_new_with_label(mdChrome(gStrings.tray_stopped_header, "MicDrop · Stopped"));
     gGtk.gtk_widget_set_sensitive(header, 0);
     gGtk.gtk_menu_shell_append(menu, header);
     gGtk.gtk_menu_shell_append(menu, gGtk.gtk_separator_menu_item_new());
 
-    void* open_item = gGtk.gtk_menu_item_new_with_label("Open MicDrop");
+    void* open_item = gGtk.gtk_menu_item_new_with_label(mdChrome(gStrings.tray_open, "Open MicDrop"));
     gGtk.g_signal_connect_data(open_item, "activate", (GCallback)mdOnTrayOpen, NULL, NULL, 0);
     gGtk.gtk_menu_shell_append(menu, open_item);
 
-    void* toggle_item = gGtk.gtk_menu_item_new_with_label("Start host");
+    void* toggle_item = gGtk.gtk_menu_item_new_with_label(mdChrome(gStrings.tray_start, "Start host"));
     gGtk.g_signal_connect_data(toggle_item, "activate", (GCallback)mdOnTrayToggle, NULL, NULL, 0);
     gGtk.gtk_menu_shell_append(menu, toggle_item);
 
     gGtk.gtk_menu_shell_append(menu, gGtk.gtk_separator_menu_item_new());
 
-    void* quit_item = gGtk.gtk_menu_item_new_with_label("Quit MicDrop");
+    void* quit_item = gGtk.gtk_menu_item_new_with_label(mdChrome(gStrings.tray_quit, "Quit MicDrop"));
     gGtk.g_signal_connect_data(quit_item, "activate", (GCallback)mdOnTrayQuit, NULL, NULL, 0);
     gGtk.gtk_menu_shell_append(menu, quit_item);
 
@@ -1486,7 +1538,7 @@ int md_app_init(const char* window_title, int headless_test, int start_id, int s
 
   if (!gApp.gtk_inited) {
     gGtk.g_set_prgname("micdrop");
-    gGtk.g_set_application_name("MicDrop");
+    gGtk.g_set_application_name(mdChrome(gStrings.app_title, "MicDrop"));
     int argc = 0;
     char** argv = NULL;
     if (!gGtk.gtk_init_check(&argc, &argv)) {
@@ -2565,7 +2617,7 @@ void md_ui_update_tray(const char* status, int running, int connected) {
     return;
   }
   char label[256];
-  snprintf(label, sizeof(label), "MicDrop · %s", status != NULL ? status : "");
+  snprintf(label, sizeof(label), "%s", status != NULL ? status : "");
   const char* icon_name = "audio-input-microphone-symbolic";
   if (connected != 0) {
     icon_name = "audio-input-microphone";
@@ -2578,10 +2630,10 @@ void md_ui_update_tray(const char* status, int running, int connected) {
   }
   if (gApp.tray_toggle_item != NULL) {
     if (running != 0) {
-      gGtk.gtk_menu_item_set_label(gApp.tray_toggle_item, "Stop host");
+      gGtk.gtk_menu_item_set_label(gApp.tray_toggle_item, mdChrome(gStrings.tray_stop, "Stop host"));
       gApp.toggle_target_id = gApp.stop_id;
     } else {
-      gGtk.gtk_menu_item_set_label(gApp.tray_toggle_item, "Start host");
+      gGtk.gtk_menu_item_set_label(gApp.tray_toggle_item, mdChrome(gStrings.tray_start, "Start host"));
       gApp.toggle_target_id = gApp.start_id;
     }
   }
@@ -2689,7 +2741,8 @@ void md_ui_show_error(const char* message) {
       }
       gApp.gtk_inited = 1;
     }
-    void* dlg = gGtk.gtk_message_dialog_new(NULL, 0, MD_GTK_MESSAGE_WARNING, MD_GTK_BUTTONS_OK, "%s", "MicDrop");
+    const char* app_title = mdChrome(gStrings.app_title, "MicDrop");
+    void* dlg = gGtk.gtk_message_dialog_new(NULL, 0, MD_GTK_MESSAGE_WARNING, MD_GTK_BUTTONS_OK, "%s", app_title);
     if (dlg == NULL) {
       return;
     }
@@ -2704,7 +2757,8 @@ void md_ui_show_error(const char* message) {
     }
     return;
   }
-  void* dlg = gGtk.gtk_message_dialog_new(gApp.window, 1, MD_GTK_MESSAGE_WARNING, MD_GTK_BUTTONS_OK, "%s", "MicDrop");
+  void* dlg = gGtk.gtk_message_dialog_new(gApp.window, 1, MD_GTK_MESSAGE_WARNING, MD_GTK_BUTTONS_OK, "%s",
+                                          mdChrome(gStrings.app_title, "MicDrop"));
   if (dlg == NULL) {
     return;
   }
@@ -2743,14 +2797,15 @@ int md_ui_confirm(const char* message) {
   if (!mdCanRunModal()) {
     return 0;
   }
-  void* dlg = gGtk.gtk_message_dialog_new(gApp.window, 1, MD_GTK_MESSAGE_QUESTION, MD_GTK_BUTTONS_NONE, "%s", "MicDrop");
+  void* dlg = gGtk.gtk_message_dialog_new(gApp.window, 1, MD_GTK_MESSAGE_QUESTION, MD_GTK_BUTTONS_NONE, "%s",
+                                          mdChrome(gStrings.app_title, "MicDrop"));
   if (dlg == NULL) {
     return 0;
   }
   mdTrackModalObject(dlg);
   gGtk.gtk_message_dialog_format_secondary_text(dlg, "%s", message != NULL ? message : "");
-  gGtk.gtk_dialog_add_button(dlg, "Cancel", MD_GTK_RESPONSE_CANCEL);
-  gGtk.gtk_dialog_add_button(dlg, "Confirm", MD_GTK_RESPONSE_ACCEPT);
+  gGtk.gtk_dialog_add_button(dlg, mdChrome(gStrings.cancel, "Cancel"), MD_GTK_RESPONSE_CANCEL);
+  gGtk.gtk_dialog_add_button(dlg, mdChrome(gStrings.confirm, "Confirm"), MD_GTK_RESPONSE_ACCEPT);
   gGtk.gtk_dialog_set_default_response(dlg, MD_GTK_RESPONSE_CANCEL);
   void* prev = gApp.active_dialog;
   gApp.active_dialog = dlg;
@@ -2766,11 +2821,12 @@ char* md_ui_choose_json_file(void) {
   if (!mdCanRunModal()) {
     return NULL;
   }
-  void* chooser = gGtk.gtk_file_chooser_native_new("Import private MicDrop remote configuration",
-                                                   gApp.window,
-                                                   MD_GTK_FILE_CHOOSER_ACTION_OPEN,
-                                                   "_Import",
-                                                   "_Cancel");
+  void* chooser = gGtk.gtk_file_chooser_native_new(
+      mdChrome(gStrings.import_title, "Import private MicDrop remote configuration"),
+      gApp.window,
+      MD_GTK_FILE_CHOOSER_ACTION_OPEN,
+      mdChrome(gStrings.import_btn, "_Import"),
+      mdChrome(gStrings.cancel_btn, "_Cancel"));
   if (chooser == NULL) {
     return NULL;
   }
@@ -2778,7 +2834,7 @@ char* md_ui_choose_json_file(void) {
   void* filter = gGtk.gtk_file_filter_new();
   if (filter != NULL) {
     mdTrackModalObject(filter);
-    gGtk.gtk_file_filter_set_name(filter, "JSON configuration (*.json)");
+    gGtk.gtk_file_filter_set_name(filter, mdChrome(gStrings.import_filter, "JSON configuration (*.json)"));
     gGtk.gtk_file_filter_add_pattern(filter, "*.json");
     gGtk.gtk_file_filter_add_mime_type(filter, "application/json");
     gGtk.gtk_file_chooser_add_filter(chooser, filter);

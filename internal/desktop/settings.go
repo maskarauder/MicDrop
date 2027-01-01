@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/maskarauder/MicDrop/internal/i18n"
 )
 
 // DeviceAudioState stores independent server-side mute/deafen flags for one paired phone.
@@ -136,7 +138,7 @@ func validLogRetention(limit int) bool {
 func parseLogRetention(text string) (int, error) {
 	limit, err := strconv.Atoi(strings.TrimSpace(text))
 	if err != nil || !validLogRetention(limit) {
-		return 0, errors.New("enter a connection log limit from 0 to 10000; 0 keeps all")
+		return 0, errors.New(i18n.T("errors.invalid_log_retention"))
 	}
 	return limit, nil
 }
@@ -298,7 +300,7 @@ func Networks() ([]Network, error) {
 // A missing adapter or ambiguous replacement never selects a VPN/VM interface.
 func ResolveNetwork(s Settings, networks []Network) (Network, error) {
 	if s.Interface == "" {
-		return Network{}, errors.New("No network adapter selected. In Connection, click Refresh network and choose your LAN adapter.")
+		return Network{}, errors.New(i18n.T("errors.resolve_no_adapter"))
 	}
 	var matches []Network
 	for _, n := range networks {
@@ -314,9 +316,9 @@ func ResolveNetwork(s Settings, networks []Network) (Network, error) {
 		return matches[0], nil
 	}
 	if len(matches) > 1 {
-		return Network{}, errors.New("The adapter has several addresses. In Connection, click Refresh network and choose its LAN address.")
+		return Network{}, errors.New(i18n.T("errors.resolve_multi_addr"))
 	}
-	return Network{}, errors.New("The network adapter is unavailable. Reconnect it, then click Refresh network in Connection.")
+	return Network{}, errors.New(i18n.T("errors.resolve_unavailable"))
 }
 
 type AudioDevice struct {
@@ -360,8 +362,8 @@ func ResolveSessionCapture(s Settings, devices []AudioDevice, loopback, micropho
 	}
 	if id == "" {
 		return "", &audioSelectionError{
-			cause:        "no default audio output is available; select an output and reconnect",
-			whileRunning: "No default output was found. Set one on this computer, then reconnect.",
+			cause:        i18n.T("errors.no_default_cause"),
+			whileRunning: i18n.T("errors.no_default_running"),
 		}
 	}
 	return id, nil
@@ -373,11 +375,11 @@ func (s Settings) feedbackLoop(capture string) bool {
 
 func resolveDevices(s Settings, devices []AudioDevice, loopback, microphoneReturn bool) (string, error) {
 	for _, selection := range []struct {
-		id, name, label string
-		required        bool
+		id, causeKey, runningKey string
+		required                 bool
 	}{
-		{s.CaptureDevice, "desktop audio output", "Desktop audio source", loopback},
-		{s.MicrophoneDevice, "microphone return destination", "Phone microphone destination", microphoneReturn},
+		{s.CaptureDevice, "errors.missing_capture_cause", "errors.missing_capture_running", loopback},
+		{s.MicrophoneDevice, "errors.missing_mic_cause", "errors.missing_mic_running", microphoneReturn},
 	} {
 		if !selection.required || selection.id == "" {
 			continue
@@ -391,8 +393,8 @@ func resolveDevices(s Settings, devices []AudioDevice, loopback, microphoneRetur
 		}
 		if !found {
 			return "", &audioSelectionError{
-				cause:        fmt.Sprintf("the selected %s is unavailable; refresh and explicitly select a replacement", selection.name),
-				whileRunning: selection.label + " was missing. Restore it or Stop host (if running) → Audio → Refresh devices.",
+				cause:        i18n.T(selection.causeKey),
+				whileRunning: i18n.T(selection.runningKey),
 			}
 		}
 	}
@@ -406,12 +408,12 @@ func resolveDevices(s Settings, devices []AudioDevice, loopback, microphoneRetur
 		}
 	}
 	if s.feedbackLoop(capture) {
-		hint := "To avoid feedback, Stop host if running, then choose different devices in Audio."
+		hint := i18n.T("errors.feedback_running_explicit")
 		if s.CaptureDevice == "" {
-			hint = "To avoid feedback, change this computer’s default output, then reconnect from the phone."
+			hint = i18n.T("errors.feedback_running_default")
 		}
 		return "", &audioSelectionError{
-			cause:        "desktop capture and microphone return must use different endpoints to avoid a feedback loop",
+			cause:        i18n.T("errors.feedback_cause"),
 			whileRunning: hint,
 		}
 	}
