@@ -95,8 +95,13 @@ public struct RemoteRoute: Hashable, Sendable, CustomStringConvertible,
         return (route: route, inner: inner)
     }
 
-    /// ICE endpoints share the IPv6 authority parser; DNS additionally follows the host's
-    /// bounded label grammar (`internal/rendezvous/config.go`, `validICEURL`).
+    /// ICE endpoints share the IPv6 authority parser. DNS and IPv4 follow Android
+    /// `java.net.URI` (`RemoteIce.kt`) plus the host's bounded label grammar
+    /// (`internal/rendezvous/config.go`, `validICEURL`): labels stay 1...63 ASCII
+    /// letters, digits, or interior hyphens; a multi-label name is a host only
+    /// when the last label starts with a letter, unless the name is four decimal
+    /// IPv4 octets. Leading zeros in those octets stay accepted, matching Java
+    /// and the rendezvous ICE validator.
     static func isValidICEEndpoint(_ endpoint: String) -> Bool {
         guard let separator = endpoint.lastIndex(of: ":") else { return false }
         let host = endpoint[..<separator]
@@ -110,12 +115,38 @@ public struct RemoteRoute: Hashable, Sendable, CustomStringConvertible,
             return (try? authority.parse()) != nil
         }
         guard host.utf8.count <= 253 else { return false }
-        return host.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { label in
-            (1...63).contains(label.utf8.count) && !label.hasPrefix("-") && !label.hasSuffix("-")
-                && label.utf8.allSatisfy {
-                    ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) || ($0 >= 48 && $0 <= 57) || $0 == 45
-                }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard
+            labels.allSatisfy({ label in
+                (1...63).contains(label.utf8.count) && !label.hasPrefix("-") && !label.hasSuffix("-")
+                    && label.utf8.allSatisfy {
+                        ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) || ($0 >= 48 && $0 <= 57) || $0 == 45
+                    }
+            })
+        else { return false }
+        if isJavaIPv4(host) { return true }
+        if labels.count > 1, let first = labels[labels.count - 1].utf8.first,
+            !((65...90).contains(first) || (97...122).contains(first))
+        {
+            return false
         }
+        return true
+    }
+
+    /// Four decimal octets, each at most 255. Leading zeros are allowed.
+    private static func isJavaIPv4(_ host: Substring) -> Bool {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return false }
+        for part in parts {
+            guard !part.isEmpty else { return false }
+            var value = 0
+            for byte in part.utf8 {
+                guard byte >= 48 && byte <= 57 else { return false }
+                value = value * 10 + Int(byte - 48)
+                if value > 255 { return false }
+            }
+        }
+        return true
     }
 
     /// Parsed URL authority needed by the transport accessors.

@@ -119,10 +119,29 @@ final class RemoteICEParserTests: XCTestCase {
             "turn:rélais.example:3478?transport=udp", "turn:2001:db8::1:3478?transport=udp",
             "turn:[2001:::1]:3478?transport=udp", "turn:[2001:db8::1%en0]:3478?transport=udp",
             "turn:[not-ipv6]:3478?transport=udp", "turn::3478?transport=udp",
+            "turn:127.1:3478?transport=udp", "turn:example.123:3478?transport=udp",
+            "turn:192.168.1:3478?transport=udp", "turn:256.0.0.1:3478?transport=udp",
+            "turn:1.2.3.4.5:3478?transport=udp", "turn:0x7f.0.0.1:3478?transport=udp",
+            "turn:relay.123:3478?transport=udp", "turn:1.example.2:3478?transport=udp",
+            "turn:example.1a:3478?transport=udp",
         ]
         for url in invalidURLs { invalid(try body([server([url])])) }
         invalid(try body([["urls": ["stun:relay.example:3478?transport=udp"]]]))
+        invalid(try body([["urls": ["stun:127.1:3478"]]]))
+        invalid(try body([["urls": ["stun:example.123:3478"]]]))
         invalid(try body([server(["turn:" + String(repeating: "a", count: 64) + ":3478?transport=udp"])]))
+    }
+
+    func testICEHostsKeepJavaIPv4LeadingZerosAndLetterFinalLabels() throws {
+        let urls = [
+            "stun:192.168.001.1:3478",
+            "stun:1:3478",
+            "stun:1.2.3.a:3478",
+        ]
+        for url in urls {
+            let parsed = try RemoteICEParser.parse(body([["urls": [url]]]), now: 1_000, forceRelay: false)
+            XCTAssertEqual(parsed.urls, [url])
+        }
     }
 
     func testServerAndURLCountBounds() throws {
