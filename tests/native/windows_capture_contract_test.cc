@@ -112,6 +112,43 @@ static bool test_pulse_status_contracts() {
   ok = ok && BoundedPollTimeoutUsec(kDrainPollSliceUsec + 5000) == kDrainPollSliceUsec;
   ok = ok && BoundedPollTimeoutUsec(std::numeric_limits<int64_t>::max()) == kDrainPollSliceUsec;
 
+  // Setup waits share a single budget across server, endpoint and stream
+  // callbacks. A wakeup alone neither proves readiness nor restarts the clock.
+  {
+    using micdrop::pulse::SetupResult;
+    using micdrop::pulse::WaitForSetup;
+    int64_t remaining = 100007;
+    bool cancelled = false;
+    bool ready = false;
+    int polls = 0;
+    auto run = [&](auto on_poll) {
+      return WaitForSetup(
+          [&]() { return cancelled; }, [&]() { return remaining; }, [&]() { return ready; },
+          [&](int usec) {
+            ++polls;
+            if (usec <= 0 || usec > kDrainPollSliceUsec || usec > remaining) return false;
+            remaining -= usec;
+            return on_poll();
+          });
+    };
+    const auto connected = run([&]() { ready = true; return true; });
+    ok = ok && connected == SetupResult::kReady && polls == 1;
+    ready = false;
+    const auto stalled = run([]() { return true; });
+    ok = ok && stalled == SetupResult::kTimeout && remaining == 0 && polls == 3;
+    remaining = 10;
+    const auto late = run([&]() { ready = true; return true; });
+    ok = ok && late == SetupResult::kTimeout && polls == 4;
+    ready = false;
+    remaining = 10;
+    const auto stopped = run([&]() { cancelled = true; return true; });
+    ok = ok && stopped == SetupResult::kCancelled && polls == 5;
+    cancelled = false;
+    remaining = 100;
+    const auto failed = run([]() { return false; });
+    ok = ok && failed == SetupResult::kPollFailed && polls == 6;
+  }
+
   // Stalled sink during drain: op stays running while poll wakes periodically until deadline hits.
   {
     int64_t remaining = 120000;

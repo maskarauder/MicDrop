@@ -78,6 +78,22 @@ DrainOutcome WaitStreamOperation(
   }
 }
 
+enum class SetupResult { kReady, kCancelled, kTimeout, kPollFailed };
+
+// Each phase uses the session's original deadline. Recheck it even when
+// dispatch reports readiness, since the callback can finish after expiry.
+template <typename IsCancelled, typename RemainingUsec, typename Ready, typename PollOnce>
+SetupResult WaitForSetup(
+    IsCancelled&& is_cancelled, RemainingUsec&& remaining_usec, Ready&& ready, PollOnce&& poll_once) {
+  while (true) {
+    if (is_cancelled()) return SetupResult::kCancelled;
+    const int slice = BoundedPollTimeoutUsec(remaining_usec());
+    if (!slice) return SetupResult::kTimeout;
+    if (ready()) return SetupResult::kReady;
+    if (!poll_once(slice)) return is_cancelled() ? SetupResult::kCancelled : SetupResult::kPollFailed;
+  }
+}
+
 }  // namespace micdrop::pulse
 
 #endif

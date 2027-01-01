@@ -50,6 +50,13 @@ On Linux x64, `capture_linux.cc` loads `libpulse.so.0` dynamically at runtime
 PulseAudio desktop sessions without requiring `libpulse` on headless contract
 or rendezvous runners.
 
+- **Audio server waits.** Each device list, capture, cable check or live cable
+  session has a five-second setup budget for the server handshake, endpoint
+  queries and stream readiness. The host checks cancellation between polls
+  of at most 50 ms, including when live capture is idle. Silence alone does
+  not end a running capture. The first live cable start and subsequent mute
+  changes each have a separate five-second budget. These limits apply to
+  waiting for events. They cannot interrupt an individual library call.
 - **Desktop playback capture:** Enumerates active PulseAudio/PipeWire sinks by
   sink name (with server `default_sink_name` flagged `default_multimedia`) and
   records `PA_SAMPLE_FLOAT32LE` audio from `<sink_name>.monitor` using

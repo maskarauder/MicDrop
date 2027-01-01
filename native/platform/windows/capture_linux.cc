@@ -447,37 +447,52 @@ struct PulseSession {
   pa_mainloop* loop = nullptr;
   pa_context* context = nullptr;
   std::optional<CancelLoopBinding> binding;
+  // One setup budget per session, including endpoint queries and stream creation.
+  const std::chrono::steady_clock::time_point setup_deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(5);
 
   explicit PulseSession(const PulseApi& pulse, mdw_cancel* cancel = nullptr) : api(pulse) {
     loop = api.mainloop_new();
     require_state(loop != nullptr, "Create PulseAudio mainloop", kErrOutOfMemory);
-    if (cancel) binding.emplace(cancel, api, loop);
-    context = api.context_new(api.mainloop_get_api(loop), "MicDrop");
-    if (!context) {
-      binding.reset();
-      api.mainloop_free(loop);
-      loop = nullptr;
-      fail_throw(kErrOutOfMemory, "Create PulseAudio context");
-    }
-    if (api.context_connect(context, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr) < 0) {
-      const int err = api.context_errno(context);
+    try {
+      if (cancel) binding.emplace(cancel, api, loop);
+      context = api.context_new(api.mainloop_get_api(loop), "MicDrop");
+      require_state(context != nullptr, "Create PulseAudio context", kErrOutOfMemory);
+      const char* label = "Connect to PipeWire/PulseAudio audio server";
+      if (api.context_connect(context, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr) < 0) {
+        fail_context(label);
+      }
+      wait_for_setup(cancel, label, [&]() {
+        const auto state = api.context_get_state(context);
+        if (state == PA_CONTEXT_FAILED || state == PA_CONTEXT_TERMINATED) fail_context(label);
+        return state == PA_CONTEXT_READY;
+      });
+    } catch (...) {
+      // A failed constructor does not run the session destructor.
       teardown();
-      fail_throw(err ? -err : kErrFail, "Connect to PipeWire/PulseAudio audio server");
+      throw;
     }
-    while (true) {
-      if (cancel && cancel->is_cancelled()) return;
-      const auto state = api.context_get_state(context);
-      if (state == PA_CONTEXT_READY) break;
-      if (state == PA_CONTEXT_FAILED || state == PA_CONTEXT_TERMINATED) {
-        const int err = api.context_errno(context);
-        teardown();
-        fail_throw(err ? -err : kErrFail, "Connect to PipeWire/PulseAudio audio server");
-      }
-      if (api.mainloop_iterate(loop, 1, nullptr) < 0) {
-        teardown();
-        fail_throw(kErrFail, "Iterate PulseAudio context handshake");
-      }
-    }
+  }
+
+  [[noreturn]] void fail_context(const char* label) const {
+    const int err = api.context_errno(context);
+    fail_throw(err ? -err : kErrFail, label);
+  }
+
+  template <typename Ready>
+  bool wait_for_setup(mdw_cancel* cancel, const char* label, Ready ready) {
+    using micdrop::pulse::SetupResult;
+    const auto result = micdrop::pulse::WaitForSetup(
+        [cancel]() { return cancel && cancel->is_cancelled(); },
+        [this]() {
+          return std::chrono::ceil<std::chrono::microseconds>(
+                     setup_deadline - std::chrono::steady_clock::now())
+              .count();
+        },
+        ready, [this](int usec) { return poll_once(usec); });
+    if (result == SetupResult::kTimeout) fail_throw(kErrTimeout, label);
+    if (result == SetupResult::kPollFailed) fail_throw(kErrFail, label);
+    return result == SetupResult::kReady;
   }
 
   void teardown() {
@@ -510,21 +525,13 @@ struct PulseSession {
       }
     } guard{api, op};
 
-    while (true) {
-      if (cancel && cancel->is_cancelled()) {
-        api.operation_cancel(op);
-        return false;
-      }
+    return wait_for_setup(cancel, label, [&]() {
+      // A query can complete in the same dispatch that loses the server.
+      if (api.context_get_state(context) != PA_CONTEXT_READY) fail_context(label);
       const auto st = api.operation_get_state(op);
-      if (st == PA_OPERATION_DONE) return true;
       if (st == PA_OPERATION_CANCELLED) fail_throw(kErrFail, label);
-      const auto cst = api.context_get_state(context);
-      if (cst != PA_CONTEXT_READY) {
-        const int err = api.context_errno(context);
-        fail_throw(err ? -err : kErrFail, label);
-      }
-      if (api.mainloop_iterate(loop, 1, nullptr) < 0) fail_throw(kErrFail, label);
-    }
+      return st == PA_OPERATION_DONE;
+    });
   }
 
   bool poll_once(int timeout_usec) {
@@ -776,16 +783,12 @@ void describe_mix_format(const pa_sample_spec& spec, mdw_bridge_report& report) 
 }
 
 void wait_stream_ready(PulseSession& session, pa_stream* stream, mdw_cancel* cancel, const char* label) {
-  while (true) {
-    if (cancel && cancel->is_cancelled()) return;
+  session.wait_for_setup(cancel, label, [&]() {
+    if (session.api.context_get_state(session.context) != PA_CONTEXT_READY) session.fail_context(label);
     const auto st = session.api.stream_get_state(stream);
-    if (st == PA_STREAM_READY) return;
-    if (st == PA_STREAM_FAILED || st == PA_STREAM_TERMINATED) {
-      const int err = session.api.context_errno(session.context);
-      fail_throw(err ? -err : kErrFail, label);
-    }
-    if (session.api.mainloop_iterate(session.loop, 1, nullptr) < 0) fail_throw(kErrFail, label);
-  }
+    if (st == PA_STREAM_FAILED || st == PA_STREAM_TERMINATED) session.fail_context(label);
+    return st == PA_STREAM_READY;
+  });
 }
 
 void on_stream_moved(pa_stream*, void* userdata) {
@@ -995,9 +998,11 @@ int run_capture_stream(
       if (dispatched > 0) continue;
 
       if (!timed) {
-        if (api.mainloop_iterate(session.loop, 1, nullptr) < 0) {
-          fail_throw(kErrFail, "Wait for desktop loopback audio");
-        }
+        // Stop can arrive just before prepare drains the wakeup pipe.
+        // Poll periodically even when the monitor has no audio to deliver.
+        const bool ok = session.poll_once(micdrop::pulse::kDrainPollSliceUsec);
+        if (cancel->is_cancelled()) return 2;
+        require_state(ok, "Wait for desktop loopback audio");
       } else {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
       }
