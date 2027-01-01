@@ -16,22 +16,32 @@ import java.util.concurrent.Executors
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
-internal data class SavedConnectionView(val message: String = "Loading saved connection…",
+internal data class SavedConnectionView(val message: String = LOADING_MESSAGE,
     val available: Boolean = false, val present: Boolean = false, val working: Boolean = true,
     val pairing: Boolean = false, val paired: Boolean = false, val needsForget: Boolean = false,
-    val pairingFailure: PairingFailure? = null, val pairingSuccessId: Long = 0) {
+    val pairingFailure: PairingFailure? = null, val pairingSuccessId: Long = 0,
+    val uiMessage: UiText? = null, val pendingRequestId: String? = null) {
     // Keep the connection description separate. Reconnect may still target the old computer.
-    data class PairingFailure(val id: Long, val detail: String)
+    data class PairingFailure(val id: Long, val detail: String, val uiDetail: UiText? = null)
 
     companion object {
+        internal const val LOADING_MESSAGE = "Loading saved connection…"
+        internal const val SAVE_FAILED_PREV_MESSAGE =
+            "Could not confirm saving the connection. Reconnect still uses the previous entry in this app session."
+        internal const val SAVE_FAILED_RETRY_MESSAGE =
+            "Could not confirm saving the connection. Connect again to retry."
+
         // The status card already explains scanning and pasting. Keep the detail row for saved
         // computers, progress and errors so both pairing actions fit on the first screen.
         fun unpaired(present: Boolean = false) = SavedConnectionView("", present = present, working = false)
     }
 
-    fun failedPairing(id: Long, reason: String): SavedConnectionView {
+    fun failedPairing(id: Long, reason: String, uiReason: UiText? = null): SavedConnectionView {
         val detail = if (available) "$reason\nReconnect still uses the previously saved computer." else reason
-        return copy(pairingFailure = PairingFailure(id, detail), pairingSuccessId = 0)
+        val ui = uiReason?.let { r ->
+            if (available) UiText.Res(R.string.saved_pair_failed_prev, r) else r
+        }
+        return copy(pairingFailure = PairingFailure(id, detail, ui), pairingSuccessId = 0, pendingRequestId = null)
     }
 
     fun idleMessageAfter(previous: SavedConnectionView, current: String?): String? = when {
@@ -44,16 +54,19 @@ internal data class SavedConnectionView(val message: String = "Loading saved con
 
     // This write may come from listening, microphone capture, or just editing the address.
     fun saveFailed(): SavedConnectionView {
-        val next = if (available) "Reconnect still uses the previous entry in this app session."
-            else "Connect again to retry."
-        return copy(message = "Could not confirm saving the connection. $next", working = false)
+        val next = if (available) SAVE_FAILED_PREV_MESSAGE else SAVE_FAILED_RETRY_MESSAGE
+        return copy(message = next, working = false, uiMessage = null, pendingRequestId = null)
     }
 
     // The first line identifies the computer Reconnect will use. Only decorate
     // a restored, usable connection, never the pending approval or its request ID.
-    fun cancelledPairing(notice: String): SavedConnectionView = copy(
+    fun cancelledPairing(notice: String, uiNotice: UiText? = null): SavedConnectionView = copy(
         message = if (available) "$message\n$notice" else notice,
         pairingFailure = null, pairingSuccessId = 0,
+        uiMessage = uiNotice?.let { n ->
+            if (available) UiText.Lines(uiMessage ?: UiText.Plain(message), n) else n
+        } ?: uiMessage,
+        pendingRequestId = null,
     )
 }
 
@@ -122,14 +135,21 @@ internal class SavedConnections private constructor(context: Context) {
 
     private fun savedView(text: String): SavedConnectionView {
         val invitation = LanInvitation.parse(text)
-        if (invitation.version == 3) return SavedConnectionView(
-            "Paired computer: ${invitation.remote?.let { "remote via ${URI(it.url).host}" } ?: "${invitation.host}:${invitation.port}"}\nSaved for this phone. Ready to connect.",
-            available = true, present = true, working = false, paired = true)
+        if (invitation.version == 3) {
+            val remoteHost = invitation.remote?.let { URI(it.url).host }
+            val ui = if (remoteHost != null) UiText.Res(R.string.saved_paired_remote, remoteHost)
+                else UiText.Res(R.string.saved_paired_lan, invitation.host, invitation.port)
+            return SavedConnectionView(
+                "Paired computer: ${remoteHost?.let { "remote via $it" } ?: "${invitation.host}:${invitation.port}"}\nSaved for this phone. Ready to connect.",
+                available = true, present = true, working = false, paired = true, uiMessage = ui)
+        }
         val expiry = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
             .format(Date(invitation.expiresAt * 1000))
+        val expired = invitation.expired()
         return SavedConnectionView("Saved computer: ${invitation.host}:${invitation.port}\n" +
-            if (invitation.expired()) "Link expired. Paste a new link from the desktop app." else "Link expires $expiry. Ready to connect.",
-            available = !invitation.expired(), present = true, working = false)
+            if (expired) "Link expired. Paste a new link from the desktop app." else "Link expires $expiry. Ready to connect.",
+            available = !expired, present = true, working = false,
+            uiMessage = UiText.SavedLegacy(invitation.host, invitation.port, invitation.expiresAt, expired))
     }
 
     private fun keyStore() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -168,15 +188,17 @@ internal class SavedConnections private constructor(context: Context) {
                 savedView(loaded)
             } catch (_: FileNotFoundException) {
                 loaded = null
-                if (file.baseFile.exists()) SavedConnectionView("Saved connection could not be read. Tap Forget and connect again.", present = true, working = false, needsForget = true)
+                if (file.baseFile.exists()) SavedConnectionView("Saved connection could not be read. Tap Forget and connect again.",
+                    present = true, working = false, needsForget = true, uiMessage = UiText.Res(R.string.saved_unreadable))
                 else SavedConnectionView.unpaired(present = try { AndroidIdentity.exists() } catch (_: Exception) { true })
             } catch (_: PairingKeyUpgradeRequired) {
                 loaded = null
                 SavedConnectionView("Phone pairing key needs updating. Tap Forget saved connection, then connect with a new pairing invitation from the desktop app.",
-                    present = true, working = false, needsForget = true)
+                    present = true, working = false, needsForget = true, uiMessage = UiText.Res(R.string.saved_key_upgrade))
             } catch (_: Exception) {
                 loaded = null
-                SavedConnectionView("Saved connection or phone identity could not be read. Tap Forget before pairing again.", present = true, working = false, needsForget = true)
+                SavedConnectionView("Saved connection or phone identity could not be read. Tap Forget before pairing again.",
+                    present = true, working = false, needsForget = true, uiMessage = UiText.Res(R.string.saved_identity_unreadable))
             }
             val saved = loaded
             main.post { if (operation == revision) { link = saved; publish(result) } }
@@ -219,7 +241,7 @@ internal class SavedConnections private constructor(context: Context) {
         val operation = ++revision
         val previous = beforeWrite()
         link = null
-        publish(SavedConnectionView("Forgetting saved connection…"))
+        publish(SavedConnectionView("Forgetting saved connection…", uiMessage = UiText.Res(R.string.saved_forgetting)))
         worker.execute {
             val removed = try {
                 keyStore().deleteEntry(ALIAS)
@@ -232,7 +254,8 @@ internal class SavedConnections private constructor(context: Context) {
             main.post {
                 if (operation != revision) return@post
                 publish(SavedConnectionView(if (removed) applicationContext.getString(R.string.connection_forgotten)
-                    else "Could not confirm removal. Tap Forget again.", present = !removed, working = false),
+                    else "Could not confirm removal. Tap Forget again.", present = !removed, working = false,
+                    uiMessage = UiText.Res(if (removed) R.string.connection_forgotten else R.string.saved_forget_failed)),
                     previous.takeIf { removed })
             }
         }
@@ -258,7 +281,8 @@ internal class SavedConnections private constructor(context: Context) {
         if (view.working) return null
         if (view.needsForget) {
             publish(view.failedPairing(++revision,
-                "The saved connection or identity is unreadable. Tap Forget before pairing again."))
+                "The saved connection or identity is unreadable. Tap Forget before pairing again.",
+                UiText.Res(R.string.saved_pair_unreadable)))
             return null
         }
         val invitation = PairingInvitation.parse(text)
@@ -268,20 +292,33 @@ internal class SavedConnections private constructor(context: Context) {
         val operation = ++revision
         val attempt = PairingAttempt(); pairingAttempt = attempt
         publish(view.copy(message = "Connecting securely to your computer for pairing…", working = true, pairing = true,
-            pairingFailure = null, pairingSuccessId = 0))
+            pairingFailure = null, pairingSuccessId = 0, uiMessage = UiText.Res(R.string.pairing_connecting), pendingRequestId = null))
         worker.execute {
             var record: String? = null
             var failed = false
             var message = applicationContext.getString(R.string.pairing_cancelled)
+            var uiReason: UiText = UiText.Res(R.string.pairing_cancelled)
             try {
                 attempt.check()
                 previous?.let { validateSaved(it) } // Missing paired keys require explicit Forget, never silent replacement.
                 val identity = AndroidIdentity.ensure()
-                val connection = PairingClient.enroll(applicationContext, invitation, identity, label, attempt) { progress -> main.post {
+                val connection = PairingClient.enrollWithProgress(applicationContext, invitation, identity, label, attempt) { update -> main.post {
+                    val (progress, uiProgress, requestId) = when (update) {
+                        is PairingProgress.Pending -> Triple(
+                            PairingClient.pendingText(update.requestId),
+                            UiText.Res(R.string.pairing_pending, update.requestId),
+                            update.requestId,
+                        )
+                        PairingProgress.Retrying -> Triple(
+                            "Waiting for your computer. Pairing will retry within the approval window.",
+                            UiText.Res(R.string.pairing_retrying),
+                            null,
+                        )
+                    }
                     // Identical polls must not rebind the text a screen reader is reading.
                     if (operation == revision && pairingAttempt === attempt && !attempt.cancelled.get() &&
-                        view.message != progress)
-                        publish(view.copy(message = progress))
+                        (view.message != progress || view.uiMessage != uiProgress || view.pendingRequestId != requestId))
+                        publish(view.copy(message = progress, uiMessage = uiProgress, pendingRequestId = requestId))
                 } }
                 attempt.check()
                 val value = connection.pairedRecord()
@@ -291,12 +328,20 @@ internal class SavedConnections private constructor(context: Context) {
                 Thread.interrupted()
             } catch (error: Exception) {
                 failed = true
-                message = if (error is PairingKeyUpgradeRequired)
-                    ConnectionFailure.describe(ConnectionStage.PAIRING, error)
-                else if (error is HttpFailure && error.status in listOf(409, 410))
-                    applicationContext.getString(R.string.pairing_window_ended)
-                else ConnectionFailure.describe(ConnectionStage.PAIRING, error) +
-                    "\n" + applicationContext.getString(R.string.pairing_not_saved)
+                if (error is PairingKeyUpgradeRequired) {
+                    message = ConnectionFailure.describe(ConnectionStage.PAIRING, error)
+                    uiReason = UiText.Failure(ConnectionFailure.classify(ConnectionStage.PAIRING, error), defaultIsReconnect = true)
+                } else if (error is HttpFailure && error.status in listOf(409, 410)) {
+                    message = applicationContext.getString(R.string.pairing_window_ended)
+                    uiReason = UiText.Res(R.string.pairing_window_ended)
+                } else {
+                    message = ConnectionFailure.describe(ConnectionStage.PAIRING, error) +
+                        "\n" + applicationContext.getString(R.string.pairing_not_saved)
+                    uiReason = UiText.Lines(
+                        UiText.Failure(ConnectionFailure.classify(ConnectionStage.PAIRING, error), defaultIsReconnect = true),
+                        UiText.Res(R.string.pairing_not_saved),
+                    )
+                }
             } finally { attempt.thread = null }
             val completed = record
             main.post {
@@ -308,8 +353,9 @@ internal class SavedConnections private constructor(context: Context) {
                         previousStatus)
                 } else {
                     val restored = previous?.let { savedView(it) } ?: SavedConnectionView.unpaired(present = true)
-                    if (failed && !attempt.cancelled.get()) publish(restored.failedPairing(operation, message))
-                    else publish(restored.cancelledPairing(applicationContext.getString(R.string.pairing_cancelled)))
+                    if (failed && !attempt.cancelled.get()) publish(restored.failedPairing(operation, message, uiReason))
+                    else publish(restored.cancelledPairing(applicationContext.getString(R.string.pairing_cancelled),
+                        UiText.Res(R.string.pairing_cancelled)))
                 }
             }
         }
@@ -319,7 +365,7 @@ internal class SavedConnections private constructor(context: Context) {
     fun cancelPairing() {
         val attempt = pairingAttempt ?: return
         attempt.cancel()
-        publish(view.copy(message = "Cancelling pairing…"))
+        publish(view.copy(message = "Cancelling pairing…", uiMessage = UiText.Res(R.string.pairing_cancelling), pendingRequestId = null))
     }
 
     fun updateAddress(host: String, port: Int) {

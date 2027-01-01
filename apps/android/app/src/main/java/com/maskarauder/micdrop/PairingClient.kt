@@ -89,13 +89,27 @@ internal class PairingWindow(expiresAt: Long, private val attempt: PairingAttemp
     }
 }
 
+internal sealed interface PairingProgress {
+    data class Pending(val requestId: String) : PairingProgress
+    data object Retrying : PairingProgress
+}
+
 internal object PairingClient {
     // Not a resource: the pairing contract APK compiles this file without app resources.
     fun pendingText(id: String) =
         "Waiting for approval on your computer.\nRequest ID: $id\nIn the desktop app, open Phones, check that this request ID matches, then select Approve."
 
     fun enroll(context: android.content.Context, invitation: PairingInvitation, key: String, label: String, attempt: PairingAttempt,
-               progress: (String) -> Unit): LanInvitation {
+               progress: (String) -> Unit): LanInvitation =
+        enrollWithProgress(context, invitation, key, label, attempt) { update ->
+            progress(when (update) {
+                is PairingProgress.Pending -> pendingText(update.requestId)
+                PairingProgress.Retrying -> "Waiting for your computer. Pairing will retry within the approval window."
+            })
+        }
+
+    fun enrollWithProgress(context: android.content.Context, invitation: PairingInvitation, key: String, label: String, attempt: PairingAttempt,
+                           progress: (PairingProgress) -> Unit): LanInvitation {
         val window = PairingWindow(invitation.expiresAt, attempt)
         window.remaining()
         val connection = invitation.connection(key)
@@ -137,7 +151,7 @@ internal object PairingClient {
                     "pending" -> {
                         val id = reply.getString("request_id")
                         require(id.matches(Regex("[0-9a-f]{12}")))
-                        progress(pendingText(id))
+                        progress(PairingProgress.Pending(id))
                     }
                     else -> throw IllegalArgumentException("Unsupported pairing response")
                 }
@@ -147,7 +161,7 @@ internal object PairingClient {
                 // a pin failure, rejection, or wrong protocol as legacy playback.
                 if (error is SSLException || error is HttpFailure && error.status !in listOf(429, 503)) throw error
                 if (direct && connection.remote != null) { direct = false; fallbackNow = true }
-                progress("Waiting for your computer. Pairing will retry within the approval window.")
+                progress(PairingProgress.Retrying)
             } finally { request?.disconnect(); attempt.request = null; attempt.remoteRequest = null }
             if (fallbackNow) continue // Enrollment receipts are idempotent for this phone and secret.
             Thread.sleep(window.remaining(3000).toLong())

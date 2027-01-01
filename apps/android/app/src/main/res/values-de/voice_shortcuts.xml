@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_functions_description">Steuere PC-Audio-Streaming und Telefonmikrofon-Sitzungen von MicDrop per Sprache.</string>
+
+  <string name="shortcut_connect_short">Verbinden</string>
+  <string name="shortcut_connect_long">MicDrop verbinden</string>
+  <string name="shortcut_stop_short">Stoppen</string>
+  <string name="shortcut_stop_long">MicDrop stoppen</string>
+  <string name="shortcut_mute_short">Stumm</string>
+  <string name="shortcut_mute_long">Mikrofon stummschalten</string>
+  <string name="shortcut_deafen_short">Taub</string>
+  <string name="shortcut_deafen_long">MicDrop stumm &amp; taub</string>
+
+  <string-array name="voice_shortcut_connect_synonyms">
+    <item>verbinden</item>
+    <item>starten</item>
+    <item>MicDrop verbinden</item>
+    <item>MicDrop starten</item>
+  </string-array>
+  <string-array name="voice_shortcut_stop_synonyms">
+    <item>stoppen</item>
+    <item>trennen</item>
+    <item>MicDrop stoppen</item>
+    <item>MicDrop trennen</item>
+  </string-array>
+  <string-array name="voice_shortcut_mute_synonyms">
+    <item>stummschalten</item>
+    <item>Mikrofon stummschalten</item>
+    <item>MicDrop stummschalten</item>
+  </string-array>
+  <string-array name="voice_shortcut_deafen_synonyms">
+    <item>taub schalten</item>
+    <item>MicDrop taub schalten</item>
+  </string-array>
+</resources>

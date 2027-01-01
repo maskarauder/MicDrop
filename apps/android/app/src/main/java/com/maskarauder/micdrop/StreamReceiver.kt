@@ -24,7 +24,7 @@ internal class StreamReceiver(
     private val invitation: LanInvitation,
     private val fastRecovery: Boolean,
     private val localOutputBaseline: OutputSnapshot?,
-    private val onStatus: (String) -> Unit,
+    private val onStatus: (String, UiText?) -> Unit,
     private val onDiagnostics: (String) -> Unit,
     private val onPhase: (SessionPhase) -> Unit,
     private val onEnded: (StreamEnd) -> Unit,
@@ -47,7 +47,7 @@ internal class StreamReceiver(
     private val onOutputState: (OutputPause?, Boolean) -> Unit = { _, _ -> },
     wakeLockHeld: () -> Boolean? = { null },
     foregroundTypes: () -> Int? = { null },
-    private val onNetworkStatus: (String) -> Unit = {},
+    private val onNetworkStatus: (String, UiText?) -> Unit = { _, _ -> },
     private val onHostAudioState: (Boolean, Boolean) -> Unit = { _, _ -> },
     private val connectionPreferences: ConnectionPreferences = AppConnectionSettings.load(context),
     private val resume: SessionResume.Reason? = null,
@@ -58,6 +58,7 @@ internal class StreamReceiver(
     private val phoneControl = phoneControlBinding?.let { AppPhoneControl(context, it, closed::get) }
     private var phoneControlEnabled = false
     private val failure = AtomicReference<String?>(null)
+    private val failureUi = AtomicReference<UiText?>(null)
     private val failureEvidence = AtomicReference<FailureEvidence?>(null)
     private val stopReason = AtomicReference<StopReason?>(null)
     private val cancelLock = Any()
@@ -334,7 +335,8 @@ internal class StreamReceiver(
         }
         if (selection.explicit) onPhase(SessionPhase.SWITCHING)
         publishOutputState()
-        onStatus("Changing playback device. Desktop audio stays silenced until Android verifies the route…")
+        onStatus("Changing playback device. Desktop audio stays silenced until Android verifies the route…",
+            UiText.Res(R.string.stream_switching_output))
         synchronized(controlSignal) { controlSignal.notifyAll() }
     }
 
@@ -385,13 +387,15 @@ internal class StreamReceiver(
         }
     }
 
-    private fun fail(message: String, code: SessionFailure = SessionFailure.SESSION_EXCEPTION, error: Throwable? = null) {
+    private fun fail(message: String, code: SessionFailure = SessionFailure.SESSION_EXCEPTION, error: Throwable? = null,
+        uiMessage: UiText? = null) {
         synchronized(cancelLock) {
             if (closed.get() || !stopReason.compareAndSet(null, StopReason.FAILURE)) return
             val http = error?.let { generateSequence(it) { cause -> cause.cause }.take(8).filterIsInstance<HttpFailure>().firstOrNull()?.status }
             failureEvidence.set(FailureEvidence(code, stage, android.os.SystemClock.elapsedRealtime(), http))
             error?.let { signalingFailureText(it) }?.let { lastSignalingFailure = it }
             failure.compareAndSet(null, message)
+            if (uiMessage != null) failureUi.compareAndSet(null, uiMessage)
             close(StopReason.FAILURE)
         }
     }
@@ -466,7 +470,8 @@ internal class StreamReceiver(
             offerReply = OfferReply.ACCEPTED
             SessionStopRetry.shared.accepted(stopDestination)
             if (!mode.acceptsOffer(offer.optInt("microphone_return_version"), offer.optInt("duplex_version"), offer.optString("audio_direction"))) {
-                fail(StreamMode.MODE_NOT_CONFIRMED_MESSAGE, SessionFailure.MODE_NOT_CONFIRMED)
+                fail(StreamMode.MODE_NOT_CONFIRMED_MESSAGE, SessionFailure.MODE_NOT_CONFIRMED,
+                    uiMessage = UiText.Res(R.string.stream_mode_not_confirmed))
                 return
             }
             val description = offer.getString("sdp"); require(description.length <= 65536)
@@ -512,16 +517,18 @@ internal class StreamReceiver(
                     override fun onWebRtcAudioRecordStop() { recordStarted = false; microphoneCaptureRetained = false }
                 })
                 .setAudioRecordErrorCallback(object : JavaAudioDeviceModule.AudioRecordErrorCallback {
-                    override fun onWebRtcAudioRecordInitError(message: String) { fail("The selected microphone could not start. Check microphone permission and privacy settings.", SessionFailure.MICROPHONE_INIT) }
-                    override fun onWebRtcAudioRecordStartError(code: JavaAudioDeviceModule.AudioRecordStartErrorCode, message: String) { fail("The selected microphone failed to start.", SessionFailure.MICROPHONE_START) }
-                    override fun onWebRtcAudioRecordError(message: String) { fail("The selected microphone stopped unexpectedly.", SessionFailure.MICROPHONE_RUNTIME) }
+                    override fun onWebRtcAudioRecordInitError(message: String) { fail("The selected microphone could not start. Check microphone permission and privacy settings.", SessionFailure.MICROPHONE_INIT, uiMessage = UiText.Res(R.string.stream_mic_init_error)) }
+                    override fun onWebRtcAudioRecordStartError(code: JavaAudioDeviceModule.AudioRecordStartErrorCode, message: String) { fail("The selected microphone failed to start.", SessionFailure.MICROPHONE_START, uiMessage = UiText.Res(R.string.stream_mic_start_error)) }
+                    override fun onWebRtcAudioRecordError(message: String) { fail("The selected microphone stopped unexpectedly.", SessionFailure.MICROPHONE_RUNTIME, uiMessage = UiText.Res(R.string.stream_mic_runtime_error)) }
                 })
                 .setAudioTrackErrorCallback(object : JavaAudioDeviceModule.AudioTrackErrorCallback {
                     override fun onWebRtcAudioTrackInitError(message: String) { if (!recoverableOutputFailed()) fail(if (leStereoDuplex) MicrophoneRouteProblem.LE_STEREO_UNAVAILABLE.detail else "Android audio output could not start.",
-                        if (leStereoDuplex) SessionFailure.LE_STEREO_UNAVAILABLE else SessionFailure.OUTPUT_INIT) }
+                        if (leStereoDuplex) SessionFailure.LE_STEREO_UNAVAILABLE else SessionFailure.OUTPUT_INIT,
+                        uiMessage = UiText.Res(if (leStereoDuplex) R.string.mic_route_le_stereo_unavailable else R.string.stream_output_init_error)) }
                     override fun onWebRtcAudioTrackStartError(code: JavaAudioDeviceModule.AudioTrackStartErrorCode, message: String) { if (!recoverableOutputFailed()) fail(if (leStereoDuplex) MicrophoneRouteProblem.LE_STEREO_UNAVAILABLE.detail else "Android audio playback failed to start.",
-                        if (leStereoDuplex) SessionFailure.LE_STEREO_UNAVAILABLE else SessionFailure.OUTPUT_START) }
-                    override fun onWebRtcAudioTrackError(message: String) { if (!recoverableOutputFailed()) fail("Android audio output stopped unexpectedly.", SessionFailure.OUTPUT_RUNTIME) }
+                        if (leStereoDuplex) SessionFailure.LE_STEREO_UNAVAILABLE else SessionFailure.OUTPUT_START,
+                        uiMessage = UiText.Res(if (leStereoDuplex) R.string.mic_route_le_stereo_unavailable else R.string.stream_output_start_error)) }
+                    override fun onWebRtcAudioTrackError(message: String) { if (!recoverableOutputFailed()) fail("Android audio output stopped unexpectedly.", SessionFailure.OUTPUT_RUNTIME, uiMessage = UiText.Res(R.string.stream_output_runtime_error)) }
                 }).createAudioDeviceModule()
             synchronized(audioLock) {
                 audio = module
@@ -652,7 +659,8 @@ internal class StreamReceiver(
                     lanRecovery.networkChanged(handoffAt)
                     holdNetworkAudio(); suspendNetworkAudio(connection, module)
                     onPhase(SessionPhase.RECOVERING)
-                    onStatus("Network changed. Restoring audio; microphone and output choices are retained…")
+                    onStatus("Network changed. Restoring audio; microphone and output choices are retained…",
+                        UiText.Res(R.string.stream_network_changed))
                     publishNetworkStatus()
                     if (endExpiredRecovery()) break
                     if (!networkHandoff.take(handoffAt)) {
@@ -754,12 +762,18 @@ internal class StreamReceiver(
                     holdNetworkAudio(); suspendNetworkAudio(connection, module)
                     publishNetworkStatus()
                     if (lanRecovery.expired(android.os.SystemClock.elapsedRealtime())) {
-                        fail("Connection control did not recover within ${ConnectionTimeout.seconds(lanRecovery.limitMs.toInt())} seconds. Tap ${mode.reconnectAction} after Windows finishes the session.",
-                            SessionFailure.STATUS_RECOVERY_TIMEOUT, error)
+                        val seconds = ConnectionTimeout.seconds(lanRecovery.limitMs.toInt())
+                        fail("Connection control did not recover within $seconds seconds. Tap ${mode.reconnectAction} after Windows finishes the session.",
+                            SessionFailure.STATUS_RECOVERY_TIMEOUT, error,
+                            uiMessage = UiText.Retryable(R.string.stream_control_recovery_timeout_action,
+                                R.string.stream_control_recovery_timeout_no_action,
+                                defaultIsReconnect = mode == StreamMode.PLAYBACK, prefixArgs = listOf(seconds)))
                         break
                     }
                     onPhase(SessionPhase.RECOVERING)
-                    onStatus("Connection interrupted. Trying the current Windows session for up to ${ConnectionTimeout.seconds(lanRecovery.limitMs.toInt())} seconds…")
+                    val seconds = ConnectionTimeout.seconds(lanRecovery.limitMs.toInt())
+                    onStatus("Connection interrupted. Trying the current Windows session for up to $seconds seconds…",
+                        UiText.Res(R.string.stream_interrupted_retrying, seconds))
                     workerWait.await { synchronized(controlSignal) { if (!closed.get()) controlSignal.wait(if (networkHandoff.waiting()) 100 else 500) } }
                     continue
                 }
@@ -791,7 +805,9 @@ internal class StreamReceiver(
                 } ?: "unavailable", android.os.SystemClock.elapsedRealtime())
                 if (host.optBoolean("capture_failed") || host.optBoolean("bridge_failed") || host.optString("state") == "closed" ||
                     (host.optString("state") == "failed" && !lanRecovery.supported)) {
-                    fail("Windows audio stopped. Tap ${mode.reconnectAction} after Windows finishes the session.", SessionFailure.HOST_AUDIO_STOPPED)
+                    fail("Windows audio stopped. Tap ${mode.reconnectAction} after Windows finishes the session.", SessionFailure.HOST_AUDIO_STOPPED,
+                        uiMessage = UiText.Retryable(R.string.stream_windows_audio_stopped_action,
+                            R.string.stream_windows_audio_stopped_no_action, defaultIsReconnect = mode == StreamMode.PLAYBACK))
                     break
                 }
                 val healthy = state == "Connected" && iceConnected && host.optString("state") == "connected" && !host.optBoolean("ice_recovery_pending") &&
@@ -897,7 +913,7 @@ internal class StreamReceiver(
                 lastSignalingFailure?.let { lastDiagnostics += "\n$it" }
                 val currentDiagnostics = copyReport(lastDiagnostics)
                 journal.snapshot(currentDiagnostics)
-                if (!closed.get()) { onDiagnostics(currentDiagnostics); onStatus(currentDiagnostics) }
+                if (!closed.get()) { onDiagnostics(currentDiagnostics); onStatus(currentDiagnostics, null) }
                 nextRouteReportAt = android.os.SystemClock.elapsedRealtime() + 2000
                 workerWait.await {
                     synchronized(controlSignal) {
@@ -914,9 +930,11 @@ internal class StreamReceiver(
                 }
             }
         } catch (error: Exception) {
-            fail(ConnectionFailure.describe(stage, error, mode.reconnectAction), SessionFailure.from(error), error)
+            fail(ConnectionFailure.describe(stage, error, mode.reconnectAction), SessionFailure.from(error), error,
+                uiMessage = UiText.Failure(ConnectionFailure.classify(stage, error), defaultIsReconnect = mode == StreamMode.PLAYBACK))
         } catch (error: LinkageError) {
-            fail(ConnectionFailure.describe(stage, error, mode.reconnectAction), SessionFailure.from(error), error)
+            fail(ConnectionFailure.describe(stage, error, mode.reconnectAction), SessionFailure.from(error), error,
+                uiMessage = UiText.Failure(ConnectionFailure.classify(stage, error), defaultIsReconnect = mode == StreamMode.PLAYBACK))
         } finally {
             // No wait is registered during cleanup. A delayed Stop cannot
             // interrupt the acknowledgment or native disposal joins/waits.
@@ -1015,11 +1033,15 @@ internal class StreamReceiver(
             val confirmation = SessionShutdown.confirmationSuffix(hasToken = sessionToken != null,
                 pendingCancellation = offerAttempt.needsCancellation(sessionToken),
                 acknowledged = acknowledged, retryRecorded = pendingStop != null)
+            val uiConfirmation = SessionShutdown.confirmationUi(hasToken = sessionToken != null,
+                pendingCancellation = offerAttempt.needsCancellation(sessionToken),
+                acknowledged = acknowledged, retryRecorded = pendingStop != null)
             if (journalActive) { saveTerminal(acknowledged); journal.completed() }
             val finalDiagnostics = journal.text()
             journalActive = false
             if (ownsSession) AudioSessionOwner.lock.release()
-            onEnded(StreamEnd(reason, (failure.get() ?: mode.endedMessage(reason)) + confirmation, finalDiagnostics))
+            onEnded(StreamEnd(reason, (failure.get() ?: mode.endedMessage(reason)) + confirmation, finalDiagnostics,
+                uiMessage = failureUi.get() ?: UiText.StopEnded(mode, reason), uiConfirmation = uiConfirmation))
         }
     }
 
@@ -1028,7 +1050,7 @@ internal class StreamReceiver(
         stage = value
         if (journalActive) journal.checkpoint("setup_${value.name.lowercase()}")
         android.util.Log.i("MicDrop", "Connection stage: ${value.name}")
-        onStatus("${value.label}…")
+        onStatus("${value.label}…", UiText.Stage(value))
     }
 
     private fun updateOutputRoute(module: JavaAudioDeviceModule, connection: PeerConnection) {
@@ -1100,7 +1122,8 @@ internal class StreamReceiver(
     private fun reportBluetoothReturn(returned: OutputSelection) {
         onOutputSelection(returned)
         publishOutputState()
-        onStatus("Bluetooth output returned. Following Android media output…")
+        onStatus("Bluetooth output returned. Following Android media output…",
+            UiText.Res(R.string.stream_bluetooth_output_returned))
     }
 
     private fun updatePinnedOutput(module: JavaAudioDeviceModule, connection: PeerConnection) {
@@ -1130,7 +1153,9 @@ internal class StreamReceiver(
         }
         if (accepted == false && !speakerRecovery) {
             withCurrentOutput(id) {
-                fail("Android could not select the requested playback device. Choose an available output and Connect again.", SessionFailure.OUTPUT_RUNTIME)
+                fail("Android could not select the requested playback device. Choose an available output and Connect again.", SessionFailure.OUTPUT_RUNTIME,
+                    uiMessage = UiText.Retryable(R.string.stream_output_select_failed_action,
+                        R.string.stream_output_select_failed_no_action, defaultIsReconnect = false, isOutputRetry = true))
             }
             return
         }
@@ -1161,7 +1186,11 @@ internal class StreamReceiver(
                 val detail = if (speakerRecovery)
                     "Android did not restore the phone speaker within 5 seconds. Audio stayed silenced. Choose an available output and Connect again."
                 else "Android did not verify the requested playback device within 5 seconds. Audio stayed silenced. Choose an available output and Connect again."
-                fail(detail, SessionFailure.OUTPUT_RUNTIME)
+                val ui = if (speakerRecovery) UiText.Retryable(R.string.stream_speaker_restore_timeout_action,
+                    R.string.stream_speaker_restore_timeout_no_action, defaultIsReconnect = false, isOutputRetry = true)
+                else UiText.Retryable(R.string.stream_output_verify_timeout_action,
+                    R.string.stream_output_verify_timeout_no_action, defaultIsReconnect = false, isOutputRetry = true)
+                fail(detail, SessionFailure.OUTPUT_RUNTIME, uiMessage = ui)
             }
         }
     }
@@ -1174,7 +1203,7 @@ internal class StreamReceiver(
         OutputPermissions.denial(previous.kind) {
             context.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED
         }?.let { denial ->
-            withCurrentOutput(previousId) { fail(denial, SessionFailure.PERMISSION_DENIED) }
+            withCurrentOutput(previousId) { fail(denial, SessionFailure.PERMISSION_DENIED, uiMessage = UiText.Res(R.string.perm_output_denied)) }
             return
         }
         val available = OutputDevices.refresh(context, previous)
@@ -1234,7 +1263,12 @@ internal class StreamReceiver(
                 val detail = if (outputRoute.recovering)
                     "Android did not restore the selected Bluetooth output within $bluetoothRecoverySeconds seconds. Playback stayed silenced. Choose an available output and Connect again."
                 else "Android did not verify the selected Bluetooth output within 5 seconds. Playback stayed silenced. Choose an available output and Connect again."
-                fail(detail, SessionFailure.OUTPUT_RUNTIME)
+                val ui = if (outputRoute.recovering) UiText.Retryable(R.string.stream_bt_output_restore_timeout_action,
+                    R.string.stream_bt_output_restore_timeout_no_action, defaultIsReconnect = false, isOutputRetry = true,
+                    prefixArgs = listOf(bluetoothRecoverySeconds))
+                else UiText.Retryable(R.string.stream_bt_output_verify_timeout_action,
+                    R.string.stream_bt_output_verify_timeout_no_action, defaultIsReconnect = false, isOutputRetry = true)
+                fail(detail, SessionFailure.OUTPUT_RUNTIME, uiMessage = ui)
             }
         }
     }
@@ -1366,7 +1400,7 @@ internal class StreamReceiver(
 
     private fun obtainOffer(): Pair<JSONObject, List<PeerConnection.IceServer>> {
         val previousStop = SessionStopRetry.shared.beforeOffer(stopDestination, android.os.SystemClock.elapsedRealtime()) { stop ->
-            onStatus("Finishing the previous stream…")
+            onStatus("Finishing the previous stream…", UiText.Res(R.string.stream_finishing_previous))
             request("/stop", stop.token, JSONObject().put("reason", stop.reason),
                 connectionPreferences[if (invitation.remote != null) ConnectionTimeout.REMOTE_STOP else ConnectionTimeout.LAN_STOP])
         }
@@ -1394,7 +1428,8 @@ internal class StreamReceiver(
             }
             catch (error: HttpFailure) {
                 mode.offerFailure(error.status)?.let { failure ->
-                    fail(failure.message, failure.code, error)
+                    fail(failure.message, failure.code, error,
+                        uiMessage = failure.uiResId.takeIf { it != 0 }?.let { UiText.Res(it) })
                     throw error
                 }
                 // Only an explicit 423 proves no new session was allocated.
@@ -1460,7 +1495,8 @@ internal class StreamReceiver(
                     else MicrophoneRouteProblem.UNVERIFIED
                 connection.setAudioRecording(false)
                 fail(problem.detail, if (problem == MicrophoneRouteProblem.LE_STEREO_UNAVAILABLE)
-                    SessionFailure.LE_STEREO_UNAVAILABLE else SessionFailure.INPUT_UNVERIFIED)
+                    SessionFailure.LE_STEREO_UNAVAILABLE else SessionFailure.INPUT_UNVERIFIED,
+                    uiMessage = UiText.Res(problem.detailResId()))
                 return
             }
             microphoneRouting.monitor(true)
@@ -1477,7 +1513,8 @@ internal class StreamReceiver(
             if (!microphoneMuteRequested()) return
             if (!outputDiagnostics.matches(module, microphoneRouting) ||
                 !outputDiagnostics.watchRoute(module, microphoneRouting) { inputRouteLost() }) {
-                fail("The selected headset output could not be verified. Stop and select the input again.", SessionFailure.INPUT_UNVERIFIED)
+                fail("The selected headset output could not be verified. Stop and select the input again.", SessionFailure.INPUT_UNVERIFIED,
+                    uiMessage = UiText.Res(R.string.stream_headset_output_unverified))
                 return
             }
             microphoneRouting.monitor(true)
@@ -1534,7 +1571,8 @@ internal class StreamReceiver(
             request("/microphone", token, JSONObject().put("version", 3).put("muted", muted), timeout)
         } catch (error: HttpFailure) {
             StreamMode.microphoneControlFailure(error.status)?.let { message ->
-                fail(message, SessionFailure.HOST_MICROPHONE_GATE, error)
+                fail(message, SessionFailure.HOST_MICROPHONE_GATE, error,
+                    uiMessage = StreamMode.microphoneControlFailureUiRes(error.status)?.let { UiText.Res(it) })
             }
             throw error
         }
@@ -1543,7 +1581,8 @@ internal class StreamReceiver(
 
     private fun inputRouteLost() {
         if (!microphoneReturn || !microphoneSelection.kind.bluetooth || microphoneAppliedMuted == null) {
-            stopForInputRouteChange("The selected microphone or Bluetooth audio route changed.")
+            stopForInputRouteChange("The selected microphone or Bluetooth audio route changed.",
+                UiText.Res(R.string.stream_input_route_changed))
             return
         }
         // Route callbacks never signal HTTP, dispose JNI, or choose a device.
@@ -1557,21 +1596,24 @@ internal class StreamReceiver(
         synchronized(controlSignal) { controlSignal.notifyAll() }
     }
 
-    internal fun stopForInputRouteChange(detail: String) {
+    internal fun stopForInputRouteChange(detail: String, uiDetail: UiText = UiText.Plain(detail)) {
         fail("$detail ${if (mode.playback) "Playback and microphone return stopped." else "Microphone return stopped."} " +
-            "Choose an available input and tap ${mode.reconnectAction} again.", SessionFailure.INPUT_ROUTE_CHANGED)
+            "Choose an available input and tap ${mode.reconnectAction} again.", SessionFailure.INPUT_ROUTE_CHANGED,
+            uiMessage = UiText.InputRouteStopped(uiDetail, duplex = mode.playback, defaultIsReconnect = mode == StreamMode.PLAYBACK))
     }
 
     private fun restoreHeadset(connection: PeerConnection, module: JavaAudioDeviceModule, token: String) {
         val ticket = headsetRecovery.current() ?: return
         fun remaining() = headsetRecovery.remaining(android.os.SystemClock.elapsedRealtime())
         if (remaining() == 0L) {
-            stopForInputRouteChange("Android did not restore the selected headset within $bluetoothRecoverySeconds seconds.")
+            stopForInputRouteChange("Android did not restore the selected headset within $bluetoothRecoverySeconds seconds.",
+                UiText.Res(R.string.stream_headset_restore_timeout, bluetoothRecoverySeconds))
             return
         }
         if (restoringEpisode != ticket.episode) {
             onPhase(SessionPhase.ROUTE_RECOVERING)
-            onStatus("Restoring the selected headset for up to $bluetoothRecoverySeconds seconds. ${if (mode.playback) "Playback and microphone" else "Microphone"} temporarily silenced.")
+            onStatus("Restoring the selected headset for up to $bluetoothRecoverySeconds seconds. ${if (mode.playback) "Playback and microphone" else "Microphone"} temporarily silenced.",
+                UiText.Res(if (mode.playback) R.string.stream_headset_restoring_duplex else R.string.stream_headset_restoring_mic, bluetoothRecoverySeconds))
             microphoneInput.clear(); outputDiagnostics.clearRouteWatch()
             microphoneRouting.monitor(false)
             microphoneTrack?.setEnabled(false)
@@ -1634,7 +1676,8 @@ internal class StreamReceiver(
         }
         val chosen = try { microphoneRouting.restoreInput(reselect, headsetRecovery) }
         catch (_: MicrophoneRouteException) {
-            stopForInputRouteChange("Android could not reselect the original headset.")
+            stopForInputRouteChange("Android could not reselect the original headset.",
+                UiText.Res(R.string.stream_headset_reselect_failed))
             return
         } ?: run { headsetRecovery.observe(microphoneRouting.recoveryCheck()); stopProbe(); return }
         headsetRecovery.observe(microphoneRouting.recoveryCheck())
@@ -1699,7 +1742,8 @@ internal class StreamReceiver(
             if (captureEnabled) onMicrophoneCaptureEnabled()
             onMicrophoneSelection(microphoneRouting.currentSelection())
             onMicrophoneState(muted, false)
-            onStatus("Selected headset restored.${if (muted) " Microphone remains muted." else ""}")
+            onStatus("Selected headset restored.${if (muted) " Microphone remains muted." else ""}",
+                UiText.Res(if (muted) R.string.stream_headset_restored_muted else R.string.stream_headset_restored))
         } else {
             // A late callback, Mute, or Stop invalidates the probe/acknowledgment.
             // Local gates remain shut; the next step also recloses Windows.
@@ -1716,14 +1760,23 @@ internal class StreamReceiver(
 
     private fun cleanup(operation: () -> Unit) {
         try { operation() }
-        catch (_: Exception) { failure.compareAndSet(null, "Audio cleanup failed [TEARDOWN_FAILED]. Restart the Android app before retrying.") }
-        catch (_: LinkageError) { failure.compareAndSet(null, "Audio cleanup failed [NATIVE_LOAD]. Reinstall the latest Android arm64 APK.") }
+        catch (_: Exception) {
+            failure.compareAndSet(null, "Audio cleanup failed [TEARDOWN_FAILED]. Restart the Android app before retrying.")
+            failureUi.compareAndSet(null, UiText.Res(R.string.stream_cleanup_teardown_failed))
+        }
+        catch (_: LinkageError) {
+            failure.compareAndSet(null, "Audio cleanup failed [NATIVE_LOAD]. Reinstall the latest Android arm64 APK.")
+            failureUi.compareAndSet(null, UiText.Res(R.string.stream_cleanup_native_load_failed))
+        }
     }
 
     private fun failMediaRecovery() {
         val seconds = ConnectionTimeout.seconds(lanRecovery.limitMs.toInt())
         fail("The audio connection did not recover within $seconds seconds. Tap ${mode.reconnectAction} after Windows finishes the session.",
-            SessionFailure.MEDIA_RECOVERY_TIMEOUT)
+            SessionFailure.MEDIA_RECOVERY_TIMEOUT,
+            uiMessage = UiText.Retryable(R.string.stream_media_recovery_timeout_action,
+                R.string.stream_media_recovery_timeout_no_action, defaultIsReconnect = mode == StreamMode.PLAYBACK,
+                prefixArgs = listOf(seconds)))
     }
 
     private fun endExpiredRecovery(): Boolean {
@@ -1782,7 +1835,8 @@ internal class StreamReceiver(
 
     private fun publishNetworkStatus() {
         if (invitation.remote == null || closed.get()) return
-        val network = when (runtime.networkLabel()) {
+        val raw = runtime.networkLabel()
+        val network = when (raw) {
             "wifi" -> "Wi-Fi"
             "cellular" -> "Mobile data"
             "ethernet" -> "Ethernet"
@@ -1790,15 +1844,20 @@ internal class StreamReceiver(
             "none" -> "Unavailable"
             else -> "Checking"
         }
-        val message = "Network: $network" + if (lanRecovery.active || networkHandoff.waiting()) " · Restoring connection" else ""
-        if (message != publishedNetworkStatus) { publishedNetworkStatus = message; onNetworkStatus(message) }
+        val restoring = lanRecovery.active || networkHandoff.waiting()
+        val message = "Network: $network" + if (restoring) " · Restoring connection" else ""
+        if (message != publishedNetworkStatus) {
+            publishedNetworkStatus = message
+            onNetworkStatus(message, UiText.Network(raw, restoring))
+        }
     }
 
     private fun restoreLanConnection(connection: PeerConnection, token: String) {
         fun budget(timeout: ConnectionTimeout) = operationBudget(connectionPreferences[timeout].toLong())
         if (closed.get() || lanRecovery.expired(android.os.SystemClock.elapsedRealtime())) return
         onPhase(SessionPhase.RECOVERING)
-        onStatus("Restoring the current media connection. Selected devices and mute settings are retained…")
+        onStatus("Restoring the current media connection. Selected devices and mute settings are retained…",
+            UiText.Res(R.string.stream_restoring_media))
         if (lanRecovery.answer == null) {
             if (recoveryLocalGeneration != lanRecovery.generation) {
                 if (invitation.remote != null) {
@@ -2096,7 +2155,9 @@ internal class StreamReceiver(
                 synchronized(controlSignal) { controlSignal.notifyAll() }
             }
             if (value == PeerConnection.PeerConnectionState.FAILED && !lanRecovery.supported) {
-                fail("Connection lost. Tap ${mode.reconnectAction} after Windows finishes the session.", SessionFailure.PEER_FAILED)
+                fail("Connection lost. Tap ${mode.reconnectAction} after Windows finishes the session.", SessionFailure.PEER_FAILED,
+                    uiMessage = UiText.Retryable(R.string.stream_connection_lost_action,
+                        R.string.stream_connection_lost_no_action, defaultIsReconnect = mode == StreamMode.PLAYBACK))
             }
         }
         override fun onIceCandidate(candidate: IceCandidate) {

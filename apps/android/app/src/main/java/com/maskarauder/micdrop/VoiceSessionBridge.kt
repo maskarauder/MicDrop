@@ -51,13 +51,15 @@ internal object VoiceSessionBridge {
             !state.microphone.ownsSession && effect is VoiceCommandEffect.SetOutputEnabled
         ) {
             val setting = if (effect.enabled) "enabled" else "disabled"
+            val uiRes = if (effect.enabled) R.string.voice_audio_enabled_paused else R.string.voice_audio_disabled_paused
             VoiceCommandPlan(
                 VoiceCommandEffect.UpdatePreferences(outputEnabled = effect.enabled, microphoneEnabled = null),
-                VoiceCommandOutcome(true, "Desktop audio is $setting. MicDrop is paused.")
+                VoiceCommandOutcome(true, "Desktop audio is $setting. MicDrop is paused.", UiText.Res(uiRes))
             )
         } else requested
         if (locked && plan.effect is VoiceCommandEffect.UpdatePreferences) {
-            return VoiceCommandPlan(null, VoiceCommandOutcome(false, "Unlock your phone first."))
+            return VoiceCommandPlan(null, VoiceCommandOutcome(false, "Unlock your phone first.",
+                UiText.Res(R.string.voice_unlock_first)))
         }
         return plan
     }
@@ -111,12 +113,14 @@ internal object VoiceSessionBridge {
         return when (effect) {
             VoiceCommandEffect.ConnectSaved -> {
                 val revision = saved.revisionForVoiceStart()
-                    ?: return VoiceCommandOutcome(false, "MicDrop setup is in progress. Try again in a moment.")
+                    ?: return VoiceCommandOutcome(false, "MicDrop setup is in progress. Try again in a moment.",
+                        UiText.Res(R.string.voice_setup_in_progress))
                 launchForegroundCommand(appContext, VoiceCommandHandoff.Target.Saved(VoiceStart(revision, preferences)))
             }
             VoiceCommandEffect.ResumeDuplex -> {
                 val token = microphone?.outputActionToken()
-                    ?: return VoiceCommandOutcome(false, "This MicDrop session is no longer available.")
+                    ?: return VoiceCommandOutcome(false, "This MicDrop session is no longer available.",
+                        UiText.Res(R.string.voice_session_unavailable))
                 launchForegroundCommand(appContext, VoiceCommandHandoff.Target.Paused(StreamMode.DUPLEX, token))
             }
             VoiceCommandEffect.ResumePlayback -> {
@@ -126,7 +130,8 @@ internal object VoiceSessionBridge {
                     plan.outcome
                 } else {
                     val token = ticket?.id
-                        ?: return VoiceCommandOutcome(false, "This MicDrop session is no longer available.")
+                        ?: return VoiceCommandOutcome(false, "This MicDrop session is no longer available.",
+                            UiText.Res(R.string.voice_session_unavailable))
                     launchForegroundCommand(appContext, VoiceCommandHandoff.Target.Paused(StreamMode.PLAYBACK, token))
                 }
             }
@@ -135,7 +140,7 @@ internal object VoiceSessionBridge {
                     playback.pauseFromActivity()
                     plan.afterPause(playback.currentViewForVoice().phase)
                 } else {
-                    VoiceCommandOutcome(false, "MicDrop is not connected.")
+                    VoiceCommandOutcome(false, "MicDrop is not connected.", UiText.Res(R.string.voice_not_connected))
                 }
             }
             VoiceCommandEffect.Stop -> {
@@ -149,7 +154,8 @@ internal object VoiceSessionBridge {
                     microphone.setMuted(effect.muted)
                     plan.outcome
                 } else {
-                    VoiceCommandOutcome(false, "MicDrop microphone session is not active.")
+                    VoiceCommandOutcome(false, "MicDrop microphone session is not active.",
+                        UiText.Res(R.string.voice_mic_session_not_active))
                 }
             }
             is VoiceCommandEffect.SetOutputEnabled -> {
@@ -157,7 +163,8 @@ internal object VoiceSessionBridge {
                 when {
                     micView.ownsSession && microphone != null -> microphone.setOutputEnabled(effect.enabled)
                     playback != null -> playback.setOutputEnabled(effect.enabled)
-                    else -> return VoiceCommandOutcome(false, "MicDrop playback session is not active.")
+                    else -> return VoiceCommandOutcome(false, "MicDrop playback session is not active.",
+                        UiText.Res(R.string.voice_playback_session_not_active))
                 }
                 plan.outcome
             }
@@ -168,7 +175,8 @@ internal object VoiceSessionBridge {
                     effect.microphoneMuted?.let { microphone.setMuted(it) }
                     plan.outcome
                 } else {
-                    VoiceCommandOutcome(false, "MicDrop session is not active.")
+                    VoiceCommandOutcome(false, "MicDrop session is not active.",
+                        UiText.Res(R.string.voice_session_not_active))
                 }
             }
             is VoiceCommandEffect.UpdatePreferences -> {
@@ -192,7 +200,8 @@ internal object VoiceSessionBridge {
         return lifecycle.view.copy(outputEnabled = AppAudioSettings.load(context).outputEnabled, outputSelection = output)
     }
 
-    private fun unlockRequired() = VoiceCommandOutcome(false, "Unlock your phone first.")
+    private fun unlockRequired() = VoiceCommandOutcome(false, "Unlock your phone first.",
+        UiText.Res(R.string.voice_unlock_first))
 
     private fun launchForegroundCommand(context: Context, target: VoiceCommandHandoff.Target): VoiceCommandOutcome {
         val action = target.action
@@ -206,10 +215,11 @@ internal object VoiceSessionBridge {
         return try {
             context.startActivity(intent)
             val label = if (action == VoiceCommandAction.RESUME) "Resuming MicDrop." else "Opening MicDrop to connect."
-            VoiceCommandOutcome(true, label)
+            val uiRes = if (action == VoiceCommandAction.RESUME) R.string.voice_resuming else R.string.voice_opening_to_connect
+            VoiceCommandOutcome(true, label, UiText.Res(uiRes))
         } catch (_: RuntimeException) {
             handoff.abandon(id)
-            VoiceCommandOutcome(false, "Open MicDrop to connect.")
+            VoiceCommandOutcome(false, "Open MicDrop to connect.", UiText.Res(R.string.voice_open_to_connect))
         }
     }
 }

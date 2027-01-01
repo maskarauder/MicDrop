@@ -40,8 +40,9 @@ internal object OutputDevices {
     }
     fun available(context: Context, selection: OutputSelection): Boolean =
         !selection.explicit || refresh(context, selection) != null
-    fun choices(context: Context): List<OutputChoice> {
-        val choices = mutableListOf(OutputChoice(OutputSelection(), OutputKind.DEFAULT.label))
+    fun choices(context: Context, localized: Boolean = false): List<OutputChoice> {
+        val defaultTitle = if (localized) OutputKind.DEFAULT.localizedLabel(context) else OutputKind.DEFAULT.label
+        val choices = mutableListOf(OutputChoice(OutputSelection(), defaultTitle))
         val devices = context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val descriptors = describe(context, devices.toList()).associateBy { it.id }
         for (device in devices) {
@@ -50,8 +51,13 @@ internal object OutputDevices {
             val descriptor = requireNotNull(descriptors[device.id])
             val name = runCatching { device.productName.toString().filter { !it.isISOControl() }.take(60) }.getOrDefault("")
             val number = choices.count { it.selection.kind == kind } + 1
-            choices.add(OutputChoice(OutputSelection(kind, device.id, device.type, descriptor.address),
-                "${kind.label} $number${if (name.isEmpty() || kind == OutputKind.PHONE) "" else " · $name"}"))
+            val kindLabel = if (localized) kind.localizedLabel(context) else kind.label
+            val title = if (name.isEmpty() || kind == OutputKind.PHONE) {
+                if (localized) context.getString(R.string.device_numbered, kindLabel, number) else "$kindLabel $number"
+            } else {
+                if (localized) context.getString(R.string.device_numbered_named, kindLabel, number, name) else "$kindLabel $number · $name"
+            }
+            choices.add(OutputChoice(OutputSelection(kind, device.id, device.type, descriptor.address), title))
         }
         return choices
     }

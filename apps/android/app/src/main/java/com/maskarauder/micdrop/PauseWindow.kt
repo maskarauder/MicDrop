@@ -18,10 +18,11 @@ internal class PauseWindow(val limitMs: Long = 5 * 60 * 1000L) {
 
     // Permission and route queries can consume the rest of the pause. Keep the
     // old token on expiry so the service can close it and report the timeout.
-    fun beginDuplexResume(session: SessionLifecycle, id: String, destination: String, nowMs: Long): Boolean {
+    fun beginDuplexResume(session: SessionLifecycle, id: String, destination: String, nowMs: Long,
+        uiDestination: UiText? = null): Boolean {
         if (deadlineMs == null || expired(nowMs)) return false
         if (session.view.phase != SessionPhase.PAUSED && session.view.phase != SessionPhase.INTERRUPTED) return false
-        if (!session.begin(id, destination, resumingDuplex = true)) return false
+        if (!session.begin(id, destination, resumingDuplex = true, uiDestination = uiDestination)) return false
         clear()
         return true
     }

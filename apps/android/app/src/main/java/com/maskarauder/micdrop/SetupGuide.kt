@@ -128,7 +128,7 @@ internal class SetupGuideSelection(private val context: Context) {
     private fun selected() = prefs.getString("language", "")
 
     private fun preferred(): List<Locale> {
-        val locales = LocaleList.getDefault()
+        val locales = context.resources.configuration.locales.takeUnless { it.isEmpty } ?: LocaleList.getDefault()
         return (0 until locales.size()).mapNotNull { locales[it] }
     }
 

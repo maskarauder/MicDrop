@@ -1,5 +1,6 @@
 package com.maskarauder.micdrop
 
+import android.content.Context
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -11,8 +12,8 @@ import com.google.common.util.concurrent.ListenableFuture
 
 // A control adapter, not an audio player/queue. All audio stays in StreamReceiver.
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
-internal class LiveMediaPlayer(private val onPlay: () -> Unit, private val onPause: () -> Unit,
-    private val onStop: () -> Unit) : SimpleBasePlayer(Looper.getMainLooper()) {
+internal class LiveMediaPlayer(private val context: Context, private val onPlay: () -> Unit,
+    private val onPause: () -> Unit, private val onStop: () -> Unit) : SimpleBasePlayer(Looper.getMainLooper()) {
     private var presentation = MediaPresentation.of(SessionPhase.IDLE, false, false)
     private var item: MediaItem? = null
     private val commands = Player.Commands.Builder().addAll(Player.COMMAND_PLAY_PAUSE,
@@ -22,7 +23,7 @@ internal class LiveMediaPlayer(private val onPlay: () -> Unit, private val onPau
 
     fun update(view: SessionView, id: String?, automatic: Boolean, queued: Boolean) {
         presentation = MediaPresentation.of(view, automatic, queued)
-        item = if (presentation.visible && id != null) liveItem(id, view) else null
+        item = if (presentation.visible && id != null) liveItem(context, id, view) else null
         invalidateState()
     }
 
@@ -52,9 +53,9 @@ internal class LiveMediaPlayer(private val onPlay: () -> Unit, private val onPau
             else Futures.immediateFailedFuture<Void>(IllegalArgumentException("That live connection is no longer available."))
     }
     companion object {
-        fun liveItem(id: String, view: SessionView? = null): MediaItem = MediaItem.Builder().setMediaId("live/$id")
-            .setMediaMetadata(MediaMetadata.Builder().setTitle("MicDrop live audio")
-                .setArtist(playbackArtist(view)).setIsPlayable(true).setIsBrowsable(false)
+        fun liveItem(context: Context, id: String, view: SessionView? = null): MediaItem = MediaItem.Builder().setMediaId("live/$id")
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(context.getString(R.string.media_live_title))
+                .setArtist(AppStrings.localizedPlaybackArtist(context, view)).setIsPlayable(true).setIsBrowsable(false)
                 .setMediaType(MediaMetadata.MEDIA_TYPE_RADIO_STATION).build()).build()
     }
 }

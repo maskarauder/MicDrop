@@ -176,7 +176,7 @@ open class MainActivity : ComponentActivity() {
         receivedSavedView = true
         savedState = state
         restoredMatch = playback?.restoredPlaybackMatch(savedState)
-        setStatusNote(savedView, state.message)
+        setStatusNote(savedView, AppStrings.renderSavedMessage(this, state))
         if (!autoCollapsedConnection && !state.working) {
             autoCollapsedConnection = true
             if (shouldAutoCollapseConnection(state.paired, userToggledConnection, hasRestoredSectionState)) {
@@ -336,7 +336,8 @@ open class MainActivity : ComponentActivity() {
         }
         override fun onServiceDisconnected(name: ComponentName) {
             microphone = null
-            microphoneObserver(MicrophoneView(SessionView(SessionPhase.ENDED, "Microphone service disconnected. Open MicDrop to start it again.")))
+            microphoneObserver(MicrophoneView(SessionView(SessionPhase.ENDED, "Microphone service disconnected. Open MicDrop to start it again.",
+                uiMessage = UiText.Res(R.string.mic_service_disconnected))))
         }
     }
     private val serviceConnection = object : ServiceConnection {
@@ -348,7 +349,9 @@ open class MainActivity : ComponentActivity() {
         }
         override fun onServiceDisconnected(name: ComponentName) {
             playback = null; pendingConnect = false
-            sessionObserver(SessionView(SessionPhase.ENDED, "Playback service disconnected. Wait for your computer to end the session, then use Reconnect."))
+            sessionObserver(SessionView(SessionPhase.ENDED, "Playback service disconnected. Wait for your computer to end the session, then use Reconnect.",
+                uiMessage = UiText.Retryable(R.string.playback_service_disconnected_action,
+                    R.string.playback_service_disconnected_no_action, defaultIsReconnect = true)))
         }
     }
 
@@ -458,7 +461,7 @@ open class MainActivity : ComponentActivity() {
         statusBadge = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(5), dp(12), dp(5))
+            setPaddingRelative(dp(10), dp(5), dp(12), dp(5))
             addView(statusDot, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(7) })
             addView(statusTitle)
         }
@@ -791,7 +794,7 @@ open class MainActivity : ComponentActivity() {
             addView(learnMoreLink(R.string.allow_windows_settings, R.string.windows_settings_help_details))
             for (group in ConnectionSettingsGroup.entries) {
                 addView(Button(this@MainActivity).apply {
-                    text = group.label; isAllCaps = false; minHeight = dp(48); minWidth = 0; maxLines = 2
+                    text = group.localizedLabel(this@MainActivity); isAllCaps = false; minHeight = dp(48); minWidth = 0; maxLines = 2
                     styleTonalButton(this)
                     setOnClickListener { showDialog(ConnectionSettingsDialog.create(this@MainActivity, group) { updateControls() }) }
                 }, stackedButtonParams(top = dp(8)))
@@ -875,7 +878,7 @@ open class MainActivity : ComponentActivity() {
         setTextColor(getColor(R.color.accent))
         gravity = Gravity.CENTER_VERTICAL
         minHeight = dp(44)
-        setPadding(0, dp(6), dp(8), dp(6))
+        setPaddingRelative(0, dp(6), dp(8), dp(6))
         isClickable = true
         isFocusable = true
         val selectable = TypedValue()
@@ -1152,7 +1155,7 @@ open class MainActivity : ComponentActivity() {
         pairingConnect.approval(null, foreground = false)
         statusView.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
         // A pending pre-draw may never run. Keep manual readback available.
-        if (savedState.pairing && statusView.text.toString() == savedState.message) {
+        if (savedState.pairing && statusView.text.toString() == AppStrings.renderSavedMessage(this, savedState)) {
             statusView.contentDescription = savedView.contentDescription
         }
         playbackVolume.interruptTouch()
@@ -1180,8 +1183,9 @@ open class MainActivity : ComponentActivity() {
         announceScanExpiry()
         // A system dialog may have covered the first poll. onStop clears
         // the intent, so returning from the background cannot move focus.
-        if (pairingConnect.pending && savedState.pairing && statusView.text.toString() == savedState.message) {
-            showPendingApproval(savedState.message)
+        val savedMessage = AppStrings.renderSavedMessage(this, savedState)
+        if (pairingConnect.pending && savedState.pairing && statusView.text.toString() == savedMessage) {
+            showPendingApproval(savedMessage)
         }
         if (pendingVoiceCommand != null) {
             handler.removeCallbacks(voiceCommandRunner)
@@ -1228,7 +1232,7 @@ open class MainActivity : ComponentActivity() {
         // without waiting for both bindings or the saved-link read to finish.
         val outcome = VoiceSessionBridge.executeFromAppFunction(this, VoiceCommandAction.STOP)
         updateControls()
-        showVoiceFeedback(outcome.message)
+        showVoiceFeedback(outcome.render(this))
     }
 
     private fun executeVoiceCommand(command: VoiceCommandHandoff.Command) {
@@ -1245,51 +1249,53 @@ open class MainActivity : ComponentActivity() {
         )
         val plan = VoiceCommandPlanner.plan(action, state)
         if (plan.effect != null && VoiceSessionBridge.blockedByLock(this, plan.effect)) {
-            showVoiceFeedback("Unlock your phone first.")
+            showVoiceFeedback(getString(R.string.voice_unlock_first))
             return
         }
         if (plan.effect != null && !command.matches(plan.effect, outputPermissionScope(), savedConnections.revisionForVoice())) {
-            if (!command.expired()) showVoiceFeedback("The MicDrop session or saved computer changed. Try again.")
+            if (!command.expired()) showVoiceFeedback(getString(R.string.voice_session_changed))
             return
         }
+        val renderedOutcome = plan.outcome.render(this)
         when (val effect = plan.effect) {
             null -> {
                 if (VoiceCommandPlanner.shouldPromptForInvitation(action, state, plan)) {
                     connectionSection.expand(true)
                     invitationInput.error = getString(R.string.invitation_required)
                 }
-                showVoiceFeedback(plan.outcome.message)
+                showVoiceFeedback(renderedOutcome)
             }
             VoiceCommandEffect.ConnectSaved -> {
                 if (savedState.working) {
-                    showVoiceFeedback("MicDrop is busy. Try again in a moment.")
+                    showVoiceFeedback(getString(R.string.voice_busy))
                     return
                 }
                 val saved = savedConnections.connection() ?: run {
                     connectionSection.expand(true)
                     invitationInput.error = getString(R.string.invitation_required)
-                    showVoiceFeedback("No paired computer is saved yet. Open MicDrop and pair with your computer first.")
+                    showVoiceFeedback(getString(R.string.voice_no_paired))
                     return
                 }
                 if (command.expired()) return
                 if (command.requiresConnectConfirmation) {
-                    confirmShortcutStart(effect, plan.outcome.message)
+                    confirmShortcutStart(effect, renderedOutcome)
                     return
                 }
                 connect(saved, true, command.savedStart ?: return)
-                showVoiceFeedback(idleMessage ?: plan.outcome.message)
+                showVoiceFeedback(idleMessage?.let { AppStrings.renderIdleMessage(this, it, reconnectOffered = true, savedState = savedState) }
+                    ?: renderedOutcome)
             }
             VoiceCommandEffect.ResumePlayback -> {
                 if (command.requiresConnectConfirmation) {
-                    confirmShortcutStart(effect, plan.outcome.message)
+                    confirmShortcutStart(effect, renderedOutcome)
                     return
                 }
                 playback?.resumeFromVoice()
-                showVoiceFeedback(plan.outcome.message)
+                showVoiceFeedback(renderedOutcome)
             }
             VoiceCommandEffect.ResumeDuplex -> {
                 if (command.requiresConnectConfirmation) {
-                    confirmShortcutStart(effect, plan.outcome.message)
+                    confirmShortcutStart(effect, renderedOutcome)
                     return
                 }
                 if (microphoneView.mode.playback && !microphoneView.input.kind.bluetooth &&
@@ -1299,32 +1305,32 @@ open class MainActivity : ComponentActivity() {
                 }
                 if (command.expired()) return
                 microphone?.resumeFromActivity()
-                showVoiceFeedback(plan.outcome.message)
+                showVoiceFeedback(renderedOutcome)
             }
             VoiceCommandEffect.PausePlayback -> {
                 playback?.pauseFromActivity()
-                showVoiceFeedback(plan.afterPause(playback?.currentViewForVoice()?.phase).message)
+                showVoiceFeedback(plan.afterPause(playback?.currentViewForVoice()?.phase).render(this))
             }
             VoiceCommandEffect.Stop -> {
                 stopPlayback()
-                showVoiceFeedback(plan.outcome.message)
+                showVoiceFeedback(renderedOutcome)
             }
             is VoiceCommandEffect.SetMicrophoneMuted -> {
                 microphone?.setMuted(effect.muted)
                 updateControls()
-                showVoiceFeedback(plan.outcome.message)
+                showVoiceFeedback(renderedOutcome)
             }
             is VoiceCommandEffect.SetOutputEnabled -> {
                 if (microphoneView.ownsSession) microphone?.setOutputEnabled(effect.enabled)
                 else playback?.setOutputEnabled(effect.enabled)
                 updateControls()
-                showVoiceFeedback(plan.outcome.message)
+                showVoiceFeedback(renderedOutcome)
             }
             is VoiceCommandEffect.SetDeafened -> {
                 microphone?.setOutputEnabled(effect.outputEnabled)
                 effect.microphoneMuted?.let { microphone?.setMuted(it) }
                 updateControls()
-                showVoiceFeedback(plan.outcome.message)
+                showVoiceFeedback(renderedOutcome)
             }
             is VoiceCommandEffect.UpdatePreferences -> {
                 preferences = AppAudioSettings.update(this) { previous ->
@@ -1334,7 +1340,7 @@ open class MainActivity : ComponentActivity() {
                     )
                 }
                 updateControls()
-                showVoiceFeedback(plan.outcome.message)
+                showVoiceFeedback(renderedOutcome)
             }
         }
     }
@@ -1342,14 +1348,14 @@ open class MainActivity : ComponentActivity() {
     private fun confirmShortcutStart(effect: VoiceCommandEffect, confirmationMessage: String) {
         val expected = VoiceStart(savedConnections.revisionForVoice(), preferences)
         val expectedScope = outputPermissionScope()
-        val title = if (effect == VoiceCommandEffect.ConnectSaved) "Connect MicDrop?" else "Resume MicDrop?"
-        val buttonLabel = if (effect == VoiceCommandEffect.ConnectSaved) "Connect" else "Resume"
+        val title = getString(if (effect == VoiceCommandEffect.ConnectSaved)
+            R.string.voice_confirm_connect_title else R.string.voice_confirm_resume_title)
+        val buttonLabel = getString(if (effect == VoiceCommandEffect.ConnectSaved)
+            R.string.connect else R.string.resume)
         val prompt = when (effect) {
-            VoiceCommandEffect.ConnectSaved -> expected.prompt()
-            VoiceCommandEffect.ResumeDuplex ->
-                "Resume your paused MicDrop session (desktop audio and phone microphone)?"
-            VoiceCommandEffect.ResumePlayback ->
-                "Resume your paused MicDrop playback session?"
+            VoiceCommandEffect.ConnectSaved -> expected.localizedPrompt(this)
+            VoiceCommandEffect.ResumeDuplex -> getString(R.string.voice_confirm_resume_duplex_prompt)
+            VoiceCommandEffect.ResumePlayback -> getString(R.string.voice_confirm_resume_playback_prompt)
             else -> return
         }
         val dialog = AlertDialog.Builder(this)
@@ -1363,36 +1369,41 @@ open class MainActivity : ComponentActivity() {
                 voiceConfirmDialog = null
                 updateControls()
                 if (VoiceSessionBridge.handoff.localOutputTestRunning()) {
-                    showVoiceFeedback(VoiceCommandPlanner.LOCAL_TEST_BUSY)
+                    showVoiceFeedback(getString(R.string.voice_local_test_busy))
                     return@setPositiveButton
                 }
                 if (effect != VoiceCommandEffect.ConnectSaved && VoiceSessionBridge.blockedByLock(this, effect)) {
-                    showVoiceFeedback("Unlock your phone first.")
+                    showVoiceFeedback(getString(R.string.voice_unlock_first))
                     return@setPositiveButton
                 }
                 when (effect) {
                     VoiceCommandEffect.ConnectSaved -> {
                         if (savedState.working || outputPermissionScope() != expectedScope) {
-                            showVoiceFeedback("The MicDrop session or saved computer changed. Try again.")
+                            showVoiceFeedback(getString(R.string.voice_session_changed))
                             return@setPositiveButton
                         }
                         expected.refusal(savedConnections.revisionForVoice(), preferences,
                             VoiceSessionBridge.deviceLockedCheck(this))?.let {
-                            showVoiceFeedback(it)
+                            showVoiceFeedback(AppStrings.renderIdleMessage(this, it, reconnectOffered = true, savedState = savedState))
                             return@setPositiveButton
                         }
                         val saved = savedConnections.connection() ?: run {
                             connectionSection.expand(true)
                             invitationInput.error = getString(R.string.invitation_required)
-                            showVoiceFeedback("No paired computer is saved yet. Open MicDrop and pair with your computer first.")
+                            showVoiceFeedback(getString(R.string.voice_no_paired))
                             return@setPositiveButton
                         }
                         connect(saved, true, expected)
-                        showVoiceFeedback(idleMessage ?: confirmationMessage)
+                        showVoiceFeedback(idleMessage?.let { AppStrings.renderIdleMessage(this, it, reconnectOffered = true, savedState = savedState) }
+                            ?: confirmationMessage)
                     }
                     VoiceCommandEffect.ResumePlayback -> {
-                        sessionView.playbackConfirmationIssue(expectedScope, outputPermissionScope())?.let {
-                            showVoiceFeedback(it)
+                        if (!expectedScope.matches(outputPermissionScope())) {
+                            showVoiceFeedback(getString(R.string.voice_session_changed))
+                            return@setPositiveButton
+                        }
+                        if (sessionView.playbackResumeIssue != null) {
+                            showVoiceFeedback(getString(R.string.playback_resume_choose_output))
                             return@setPositiveButton
                         }
                         playback?.resumeFromVoice()
@@ -1400,10 +1411,10 @@ open class MainActivity : ComponentActivity() {
                     }
                     VoiceCommandEffect.ResumeDuplex -> {
                         if (outputPermissionScope() != expectedScope) {
-                            showVoiceFeedback("The MicDrop session or saved computer changed. Try again.")
+                            showVoiceFeedback(getString(R.string.voice_session_changed))
                             return@setPositiveButton
                         }
-                        microphoneView.resumeIssue?.let {
+                        microphoneView.localizedResumeIssue(this)?.let {
                             showVoiceFeedback(it)
                             return@setPositiveButton
                         }
@@ -1600,9 +1611,10 @@ open class MainActivity : ComponentActivity() {
         savedState = if (scene == "connection") {
             SavedConnectionView.unpaired()
         } else {
-            SavedConnectionView(pairedSummary, available = true, present = true, working = false, paired = true)
+            SavedConnectionView(pairedSummary, available = true, present = true, working = false, paired = true,
+                uiMessage = UiText.Res(R.string.saved_paired_lan, "192.168.1.42", 8443))
         }
-        setStatusNote(savedView, savedState.message)
+        setStatusNote(savedView, AppStrings.renderSavedMessage(this, savedState))
 
         selectedOutput = OutputSelection(); rememberedOutput = selectedOutput
         selectedMicrophone = MicrophoneSelection(); rememberedInput = selectedMicrophone
@@ -1647,7 +1659,10 @@ open class MainActivity : ComponentActivity() {
                         destination = "Computer: 192.168.1.42:8443",
                         outputEnabled = true,
                         outputSelection = OutputSelection(),
-                        networkStatus = "Network: Wi-Fi"
+                        networkStatus = "Network: Wi-Fi",
+                        uiMessage = UiText.Res(R.string.session_streaming_duplex),
+                        uiDestination = UiText.Res(R.string.status_computer, "192.168.1.42", 8443),
+                        uiNetworkStatus = UiText.Network("wifi", false)
                     ),
                     muted = false,
                     changing = false,
@@ -1658,7 +1673,7 @@ open class MainActivity : ComponentActivity() {
             }
             "microphone" -> {
                 updateControls()
-                microphoneInputButton.text = getString(R.string.selected_microphone, "Built-in phone microphone")
+                microphoneInputButton.text = getString(R.string.selected_microphone, getString(R.string.built_in_phone_microphone))
             }
             "diagnostics" -> {
                 val baseline = OutputSnapshot(
@@ -1700,7 +1715,7 @@ open class MainActivity : ComponentActivity() {
                 clickButton.visibility = android.view.View.VISIBLE
                 clickButton.isEnabled = true
                 copyButton.isEnabled = true
-                statusTitle.text = "Local audio test"
+                statusTitle.text = getString(R.string.status_local_audio_test)
                 applyStatusTone(StatusTone.READY)
                 setStatusBody(getString(R.string.local_output_status))
                 diagnosticsView.text = report
@@ -1716,7 +1731,7 @@ open class MainActivity : ComponentActivity() {
         getSystemService(android.view.inputmethod.InputMethodManager::class.java)
             ?.hideSoftInputFromWindow(window.decorView.windowToken, 0)
         if (scene == "microphone") {
-            microphoneInputButton.text = getString(R.string.selected_microphone, "Built-in phone microphone")
+            microphoneInputButton.text = getString(R.string.selected_microphone, getString(R.string.built_in_phone_microphone))
         }
         fun rectInContent(view: android.view.View): android.graphics.Rect {
             val rect = android.graphics.Rect(0, 0, view.width, view.height)
@@ -1838,9 +1853,9 @@ open class MainActivity : ComponentActivity() {
     private fun selectMicrophone() {
         if (!screenResumed || !microphoneInputButton.isEnabled) return
         try {
-            val choices = MicrophoneRouting.choices(this)
+            val choices = MicrophoneRouting.choices(this, localized = true)
             val menu = AudioDeviceMenu(choices.map { it.selection }, MicrophoneSelection::lostPort)
-            showDialog(AlertDialog.Builder(this).setTitle("Microphone input")
+            showDialog(AlertDialog.Builder(this).setTitle(R.string.microphone_input_title)
                 .setItems(choices.map { it.title }.toTypedArray()) { clicked, index ->
                     if (clicked !== activeDialog || !screenResumed || !microphoneInputButton.isEnabled) return@setItems
                     val choice = menu.selection(index) ?: run {
@@ -1859,9 +1874,9 @@ open class MainActivity : ComponentActivity() {
                     }
                     chooseMicrophone(choice.copy(leStereo = preferences.leStereo))
                 }.setNeutralButton(R.string.more_bluetooth_devices) { _, _ -> showBluetoothDeviceHelp() }
-                .setNegativeButton("Cancel", null).create(), menu)
+                .setNegativeButton(android.R.string.cancel, null).create(), menu)
         } catch (_: RuntimeException) {
-            showConnectionFailure("Android could not list microphone inputs. Check your headset connection and try again.")
+            showConnectionFailure(getString(R.string.microphone_list_failed))
         }
     }
 
@@ -1928,7 +1943,7 @@ open class MainActivity : ComponentActivity() {
     private fun selectOutput() {
         if (!screenResumed || !outputDeviceButton.isEnabled) return
         try {
-            val choices = OutputDevices.choices(this)
+            val choices = OutputDevices.choices(this, localized = true)
             val menu = AudioDeviceMenu(choices.map { it.selection }, OutputSelection::lostPort)
             showDialog(AlertDialog.Builder(this).setTitle(R.string.choose_output)
                 .setItems(choices.map { it.title }.toTypedArray()) { clicked, index ->
@@ -2051,7 +2066,7 @@ open class MainActivity : ComponentActivity() {
             }
             OutputPermissionAction.RESUME_DUPLEX -> {
                 if (pending.voiceResume && VoiceSessionBridge.deviceLockedCheck(this)) {
-                    showVoiceFeedback("Unlock your phone first.")
+                    showVoiceFeedback(getString(R.string.voice_unlock_first))
                     updateControls()
                     return
                 }
@@ -2118,7 +2133,7 @@ open class MainActivity : ComponentActivity() {
         if (!screenResumed || microphone == null) return
         if (LanInvitation.parse(text).version != 3) {
             connectionSection.expand(true)
-            showConnectionFailure("Pair with your computer before using microphone return."); return
+            showConnectionFailure(getString(R.string.perm_pair_before_mic)); return
         }
         if (preferences.needsInputSelection(selectedMicrophone) || selectedMicrophone.requiresReselection) {
             microphoneSection.expand(true)
@@ -2198,7 +2213,7 @@ open class MainActivity : ComponentActivity() {
         } catch (error: MicrophoneRouteException) {
             showConnectionFailure(error.problem.detail)
         } catch (_: Exception) {
-            showConnectionFailure("Microphone return could not start. Keep MicDrop open and check microphone permission.")
+            showConnectionFailure(getString(R.string.mic_start_failed_activity))
         }
         updateControls()
     }
@@ -2259,8 +2274,8 @@ open class MainActivity : ComponentActivity() {
         routeBlockedConnect = routeBlocked
         liveOutputWarning = null
         idleMessage = detail
-        setStatusBody(detail)
-        statusTitle.text = idleFailureTitle(detail)
+        setStatusBody(AppStrings.renderIdleMessage(this, detail, reconnectOffered = false, savedState = savedState))
+        statusTitle.text = AppStrings.idleFailureTitle(this, detail)
         applyStatusTone(StatusTone.ATTENTION)
         showConnectionNotice(notice)
     }
@@ -2286,7 +2301,7 @@ open class MainActivity : ComponentActivity() {
     private fun renderDiscovery(view: DiscoveryView) {
         discoveryView = view
         discoveryPrompt.withdrawn(view.hosts)?.dismiss()
-        setStatusNote(discoveryStatusView, view.message)
+        setStatusNote(discoveryStatusView, AppStrings.renderDiscoveryMessage(this, view))
         discoveryButton.setText(if (view.searching) R.string.stop_discovery else R.string.find_windows)
         discoveryList.removeAllViews()
         val saved = if (view.hosts.isEmpty()) null else savedConnections.connection()?.let { LanInvitation.parse(it) }
@@ -2418,7 +2433,7 @@ open class MainActivity : ComponentActivity() {
                             PausedPlayback.clear(this)
                             savedConnections.updateAddress(edit.host, edit.port)
                         } catch (_: Exception) {
-                            showConnectionFailure("Could not change the computer address. Check the saved computer and try again.")
+                            showConnectionFailure(getString(R.string.address_change_failed))
                         }
                     }
                 }
@@ -2523,11 +2538,14 @@ open class MainActivity : ComponentActivity() {
         updateControls()
     }
 
-    private fun deviceAvailability(maskedChoice: Boolean, available: Boolean, needsNearby: () -> Boolean): String = when {
-        maskedChoice && needsNearby() -> " (Nearby devices permission needed)"
-        available -> ""
-        maskedChoice -> " (verify when connecting)"
-        else -> " (unavailable)"
+    private fun formatWithAvailability(base: String, maskedChoice: Boolean, available: Boolean, needsNearby: () -> Boolean): String {
+        val statusRes = when {
+            maskedChoice && needsNearby() -> R.string.device_avail_nearby_needed
+            available -> return base
+            maskedChoice -> R.string.device_avail_verify
+            else -> R.string.device_avail_unavailable
+        }
+        return getString(R.string.device_with_status, base, getString(statusRes))
     }
 
     private fun updateControls() {
@@ -2583,7 +2601,7 @@ open class MainActivity : ComponentActivity() {
                 mode?.microphone == true && selection.kind.bluetooth -> R.string.headset_output_help
                 else -> R.string.output_help
             }
-            outputHelp.text = (current.outputPauseDetail?.takeIf { mode?.playback == true && current.outputEnabled }?.plus("\n\n") ?: "") + getString(helpResource)
+            outputHelp.text = (current.localizedOutputPauseDetail(this)?.takeIf { mode?.playback == true && current.outputEnabled }?.plus("\n\n") ?: "") + getString(helpResource)
             outputSettingsButton.isEnabled = idle
             outputDeviceButton.isEnabled = !setupPending && (idle || (mode?.playback == true && current.phase in
                 listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING,
@@ -2600,15 +2618,18 @@ open class MainActivity : ComponentActivity() {
                 idleMessage = null
                 routeBlockedConnect = false
             }
-            val outputs = runCatching { OutputDevices.choices(this) }.getOrNull()
+            val outputs = runCatching { OutputDevices.choices(this, localized = true) }.getOrNull()
             val listedOutput = outputs?.let { selectedOutput.listedChoice(it) }
-            val outputTitle = listedOutput?.title ?: selectedOutput.kind.label
+            val outputTitle = listedOutput?.title ?: selectedOutput.kind.localizedLabel(this)
             outputDeviceButton.text = if (outputNeedsSelection) getString(R.string.choose_output)
-                else getString(if (mode?.microphone == true && selection.kind.bluetooth) R.string.next_media_output
-                    else R.string.selected_output, outputTitle) +
-                    deviceAvailability(selectedOutput.maskedPort && (if (outputs != null) listedOutput != null else loadingChoices), outputReady) {
-                        OutputPermissions.missing(selectedOutput.kind, ::permissionGranted).isNotEmpty()
-                    }
+                else formatWithAvailability(
+                    getString(if (mode?.microphone == true && selection.kind.bluetooth) R.string.next_media_output
+                        else R.string.selected_output, outputTitle),
+                    selectedOutput.maskedPort && (if (outputs != null) listedOutput != null else loadingChoices),
+                    outputReady,
+                ) {
+                    OutputPermissions.missing(selectedOutput.kind, ::permissionGranted).isNotEmpty()
+                }
             updateVolume((mode?.playback ?: true) && current.phase != SessionPhase.STOPPING)
 
             // Only retained duplex pauses offer Resume. Recovery resumes on its own.
@@ -2632,9 +2653,9 @@ open class MainActivity : ComponentActivity() {
                 else -> R.string.microphone_help
             })
             microphoneInputButton.isEnabled = !setupPending && (idle || (microphone != null && microphoneView.canChooseInput))
-            val choices = runCatching { MicrophoneRouting.choices(this) }.getOrNull()
+            val choices = runCatching { MicrophoneRouting.choices(this, localized = true) }.getOrNull()
             val listed = selection.listedChoice(choices)
-            val inputTitle = listed?.title ?: selection.kind.label
+            val inputTitle = listed?.title ?: selection.kind.localizedLabel(this)
             val inputReady = !inputNeedsSelection &&
                 (microphoneView.ownsSession || MicrophoneRouting.available(this, selection))
             if (loadingChoices && inputWarningResolved(routeBlockedConnect, preferences.connectionMode,
@@ -2643,19 +2664,22 @@ open class MainActivity : ComponentActivity() {
                 routeBlockedConnect = false
             }
             microphoneInputButton.text = if (inputNeedsSelection) getString(R.string.microphone_input)
-                else getString(R.string.selected_microphone, inputTitle) +
-                    deviceAvailability(!microphoneView.ownsSession && selection.maskedPort && (if (choices != null) listed != null else loadingChoices), inputReady) {
-                        !permissionGranted(Manifest.permission.BLUETOOTH_CONNECT)
-                    }
+                else formatWithAvailability(
+                    getString(R.string.selected_microphone, inputTitle),
+                    !microphoneView.ownsSession && selection.maskedPort && (if (choices != null) listed != null else loadingChoices),
+                    inputReady,
+                ) {
+                    !permissionGranted(Manifest.permission.BLUETOOTH_CONNECT)
+                }
             val notice = microphoneInputNotice(choices, microphoneInputButton.isEnabled)
-            microphoneInputHelp.text = when {
-                microphoneView.leMicOnly -> getString(R.string.le_mic_only_help)
-                selection.leStereoRequested -> "LE Audio stereo playback selected. Switching mics briefly reconnects; echo reduction is off."
-                selection.kind == MicrophoneKind.LE -> "LE Audio mono playback selected. Switching mics briefly reconnects; echo reduction is off."
-                selection.kind == MicrophoneKind.SCO -> "Classic Bluetooth headset mics use mono voice audio. Choose the phone mic for stereo listening."
-                needsMicOnlyEchoHelp(mode, preferences, selection.kind) -> getString(R.string.microphone_echo_no_playback)
-                else -> "Switching microphones briefly reconnects the stream. Use headphones, or try echo reduction when using the speaker."
-            } + if (notice == null) "" else "\n${getString(notice)}"
+            microphoneInputHelp.text = getString(when {
+                microphoneView.leMicOnly -> R.string.le_mic_only_help
+                selection.leStereoRequested -> R.string.mic_help_le_stereo
+                selection.kind == MicrophoneKind.LE -> R.string.mic_help_le_mono
+                selection.kind == MicrophoneKind.SCO -> R.string.mic_help_sco
+                needsMicOnlyEchoHelp(mode, preferences, selection.kind) -> R.string.microphone_echo_no_playback
+                else -> R.string.mic_help_default
+            }) + if (notice == null) "" else "\n${getString(notice)}"
             leStereoPlayback.visibility = if (selection.kind == MicrophoneKind.LE) View.VISIBLE else View.GONE
             leStereoPlayback.setText(if (microphoneView.leMicOnly) R.string.le_mic_only_profile else R.string.le_stereo)
             leStereoPlayback.isEnabled = microphoneInputButton.isEnabled && selection.kind == MicrophoneKind.LE
@@ -2694,16 +2718,20 @@ open class MainActivity : ComponentActivity() {
                 microphoneReady = microphone != null,
                 scanned = scan,
             )
+            val reconnectLabelShown = microphoneView.resumeIssue == null && !resume &&
+                !(awaitingVoiceStart || pendingConnect || pairingConnect.pending ||
+                    pendingMicrophoneText != null || pendingOutputPermission != null) &&
+                scan == null && entered.isEmpty() && savedState.available
             connectButton.text = when {
                 microphoneView.resumeIssue != null -> getString(if (microphoneView.needsResumeOutput)
                     R.string.choose_output else R.string.microphone_input)
                 resume -> getString(R.string.resume_listen_and_talk)
                 awaitingVoiceStart || pendingConnect || pairingConnect.pending ||
-                    pendingMicrophoneText != null || pendingOutputPermission != null -> "Connecting…"
-                scan == null && entered.isEmpty() && savedState.available -> RECONNECT_LABEL
+                    pendingMicrophoneText != null || pendingOutputPermission != null -> getString(R.string.connecting_ellipsis)
+                reconnectLabelShown -> getString(R.string.reconnect)
                 else -> getString(R.string.connect)
             }
-            val reconnectOffered = connectButton.isEnabled && connectButton.text.toString() == RECONNECT_LABEL
+            val reconnectOffered = connectButton.isEnabled && reconnectLabelShown
             scanButton.isEnabled = idle
             val emphasizeScan = scan?.expired ?: shouldEmphasizeScanAction(savedState.available, entered)
             if (scanButtonEmphasized != emphasizeScan) {
@@ -2742,7 +2770,7 @@ open class MainActivity : ComponentActivity() {
                 listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.SWITCHING, SessionPhase.INTERRUPTED, SessionPhase.PAUSING)
             pauseButton.visibility = if (canPause) View.VISIBLE else View.GONE
             pauseButton.isEnabled = canPause
-            pauseButton.text = if (sessionView.phase == SessionPhase.INTERRUPTED) "Keep paused" else getString(R.string.pause)
+            pauseButton.text = getString(if (sessionView.phase == SessionPhase.INTERRUPTED) R.string.keep_paused else R.string.pause)
             stopButton.isEnabled = setupPending || savedState.pairing || local ||
                 (microphoneView.ownsSession && microphoneView.session.phase != SessionPhase.STOPPING && microphone != null) ||
                 (sessionView.retained && sessionView.phase != SessionPhase.STOPPING && playback != null)
@@ -2776,13 +2804,12 @@ open class MainActivity : ComponentActivity() {
                 else if (it.expired) getString(R.string.scan_expired_title)
                 else getString(R.string.scan_target, it.host, it.port)
             }
-            connectionSection.summarize(scanSummary ?: savedState.message.lineSequence().firstOrNull().orEmpty()
-                .ifEmpty { getString(R.string.status_not_paired) })
+            connectionSection.summarize(scanSummary ?: AppStrings.renderSavedSummary(this, savedState))
             outputSection.summarize(getString(outputStateResource(current, mode)) + " · " +
-                (if (mode?.microphone == true && selection.kind.bluetooth) "selected headset" else
-                    if (outputNeedsSelection) getString(R.string.choose_output) else selectedOutput.kind.label))
+                (if (mode?.microphone == true && selection.kind.bluetooth) getString(R.string.selected_headset) else
+                    if (outputNeedsSelection) getString(R.string.choose_output) else selectedOutput.kind.localizedLabel(this)))
             microphoneSection.summarize(microphoneState + " · " +
-                if (inputNeedsSelection) getString(R.string.microphone_input) else selection.kind.label)
+                if (inputNeedsSelection) getString(R.string.microphone_input) else selection.kind.localizedLabel(this))
             advancedSection.summarize(getString(R.string.advanced_summary,
                 ConnectionTimeout.seconds(AppConnectionSettings.load(this)[ConnectionTimeout.RECOVERY])))
             diagnosticsSection.summarize(getString(R.string.version_label, BuildConfig.VERSION_NAME))
@@ -2903,8 +2930,11 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun showPendingApproval(text: String) {
-        val id = if (savedState.pairing && savedState.working && savedState.message == text) approvalId(text) else null
-        val spoken = id?.let(::spokenApproval)
+        val savedMessage = AppStrings.renderSavedMessage(this, savedState)
+        val id = if (savedState.pairing && savedState.working && savedMessage == text) {
+            savedState.pendingRequestId ?: approvalId(savedState.message)
+        } else null
+        val spoken = id?.let { AppStrings.spokenApproval(this, it) }
         savedView.contentDescription = spoken
         val action = pairingConnect.approval(id, screenVisible && screenResumed)
         if (action == null) {
@@ -2916,12 +2946,14 @@ open class MainActivity : ComponentActivity() {
         window.insetsController?.hide(WindowInsets.Type.ime())
         scrollView.doOnPreDraw {
             if (!pairingConnect.takeApproval(action) || !screenVisible || !screenResumed ||
-                isFinishing || isDestroyed || !savedState.pairing || savedState.message != text ||
+                isFinishing || isDestroyed || !savedState.pairing ||
+                AppStrings.renderSavedMessage(this, savedState) != text ||
                 statusView.text.toString() != text) return@doOnPreDraw
             // With large text or a short viewport, put the ID itself first.
             val layout = statusView.layout
-            val top = if (layout != null && statusView.bottom > scrollView.height) {
-                statusView.top + statusView.totalPaddingTop + layout.getLineTop(layout.getLineForOffset(text.indexOf(action.id)))
+            val offset = text.indexOf(action.id)
+            val top = if (layout != null && offset >= 0 && statusView.bottom > scrollView.height) {
+                statusView.top + statusView.totalPaddingTop + layout.getLineTop(layout.getLineForOffset(offset))
             } else 0
             scrollView.scrollTo(0, statusCard.top + top)
             statusView.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -2933,19 +2965,19 @@ open class MainActivity : ComponentActivity() {
         val prompt = pendingMicrophoneText?.let { MicrophonePermissions.prompt(selectedMicrophone.kind, ::permissionGranted) }
         val pendingPermission = prompt != null || pendingInputChoice != null || pendingOutputPermission != null
         statusTitle.text = when {
-            local -> "Local audio test"
-            pendingConnect -> "Connecting"
-            prompt != null -> prompt.title
-            pendingInputChoice != null -> "Input permission"
-            pendingOutputPermission != null -> "Bluetooth output permission"
-            savedState.pairing -> "Pairing with computer"
-            mode != null && idleMessage != null -> "Device selection needs attention"
-            mode != null && current.phase == SessionPhase.PLAYING -> "Connected"
-            mode != null -> current.phase.label
+            local -> getString(R.string.status_local_audio_test)
+            pendingConnect -> getString(R.string.status_connecting)
+            prompt != null -> prompt.localizedTitle(this)
+            pendingInputChoice != null -> getString(R.string.status_input_permission)
+            pendingOutputPermission != null -> getString(R.string.status_bluetooth_output_permission)
+            savedState.pairing -> getString(R.string.status_pairing_with_computer)
+            mode != null && idleMessage != null -> getString(R.string.status_device_selection_attention)
+            mode != null && current.phase == SessionPhase.PLAYING -> getString(R.string.status_connected)
+            mode != null -> current.phase.localizedLabel(this)
             idleMessage != null || current.failureId != null && !savedConnections.retired(current) ->
-                idleFailureTitle(idleMessage)
-            current.phase == SessionPhase.ENDED && !savedConnections.retired(current) -> current.phase.label
-            else -> "Ready"
+                AppStrings.idleFailureTitle(this, idleMessage)
+            current.phase == SessionPhase.ENDED && !savedConnections.retired(current) -> current.phase.localizedLabel(this)
+            else -> getString(R.string.status_ready)
         }
         applyStatusTone(statusTone(
             local = local,
@@ -2960,18 +2992,20 @@ open class MainActivity : ComponentActivity() {
         val message = current.message.takeUnless { it.contains(" snapshot:") }
         val findLabel = if (discoveryButton.isEnabled && !discoveryView.searching) getString(R.string.find_windows) else null
         val rediscover = current.needsDiscovery(savedConnections.committedRevision)
-        val idleNotice = idleMessage?.let { idleStatus(it, reconnectOffered) }
+        val idleNotice = idleMessage?.let { AppStrings.renderIdleMessage(this, it, reconnectOffered, savedState) }
             ?: if (mode == StreamMode.PLAYBACK && current.phase == SessionPhase.PAUSED &&
                 (rediscover || current.restoredPause)) {
-                message?.let { pausedStatus(it, reconnectOffered, rediscover, findLabel, restoredMatch) }
+                AppStrings.renderActiveMessage(this, current, reconnectOffered, rediscover, findLabel, restoredMatch)
             } else null
         val body = when {
             local -> getString(R.string.local_output_status)
-            prompt != null -> prompt.body
-            pendingInputChoice != null -> "Allow the requested permissions to change input, or Stop to cancel."
-            pendingOutputPermission != null -> "Allow Nearby devices access for the selected output, or Stop to cancel."
-            savedState.pairing -> savedState.message
-            mode != null -> listOf(current.destination, current.networkStatus,
+            prompt != null -> prompt.localizedBody(this)
+            pendingInputChoice != null -> getString(R.string.perm_input_choice_body)
+            pendingOutputPermission != null -> getString(R.string.perm_output_choice_body)
+            savedState.pairing -> AppStrings.renderSavedMessage(this, savedState)
+            mode != null -> listOf(
+                AppStrings.renderDestination(this, current),
+                AppStrings.renderNetworkStatus(this, current),
                 mediaVolumeHint(current, mode,
                     ready = outputEnabled.isEnabled && idleMessage == null,
                     mediaStream = volumeControlStream == AudioManager.STREAM_MUSIC,
@@ -2979,15 +3013,16 @@ open class MainActivity : ComponentActivity() {
                 ) {
                     // A disabled, stale or clamped slider is not proof of silence.
                     !audioManager.isVolumeFixed && audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
-                },
-                hostStatusLine(current, mode, ready = outputEnabled.isEnabled && idleMessage == null),
-                current.outputPauseDetail?.takeIf { mode.playback && current.outputEnabled },
-                idleNotice ?: message.takeUnless { current.phase == SessionPhase.PLAYING }?.let { pausedStatus(it, reconnectOffered) })
+                }?.let { getString(R.string.media_volume_zero) },
+                AppStrings.hostStatusLine(this, current, mode, ready = outputEnabled.isEnabled && idleMessage == null),
+                current.localizedOutputPauseDetail(this)?.takeIf { mode.playback && current.outputEnabled },
+                idleNotice ?: current.takeUnless { it.phase == SessionPhase.PLAYING }
+                    ?.let { AppStrings.renderActiveMessage(this, it, reconnectOffered) })
                 .filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
             idleNotice != null -> idleNotice
             current.phase == SessionPhase.ENDED && !savedConnections.retired(current) ->
-                endedStatus(current, reconnectOffered, savedConnections.committedRevision, findLabel)
-            savedState.available -> savedState.message.lineSequence().firstOrNull().orEmpty()
+                AppStrings.renderEndedStatus(this, current, reconnectOffered, savedConnections.committedRevision, findLabel)
+            savedState.available -> AppStrings.renderSavedMessage(this, savedState).lineSequence().firstOrNull().orEmpty()
             else -> getString(R.string.status_not_paired)
         }
         setStatusBody(body)

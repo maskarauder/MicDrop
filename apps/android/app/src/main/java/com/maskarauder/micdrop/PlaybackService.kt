@@ -33,7 +33,7 @@ internal val SessionView.playbackResumeIssue: String? get() =
 
 internal fun SessionView.withPlaybackResumeNotice(): SessionView {
     val issue = playbackResumeIssue ?: return this
-    return copy(message = message.withStopHeadline(issue))
+    return copy(message = message.withStopHeadline(issue), uiMessage = UiText.Res(R.string.playback_resume_choose_output))
 }
 
 internal inline fun SessionView.withPlaybackAudio(enabled: Boolean, selected: OutputSelection, pause: OutputPause?,
@@ -214,11 +214,11 @@ class PlaybackService : MediaLibraryService() {
             .setChannelName(R.string.playback_channel).build()
         provider.setSmallIcon(R.drawable.ic_playback)
         setMediaNotificationProvider(provider)
-        player = LiveMediaPlayer(::playFromMediaControls, ::pauseFromActivity, ::stopFromActivity)
+        player = LiveMediaPlayer(this, ::playFromMediaControls, ::pauseFromActivity, ::stopFromActivity)
         mediaSession = MediaLibrarySession.Builder(this, player, PlaybackLibraryCallback(this))
             .setId(UUID.randomUUID().toString())
             .setSessionActivity(PausedPlayback.open(this))
-            .setMediaButtonPreferences(PlaybackLibraryCallback.buttons)
+            .setMediaButtonPreferences(PlaybackLibraryCallback.buttons(this))
             .setShowPlayButtonIfPlaybackIsSuppressed(false).build()
         addSession(mediaSession)
         setListener(object : MediaSessionService.Listener {
@@ -255,7 +255,7 @@ class PlaybackService : MediaLibraryService() {
             startTransport(next)
         }, fail = { id ->
             record("foreground_start_denied")
-            finish(id, PLAYBACK_START_DENIED, true)
+            finish(id, PLAYBACK_START_DENIED, true, uiMessage = UiText.Res(R.string.playback_start_denied))
         })
         val updated = super.onUpdateNotificationAsync(session, startInForegroundRequired)
         if (callback != null) Futures.addCallback(updated, callback, mainExecutor)
@@ -309,25 +309,27 @@ class PlaybackService : MediaLibraryService() {
         } else if (!sessionState.begin(id, "")) return
         link = null; resumable = false
         val invalidLink = "The connection link is unavailable or expired. Paste a current link from the desktop app."
-        if (checked == null) { finish(id, invalidLink, true); return }
+        val invalidLinkUi = UiText.Res(R.string.playback_link_unavailable)
+        if (checked == null) { finish(id, invalidLink, true, uiMessage = invalidLinkUi); return }
         try {
             val invitation = checked.invitation
             outputSelection = selectedOutput
             outputPause = if (selectedOutput.explicit) null else OutputPause.ROUTE
             outputSelection = checked.output ?: run {
-                finish(id, checked.denial ?: getString(R.string.output_reselect), true); return
+                val ui = if (checked.denial != null) UiText.Res(R.string.perm_output_denied) else UiText.Res(R.string.output_reselect)
+                finish(id, checked.denial ?: getString(R.string.output_reselect), true, uiMessage = ui); return
             }
             PausedPlayback.clear(this)
             link = text.trim(); fast = fastRecovery; this.adaptiveJitterHold = adaptiveJitterHold
             outputEnabled = enabledOutput
             sessionState.setDestination(id, "Computer: ${invitation.host}:${invitation.port}", discoveryRevision,
-                savedPlayback = reconnect)
+                savedPlayback = reconnect, uiDestination = UiText.Res(R.string.status_computer, invitation.host, invitation.port))
             pending = PendingConnection(id, text, fastRecovery, adaptiveJitterHold, baseline, keepFocus, reconnect, resume)
             handler.removeCallbacks(startTimeout); handler.postDelayed(startTimeout, 10000)
             publish()
             triggerNotificationUpdate()
         } catch (_: Exception) {
-            finish(id, invalidLink, true)
+            finish(id, invalidLink, true, uiMessage = invalidLinkUi)
         }
     }
 
@@ -347,7 +349,7 @@ class PlaybackService : MediaLibraryService() {
                     }, handler).build()
                 focus = request
                 if (audio.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                    record("focus_request_denied"); finish(id, getString(R.string.focus_denied), true); return
+                    record("focus_request_denied"); finish(id, getString(R.string.focus_denied), true, uiMessage = UiText.Res(R.string.focus_denied)); return
                 }
             }
             if (!noisyRegistered) {
@@ -360,7 +362,7 @@ class PlaybackService : MediaLibraryService() {
             handler.removeCallbacks(renewWakeLock); renewWakeLock.run()
             var remembered = false
             receiver = StreamReceiver(applicationContext, invitation, connection.fast, connection.baseline,
-                { message -> handler.post { if (!destroyed && sessionState.update(id, message = message)) publish() } },
+                { message, uiMessage -> handler.post { if (!destroyed && sessionState.update(id, message = message, uiMessage = uiMessage)) publish() } },
                 { report -> handler.post { if (!destroyed && sessionState.update(id, diagnostics = report)) publish() } },
                 { phase -> handler.post {
                     if (!destroyed && sessionState.update(id, phase = phase)) {
@@ -373,7 +375,7 @@ class PlaybackService : MediaLibraryService() {
                         publish()
                     }
                 } },
-                { end -> handler.post { if (!destroyed) finish(id, end.message, end.reason == StopReason.FAILURE, end.diagnostics) } }, connection.reconnect,
+                { end -> handler.post { if (!destroyed) finish(id, end.message, end.reason == StopReason.FAILURE, end.diagnostics, end.uiMessage, end.uiConfirmation) } }, connection.reconnect,
                 adaptiveJitterHold = connection.adaptiveJitterHold,
                 resume = connection.resume,
                 phoneControlBinding = PhoneControlBinding(current = {
@@ -414,28 +416,29 @@ class PlaybackService : MediaLibraryService() {
                     }
                 } },
                 wakeLockHeld = { wakeLock?.isHeld ?: false }, foregroundTypes = { foregroundServiceType },
-                onNetworkStatus = { message -> handler.post {
-                    if (!destroyed && sessionState.update(id, networkStatus = message)) publish()
+                onNetworkStatus = { message, uiNetwork -> handler.post {
+                    if (!destroyed && sessionState.update(id, networkStatus = message, uiNetworkStatus = uiNetwork)) publish()
                 } },
                 onHostAudioState = { muted, deafened -> handler.post {
                     if (!destroyed && sessionState.update(id, hostMuted = muted, hostDeafened = deafened)) publish()
                 } })
             publish(); receiver?.start()
         } catch (_: Exception) {
-            finish(id, "Playback could not start. Open MicDrop and check the pairing link.", true)
+            finish(id, "Playback could not start. Open MicDrop and check the pairing link.", true,
+                uiMessage = UiText.Res(R.string.playback_start_error))
         }
     }
 
     internal fun currentMediaItem(): MediaItem? = sessionState.token?.takeIf {
         MediaPresentation.of(sessionState.view.phase, sessionState.resumeOnFocus, playLookup.playQueued(sessionState)).visible
-    }?.let { LiveMediaPlayer.liveItem(it, shownView()) }
+    }?.let { LiveMediaPlayer.liveItem(this, it, shownView()) }
 
     // Used by System UI's recent-media browser and playback resumption. Looking
     // up metadata never starts foreground work, requests focus or connects.
     internal fun resumptionItem(): ListenableFuture<MediaItem> {
         val ticket = PausedPlayback.ticket(this)
             ?: return Futures.immediateFailedFuture(IllegalStateException("No resumable connection."))
-        return Futures.transform(loadSaved(ticket), { LiveMediaPlayer.liveItem(ticket.id) }, mainExecutor)
+        return Futures.transform(loadSaved(ticket), { LiveMediaPlayer.liveItem(this, ticket.id) }, mainExecutor)
     }
 
     private fun loadSaved(ticket: ResumeTicket): ListenableFuture<String> {
@@ -539,15 +542,17 @@ class PlaybackService : MediaLibraryService() {
         PausedPlayback.clear(this)
         receiver?.close(reason)
         publish()
-        if (receiver == null) finish(id, reason.message, reason == StopReason.FAILURE)
+        if (receiver == null) finish(id, reason.message, reason == StopReason.FAILURE,
+            uiMessage = UiText.StopEnded(StreamMode.PLAYBACK, reason))
     }
 
-    private fun finish(id: String, message: String, failed: Boolean = false, diagnostics: String? = null) {
+    private fun finish(id: String, message: String, failed: Boolean = false, diagnostics: String? = null,
+        uiMessage: UiText? = null, uiConfirmation: UiText? = null) {
         val pausing = sessionState.view.phase == SessionPhase.PAUSING && !failed
         // Focus may have returned in time but cleanup can outlast the window.
         // Disarm before finish chooses the next phase and appends the Stop confirmation.
         if (pausing) takeExpiredInterruption(id)
-        if (!sessionState.finish(id, message, failed, diagnostics)) return
+        if (!sessionState.finish(id, message, failed, diagnostics, uiMessage, uiConfirmation)) return
         receiver = null; pending = null; handler.removeCallbacks(startTimeout)
         handler.removeCallbacks(renewWakeLock)
         wakeLock?.let { if (it.isHeld) it.release() }; wakeLock = null
@@ -629,7 +634,11 @@ class PlaybackService : MediaLibraryService() {
         return true
     }
     private val startTimeout = Runnable {
-        pending?.let { finish(it.id, "Android did not make playback ready. Open MicDrop and try Reconnect.", true) }
+        pending?.let {
+            finish(it.id, "Android did not make playback ready. Open MicDrop and try Reconnect.", true,
+                uiMessage = UiText.Retryable(R.string.playback_not_ready_action, R.string.playback_not_ready_no_action,
+                    defaultIsReconnect = true))
+        }
     }
     private fun cancelLookups() { playLookup.clear(); lookups.toList().forEach { it.cancel(false) } }
     private val noisy = object : BroadcastReceiver() {
@@ -704,7 +713,9 @@ class PlaybackService : MediaLibraryService() {
         if (sessionState.view.busy) sessionState.token?.let { id ->
             closeForResumption(StopReason.SERVICE, sessionState.view.phase)
             sessionState.stopping(id)
-            sessionState.finish(id, "Playback service ended. Use Reconnect after your computer finishes the stream.")
+            sessionState.finish(id, "Playback service ended. Use Reconnect after your computer finishes the stream.",
+                uiMessage = UiText.Retryable(R.string.playback_service_ended_action, R.string.playback_service_ended_no_action,
+                    defaultIsReconnect = true))
         }
         receiver = null; pending = null; link = null
         handler.removeCallbacksAndMessages(null)

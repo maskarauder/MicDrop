@@ -95,6 +95,6 @@ public abstract class BaseMicDropAppFunctionService : AppFunctionService() {
 
     private fun runCommand(action: VoiceCommandAction): VoiceCommandResult {
         val outcome = VoiceSessionBridge.executeFromAppFunction(applicationContext, action)
-        return VoiceCommandResult(performed = outcome.performed, message = outcome.message)
+        return VoiceCommandResult(performed = outcome.performed, message = outcome.render(applicationContext))
     }
 }

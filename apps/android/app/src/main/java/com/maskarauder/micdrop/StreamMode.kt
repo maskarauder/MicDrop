@@ -33,15 +33,17 @@ internal enum class StreamMode(val microphone: Boolean, val playback: Boolean, v
         this == DUPLEX && status == 400 -> OfferFailure(
             "The computer rejected listening and talking together. Check that both apps are up to date. To listen only, turn off Send microphone and reconnect.",
             SessionFailure.MODE_NOT_CONFIRMED,
+            R.string.stream_offer_duplex_rejected,
         )
         microphone && status == 409 -> OfferFailure(
             "The computer can't receive your mic. To listen only, turn on Play desktop audio, turn off Send microphone and reconnect. For voice, choose a virtual cable under Audio → Phone microphone destination while the host is stopped. Save and start the host.",
             SessionFailure.HOST_MICROPHONE_GATE,
+            R.string.stream_offer_mic_gate,
         )
         else -> null
     }
 
-    data class OfferFailure(val message: String, val code: SessionFailure)
+    data class OfferFailure(val message: String, val code: SessionFailure, val uiResId: Int = 0)
 
     companion object {
         const val MODE_NOT_CONFIRMED_MESSAGE =
@@ -50,6 +52,12 @@ internal enum class StreamMode(val microphone: Boolean, val playback: Boolean, v
         fun microphoneControlFailure(status: Int): String? = when (status) {
             410 -> "The computer ended the session. Check that the host is running, then reconnect."
             500 -> "The computer couldn't apply the microphone change. Check the virtual cable under Audio → Phone microphone destination before reconnecting."
+            else -> null
+        }
+
+        fun microphoneControlFailureUiRes(status: Int): Int? = when (status) {
+            410 -> R.string.stream_mic_control_ended
+            500 -> R.string.stream_mic_control_failed
             else -> null
         }
     }

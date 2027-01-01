@@ -43,7 +43,7 @@ internal object MicrophonePermissions {
     const val DENIED = "Microphone permission was denied."
     const val HEADSET_DENIED = "Nearby devices access is needed for the selected headset microphone."
     const val LISTENING_STEP = "Both audio options are off. To listen, turn on Play desktop audio."
-    private const val INPUT_DENIED = "$DENIED Allow microphone access for MicDrop in Settings to change input."
+    internal const val INPUT_DENIED = "$DENIED Allow microphone access for MicDrop in Settings to change input."
 
     fun guidance(message: String): String = when (message) {
         LISTENING_STEP -> message

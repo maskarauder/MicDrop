@@ -1,5 +1,6 @@
 package com.maskarauder.micdrop
 
+import android.content.Context
 import android.os.Bundle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -74,8 +75,8 @@ internal class PlaybackLibraryCallback(private val owner: PlaybackService) : Med
             .setMediaMetadata(MediaMetadata.Builder().setTitle("MicDrop")
                 .setIsBrowsable(true).setIsPlayable(false).build()).build()
         private val STOP = SessionCommand("com.maskarauder.micdrop.STOP", Bundle.EMPTY)
-        val buttons: List<CommandButton> = listOf(
-            CommandButton.Builder(CommandButton.ICON_STOP).setDisplayName("Stop").setSessionCommand(STOP)
-                .setSlots(CommandButton.SLOT_FORWARD).build())
+        fun buttons(context: Context): List<CommandButton> = listOf(
+            CommandButton.Builder(CommandButton.ICON_STOP).setDisplayName(context.getString(R.string.stop))
+                .setSessionCommand(STOP).setSlots(CommandButton.SLOT_FORWARD).build())
     }
 }
