@@ -1047,6 +1047,7 @@ extern "C" int mdw_bridge_check(
 
     const auto start = std::chrono::steady_clock::now();
     const auto deadline = start + std::chrono::milliseconds(duration_ms) + std::chrono::seconds(5);
+    if (cancel->is_cancelled()) return 2;
     check_os(AudioOutputUnitStart(unit.unit), "Start CoreAudio bridge AudioUnit");
     unit.started = true;
 
@@ -1135,9 +1136,27 @@ extern "C" int mdw_bridge_live(
     configure_bridge_unit(target.id, bridge_live_proc, &state, unit, report);
 
     uint64_t revision = gate(context);
-    check_os(AudioOutputUnitStart(unit.unit), "Start CoreAudio microphone cable renderer");
-    unit.started = true;
-    applied(context, revision);
+    auto start_renderer = [&](const char* operation) {
+      if (cancel->is_cancelled()) return false;
+      check_os(AudioOutputUnitStart(unit.unit), operation);
+      unit.started = true;
+      if (cancel->is_cancelled()) return false;
+
+      // The first pull and device notifications can run during Start. Verify
+      // the selected output before waking a waiting Mute or Unmute caller.
+      const bool available = !alive.is_invalidated() && device_is_alive(target.id) &&
+                             count_device_channels(target.id, kAudioObjectPropertyScopeOutput) > 0;
+      if (cancel->is_cancelled()) return false;
+      if (!available || alive.is_invalidated()) {
+        fail_throw(kErrFail, "Selected microphone cable became unavailable");
+      }
+      if (state.failed.load(std::memory_order_acquire)) {
+        fail_throw(kErrFail, "Pull decoded microphone audio");
+      }
+      applied(context, revision);
+      return true;
+    };
+    if (!start_renderer("Start CoreAudio microphone cable renderer")) return 2;
     status(context, &report);
 
     uint64_t last_frames = 0;
@@ -1158,9 +1177,7 @@ extern "C" int mdw_bridge_live(
         unit.started = false;
         check_os(AudioUnitReset(unit.unit, kAudioUnitScope_Global, 0), "Discard queued microphone audio");
         revision = current;
-        check_os(AudioOutputUnitStart(unit.unit), "Restart microphone cable after mute change");
-        unit.started = true;
-        applied(context, revision);
+        if (!start_renderer("Restart microphone cable after mute change")) return 2;
         last_progress = std::chrono::steady_clock::now();
       }
 
