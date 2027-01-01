@@ -184,12 +184,17 @@ internal fun idleMessageAfterInvitationEdit(message: String?, string: (Int) -> S
     else -> message
 }
 
-// A restored card and the paired computer are loaded independently. A missing
-// ticket or pending Play says nothing about which computer was saved.
+// A manual pause drops the in-memory link. Play and Reconnect then both
+// depend on the saved computer, even if the service has never restarted.
+internal val SessionView.checkPausedDestination: Boolean get() = restoredPause || savedPlayback == false
+
 internal fun SessionLifecycle.restoredPlaybackMatch(saved: SavedConnectionView, queued: Boolean,
-    ticket: () -> ResumeTicket?, connection: () -> String?): Boolean? {
-    if (!view.restoredPause || view.phase != SessionPhase.PAUSED || queued ||
-        saved.working || !saved.available || !saved.paired) return null
+    ticket: () -> ResumeTicket?, connection: () -> String?, savedRevision: Long? = null): Boolean? {
+    if (!view.checkPausedDestination || view.phase != SessionPhase.PAUSED || queued ||
+        saved.working || !saved.available) return null
+    if (!view.restoredPause) return view.savedPlaybackAt(savedRevision)
+    // A restored card and the paired computer are loaded independently.
+    if (!saved.paired) return null
     val current = ticket()?.takeIf { it.id == token } ?: return null
     return connection()?.let { current.matches(it) }
 }
@@ -246,6 +251,27 @@ private val retryPrompts = listOf(
 
 private val retryAction = Regex(""" (Connect|Reconnect)(?=[ .])""")
 
+// A pasted link is cleared at Connect. Playing queues a save, but Reconnect can
+// still belong to a different computer if the write is pending or failed.
+internal fun SessionView.savedPlaybackAt(savedRevision: Long?): Boolean? =
+    if (savedPlayback == false) playbackSaveRevision != null && playbackSaveRevision == savedRevision else savedPlayback
+
+internal fun SessionView.pastedPlaybackRetry(moved: Boolean, savedRevision: Long? = null, legacyDetail: String? = null): Int? {
+    if (moved || savedPlaybackAt(savedRevision) != false) return null
+    val suggestsRetry = when (val ui = uiMessage) {
+        is UiText.Failure -> when (ui.info.reason) {
+            FailureReason.BUSY_SESSION, FailureReason.ENDED_LINK, FailureReason.HTTP_OTHER,
+            FailureReason.SIGNALING_UNAVAILABLE, FailureReason.HTTP_BUSY -> true
+            else -> false
+        }
+        is UiText.Retryable -> ui.defaultIsReconnect
+        is UiText.StopEnded -> ui.reason in listOf(StopReason.FOCUS, StopReason.SERVICE, StopReason.FAILURE)
+        null -> legacyDetail?.contains(" $RECONNECT_LABEL") == true
+        else -> false
+    }
+    return R.string.invalid_invitation.takeIf { suggestsRetry }
+}
+
 // A draft or a running search replaces the retry button. Keep the reason on the
 // card without asking the user to tap a missing button. Diagnostics stays intact.
 private fun retryLine(line: String, action: String?, moved: Boolean, headline: Boolean): String {
@@ -274,24 +300,35 @@ internal fun endedStatus(current: SessionView, reconnectOffered: Boolean,
     val lines = current.message.lineSequence().iterator()
     val headline = lines.next()
     val moved = current.needsDiscovery(savedRevision)
+    val detail = if (current.failureId != null && headline.endsWith("].") && headline.contains(" failed [") && lines.hasNext())
+        lines.next() else null
+    val paste = current.pastedPlaybackRetry(moved, savedRevision, detail ?: retryPrompts.firstOrNull { headline.endsWith(it) })
+    val pasteHelp = "Paste the complete pairing or connection link from the desktop app, then tap Connect."
     val action = when {
-        !reconnectOffered -> null
+        !reconnectOffered || paste != null -> null
         moved -> findLabel
         else -> RECONNECT_LABEL
     }
     if (headline.endsWith(OUTPUT_RETRY)) {
         // Media Play can run behind a new draft. Conversely a fresh attempt can
         // fail before the old saved computer is replaced. Keep the output step.
+        val savedPlayback = current.savedPlaybackAt(savedRevision)
         val matchingRetry = when {
             moved -> action != null
-            current.savedPlayback == null -> true
-            else -> current.savedPlayback == reconnectOffered
+            savedPlayback == null -> true
+            else -> savedPlayback == reconnectOffered
         }
         if (!matchingRetry) return headline.removeSuffix(OUTPUT_RETRY) + " Choose an available output."
     }
-    if (current.failureId == null || !headline.endsWith("].") || !headline.contains(" failed [") || !lines.hasNext())
-        return retryLine(headline, action, moved, headline = true).ifEmpty { "Stopped." }
-    val detail = lines.next()
+    if (detail == null) {
+        val shown = retryLine(headline, action, moved, headline = true).ifEmpty { "Stopped." }
+        return if (paste == null) shown else "$shown\n$pasteHelp"
+    }
+    if (paste != null) {
+        val guidance = ConnectionFailure.recoveryWithoutRetry(detail, RECONNECT_LABEL)
+            ?: detail.replace(", then try Reconnect.", ".").replace(", then tap Reconnect.", ".")
+        return "$headline\n$guidance\n$pasteHelp"
+    }
     // A saved link offers Reconnect even after a microphone or duplex failure. A new
     // invitation (including the identity upgrade instructions) still requires Connect.
     val shown = if (!headline.endsWith("[PAIRING_KEY_UPDATE]."))

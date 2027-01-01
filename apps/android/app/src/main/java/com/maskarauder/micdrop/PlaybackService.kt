@@ -126,7 +126,7 @@ class PlaybackService : MediaLibraryService() {
     }
     internal fun restoredPlaybackMatch(state: SavedConnectionView): Boolean? =
         if (destroyed) null else sessionState.restoredPlaybackMatch(state, playLookup.playQueued(sessionState),
-            { PausedPlayback.ticket(this) }, { saved.connection() })
+            { PausedPlayback.ticket(this) }, { saved.connection() }, saved.committedRevision)
 
     internal fun currentViewForVoice(): SessionView {
         expireInterruptionIfNeeded()
@@ -368,7 +368,7 @@ class PlaybackService : MediaLibraryService() {
                     if (!destroyed && sessionState.update(id, phase = phase)) {
                         if (phase == SessionPhase.PLAYING && !remembered) {
                             remembered = true; resumable = invitation.version >= 2
-                            saved.remember(connection.text)
+                            sessionState.recordPlaybackSave(id, saved.remember(connection.text))
                             if (resumable) saveTicket(id)
                             record("stream_playing")
                         }

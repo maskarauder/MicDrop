@@ -10,14 +10,30 @@ class PairingTextTest {
     // Gradle runs unit tests in the module directory; the second path covers apps/android.
     private fun file(path: String) = requireNotNull(listOf(path, "app/$path").map(::File).firstOrNull { it.exists() }) { path }
 
-    private fun resources(): Map<String, String> {
+    private fun resources(suffix: String = ""): Map<String, String> {
         val strings = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-            .parse(file("src/main/res/values/strings.xml")).getElementsByTagName("string")
+            .parse(file("src/main/res/values$suffix/strings.xml")).getElementsByTagName("string")
         return (0 until strings.length).map { strings.item(it) as Element }.associate { it.getAttribute("name") to it.textContent }
     }
 
     private val consoleWording = listOf("console", "Enter pair", "enter: approve", "use devices")
         .map { Regex("\\b$it\\b", RegexOption.IGNORE_CASE) }
+
+    @Test fun firstPairingRecoveryDoesNotAskForAReportThatCannotBeCopied() {
+        val screen = StreamReportCopies().Selection(null)
+        for ((suffix, report) in listOf("" to "report", "-es" to "informe", "-de" to "Bericht", "-ja" to "レポート")) {
+            val strings = resources(suffix)
+            for (key in listOf("pairing_request_rejected", "pairing_check_network", "failure_busy_session_no_action",
+                "failure_ended_link_no_action", "failure_http_other_no_action")) {
+                val detail = strings.getValue(key) + "\n" + strings.getValue("pairing_not_saved")
+                val failure = SavedConnectionView.unpaired().failedPairing(7, detail)
+                val panel = screen.panel(failure.pairingFailure?.detail, null, null)
+                assertFalse(panel.canCopy)
+                assertFalse(panel.details, panel.details.contains(report, ignoreCase = true))
+                assertFalse(panel.details, panel.details.contains(strings.getValue("reconnect"), ignoreCase = true))
+            }
+        }
+    }
 
     @Test fun cameraFallbackGivesAPrivatePathToConnectWithoutScanningAgain() {
         val instructions = resources().getValue("scan_paste_steps")

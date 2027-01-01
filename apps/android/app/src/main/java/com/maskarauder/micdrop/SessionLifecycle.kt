@@ -70,7 +70,8 @@ internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val hostMuted: Boolean = false, val hostDeafened: Boolean = false,
     val audioHolds: AudioHolds? = null, val bluetoothRecoveryMs: Int? = null,
     val uiMessage: UiText? = null, val uiDestination: UiText? = null,
-    val uiNetworkStatus: UiText? = null, val uiConfirmation: UiText? = null) {
+    val uiNetworkStatus: UiText? = null, val uiConfirmation: UiText? = null,
+    val playbackSaveRevision: Long? = null) {
     val active: Boolean get() = phase in listOf(SessionPhase.CONNECTING, SessionPhase.PLAYING,
         SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.SWITCHING, SessionPhase.PAUSING, SessionPhase.STOPPING)
     val busy: Boolean get() = active || phase == SessionPhase.INTERRUPTED
@@ -141,9 +142,14 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
         if (view.active) return false
         duplexResumeOrigin = token.takeIf { resumingDuplex &&
             (view.phase == SessionPhase.PAUSED || view.phase == SessionPhase.INTERRUPTED) }
+        // Focus recovery and Play queued during teardown reuse the in-memory link.
+        // Their transport reconnect flag says nothing about whether the paste was saved.
+        val retainedPaste = view.takeIf { !resumingDuplex && it.savedPlayback == false &&
+            (it.phase == SessionPhase.INTERRUPTED || playAfterPause) }
         resumeOnFocus = false; focusReturned = false; playAfterPause = false
         token = id; view = SessionView(SessionPhase.CONNECTING, "Connecting securely to your computer…", destination = destination,
             discoveryRevision = if (resumingDuplex) view.discoveryRevision else discoveryRevision,
+            savedPlayback = retainedPaste?.savedPlayback, playbackSaveRevision = retainedPaste?.playbackSaveRevision,
             uiMessage = UiText.Res(R.string.session_connecting_securely), uiDestination = uiDestination)
         return true
     }
@@ -162,7 +168,11 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     fun setDestination(id: String, destination: String, discoveryRevision: Long? = null, savedPlayback: Boolean? = null,
         uiDestination: UiText? = null) {
         if (token == id) view = view.copy(destination = destination, discoveryRevision = discoveryRevision,
-            savedPlayback = savedPlayback, uiDestination = uiDestination)
+            savedPlayback = view.savedPlayback ?: savedPlayback, uiDestination = uiDestination)
+    }
+    fun recordPlaybackSave(id: String, revision: Long?) {
+        if (token == id && view.phase == SessionPhase.PLAYING && view.savedPlayback == false)
+            view = view.copy(playbackSaveRevision = revision)
     }
     // An accepted choice can repeat the same endpoint. Automatic route changes,
     // including the return from a temporary speaker to Default, are not choices.

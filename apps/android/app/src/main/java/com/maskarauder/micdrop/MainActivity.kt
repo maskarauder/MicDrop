@@ -2994,7 +2994,7 @@ open class MainActivity : ComponentActivity() {
         val rediscover = current.needsDiscovery(savedConnections.committedRevision)
         val idleNotice = idleMessage?.let { AppStrings.renderIdleMessage(this, it, reconnectOffered, savedState) }
             ?: if (mode == StreamMode.PLAYBACK && current.phase == SessionPhase.PAUSED &&
-                (rediscover || current.restoredPause)) {
+                (rediscover || current.checkPausedDestination)) {
                 AppStrings.renderActiveMessage(this, current, reconnectOffered, rediscover, findLabel, restoredMatch)
             } else null
         val body = when {
