@@ -109,7 +109,8 @@ internal inline fun SessionView.withMicrophoneAudio(enabled: Boolean, selected: 
     return copy(outputEnabled = enabled, outputSelection = selected, outputPause = held,
         bluetoothRecoveryMs = if (replacingInput) null else recoveryMs,
         audioHolds = when (phase) {
-            SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.PLAYING -> holds()
+            // A headset mic or pinned media output starts gated until its route is verified.
+            SessionPhase.CONNECTING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.PLAYING -> holds()
             // An explicit output change can mask RECOVERING. Only an input replacement closes the old worker.
             SessionPhase.SWITCHING -> if (replacingInput) null else holds()
             else -> null

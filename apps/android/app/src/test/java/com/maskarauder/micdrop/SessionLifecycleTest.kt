@@ -25,7 +25,7 @@ class SessionLifecycleTest {
         for (phase in SessionPhase.entries) {
             val view = SessionView(phase)
             val paused = phase in listOf(SessionPhase.PAUSING, SessionPhase.PAUSED, SessionPhase.INTERRUPTED,
-                SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING)
+                SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.SWITCHING)
             assertEquals(phase.name, paused, view.outputPaused)
             assertTrue(view.outputEnabled)
             assertFalse(view.copy(outputEnabled = false).outputPaused)
