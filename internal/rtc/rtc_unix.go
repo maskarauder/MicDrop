@@ -205,29 +205,49 @@ var loadRTCLib = sync.OnceValues(func() (*C.mdr_unix_lib, error) {
 	if lib == nil {
 		return nil, errors.New("out of memory loading WebRTC library")
 	}
-	for _, candidate := range candidateRTCPaths(exe) {
+	err = tryRTCCandidates(candidateRTCPaths(exe), func(candidate string) error {
+		cPath := C.CString(candidate)
+		var wrongABI C.int
+		rc := C.mdr_unix_load(cPath, lib, &wrongABI)
+		C.free(unsafe.Pointer(cPath))
+		if rc == 0 {
+			return nil
+		}
+		if wrongABI != 0 {
+			return errors.New("incompatible WebRTC ABI")
+		}
+		return errors.New("incompatible WebRTC shared library")
+	})
+	if err != nil {
+		C.free(unsafe.Pointer(lib))
+		return nil, err
+	}
+	return lib, nil
+})
+
+// tryRTCCandidates loads the first existing absolute candidate that succeeds.
+// A macOS app keeps the verified dylib in Contents/Frameworks, so an unloadable
+// leftover beside Contents/MacOS must not hide that second path.
+func tryRTCCandidates(paths []string, tryLoad func(string) error) error {
+	var last error
+	for _, candidate := range paths {
 		if !filepath.IsAbs(candidate) {
 			continue
 		}
 		if info, statErr := os.Stat(candidate); statErr != nil || info.IsDir() {
 			continue
 		}
-		cPath := C.CString(candidate)
-		var wrongABI C.int
-		rc := C.mdr_unix_load(cPath, lib, &wrongABI)
-		C.free(unsafe.Pointer(cPath))
-		if rc == 0 {
-			return lib, nil
+		if err := tryLoad(candidate); err == nil {
+			return nil
+		} else {
+			last = err
 		}
-		C.free(unsafe.Pointer(lib))
-		if wrongABI != 0 {
-			return nil, errors.New("incompatible WebRTC ABI")
-		}
-		return nil, errors.New("incompatible WebRTC shared library")
 	}
-	C.free(unsafe.Pointer(lib))
-	return nil, fmt.Errorf("cannot load %s beside the executable; extract the complete host artifact", rtcSharedLibName())
-})
+	if last != nil {
+		return last
+	}
+	return fmt.Errorf("cannot load %s beside the executable; extract the complete host artifact", rtcSharedLibName())
+}
 
 type nativePeer struct {
 	mu                    sync.Mutex
