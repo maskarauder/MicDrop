@@ -49,6 +49,22 @@ def read(root=ROOT):
     return parse((root / VERSION_PATH).read_text(encoding="utf-8"))
 
 
+def check_release_notes(identity, notes):
+    """Check the repository's version heading and shared build declaration when present."""
+    version = identity["version"]
+    text = notes.lstrip()
+    title = re.match(rf"# MicDrop ({VERSION_RE})(?=\s|$)", text)
+    if title and title[1] != version:
+        raise ValueError("Release notes title does not match the selected version")
+    if title:
+        text = text.partition("\n")[2]
+    declaration = re.match(
+        r"This release (?:updates|promotes) the shared MicDrop identity to `([^`]+)` "
+        r"\(build / Android version code `([0-9]+)`\)", " ".join(text.split()))
+    if declaration and declaration.groups() != (version, str(identity["android_version_code"])):
+        raise ValueError("Release notes declaration does not match the selected version and build")
+
+
 def check_upgrade(current, previous):
     if current["android_version_code"] < previous["android_version_code"]:
         raise ValueError("Android version code must not decrease")
@@ -79,4 +95,5 @@ if __name__ == "__main__":
     notes = ROOT / "docs" / "releases" / (current["version"] + ".md")
     if not notes.is_file() or not 1 <= len(notes.read_bytes()) <= 32768:
         raise SystemExit("Add release notes for the shared version (at most 32 KiB)")
+    check_release_notes(current, notes.read_text(encoding="utf-8"))
     print(json.dumps(current))

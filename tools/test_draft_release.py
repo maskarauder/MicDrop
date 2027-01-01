@@ -614,6 +614,27 @@ class DraftReleaseTests(unittest.TestCase):
         release.upload(api, 7, RUN, IDENTITY, ipa)
         self.assertEqual(len(api.writes), before)
 
+    def test_release_notes_match_the_selected_version_and_build(self):
+        # An earlier build can still be mentioned below the current release declaration.
+        title = "# MicDrop 0.1.0-beta.1 — Preview\n\n"
+        intro = ("This release updates the shared MicDrop identity to `0.1.0-beta.1` "
+                 "(build / Android\nversion code `2`).\n\n")
+        history = "Supersedes `0.1.0-alpha.3` (build `1`).\n"
+        earlier = "Previous release\n\n" + intro.replace("`2`", "`1`")
+        for notes in (NOTES, title + intro + history, title + history, intro.replace("updates", "promotes"),
+                      title + earlier):
+            with self.subTest(valid=notes), patch(__name__ + ".NOTES", notes):
+                self.assertEqual(release.source_run(FakeGitHub(), 42)[2], notes)
+
+        for problem, notes in (
+            ("title", title.replace("beta.1", "beta.2") + intro),
+            ("version", title + intro.replace("beta.1", "alpha.3")),
+            ("build", title + intro.replace("`2`", "`1`") + history),
+        ):
+            with self.subTest(problem=problem), patch(__name__ + ".NOTES", notes):
+                with self.assertRaisesRegex(ValueError, "Release notes"):
+                    release.source_run(FakeGitHub(), 42)
+
     def test_only_successful_main_builds_can_be_promoted(self):
         api = FakeGitHub()
         self.assertEqual(release.source_run(api, 42)[1], IDENTITY)
