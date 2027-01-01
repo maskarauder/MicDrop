@@ -95,6 +95,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         var keepAliveReloads = 0
         /// `rememberOutput` calls (session route updates and local choices).
         var outputSaves = 0
+        var beforeOutputSave: (() -> Void)?
         /// The controller's audio preferences and remembered devices (a temporary directory).
         var store: AudioPreferencesStore?
     }
@@ -152,6 +153,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
                 observesApplicationState: false,
                 restoredOutput: { store.restoredOutputSelection() },
                 rememberOutput: { selection in
+                    made.beforeOutputSave?()
                     made.outputSaves += 1
                     store.rememberOutput(selection)
                 },
@@ -1456,6 +1458,26 @@ final class MicrophoneSessionControllerTests: XCTestCase {
                 controller.stop()
             }
         }
+    }
+
+    @MainActor
+    func testDuplexWorkerOwnsTheTemporarySpeakerBeforeSavingIt() throws {
+        let made = Made()
+        let controller = try makeController(made)
+        defer { controller.stop() }
+        let worker = try connectPlaying(controller, made, mode: .duplex)
+        worker.outputPause = .bluetooth
+        worker.callbacks.onOutputState(.bluetooth, true)
+        // A headset may return while the settings files are written.
+        var saves = 0
+        made.beforeOutputSave = {
+            saves += 1
+            XCTAssertEqual(worker.selections, [.fallbackSpeaker()])
+        }
+        XCTAssertTrue(controller.setOutputSelection(.fallbackSpeaker()))
+        made.beforeOutputSave = nil
+        XCTAssertEqual(saves, 1)
+        XCTAssertEqual(worker.selections, [.fallbackSpeaker()])
     }
 
     @MainActor

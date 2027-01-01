@@ -151,6 +151,7 @@ final class OutputRouteController: @unchecked Sendable {
     let usesMediaOutput: Bool
     let inspector: AudioRouteInspecting
     let clock: any MonotonicClock
+    private let bluetoothMediaGeneration: @Sendable () -> UInt64
     /// Set right after the host's own initialization (the host owns this controller).
     weak var host: OutputSessionHost?
 
@@ -167,6 +168,7 @@ final class OutputRouteController: @unchecked Sendable {
     private let defaultOutput: DefaultOutputPolicy
     private let restarts = OutputRestartBudget()
     private let inventory = BluetoothRouteInventory()
+    private var generationAtSpeakerChoice: UInt64
     /// `OutputDeviceWatch.ports`: current outputs with a known kind.
     private var watchedPorts: Set<RouteOutput> = []
     private var outputFocus: OutputPause?
@@ -203,7 +205,8 @@ final class OutputRouteController: @unchecked Sendable {
         initiallyEnabled: Bool, protectedDefaultSpeaker: Bool, initialFocus: OutputPause? = nil,
         host: OutputSessionHost? = nil, engine: OutputPlayoutEngine? = nil,
         inspector: AudioRouteInspecting, clock: any MonotonicClock,
-        bluetoothRecoveryMs: Int64 = OutputRouteChange.bluetoothRecoveryMs
+        bluetoothRecoveryMs: Int64 = OutputRouteChange.bluetoothRecoveryMs,
+        bluetoothMediaGeneration: @escaping @Sendable () -> UInt64 = { 0 }
     ) {
         self.mode = mode
         self.microphoneKind = microphoneKind
@@ -212,6 +215,8 @@ final class OutputRouteController: @unchecked Sendable {
         self.usesMediaOutput = mode.usesMediaOutput(microphoneKind)
         self.inspector = inspector
         self.clock = clock
+        self.bluetoothMediaGeneration = bluetoothMediaGeneration
+        self.generationAtSpeakerChoice = selection.temporarySpeaker ? bluetoothMediaGeneration() : 0
         self.host = host
         self.engine = engine
         self.gate = AudioOutputGate.session(
@@ -337,9 +342,11 @@ final class OutputRouteController: @unchecked Sendable {
     /// `setOutputSelection` (`StreamReceiver.kt:278-291`).
     func setOutputSelection(_ s: OutputSelection) {
         guard usesMediaOutput else { return }
+        let generation = s.temporarySpeaker ? bluetoothMediaGeneration() : 0
         let now = clock.nowMs()
         let accepted: Bool = withAudioLock {
             guard !isClosedLocked, route.request(s) else { return false }
+            generationAtSpeakerChoice = generation
             defaultOutput.select(s)
             restarts.newRoute()
             outputWaitingSince = nil
@@ -454,6 +461,9 @@ final class OutputRouteController: @unchecked Sendable {
         bluetoothReturnedBeforeStart: Bool = false
     ) {
         guard usesMediaOutput else { return }
+        // The monitor's first route read can see Bluetooth even if our second read
+        // already sees the speaker. Sample its counter outside the audio lock.
+        let observed = bluetoothMediaGeneration()
         let now = clock.nowMs()
         var returned = false
         let woke: Bool = withAudioLock {
@@ -461,9 +471,11 @@ final class OutputRouteController: @unchecked Sendable {
             let latest = Set(current.filter { $0.kind != nil })
             let previous = inventory.generation
             inventory.update(current, bluetoothAdded: bluetoothAdded)
-            // Only the initial ticket can inherit a return from before registration. A new
-            // request, even for another temporary speaker, supersedes the initial choice.
-            let missedReturn = bluetoothReturnedBeforeStart && route.ticket == 0 && route.selection.temporarySpeaker
+            // An older callback can acquire the lock after a newer choice. Compare the
+            // wrapping counter in order, and keep pre-registration history on ticket zero.
+            let afterChoice = Int64(bitPattern: observed &- generationAtSpeakerChoice) > 0
+            let missedReturn =
+                route.selection.temporarySpeaker && (afterChoice || (bluetoothReturnedBeforeStart && route.ticket == 0))
             guard latest != watchedPorts || bluetoothRemoved || bluetoothAdded || missedReturn else { return false }
             watchedPorts = latest
 

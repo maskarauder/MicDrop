@@ -112,7 +112,8 @@ final class OutputRouteRecoveryTests: XCTestCase {
         init(
             selection: OutputSelection, route: [RouteOutput], mode: StreamMode = .playback,
             microphoneKind: MicrophoneKind = .builtIn,
-            bluetoothRecoveryMs: Int64 = OutputRouteChange.bluetoothRecoveryMs
+            bluetoothRecoveryMs: Int64 = OutputRouteChange.bluetoothRecoveryMs,
+            bluetoothMediaGeneration: @escaping @Sendable () -> UInt64 = { 0 }
         ) {
             let clock = Clock()
             let inspector = Inspector()
@@ -126,7 +127,7 @@ final class OutputRouteRecoveryTests: XCTestCase {
             output = OutputRouteController(
                 mode: mode, microphoneKind: microphoneKind, selection: selection, initiallyEnabled: true,
                 protectedDefaultSpeaker: false, host: host, engine: playout, inspector: inspector, clock: clock,
-                bluetoothRecoveryMs: bluetoothRecoveryMs)
+                bluetoothRecoveryMs: bluetoothRecoveryMs, bluetoothMediaGeneration: bluetoothMediaGeneration)
             host.controller = output
         }
 
@@ -399,6 +400,78 @@ final class OutputRouteRecoveryTests: XCTestCase {
             XCTAssertFalse(harness.muted)
             XCTAssertNil(output.currentPause())
         }
+    }
+
+    func testVerifiedTemporarySpeakerHonorsAnEarlierBluetoothReading() {
+        for mode in [StreamMode.playback, .duplex] {
+            for initial in [true, false] {
+                let generation = Locked<UInt64>(.max)
+                let harness = Harness(
+                    selection: initial ? .fallbackSpeaker() : .default, route: [Self.speaker], mode: mode,
+                    bluetoothMediaGeneration: { generation.value })
+                let output = harness.output
+                defer { output.stopObservers() }
+                harness.start()
+                if !initial {
+                    output.setOutputSelection(.fallbackSpeaker())
+                    output.step()
+                }
+                XCTAssertFalse(harness.muted)
+                XCTAssertEqual(harness.phase, .playing)
+
+                // The monitor saw A2DP. The observer's second route read already sees the speaker.
+                generation.withLock { $0 &+= 1 }
+                harness.routeChanged(.newDeviceAvailable, to: [Self.speaker])
+                XCTAssertTrue(harness.muted)
+                harness.routeChanged(.oldDeviceUnavailable, to: [Self.speaker])
+                output.step()
+                XCTAssertTrue(harness.muted)
+                XCTAssertEqual(output.selection, .default)
+                XCTAssertEqual(output.currentPause(), .bluetooth)
+                XCTAssertTrue(output.protectSpeakerOnResume)
+                XCTAssertTrue(output.outputEnabled())
+                harness.routeChanged(.newDeviceAvailable, to: [Self.headsetA])
+                XCTAssertTrue(harness.muted)
+                output.step()
+                XCTAssertFalse(harness.muted)
+            }
+        }
+    }
+
+    func testOlderBluetoothSamplesCannotRetireANewerSpeakerChoice() {
+        let generation = Locked<UInt64>(7)
+        let afterSample = Locked<(() -> Void)?>(nil)
+        let harness = Harness(
+            selection: .fallbackSpeaker(), route: [Self.speaker],
+            bluetoothMediaGeneration: {
+                let sampled = generation.value
+                afterSample.exchange(nil)?()
+                return sampled
+            })
+        let output = harness.output
+        defer { output.stopObservers() }
+        harness.start()
+        generation.value = 8
+        // Another return and explicit choice land while the first sample awaits the audio lock.
+        afterSample.value = {
+            generation.value = 9
+            output.setOutputSelection(.fallbackSpeaker())
+        }
+        for _ in 0..<2 {
+            harness.routeChanged(.routeConfigurationChange, to: [Self.speaker])
+            output.step()
+            XCTAssertFalse(harness.muted)
+            XCTAssertEqual(output.selection, .fallbackSpeaker())
+            XCTAssertFalse(output.protectSpeakerOnResume)
+        }
+        XCTAssertEqual(generation.value, 9, "the newer choice occurred before the old callback applied")
+        afterSample.value = nil
+        output.setOutputSelection(Self.phone)
+        generation.value = 10
+        harness.routeChanged(.newDeviceAvailable, to: [Self.speaker])
+        output.step()
+        XCTAssertEqual(output.selection, Self.phone)
+        XCTAssertFalse(harness.muted)
     }
 
     func testTemporarySpeakerReturnProtectsResumeBeforeNextStep() {

@@ -644,9 +644,8 @@ final class MicrophoneSessionController {
 
     /// `setOutputSelection(selected)` (`:273-287`): duplex only, `phase.acceptsOutputChoice` (playing, recovering,
     /// routeRecovering, paused, interrupted — the UI's rule); `refreshOutput` (computes `speakerPinnable` from the plan
-    /// and input) else false; PHONE clears speaker protection; persists the identity and `preferenceKind`
-    /// (`rememberOutput`); forwarded to the receiver **only for non-Bluetooth inputs**; publish; true. A Windows
-    /// `audio.output` choice takes this same path (`applyPhoneOutput`).
+    /// and input) else false. PHONE clears speaker protection. Forward to the receiver only for non-Bluetooth
+    /// inputs, then save and publish. A Windows `audio.output` choice takes this same path (`applyPhoneOutput`).
     func setOutputSelection(_ selection: OutputSelection) -> Bool {
         if expirePauseIfNeeded() || terminating || mode == .microphone { return false }
         guard lifecycle.view.phase.acceptsOutputChoice,
@@ -658,8 +657,9 @@ final class MicrophoneSessionController {
         if selection.kind == .phone { protectedDefaultSpeaker = false }
         // A paused session has no worker to retire the old default-route warning.
         if receiver == nil && refreshed.explicit { outputPause = nil }
-        dependencies.rememberOutput(refreshed)
+        // The live worker must observe a Bluetooth return even while the preferences are being written.
         if !input.isBluetooth { receiver?.setOutputSelection(refreshed) }
+        dependencies.rememberOutput(refreshed)
         publish()
         return true
     }
