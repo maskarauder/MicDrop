@@ -44,6 +44,35 @@ inline constexpr bool should_retry_default_loopback_buffer(int32_t hresult) noex
          hresult == kHresultInvalidArg;
 }
 
+// A timed-out Unmute can roll back while a stopped client is being filled.
+// Another phone can keep the mixer alive or enable it again in the meantime.
+// Compare the entire gate revision before starting the queued samples.
+template<class Cancelled, class Gate, class Reset, class Write>
+bool prefill_live_renderer(uint64_t& revision, Cancelled&& cancelled, Gate&& gate,
+                           Reset&& reset, Write&& write) {
+  for (;;) {
+    // Stop or Reset may have taken time. Pull only for the latest gate.
+    if (cancelled()) return false;
+    revision = gate();
+    write();
+    if (cancelled()) return false;
+    if (gate() == revision) return true;
+    reset();
+  }
+}
+
+// A control can be cancelled while the worker is submitting its first buffer,
+// starting the renderer or checking the queue. Only acknowledge after all three.
+// Start and queue errors propagate to the caller's normal cleanup path.
+template<class Cancelled, class Start, class ReadQueue>
+bool start_live_renderer(Cancelled&& cancelled, Start&& start, ReadQueue&& read_queue) {
+  if (cancelled()) return false;
+  start();
+  if (cancelled()) return false;
+  read_queue();
+  return !cancelled();
+}
+
 #ifdef _WIN32
 // Registers the current OS audio thread with Windows MMCSS ("Pro Audio") via
 // System32's avrt.dll, falling back to THREAD_PRIORITY_HIGHEST if MMCSS is
