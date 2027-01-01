@@ -693,6 +693,164 @@ func TestWatchdogDeliversOnlyLivePhonesDuringCaptureFailure(t *testing.T) {
 	}
 }
 
+type watchdogPhoneHook struct {
+	*recoveryAuthority
+	onPhone func()
+}
+
+func (a watchdogPhoneHook) Allowed(client string) bool {
+	if client == "phone" {
+		a.onPhone()
+	}
+	return a.recoveryAuthority.Allowed(client)
+}
+
+func TestWatchdogSkipsPhoneStoppedBetweenMediaAndDesktopSnapshot(t *testing.T) {
+	h, _, authority := phoneControlHost(t, nil)
+	token, first := phoneControlClaim(t, h, "phone", false)
+	_, other := phoneControlClaim(t, h, "other", false)
+	// Hold native cleanup so session_end cannot hide a stale connected
+	// update. The other phone must keep getting its own live updates.
+	p := first.resources.Peer.(*cyclePeer)
+	p.closing, p.release = make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(p.release) })
+	defer release()
+
+	// The watchdog checks the phone before polling media and again when
+	// collecting the desktop snapshot. Stop at the latter boundary.
+	polls := 0
+	h.authority = watchdogPhoneHook{authority, func() {
+		polls++
+		if polls == 2 {
+			if w := microphoneCall(h, "phone", "/stop", token, `{"reason":"user_stop"}`); w.Code != 200 {
+				t.Errorf("stop returned %d", w.Code)
+			}
+		}
+	}}
+	check := func(want ...*managedSession) {
+		t.Helper()
+		var mu sync.Mutex
+		waiting := make(map[string]uint64)
+		for _, s := range want {
+			waiting[s.client] = s.resources.ID
+		}
+		if err := h.StartChecks(true, func(entry SessionStatus, phone *PhoneStatus) {
+			mu.Lock()
+			defer mu.Unlock()
+			if entry.Session != waiting[entry.Client] || entry.Status.State != "connected" ||
+				phone == nil || phone.Client != entry.Client || phone.Session != entry.Session {
+				t.Errorf("unexpected %s update for %q session %d", entry.Status.State, entry.Client, entry.Session)
+			}
+			delete(waiting, entry.Client)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		h.checks.Wait()
+		if len(waiting) != 0 {
+			t.Errorf("missing live updates: %v", waiting)
+		}
+	}
+	check(other)
+	if reason := first.server.EndReason(); reason != "receiver_stop" {
+		t.Fatalf("expected Stop between reads, got %q", reason)
+	}
+	release()
+	waitSession(t, first)
+	h.authority = authority
+	_, next := phoneControlClaim(t, h, "phone", false)
+	check(other, next)
+}
+
+func TestWatchdogKeepsPhoneSettingsWithCurrentMedia(t *testing.T) {
+	for _, tc := range []struct {
+		before, after string
+		restart       bool
+	}{
+		{"connected", "disconnected", false},
+		{"disconnected", "connected", false},
+		{"connected", "connected", true},
+		{"connected", "connected", false},
+		{"disconnected", "disconnected", false},
+	} {
+		name := tc.before + "_to_" + tc.after
+		if tc.restart {
+			name += "_new_route"
+		}
+		t.Run(name, func(t *testing.T) {
+			h, _, authority := phoneControlHost(t, nil)
+			peer := &restartPeer{fakePeer: fakePeer{status: rtc.Status{State: tc.before}}}
+			factory := h.factory
+			h.factory = func(now time.Time, offer OfferOptions) (Resources, error) {
+				r, err := factory(now, offer)
+				if offer.ClientKey == "phone" {
+					r.Peer = peer
+				}
+				return r, err
+			}
+			token, first := phoneControlClaim(t, h, "phone", true)
+			_, other := phoneControlClaim(t, h, "other", false)
+			value := settingsSnapshot()
+			// A regular phone poll can change media readiness after the
+			// watchdog read the peer but before it copies the settings.
+			polls := 0
+			h.authority = watchdogPhoneHook{authority, func() {
+				polls++
+				if polls != 2 {
+					return
+				}
+				post := func(path, body string) {
+					if w := microphoneCall(h, "phone", path, token, body); w.Code != 200 {
+						t.Errorf("%s returned %d", path, w.Code)
+					}
+				}
+				if tc.restart {
+					post("/recover-offer", firstRestart)
+					post("/recover-answer", restartAnswer)
+				}
+				peer.status.State = tc.after
+				post("/status", settingsBody(value))
+			}}
+			var restarts uint64
+			if tc.restart {
+				restarts = 1
+			}
+			check := func(requireBoth bool) {
+				t.Helper()
+				var gotPhone, gotOther bool
+				if err := h.StartChecks(true, func(entry SessionStatus, phone *PhoneStatus) {
+					if phone == nil || phone.Session != entry.Session || phone.Client != entry.Client {
+						t.Error("missing or mismatched phone snapshot")
+						return
+					}
+					if entry.Session == other.resources.ID {
+						gotOther = true
+						return
+					}
+					gotPhone = true
+					if entry.Session != first.resources.ID || entry.Status.State != tc.after ||
+						entry.Status.ICERestarts != restarts || phone.Control == nil {
+						t.Errorf("fresh settings paired with %q media from route %d", entry.Status.State, entry.Status.ICERestarts)
+					}
+				}); err != nil {
+					t.Fatal(err)
+				}
+				h.checks.Wait()
+				if (requireBoth && !gotPhone) || !gotOther {
+					t.Errorf("missing stable update: phone=%t other=%t", gotPhone, gotOther)
+				}
+			}
+			// A superseded poll may be skipped. A stable poll may not.
+			check(tc.before == tc.after && !tc.restart)
+			h.authority = authority
+			check(true)
+			_, err := h.QueuePhoneSettings("phone", first.resources.ID, settingsEdit(value))
+			if (err == nil) != (tc.after == "connected") {
+				t.Fatalf("edit after %s: %v", tc.after, err)
+			}
+		})
+	}
+}
+
 func TestBlockedWatchdogCallbackSkipsOverlappingDelivery(t *testing.T) {
 	h := NewHost(reusableToken, time.Now().Add(time.Hour), func(time.Time, OfferOptions) (Resources, error) {
 		return Resources{Peer: &cyclePeer{fakePeer: fakePeer{status: rtc.Status{State: "connected"}}}}, nil

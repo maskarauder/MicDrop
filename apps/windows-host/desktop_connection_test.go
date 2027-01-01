@@ -35,8 +35,8 @@ func TestDesktopMetricsUsePhoneObservationsNotConfiguredBufferLatency(t *testing
 	}
 }
 
-func TestDesktopWaitsForPhoneMetricsFromTheRecoveredRoute(t *testing.T) {
-	now := time.Now()
+func mutedDuplexReport(t *testing.T, now time.Time) *diagnostics.AndroidReport {
+	t.Helper()
 	rtt, jitter, buffer, queue := 54.0, 6.0, 21.0, 13.0
 	report := &diagnostics.AndroidReport{
 		Sequence: 7, CapturedAt: now.Add(-time.Second), UptimeMS: 5000,
@@ -50,6 +50,12 @@ func TestDesktopWaitsForPhoneMetricsFromTheRecoveredRoute(t *testing.T) {
 	if !report.Valid() {
 		t.Fatal("expected a valid delayed phone report")
 	}
+	return report
+}
+
+func TestDesktopWaitsForPhoneMetricsFromTheRecoveredRoute(t *testing.T) {
+	now := time.Now()
+	report := mutedDuplexReport(t, now)
 	phone := &session.PhoneStatus{
 		Client: "phone", Session: 42, Report: report, ReportAt: now, UpdatedAt: now,
 		ControlNegotiated: true, Control: &phonecontrol.Snapshot{}, Pending: true, HostDeafened: true,
@@ -73,11 +79,96 @@ func TestDesktopWaitsForPhoneMetricsFromTheRecoveredRoute(t *testing.T) {
 		}
 		row = desktopPhoneState(phone, status)
 		m := row.Metrics
-		if row.MetricsAt != now || row.Mode != desktop.ModeDuplexMuted || m.RTTMS == nil || *m.RTTMS != rtt ||
-			m.JitterMS == nil || *m.JitterMS != jitter || m.PlaybackBufferMS == nil || *m.PlaybackBufferMS != buffer ||
-			m.OutputQueueMS == nil || *m.OutputQueueMS != queue {
+		if row.MetricsAt != now || row.Mode != desktop.ModeDuplexMuted || m.RTTMS == nil || *m.RTTMS != 54 ||
+			m.JitterMS == nil || *m.JitterMS != 6 || m.PlaybackBufferMS == nil || *m.PlaybackBufferMS != 21 ||
+			m.OutputQueueMS == nil || *m.OutputQueueMS != 13 {
 			t.Errorf("lost an available phone report, tagged=%v: %+v", tagged, row)
 		}
+	}
+}
+
+func TestDesktopWatchdogPublishesOneConsistentRoute(t *testing.T) {
+	for _, pending := range []bool{false, true} {
+		name := "phone_disabled_edits"
+		if pending {
+			name = "command_queued_after_sample"
+		}
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newDispatcherHarness(t, newDispatcherTestPeer(), nil)
+				defer h.stop()
+				settings, poll, _ := connectWithPhoneSettings(t, h)
+				phone := h.host.PhoneStatus()
+				phone.ReportAt, phone.Report = time.Now(), mutedDuplexReport(t, time.Now())
+				entry := session.SessionStatus{Client: phone.Client, Session: phone.Session,
+					Status: rtc.Status{State: "connected", Direction: "duplex", ICEGenerationCurrent: true}}
+				h.ui.publishWatchdog(entry, phone)
+				if row, _ := h.row(h.keyA); row.Mode != desktop.ModeDuplexMuted || row.Metrics.RTTMS == nil || row.Settings == nil || !row.Settings.Enabled {
+					t.Fatal("missing initial report")
+				}
+				if !pending {
+					entry.Status.State = "disconnected"
+					h.ui.publishWatchdog(entry, phone)
+					settings.Enabled = false
+					poll()
+				}
+				// The new route is ready but the last telemetry still describes the old one.
+				entry.Status.State, entry.Status.ICERestarts = "connected", 1
+				sample := h.host.PhoneStatus()
+				sample.ReportAt, sample.Report = phone.ReportAt, phone.Report
+				var id string
+				if pending {
+					// The watchdog can miss the disconnect. The worker accepts an
+					// edit after sampling but before the stream loop delivers it.
+					err := h.controller.Command(desktop.Command{Action: "phone_settings", Value: h.keyA, Session: phone.Session,
+						Settings: &phonecontrol.Edit{BaseRevision: settings.Revision, Changes: map[string]json.RawMessage{"audio.fast_recovery": json.RawMessage("false")}}})
+					if err != nil {
+						t.Fatal(err)
+					}
+					synctest.Wait()
+					row, _ := h.row(h.keyA)
+					id = row.SettingsCommandID
+					if id == "" || !row.SettingsPending {
+						t.Fatal("expected the new command to be in flight")
+					}
+				}
+				// The UI can draw after any callback returns.
+				view := &desktopStream{Emit: func(e desktop.Event) {
+					h.ui.emit(e)
+					row, _ := h.row(h.keyA)
+					if row.State == "connected" && (row.Mode != desktop.ModeDuplex || !row.MetricsAt.IsZero() || row.Metrics.RTTMS != nil) {
+						t.Errorf("new route showed previous media: %q, RTT present=%t", row.Mode, row.Metrics.RTTMS != nil)
+					}
+					if row.State == "connected" && !pending && (row.Settings == nil || row.Settings.Enabled) {
+						t.Error("restored editing after the phone disabled changes")
+					}
+				}}
+				view.publishWatchdog(entry, sample)
+				row, _ := h.row(h.keyA)
+				if row.State != "connected" || row.SettingsPending != pending || row.SettingsCommandID != id {
+					t.Fatal("lost connection or command state")
+				}
+				if pending {
+					update := poll()
+					if update == nil || update.ID != id {
+						t.Fatal("command did not reach the phone")
+					}
+					settings.Ack = &phonecontrol.Ack{ID: id, Status: "applied", Message: "Saved."}
+					settings.Revision = strings.Repeat("b", 64)
+					settings.Fields[0].Value = json.RawMessage("false")
+					poll()
+					current := h.host.PhoneStatus()
+					current.ReportAt, current.Report = time.Now(), mutedDuplexReport(t, time.Now())
+					current.Report.LANRecovery.Restarts = 1
+					h.ui.publishWatchdog(entry, current)
+					h.ui.publishWatchdog(entry, sample)
+					row, _ := h.row(h.keyA)
+					if row.SettingsPending || row.SettingsAckID != id || row.Settings == nil || row.Settings.Revision != settings.Revision || row.MetricsAt.IsZero() {
+						t.Fatal("delayed report replaced the current confirmation or media")
+					}
+				}
+			})
+		})
 	}
 }
 

@@ -660,7 +660,10 @@ func (h *Host) StartChecks(includePhone bool, onResult func(SessionStatus, *Phon
 			live := err == nil && entry != nil
 			var phone *PhoneStatus
 			if live && includePhone {
-				phone = h.phoneStatusFor(cur)
+				// Stop or a change of route can win between the two reads.
+				// Never announce a superseded connection to the desktop.
+				phone = h.phoneStatusFor(cur, &entry.Status)
+				live = phone != nil
 			}
 			// Reserve delivery before allowing another check. A slow consumer
 			// must not accumulate goroutines or receive samples out of order.

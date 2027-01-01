@@ -812,11 +812,7 @@ func (s *Server) checkMedia(status rtc.Status, now time.Time) error {
 		s.stop("audio_session_lost")
 		return errors.New("audio session lost")
 	}
-	// An early restart answer may leave the previous selected pair visible.
-	// Continuous recovery needs both new ufrags on the SDK's selected pair before
-	// clearing the original deadline or reopening the cable gate.
-	current := s.continuous == nil || s.recovery.generation == 0 || status.ICEGenerationCurrent
-	s.recovery.mediaReady = status.State == "connected" && !s.recovery.pending && current
+	s.recovery.mediaReady = s.mediaReady(&status)
 	if s.recovery.mediaReady {
 		s.disconnectedAt = time.Time{}
 	} else if s.disconnectedAt.IsZero() {
@@ -825,6 +821,14 @@ func (s *Server) checkMedia(status rtc.Status, now time.Time) error {
 		s.disconnectedAt = now
 	}
 	return nil
+}
+
+// An early restart answer may leave the previous selected pair visible.
+// Continuous recovery needs both new ufrags on the SDK's selected pair before
+// clearing the original deadline or reopening the cable gate.
+func (s *Server) mediaReady(status *rtc.Status) bool {
+	current := s.continuous == nil || s.recovery.generation == 0 || status.ICEGenerationCurrent
+	return status.State == "connected" && !s.recovery.pending && current
 }
 
 func (s *Server) forceRelay() bool {

@@ -271,12 +271,7 @@ func (h *dispatcherHarness) connectDuplex(client string) string {
 func (h *dispatcherHarness) triggerCheck(onClient func(string)) {
 	h.t.Helper()
 	if err := h.host.StartChecks(true, func(entry session.SessionStatus, phone *session.PhoneStatus) {
-		status := entry.Status
-		h.ui.emit(desktopSessionStatus(entry))
-		if phone != nil {
-			row := desktopPhoneState(phone, &status)
-			h.ui.emit(desktop.Event{Kind: "phone_state", Session: entry.Session, PhoneKey: entry.Client, Connection: &row})
-		}
+		h.ui.publishWatchdog(entry, phone)
 		if onClient != nil {
 			onClient(entry.Client)
 		}
