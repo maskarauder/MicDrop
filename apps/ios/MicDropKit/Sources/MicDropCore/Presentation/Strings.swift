@@ -769,7 +769,7 @@ public enum Strings {
     }
     /// Short paused status line without a retry prompt.
     public static var statusPausedShort: String { L10n.string("ui.status_paused_short", fallback: "Paused.") }
-    /// Status text when a restored pause does not match the saved connection.
+    /// Status text when the paused session does not match the saved connection.
     public static var statusPausedDifferentConnection: String {
         L10n.string(
             "ui.status_paused_different_connection",

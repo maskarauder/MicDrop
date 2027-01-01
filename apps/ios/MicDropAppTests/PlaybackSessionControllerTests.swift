@@ -547,6 +547,112 @@ final class PlaybackSessionControllerTests: XCTestCase {
         }
 
         @MainActor
+        func testLivePauseAfterFailedSaveChecksTheComputerEvenAfterRetainedLinkResumes() throws {
+            enum Resume: CaseIterable { case none, interruption, queuedPlay }
+            for resume in Resume.allCases {
+                let previous = try Self.pairedLink(host: "192.168.1.3")
+                let played = try Self.pairedLink()
+                let saved = LoadingStore()
+                saved.record = previous
+                saved.view = .saved(try ConnectionLink.parse(previous), now: 0)
+                let made = Made()
+                let controller = try makeController(made, savedRecord: previous)
+                defer { controller.stop() }
+                var deps = ScreenshotEnvironment(
+                    launch: ScreenshotLaunch(scene: .diagnostics, readyFileName: nil)
+                ).dependencies
+                deps.playback = controller
+                deps.saved = saved
+                let screen = MainViewModel(dependencies: deps, toasts: ToastCenter(announce: { _ in }))
+                screen.scenePhaseChanged(.active)
+                controller.connect(
+                    text: played, fastRecovery: true, baseline: nil, reconnect: false,
+                    outputEnabled: true, outputSelection: OutputSelection())
+                var worker = try playing(made)
+                if resume != .none {
+                    saved.view.saveFailed()
+                    // Both paths keep the live link and set reconnect on the new worker.
+                    if resume == .interruption {
+                        controller.interruptionBegan()
+                        worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                        controller.interruptionEnded(shouldResume: true)
+                    } else {
+                        controller.pause()
+                        controller.playFromMediaControls()
+                        worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
+                    }
+                    XCTAssertEqual(made.receivers.count, 2)
+                    XCTAssertTrue(made.configurations.last?.linkText == played)
+                    worker = try playing(made)
+                }
+
+                saved.view.working = true
+                let receipt = "\nWindows acknowledged Stop."
+                if resume == .interruption {
+                    controller.interruptionBegan()
+                    worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused." + receipt))
+                    controller.interruptionEnded(shouldResume: false)
+                } else {
+                    controller.pause()
+                    worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused." + receipt))
+                }
+                XCTAssertEqual(controller.view.phase, .paused)
+                XCTAssertTrue(screen.render.statusText.hasSuffix(Strings.statusPausedShort + receipt))
+                saved.view.saveFailed()
+                XCTAssertTrue(screen.render.connectEnabled)
+                XCTAssertEqual(screen.render.connectLabel, Strings.reconnect)
+                let hint = Strings.statusPausedDifferentConnection + receipt
+                XCTAssertTrue(screen.render.statusText.hasSuffix(hint), "\(resume)")
+                let reads = saved.reads
+                controller.playFromMediaControls()
+                XCTAssertEqual(screen.render.statusText, Strings.statusCheckingSaved)
+                XCTAssertEqual(saved.reads, reads)
+                controller.pause()
+                XCTAssertTrue(screen.render.statusText.hasSuffix(hint))
+                XCTAssertEqual(made.receivers.count, resume == .none ? 1 : 2)
+            }
+        }
+
+        @MainActor
+        func testLivePauseOffersPlayOnlyWithAMatchingTicketAndLoadedPairing() throws {
+            let made = Made()
+            let controller = try connectedController(made)
+            defer { controller.stop() }
+            let saved = LoadingStore()
+            var deps = ScreenshotEnvironment(
+                launch: ScreenshotLaunch(scene: .connection, readyFileName: nil)
+            ).dependencies
+            deps.playback = controller
+            deps.saved = saved
+            let screen = MainViewModel(dependencies: deps, toasts: ToastCenter(announce: { _ in }))
+            screen.scenePhaseChanged(.active)
+            pauseAndEnd(controller, try playing(made))
+            for available in [false, true] {
+                // An expired or still available legacy link can publish from connection().
+                saved.view = SavedConnectionView(available: available, present: true, working: false)
+                XCTAssertTrue(screen.render.statusText.hasSuffix(Strings.statusPausedShort))
+                XCTAssertEqual(screen.render.connectEnabled, available)
+            }
+            saved.view = SavedConnectionView(working: false)
+            XCTAssertTrue(screen.render.statusText.hasSuffix(Strings.statusPausedShort))
+            XCTAssertEqual(saved.reads, 0)
+            let record = try Self.pairedLink()
+            saved.record = record
+            let confirmed = SavedConnectionView.saved(try ConnectionLink.parse(record), now: 0)
+            saved.view = confirmed
+            XCTAssertTrue(screen.render.statusText.hasSuffix(Strings.statusPausedReconnect))
+            let tickets = try XCTUnwrap(made.tickets)
+            tickets.save(ResumeTicket(id: "replacement", link: record, fast: true))
+            saved.view = confirmed
+            XCTAssertTrue(screen.render.statusText.hasSuffix(Strings.statusPausedShort))
+            tickets.clear()
+            saved.view = confirmed
+            XCTAssertTrue(screen.render.statusText.hasSuffix(Strings.statusPausedShort))
+            XCTAssertEqual(saved.reads, 1)
+            XCTAssertEqual(made.receivers.count, 1)
+        }
+
+        @MainActor
         func testRestoredPauseWaitsForTheLoadedPairingAndNeverRevivesAReleasedTicket() throws {
             let made = Made()
             let original = try connectedController(made)

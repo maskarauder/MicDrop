@@ -102,7 +102,7 @@ public struct ControlsInput: Equatable {
     public var rediscoverOnRetry: Bool
     /// A headset Play failed after this scan. The scan still owns Connect, but not the failure card.
     public var playbackFailedAfterScan: Bool
-    /// Only a restored pause needs this extra check. No ticket or link reaches the view.
+    /// A live or restored pause whose saved destination could not be confirmed. No ticket or link reaches the view.
     public enum RestoredPause: Equatable, Sendable {
         case unverified
         case differentConnection

@@ -53,6 +53,36 @@ final class PausedStatusTests: XCTestCase {
         XCTAssertEqual(ControlsDeriver.derive(input).statusText, Strings.outputReselect)
     }
 
+    func testLivePauseUsesTheConfirmedDestinationForAdviceInEachLanguage() {
+        for locale in ["en", "es", "de", "ja"] {
+            L10n.withLocale(locale) {
+                let receipt = ReportText.StopConfirmation.acknowledged.suffix
+                for reconnect in [false, true] {
+                    var lifecycle = SessionLifecycle()
+                    lifecycle.begin("session", destination: "")
+                    lifecycle.setDestination("session", "B", savedPlayback: reconnect)
+                    lifecycle.update("session", phase: .playing)
+                    lifecycle.pause("session", automatic: false)
+                    lifecycle.finish("session", message: SessionLifecycle.Messages.paused + receipt)
+                    var input = ControlsInput(session: lifecycle.view, saved: PresentationFixtures.pairedSaved)
+                    func check(_ hint: String) {
+                        let card = ControlsDeriver.derive(input)
+                        XCTAssertEqual(card.statusText, "B\n" + hint + receipt)
+                        XCTAssertTrue(card.connectEnabled)
+                        XCTAssertEqual(card.connectLabel, Strings.reconnect)
+                    }
+                    check(Strings.statusPausedReconnect)
+                    input.restoredPause = .unverified
+                    check(Strings.statusPausedShort)
+                    input.restoredPause = .differentConnection
+                    check(Strings.statusPausedDifferentConnection)
+                    input.rediscoverOnRetry = true
+                    check(Strings.statusPausedFind)
+                }
+            }
+        }
+    }
+
     func testPausedDiscoveryNamesTheNextStepWithoutPromisingSoundWhenListenIsOff() {
         for (locale, prompt) in [
             ("en", "Paused. Tap %1$@, then select your computer."),

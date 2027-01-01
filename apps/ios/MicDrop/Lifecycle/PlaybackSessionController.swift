@@ -283,8 +283,9 @@ final class PlaybackSessionController {
     // MARK: - App-facing API (`PlaybackSessionControlling`)
 
     func restoredPauseStatus(savedConnection: () -> String?) -> ControlsInput.RestoredPause? {
-        // In-process playback always sets savedPlayback before starting the worker.
-        guard view.phase == .paused, view.savedPlayback == nil, !view.playLookupPending else { return nil }
+        // A retained-link resume sets savedPlayback even if saving that link failed.
+        // After cleanup, media Play needs a matching ticket for live and restored pauses alike.
+        guard view.phase == .paused, !view.playLookupPending else { return nil }
         guard let ticket = dependencies.pausedPlayback.ticket(), ticket.id == lifecycle.token,
             let text = savedConnection()
         else { return .unverified }
