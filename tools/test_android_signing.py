@@ -16,6 +16,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import android_signing  # noqa: E402
+import release_version  # noqa: E402
 
 
 def _parse_env_file(path):
@@ -384,7 +385,59 @@ class AndroidSigningTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing non-empty R8 mapping file"):
             android_signing.verify_aab(no_map_aab, expected_sha256=expected)
 
+    def test_upload_play_checks_the_bundle_code_before_changing_the_track(self):
+        aab = self.root / "fixture.aab"
+        aab.write_bytes(b"fixture")
+        expected = release_version.read()["android_version_code"]
+        for reply, matches in (
+            ({"versionCode": expected - 1}, False),
+            ({"versionCode": expected + 1}, False),
+            ({"versionCode": str(expected + 1)}, False),
+            ({}, False),
+            (None, False),
+            ({"versionCode": "unknown"}, False),
+            ({"versionCode": True}, False),
+            ({"versionCode": float(expected)}, False),
+            ({"versionCode": expected}, True),
+            ({"versionCode": str(expected)}, True),
+        ):
+            with self.subTest(reply=reply):
+                replies = [{"access_token": "fixture"}, {"id": "fixture"}, reply, {}, {}]
+                with (
+                    mock.patch.object(android_signing, "_load_play_service_account", return_value=("test", "test")),
+                    mock.patch.object(android_signing, "_mint_service_account_jwt", return_value="fixture"),
+                    mock.patch.object(android_signing, "_http_json", side_effect=replies) as request,
+                ):
+                    def upload():
+                        return android_signing.upload_play(aab, "com.maskarauder.micdrop", "internal", "draft")
+
+                    if matches:
+                        self.assertEqual(upload(), expected)
+                        self.assertEqual(
+                            request.call_args_list[3].kwargs["body"]["releases"],
+                            [{"versionCodes": [str(expected)], "status": "draft"}],
+                        )
+                        self.assertEqual(request.call_count, 5)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "versionCode"):
+                            upload()
+                        self.assertEqual(request.call_count, 3, "unexpected track update or edit commit")
+
+    def test_upload_play_rejects_invalid_shared_version_before_opening_an_edit(self):
+        aab = self.root / "fixture.aab"
+        aab.write_bytes(b"fixture")
+        with (
+            mock.patch.object(release_version, "read", side_effect=ValueError("bad version")),
+            mock.patch.object(android_signing, "_load_play_service_account") as account,
+            mock.patch.object(android_signing, "_http_json") as request,
+        ):
+            with self.assertRaisesRegex(ValueError, "bad version"):
+                android_signing.upload_play(aab, "com.maskarauder.micdrop", "internal", "draft")
+            account.assert_not_called()
+            request.assert_not_called()
+
     def test_upload_play_executes_edits_bundle_track_commit_transaction(self):
+        expected = release_version.read()["android_version_code"]
         key_pem = self.root / "sa.pem"
         subprocess.run(
             ["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(key_pem)],
@@ -425,12 +478,12 @@ class AndroidSigningTest(unittest.TestCase):
                 return FakeResponse({"id": "edit-42"})
             if "/bundles?uploadType=media" in request.full_url:
                 self.assertEqual(request.data, b"signed-aab-bytes")
-                return FakeResponse({"versionCode": 5})
+                return FakeResponse({"versionCode": expected})
             if "/tracks/internal" in request.full_url:
                 body = json.loads(request.data.decode("utf-8"))
                 self.assertEqual(
                     body,
-                    {"track": "internal", "releases": [{"versionCodes": ["5"], "status": "completed"}]},
+                    {"track": "internal", "releases": [{"versionCodes": [str(expected)], "status": "completed"}]},
                 )
                 return FakeResponse({"track": "internal"})
             if request.full_url.endswith("/edits/edit-42:commit"):
@@ -447,7 +500,7 @@ class AndroidSigningTest(unittest.TestCase):
                 "completed",
                 opener=fake_opener,
             )
-        self.assertEqual(version_code, 5)
+        self.assertEqual(version_code, expected)
         self.assertEqual([c[0] for c in calls], ["POST", "POST", "POST", "PUT", "POST"])
 
     def test_jar_signer_sha256_rejects_multiple_signers(self):

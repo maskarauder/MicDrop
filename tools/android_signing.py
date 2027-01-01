@@ -11,6 +11,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
@@ -18,6 +19,9 @@ import urllib.parse
 import urllib.request
 import zipfile
 import xml.etree.ElementTree as ET
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import release_version  # noqa: E402
 
 MAX_DEBUG_B64_LEN = 48 * 1024
 MAX_UPLOAD_B64_LEN = 96 * 1024
@@ -520,6 +524,8 @@ def upload_play(aab_path, package_name, track, status, *, opener=None):
     if status not in VALID_PLAY_STATUSES:
         raise ValueError(f"Unsupported Google Play release status: {status}")
 
+    # Pin the intended release before opening the Play edit.
+    expected_code = release_version.read()["android_version_code"]
     client_email, private_key = _load_play_service_account()
     assertion = _mint_service_account_jwt(client_email, private_key)
     form_body = urllib.parse.urlencode(
@@ -555,15 +561,20 @@ def upload_play(aab_path, package_name, track, status, *, opener=None):
         content_type="application/octet-stream",
         opener=opener,
     )
-    version_code = bundle_resp.get("versionCode")
-    if version_code is None:
-        raise RuntimeError("Google Play bundles.upload did not return a versionCode")
+    version_code = bundle_resp.get("versionCode") if isinstance(bundle_resp, dict) else None
+    # A different code can be valid on Play but belong to a different build.
+    # Compare before changing the track, including for a draft release.
+    if str(version_code) != str(expected_code):
+        raise RuntimeError(
+            f"Google Play bundles.upload did not return the expected versionCode {expected_code}. "
+            "The track was not updated."
+        )
 
     track_body = {
         "track": track,
         "releases": [
             {
-                "versionCodes": [str(version_code)],
+                "versionCodes": [str(expected_code)],
                 "status": status,
             }
         ],
@@ -585,7 +596,7 @@ def upload_play(aab_path, package_name, track, status, *, opener=None):
     print(
         f"Uploaded {aab_path.name} (versionCode={version_code}) to Google Play track '{track}' ({status})."
     )
-    return int(version_code)
+    return expected_code
 
 
 def cleanup():
