@@ -201,6 +201,38 @@ func desktopAudioDevices() ([]desktop.AudioDevice, error) {
 	}
 	return result, nil
 }
+
+func checkDesktopRoutes(ctx context.Context, settings desktop.Settings,
+	listNetworks func() ([]desktop.Network, error), listDevices func() ([]desktop.AudioDevice, error)) (desktop.Network, error) {
+	if err := ctx.Err(); err != nil {
+		return desktop.Network{}, err
+	}
+	networks, err := listNetworks()
+	// Inventories are synchronous. If Stop arrived during a call, let the
+	// host finish shutting down without entering the next native operation.
+	if stopped := ctx.Err(); stopped != nil {
+		return desktop.Network{}, stopped
+	}
+	if err != nil {
+		return desktop.Network{}, err
+	}
+	network, err := desktop.ResolveNetwork(settings, networks)
+	if err != nil {
+		return desktop.Network{}, err
+	}
+	devices, err := listDevices()
+	if stopped := ctx.Err(); stopped != nil {
+		return desktop.Network{}, stopped
+	}
+	if err != nil {
+		return desktop.Network{}, err
+	}
+	if err = desktop.ValidateDevices(settings, devices); err != nil {
+		return desktop.Network{}, err
+	}
+	return network, nil
+}
+
 func desktopBackend(directory string) desktop.Backend {
 	updateClient := updater.NewClient(directory)
 	return desktop.Backend{
@@ -208,22 +240,8 @@ func desktopBackend(directory string) desktop.Backend {
 		InstallUpdate: updateClient.DownloadAndInstall,
 		CanInstall:    updater.CanInstall(),
 		Run: func(ctx context.Context, settings desktop.Settings, commands <-chan desktop.Command, emit func(desktop.Event)) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			networks, err := desktop.Networks()
+			network, err := checkDesktopRoutes(ctx, settings, desktop.Networks, desktopAudioDevices)
 			if err != nil {
-				return err
-			}
-			network, err := desktop.ResolveNetwork(settings, networks)
-			if err != nil {
-				return err
-			}
-			devices, err := desktopAudioDevices()
-			if err != nil {
-				return err
-			}
-			if err = desktop.ValidateDevices(settings, devices); err != nil {
 				return err
 			}
 			args := []string{"--paired", "--host", network.Address, "--port", strconv.Itoa(settings.Port), "--log-dir", filepath.Join(directory, "logs")}
