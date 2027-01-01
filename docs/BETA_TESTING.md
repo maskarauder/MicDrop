@@ -207,6 +207,10 @@ can add substantial delay outside MicDrop's network path.
   explanation (since no desktop audio is playing back) and that the desktop
   header shows **Mic only** / **Selected phone mic** status when muted on the
   phone or waiting for input.
+- If a call pauses **Listen & talk**, try changing the microphone just before
+  the five-minute pause limit. If the pause expires during the change, check
+  that the phone explains the timeout, keeps the previous input and waits for
+  you to connect again. You should see no device or permission error.
 - Try desktop phone settings only after enabling the phone's
   **Advanced → Allow computer to change phone settings**. This is off by default.
   Change a setting marked for the next connection. Check the desktop reply,

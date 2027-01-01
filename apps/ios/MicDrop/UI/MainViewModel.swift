@@ -1558,6 +1558,9 @@ final class MainViewModel {
         let accepted: Bool
         if micView.ownsSession {
             accepted = microphone.setOutputSelection(selected)
+            // The setter can synchronously expire a duplex pause. Keep the ending
+            // published by microphoneChanged instead of reporting a picker failure.
+            if !accepted && !micView.ownsSession { return }
         } else if sessionView.retained {
             accepted = playback.setOutputSelection(selected)
         } else {
@@ -1622,6 +1625,8 @@ final class MainViewModel {
             return
         }
         guard microphone.switchInput(selected, expectedToken: pending.token) else {
+            // The pause may have expired while iOS refreshed the audio ports.
+            guard micView.ownsSession else { return }
             showConnectionFailure(Strings.inputChangeUnavailable)
             return
         }

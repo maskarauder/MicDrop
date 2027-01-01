@@ -1913,7 +1913,9 @@ open class MainActivity : ComponentActivity() {
             resolveOutputChoice(pending.outputRemoved || pending.originalOutput !== selectedOutput)
                 ?: run { updateControls(); return }
         } else selectedOutput
-        if (microphone?.switchInputFromActivity(MicrophoneDevices(selected, output), pending.generation) != true)
+        // The service can expire the pause and publish its ending while we recheck the devices.
+        if (microphone?.switchInputFromActivity(MicrophoneDevices(selected, output), pending.generation) != true &&
+            microphoneView.ownsSession)
             showConnectionFailure(getString(R.string.input_change_unavailable))
         updateControls()
     }

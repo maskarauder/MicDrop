@@ -124,7 +124,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
                 outputAvailable: { _, _ in true },
                 refreshOutput: { selection, _ in
                     made.beforeOutputRefreshReturns?()
-                    return selection
+                    return selection == made.unavailableOutput ? nil : selection
                 },
                 loadPreferences: { store.load() },
                 updatePreferences: { change in _ = store.update(change) },
@@ -2114,6 +2114,102 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         XCTAssertEqual(controller.view.session.message, MicrophoneStatusText.Messages.duplexPauseExpired)
         XCTAssertEqual(made.configurations.count, 1)
     }
+
+    #if DEBUG
+        @MainActor
+        func testOutputChoiceAtDuplexExpiryKeepsTheReasonOnScreen() throws {
+            for paused in [false, true] {
+                let made = Made()
+                let clock = Clock()
+                let controller = try makeController(made, clock: clock)
+                var deps = ScreenshotEnvironment(
+                    launch: ScreenshotLaunch(scene: .connection, readyFileName: nil)
+                ).dependencies
+                deps.microphone = controller
+                let screen = MainViewModel(dependencies: deps, toasts: ToastCenter(announce: { _ in }))
+                screen.scenePhaseChanged(.active)
+                let worker = try connectPlaying(controller, made, mode: .duplex)
+                controller.handleInterruption(began: true, shouldResume: false)
+                worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                if paused { controller.handleInterruption(began: false, shouldResume: false) }
+                XCTAssertEqual(controller.view.session.phase, paused ? .paused : .interrupted)
+
+                if paused {
+                    // A genuine rejection while still paused should show the picker warning.
+                    screen.outputDeviceTapped()
+                    let phone = try XCTUnwrap(screen.outputChoicesDialog?.first { $0.selection.kind == .phone })
+                    made.unavailableOutput = phone.selection
+                    screen.chooseOutput(phone)
+                    XCTAssertTrue(screen.render.statusText.contains(Strings.outputChangeUnavailable))
+                    XCTAssertNotNil(screen.toasts.current)
+                    screen.toasts.cancel()
+                }
+
+                // The timer has not run yet. The setter expires the session during the tap.
+                screen.outputDeviceTapped()
+                let choice = try XCTUnwrap(screen.outputChoicesDialog?.first { $0.selection == .default })
+                clock.advance(300_000)
+                screen.chooseOutput(choice)
+                XCTAssertEqual(controller.view.session.phase, .ended)
+                XCTAssertEqual(screen.render.statusText, SessionLifecycle.Messages.duplexPauseExpired)
+                XCTAssertNil(screen.toasts.current)
+                XCTAssertEqual(made.outputSaves, 0)
+                XCTAssertEqual(made.configurations.count, 1)
+            }
+        }
+
+        @MainActor
+        func testInputRefreshCrossingDuplexExpiryKeepsTheReasonOnScreen() throws {
+            let phone = AudioPortDescriptor(uid: "mic", type: MicrophoneKind.PortType.builtInMic, isInput: true)
+            let ports = [phone, Self.usb]
+            for expires in [false, true] {
+                let made = Made()
+                let clock = Clock()
+                let controller = try makeController(made, clock: clock)
+                defer { controller.stop() }
+                var tickOnRead = false
+                let inventory = MicrophoneInventory(
+                    sources: .init(
+                        currentInputs: {
+                            if tickOnRead {
+                                tickOnRead = false
+                                clock.advance(1)
+                            }
+                            return ports
+                        },
+                        currentCategoryListsBluetooth: { false }, idleInputs: { ports }))
+                inventory.sessionState = {
+                    .init(retained: controller.ownsSession, microphoneInput: controller.view.input)
+                }
+                var deps = ScreenshotEnvironment(
+                    launch: ScreenshotLaunch(scene: .connection, readyFileName: nil)
+                ).dependencies
+                deps.microphone = controller
+                deps.inputs = inventory
+                let screen = MainViewModel(dependencies: deps, toasts: ToastCenter(announce: { _ in }))
+                screen.scenePhaseChanged(.active)
+                let worker = try connectPlaying(controller, made, mode: .duplex, port: phone)
+                controller.handleInterruption(began: true, shouldResume: false)
+                worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                screen.microphoneInputTapped()
+                let usb = try XCTUnwrap(screen.inputChoicesDialog?.first { $0.selection.kind == .usb })
+
+                // Both token checks pass. Reading the input list then takes the final millisecond.
+                clock.advance(expires ? 299_999 : 299_998)
+                tickOnRead = true
+                screen.chooseMicrophone(usb)
+                XCTAssertFalse(tickOnRead)
+                XCTAssertEqual(controller.view.session.phase, expires ? .ended : .interrupted)
+                if expires {
+                    XCTAssertEqual(screen.render.statusText, SessionLifecycle.Messages.duplexPauseExpired)
+                }
+                XCTAssertNil(screen.toasts.current)
+                let saved = try XCTUnwrap(made.store).restoredMicrophoneSelection()
+                XCTAssertEqual(saved, expires ? .builtIn : usb.selection)
+                XCTAssertEqual(made.configurations.count, 1)
+            }
+        }
+    #endif
 
     /// Returning to foreground after the 5-minute duplex interruption deadline elapsed while suspended must expire
     /// the microphone pause and clear the Now Playing card.
