@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -481,6 +482,37 @@ func TestPairedHostIsolatesUnauthenticatedAndContendingRequestBudgets(t *testing
 	}
 	if stop := call("POST", "/stop", "phone-a", offer.Session, `{}`); stop.Code != 200 {
 		t.Fatalf("active session stop starved: %d", stop.Code)
+	}
+}
+
+func TestHostStopDuringFactoryBeforeClose(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		err    error
+		code   int
+		reason string
+	}{
+		{"host stopped", ErrHostStopping, 410, "host_stopped"},
+		{"lookup canceled independently", context.Canceled, 500, "session_initialization_failed"},
+		{"missing device", errors.New("device unavailable"), 500, "session_initialization_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ended := make(chan string, 1)
+			h := NewHost(reusableToken, time.Now().Add(time.Minute), func(time.Time, OfferOptions) (Resources, error) {
+				return Resources{End: func(reason string, _ error, _ *rtc.Status) { ended <- reason }}, tc.err
+			})
+			// The factory sees cancellation before the stream loop calls Close.
+			w := hostCall(h, "POST", "/offer", reusableToken, `{"version":2}`)
+			h.Close("test")
+			select {
+			case reason := <-ended:
+				if w.Code != tc.code || reason != tc.reason {
+					t.Fatalf("got %d, %q, want %d, %q", w.Code, reason, tc.code, tc.reason)
+				}
+			default:
+				t.Fatal("factory resources were not released")
+			}
+		})
 	}
 }
 

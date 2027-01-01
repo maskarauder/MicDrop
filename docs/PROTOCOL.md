@@ -559,6 +559,11 @@ Each accepted, authenticated, well-formed offer reserves a new session and start
 its unique log before native peer initialization. Unauthorized, malformed, expired
 or busy attempts and an idle listener create no logs or peers. Initialization
 failure finalizes that log. Log failure permits playback with copy-report fallback.
+If the desktop receives **Stop host** while checking devices for a new offer,
+an in-progress device lookup can finish. When setup observes the cancellation,
+it skips native peer creation and closes the log as `host_stopped`. The host
+returns HTTP 410 if it can still reply. A device error without host cancellation
+remains an initialization failure (HTTP 500).
 Stop or watchdog failure releases the peer and finalizes the log; on legacy v2
 hosts this returns the host to idle, and on paired v3 hosts it returns the host
 to idle once no other paired sessions remain active. Cleanup runs separately from the Stop acknowledgment. Paired v3 hosts accept up

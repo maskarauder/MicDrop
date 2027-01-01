@@ -65,6 +65,10 @@ type OfferOptions struct {
 }
 type Factory func(time.Time, OfferOptions) (Resources, error)
 
+// ErrHostStopping signals that Stop interrupted the factory before Close
+// could record the host's shutdown. Other setup errors remain failures.
+var ErrHostStopping = errors.New("host is stopping")
+
 type managedSession struct {
 	client     string  // v3: SPKI identity that owns every request for this stream.
 	attempt    string  // optional client nonce, scoped to this connection attempt
@@ -363,6 +367,11 @@ func (h *Host) offer(w http.ResponseWriter, r *http.Request, client string) {
 	if expired {
 		h.finish(current, "invitation_expired")
 		http.Error(w, "Connection link expired", 410)
+		return
+	}
+	if errors.Is(err, ErrHostStopping) {
+		h.finish(current, "host_stopped")
+		http.Error(w, "Host stopped", 410)
 		return
 	}
 	if s == nil {

@@ -54,12 +54,20 @@ func streamNumberFlag(flags *flag.FlagSet, name string, value int, usage string)
 
 // Resolve the default before the native registry looks up a shared capture.
 // Keep the saved selection unchanged so the next offer gets a fresh snapshot.
-func sessionCaptureDevice(source diagnostics.Source, settings desktop.Settings, ui *desktopStream, list func() ([]desktop.AudioDevice, error)) (string, error) {
+func sessionCaptureDevice(ctx context.Context, source diagnostics.Source, settings desktop.Settings, ui *desktopStream, list func() ([]desktop.AudioDevice, error)) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	loopback := source == diagnostics.DesktopCapture || source == diagnostics.DuplexCapture
 	if !loopback && ui == nil {
 		return settings.CaptureDevice, nil
 	}
 	devices, err := list()
+	// Stop waits for every in-flight factory. If it arrived during this
+	// synchronous lookup, don't start a new native peer on the way out.
+	if stopped := ctx.Err(); stopped != nil {
+		return "", stopped
+	}
 	if err != nil {
 		return "", err
 	}
@@ -360,9 +368,14 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 			}}
 			var peer rtc.Peer
 			var openErr error
-			capture, deviceErr := sessionCaptureDevice(source, desktop.Settings{
+			capture, deviceErr := sessionCaptureDevice(ctx, source, desktop.Settings{
 				CaptureDevice: *device, MicrophoneDevice: *microphoneDevice,
 			}, ui, desktopAudioDevices)
+			// The host loop may not have reached Close yet. Don't report an
+			// interrupted setup as a device failure to the returning phone.
+			if ctx.Err() != nil {
+				return resources, session.ErrHostStopping
+			}
 			if deviceErr != nil {
 				setupErr = deviceErr
 				return resources, deviceErr
