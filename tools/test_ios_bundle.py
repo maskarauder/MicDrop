@@ -8,6 +8,7 @@ from unittest.mock import patch
 import zipfile
 from pathlib import Path
 
+import release_version
 from check_ios_bundle import (
     BUILD_VERSION, CPU_TYPE_ARM64, DYLIB_COMMAND, FAT_ARCH, FAT_HEADER, FAT_MAGIC, LC_BUILD_VERSION, LC_LOAD_DYLIB,
     LC_LOAD_WEAK_DYLIB, LC_RPATH, LC_VERSION_MIN_IPHONEOS, MACH_HEADER_64, MH_DYLIB, MH_EXECUTE, MH_MAGIC_64,
@@ -423,6 +424,47 @@ class IPhoneBundleTest(unittest.TestCase):
 
     def test_unreadable_info_plist_is_rejected(self):
         self.rejects("Info.plist is unreadable", entries(**{APP + "Info.plist": b"<plist><dict>"}))
+
+    def test_shared_version_checks_the_exported_plist_even_with_the_right_revision(self):
+        # Use the checkout's identity even when the caller is in another directory.
+        identity = release_version.read()
+        version = identity["version"]
+        expected = {
+            "CFBundleShortVersionString": version.split("-", 1)[0],
+            "CFBundleVersion": str(identity["android_version_code"]),
+            "MicDropVersionName": version,
+        }
+        script = Path(__file__).resolve().with_name("check_ios_bundle.py")
+        revision = "0123456789ab"
+        for signed in (False, True):
+            files = entries()
+            args = [sys.executable, str(script), str(self.ipa), "--bundle-id", "com.maskarauder.micdrop",
+                    "--minimum-os", "17.0", "--revision", revision, "--shared-version"]
+            if signed:
+                args.append("--signed")
+                files[APP + "_CodeSignature/CodeResources"] = b"seal"
+                files[APP + "Frameworks/WebRTC.framework/_CodeSignature/CodeResources"] = b"seal"
+                files[APP + "embedded.mobileprovision"] = b"profile"
+            for key, value in (
+                ("CFBundleShortVersionString", "99.98.97"),
+                ("CFBundleVersion", None),
+                ("CFBundleVersion", str(identity["android_version_code"] + 1)),
+                ("CFBundleVersion", identity["android_version_code"]),
+                ("MicDropVersionName", version + "-rc.1"),
+                (None, None),
+            ):
+                with self.subTest(signed=signed, key=key, value=value):
+                    fields = dict(expected)
+                    if key:
+                        fields[key] = value
+                    files[APP + "Info.plist"] = info_plist(MicDropRevision=revision, **fields)
+                    self.write(files)
+                    run = subprocess.run(args, cwd=self.ipa.parent, capture_output=True, text=True)
+                    if key:
+                        self.assertEqual(run.returncode, 1, run.stderr)
+                        self.assertIn(f"Info.plist {key}", run.stderr)
+                    else:
+                        self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_command_line_reports_the_first_failure(self):
         script = Path(__file__).with_name("check_ios_bundle.py")

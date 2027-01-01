@@ -620,7 +620,11 @@ targets, embedding, notices and unsigned state before publishing the IPA. The fr
 package type and minimum OS must match the embedded binary; version checks include patch releases. The
 app's versions come from the shared `internal/version/version.properties` (`python3 tools/ios_version.py`):
 the numeric `MAJOR.MINOR.PATCH` as `CFBundleShortVersionString`, the Android version code as
-`CFBundleVersion`, and the full version name in reports. On pushes to `main` and manual runs with
+`CFBundleVersion`, and the full version name in reports. The workflow runs
+`tools/check_ios_bundle.py` with `--shared-version` on the unsigned IPA, the signed export
+and the copy transferred for TestFlight. It compares all three fields in the packaged
+`Info.plist` with the checkout. Omit this flag when inspecting a build from another version.
+On pushes to `main` and manual runs with
 `upload_artifacts` enabled (the default), CI uploads `ios-ipa` directly as `MicDrop.ipa` for 14 days
 and writes **Download MicDrop.ipa** and the SHA-256 to the job summary; `main` builds also upload
 `ios-ipa-retained` for 14 days for [draft release assembly](RELEASING.md). Keep your downloaded copy
