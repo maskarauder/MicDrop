@@ -518,6 +518,24 @@ class StoreReviewTests(unittest.TestCase):
                 self.assertRegex(explanation, r"(?i)\b(delay|defer)")
                 self.assertRegex(explanation, r"(?i)\binterrupt")
 
+    def test_pending_pairing_names_the_desktop_tab_and_action(self):
+        android = self.root / "apps/android/app/src/main/res"
+        ios = self.root / "apps/ios/MicDropKit/Sources/MicDropCore/Resources"
+        for locale in ("en", "es", "de", "ja"):
+            desktop = json.loads((self.root / f"internal/i18n/locales/{locale}.json").read_text(encoding="utf-8"))
+            folder = "values" if locale == "en" else f"values-{locale}"
+            xml = ET.parse(android / folder / "strings.xml")
+            catalog = (ios / f"{locale}.lproj/Localizable.strings").read_text(encoding="utf-8")
+            ios_pending = re.search(r'^"pairing\.pending_text"\s*=\s*"(.*)";$', catalog, re.M)
+            for platform, placeholder, message in (
+                ("Android", "%1$s", xml.findtext("string[@name='pairing_pending']")),
+                ("iOS", "%1$@", ios_pending[1] if ios_pending else None),
+            ):
+                with self.subTest(locale=locale, platform=platform):
+                    self.assertIsNotNone(message)
+                    self.assertEqual(message.count(placeholder), 1)
+                    self.assert_in_order(message, [placeholder, desktop["tabs.phones"], desktop["phones.approve"]])
+
     def test_reviewer_steps_match_the_apps(self):
         play = self.blocks("2.4")
         self.assertEqual(len(play), 3)

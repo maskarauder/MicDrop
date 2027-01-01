@@ -290,7 +290,7 @@
   <string name="saved_pair_failed_prev">%1$s\n再接続では引き続き以前保存したパソコンを使用します。</string>
   <string name="pairing_connecting">ペアリングのためパソコンへ安全に接続中…</string>
   <string name="pairing_cancelling">ペアリングをキャンセル中…</string>
-  <string name="pairing_pending">パソコンでの承認を待っています。\nリクエストID: %1$s\nデスクトップアプリで「スマートフォン」を開き、このリクエストIDが一致することを確認してから「承認」を選択してください。</string>
+  <string name="pairing_pending">パソコンでの承認を待っています。\nリクエストID: %1$s\nデスクトップアプリで「電話」を開き、このリクエストIDが一致することを確認してから「承認」を選択してください。</string>
   <string name="pairing_retrying">パソコンを待っています。承認ウィンドウ内でペアリングを再試行します。</string>
   <string name="address_change_failed">パソコンのアドレスを変更できませんでした。保存済みパソコンを確認して再試行してください。</string>
   <string name="expired_connection_link">その接続リンクは期限切れです。デスクトップアプリを開き直して新しいリンクを貼り付けてください。</string>

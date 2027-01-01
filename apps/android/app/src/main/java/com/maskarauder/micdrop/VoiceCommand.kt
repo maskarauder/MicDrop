@@ -1,5 +1,6 @@
 package com.maskarauder.micdrop
 
+import java.text.Normalizer
 import java.util.Locale
 
 internal enum class VoiceCommandAction {
@@ -91,7 +92,8 @@ internal object VoiceCommandParser {
 
     fun parse(raw: String?): VoiceCommandAction? {
         if (raw.isNullOrBlank() || raw.length > MAX_LENGTH) return null
-        val normalized = raw
+        // Compose accents before the punctuation filter can split a word such as micrófono.
+        val normalized = Normalizer.normalize(raw, Normalizer.Form.NFC)
             .lowercase(Locale.ROOT)
             .replace(punctuation, " ")
             .replace(whitespace, " ")

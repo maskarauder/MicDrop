@@ -5,6 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
+import java.text.Normalizer
 import javax.net.ssl.SSLException
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.*
@@ -112,14 +113,25 @@ class LocalizationTest {
                 val items = arrays.getValue(arrayName)
                 assertTrue("Empty synonym array $arrayName in $path", items.isNotEmpty())
                 for (synonym in items) {
-                    assertEquals(
-                        "VoiceCommandParser did not map '$synonym' from $path:$arrayName",
-                        expectedAction,
-                        VoiceCommandParser.parse(synonym),
-                    )
+                    for (form in setOf(synonym, Normalizer.normalize(synonym, Normalizer.Form.NFD))) {
+                        assertEquals(
+                            "VoiceCommandParser did not map '$form' from $path:$arrayName",
+                            expectedAction,
+                            VoiceCommandParser.parse(form),
+                        )
+                    }
                 }
             }
         }
+    }
+
+    @Test fun decomposedVoiceCommandsKeepTheRawLengthLimitAndExactSpelling() {
+        val mute = "¡SILENCIAR MICRO\u0301FONO!".padEnd(64, '!')
+        assertEquals(VoiceCommandAction.MUTE, VoiceCommandParser.parse(mute))
+        assertNull(VoiceCommandParser.parse(mute + "!"))
+        assertNull(VoiceCommandParser.parse("silenciar microfono"))
+        assertNull(VoiceCommandParser.parse("silenciar micro\u0300fono"))
+        assertNull(VoiceCommandParser.parse("ｓｔｏｐ"))
     }
 
     @Test fun voiceCommandParserAcceptsLocalizedPunctuatedPhrasesAndRejectsUntrustedInput() {
