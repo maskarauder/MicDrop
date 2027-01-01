@@ -142,6 +142,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
                 made.duringLookup?()
                 return link
             }, rememberLink: { _ in },
+            matchesSavedLink: { $0 == link },
             makeLease: { name, onExpire in BackgroundExecutionLease(name: name, backend: lease, onExpire: onExpire) },
             prepareAudio: { plan, completion in
                 made.duringActivation?()
@@ -1594,6 +1595,61 @@ final class PlaybackSessionControllerTests: XCTestCase {
             outputSelection: OutputSelection())
         XCTAssertEqual(made.configurations.map(\.resume), [nil, nil], "Reconnect starts a new attempt")
         controller.stop()
+    }
+
+    /// A queued Play or focus gain keeps the live link even if Reconnect still points at another computer.
+    @MainActor
+    func testFailedRetainedPlaybackResumeOffersReconnectOnlyForTheSavedComputer() throws {
+        let played = try Self.pairedLink()
+        let link = try ConnectionLink.parse(played)
+        let previous = link.withEndpoint(try LANEndpoint(host: "192.168.1.3", port: 8443))
+        for queued in [false, true] {
+            for sameComputer in [false, true] {
+                for timeout in [false, true] {
+                    let made = Made()
+                    let saved = try (sameComputer ? link : previous).pairedRecord()
+                    let controller = try makeController(made, savedRecord: saved)
+                    defer { controller.stop() }
+                    controller.connect(
+                        text: played, fastRecovery: true, baseline: nil, reconnect: false,
+                        outputEnabled: true, outputSelection: OutputSelection())
+                    let worker = try playing(made)
+                    if timeout { made.duringActivation = { [weak made] in made?.expireLease?() } }
+                    if queued {
+                        controller.pause()
+                        controller.playFromMediaControls()
+                        worker.callbacks.onEnded(StreamEnd(reason: .pause, message: "Paused."))
+                    } else {
+                        controller.interruptionBegan()
+                        worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                        controller.interruptionEnded(shouldResume: true)
+                    }
+                    let message =
+                        timeout
+                        ? SessionLifecycle.Messages.startTimeout
+                        : ConnectionFailure.describe(stage: .pairing, error: HTTPFailure(423))
+                    if !timeout {
+                        XCTAssertEqual(made.configurations.map(\.reconnect), [false, true])
+                        XCTAssertTrue(made.configurations.last?.linkText == played)
+                        XCTAssertEqual(made.configurations.last?.resume, queued ? .manual : .focusRegain)
+                        try XCTUnwrap(made.receivers.last).callbacks.onEnded(
+                            StreamEnd(reason: .failure, message: message))
+                    }
+                    XCTAssertEqual(controller.view.phase, .ended)
+                    XCTAssertEqual(controller.view.message, message)
+                    let input = ControlsInput(
+                        session: controller.view, saved: .init(available: true, working: false, paired: true))
+                    let card = ControlsDeriver.derive(input)
+                    XCTAssertEqual(card.connectLabel, Strings.reconnect)
+                    if sameComputer {
+                        XCTAssertEqual(card.statusText, message)
+                    } else {
+                        XCTAssertTrue(card.statusText.hasSuffix(Strings.invalidInvitation), card.statusText)
+                        XCTAssertFalse(card.statusText.contains(Strings.reconnect), card.statusText)
+                    }
+                }
+            }
+        }
     }
 
     /// Every interruption resume carries its specific reason: `focusRegain` for focus return, `manual` for a user Play

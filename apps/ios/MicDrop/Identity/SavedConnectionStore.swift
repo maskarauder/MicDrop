@@ -141,6 +141,11 @@ public final class SavedConnectionStore {
 
     // MARK: Queries
 
+    /// Read the confirmed destination without publishing a new saved view during session teardown.
+    func matchesSavedLink(_ normalized: String) -> Bool {
+        !view.working && view.available && link == normalized
+    }
+
     /// Only the startup read can finish without changing the intended target of a voice start.
     var voiceStartRevision: Int64? {
         view.working && revision != initialReadRevision ? nil : revision
