@@ -175,6 +175,7 @@ final class PlaybackSessionController {
     /// Set by `SessionCoordinator`: `MicrophoneSessionController.view.ownsSession` (a microphone/duplex session
     /// excludes playback; media Play is ignored).
     @ObservationIgnored var microphoneOwnsSession: @MainActor () -> Bool = { false }
+    @ObservationIgnored var resumeHintIsCurrent: @MainActor () -> Bool = { true }
 
     // MARK: - Private state
 
@@ -596,7 +597,7 @@ final class PlaybackSessionController {
         // Route queries can block the main actor. Keep the interrupted token and
         // its Stop confirmation until automatic playback is still allowed.
         if resume == .focusRegain {
-            if expireInterruptionIfNeeded() { return }
+            if expireInterruptionIfNeeded() || !resumeHintIsCurrent() { return }
             record(ControlEventLog.Event.focusResume)
             cancelInterruptionDeadline()
         }
@@ -911,7 +912,7 @@ final class PlaybackSessionController {
         acceptBluetoothReturn()
         // Publishing the interrupted card runs observers synchronously. A queued focus gain
         // may have expired since the worker finished.
-        if !userRequested && expireInterruptionIfNeeded() { return }
+        if !userRequested && (expireInterruptionIfNeeded() || !resumeHintIsCurrent()) { return }
         if userRequested {
             record(ControlEventLog.Event.manualResume)
             cancelInterruptionDeadline()

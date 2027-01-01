@@ -171,6 +171,8 @@ final class AudioSessionEventMonitor: NSObject, RTCAudioSessionDelegate, @unchec
     private var observers: [NSObjectProtocol] = []
     private var started = false
     private var interrupted = false
+    private var interruptionGeneration: UInt64 = 0
+    private var deliveredResumeGeneration: UInt64 = 0
     private var bluetoothGeneration: UInt64 = 0
     private var nextID: UInt64 = 0
     private var synchronousSinks: [(id: UInt64, sink: @Sendable (Event) -> Void)] = []
@@ -285,6 +287,14 @@ final class AudioSessionEventMonitor: NSObject, RTCAudioSessionDelegate, @unchec
         return interrupted
     }
 
+    /// A gain delivered during worker cleanup can become stale before the worker finishes.
+    /// A second interruption may already have ended, so checking isInterrupted alone is insufficient.
+    var resumeHintIsCurrent: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return deliveredResumeGeneration == interruptionGeneration
+    }
+
     /// A return and loss can both be delivered before the main queue runs. Keep only
     /// the count of observations of a Bluetooth media route, never the port identities.
     var bluetoothMediaGeneration: UInt64 {
@@ -297,8 +307,8 @@ final class AudioSessionEventMonitor: NSObject, RTCAudioSessionDelegate, @unchec
 
     /// Updates the interruption flag, forwards to the live session's output observer (on the posting thread so the
     /// noisy hold precedes the worker's next route observation), calls every synchronous sink in registration order,
-    /// then hops once to the main queue for the main sinks (sinks cancelled before the hop are skipped). Internal so
-    /// tests can inject events.
+    /// then hops once to the main queue. Skip cancelled sinks and resume hints superseded by
+    /// a new interruption or a reset before the hop. Internal so tests can inject events.
     func deliver(_ event: Event) {
         lock.lock()
         switch event {
@@ -306,18 +316,32 @@ final class AudioSessionEventMonitor: NSObject, RTCAudioSessionDelegate, @unchec
             bluetoothGeneration &+= 1
         case .interruptionBegan(let reason) where reason.isFocusLoss:
             interrupted = true
-        case .interruptionEnded, .mediaServicesWereReset:
+            interruptionGeneration &+= 1
+        case .mediaServicesWereReset:
+            interrupted = false
+            interruptionGeneration &+= 1
+        case .interruptionEnded:
             interrupted = false
         default:
             break
         }
         let synchronous = synchronousSinks
+        let generation = interruptionGeneration
         lock.unlock()
         AudioSessionEventMonitor.forwardToOutputObservers(event)
         for entry in synchronous { entry.sink(event) }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.lock.lock()
+            // Another call can start and even finish before this hop. Never start
+            // a replacement worker on the first call's stale permission to resume.
+            if case .interruptionEnded(shouldResume: true) = event {
+                guard generation == self.interruptionGeneration else {
+                    self.lock.unlock()
+                    return
+                }
+                self.deliveredResumeGeneration = generation
+            }
             let main = self.mainSinks
             self.lock.unlock()
             MainActor.assumeIsolated {

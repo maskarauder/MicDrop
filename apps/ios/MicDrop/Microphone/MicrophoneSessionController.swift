@@ -30,6 +30,7 @@ final class MicrophoneSessionController {
     /// Published state (`lastView`); observers are called synchronously from every publish.
     private(set) var view = MicrophoneView()
     @ObservationIgnored private(set) var outputChoiceRevision: UInt64 = 0
+    @ObservationIgnored var resumeHintIsCurrent: @MainActor () -> Bool = { true }
 
     private let dependencies: Dependencies
 
@@ -219,6 +220,7 @@ final class MicrophoneSessionController {
                 stop(.focus, message: MicrophoneStatusText.Messages.duplexPauseExpired)
                 return
             }
+            if resume == .focusRegain && !resumeHintIsCurrent() { return }
         }
         let destination = Strings.destinationComputer(
             host: link.endpoint.host.description, port: Int(link.endpoint.port))
@@ -955,6 +957,7 @@ final class MicrophoneSessionController {
     /// return); failure → `stop(.failure, Messages.duplexResumeFailed)`.
     private func resumeConnection(userRequested: Bool) {
         if expirePauseIfNeeded() { return }
+        if !userRequested && !resumeHintIsCurrent() { return }
         let phase = lifecycle.view.phase
         guard phase == .paused || phase == .interrupted, let text = retainedLink else { return }
         do {
