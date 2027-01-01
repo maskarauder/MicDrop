@@ -65,8 +65,8 @@ type OfferOptions struct {
 }
 type Factory func(time.Time, OfferOptions) (Resources, error)
 
-// ErrHostStopping signals that Stop interrupted the factory before Close
-// could record the host's shutdown. Other setup errors remain failures.
+// ErrHostStopping signals that shutdown interrupted the factory. A reason
+// already recorded by Close takes precedence. Other setup errors remain failures.
 var ErrHostStopping = errors.New("host is stopping")
 
 type managedSession struct {
@@ -754,6 +754,14 @@ func (h *Host) Revoke(client string) {
 	if ready {
 		h.finish(current, "device_revoked")
 	}
+}
+
+// Closing reports whether Close has begun, including while it is waiting
+// for a factory to finish. A factory may use it between blocking setup steps.
+func (h *Host) Closing() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.closed != ""
 }
 
 func (h *Host) Close(reason string) {

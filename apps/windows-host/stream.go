@@ -303,6 +303,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 			retention.Wait()
 		}()
 	}
+	var control *session.Host
 	makeFactory := func(microphone, duplex bool) session.Factory {
 		return func(started time.Time, offer session.OfferOptions) (session.Resources, error) {
 			begun := desktopSessionBegin(offer)
@@ -368,12 +369,17 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 			}}
 			var peer rtc.Peer
 			var openErr error
+			// CLI quit, listener failure and link expiry can close the host
+			// without canceling the caller's context.
+			if control.Closing() {
+				return resources, session.ErrHostStopping
+			}
 			capture, deviceErr := sessionCaptureDevice(ctx, source, desktop.Settings{
 				CaptureDevice: *device, MicrophoneDevice: *microphoneDevice,
 			}, ui, desktopAudioDevices)
 			// The host loop may not have reached Close yet. Don't report an
 			// interrupted setup as a device failure to the returning phone.
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || control.Closing() {
 				return resources, session.ErrHostStopping
 			}
 			if deviceErr != nil {
@@ -401,7 +407,6 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 		}
 	}
 	factory := makeFactory(false, false)
-	var control *session.Host
 	if *paired {
 		control, err = session.NewPairedHost(manager, factory)
 		if err != nil {
