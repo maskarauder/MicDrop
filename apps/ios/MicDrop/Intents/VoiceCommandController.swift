@@ -121,7 +121,8 @@ final class VoiceCommandController {
         let generation = commandGeneration
         dependencies.expireDeadlines()
         let locked = dependencies.isDeviceLocked()
-        let unlockRequired = VoiceCommandOutcome(performed: false, message: "Unlock your iPhone first.")
+        let unlockRequired = VoiceCommandOutcome(
+            performed: false, message: L10n.string("voice.unlock_first", fallback: "Unlock your iPhone first."))
         switch action {
         case .connect, .resume, .unmute, .undeafen:
             if locked { return unlockRequired }
@@ -130,7 +131,8 @@ final class VoiceCommandController {
         }
         let token = dependencies.sessionToken()
         let pauseRevision = dependencies.playbackPauseRevision()
-        let cancelled = VoiceCommandOutcome(performed: false, message: "MicDrop command cancelled.")
+        let cancelled = VoiceCommandOutcome(
+            performed: false, message: L10n.string("voice.command_cancelled", fallback: "MicDrop command cancelled."))
         var savedLink: String?
         var savedRevision: Int64?
         var requestedAudio: AudioPreferences?
@@ -148,7 +150,10 @@ final class VoiceCommandController {
                 // that can select a new computer or restore the previous one.
                 guard let revision = dependencies.voiceStartRevision() else {
                     return VoiceCommandOutcome(
-                        performed: false, message: "MicDrop setup is in progress. Try again in a moment.")
+                        performed: false,
+                        message: L10n.string(
+                            "voice.setup_in_progress",
+                            fallback: "MicDrop setup is in progress. Try again in a moment."))
                 }
                 savedRevision = revision
                 requestedAudio = initial.preferences
@@ -165,7 +170,8 @@ final class VoiceCommandController {
         guard let effect = plan.effect else { return plan.outcome }
         // The same foreground action can affect a live session or preferences for the next one.
         let foregroundDeadline: ContinuousClock.Instant?
-        let inactive = VoiceCommandOutcome(performed: false, message: "Open MicDrop and try again.")
+        let inactive = VoiceCommandOutcome(
+            performed: false, message: L10n.string("voice.open_and_try_again", fallback: "Open MicDrop and try again."))
         switch action {
         case .connect, .resume, .unmute, .undeafen:
             let deadline = dependencies.now() + .nanoseconds(dependencies.foregroundWaitDeadlineNs)
@@ -243,7 +249,10 @@ final class VoiceCommandController {
             let phase = dependencies.sessionView().phase
             if phase == .stopping || phase == .ended {
                 return VoiceCommandOutcome(
-                    performed: false, message: "MicDrop stopped playback. Open MicDrop to reconnect.")
+                    performed: false,
+                    message: L10n.string(
+                        "voice.stopped_open_to_reconnect",
+                        fallback: "MicDrop stopped playback. Open MicDrop to reconnect."))
             }
             return refreshedPlan.outcome
         case .stop:
@@ -290,11 +299,17 @@ final class VoiceCommandController {
         case SessionLifecycle.Messages.duplexPauseExpired:
             message = SessionLifecycle.Messages.duplexPauseExpired
         case SessionLifecycle.Messages.duplexResumeFailed:
-            message = "MicDrop could not resume. Check microphone access and your audio devices."
+            message = L10n.string(
+                "voice.resume_failed_mic",
+                fallback: "MicDrop could not resume. Check microphone access and your audio devices.")
         case SessionLifecycle.Messages.outputReselect:
-            message = "MicDrop could not resume. Reconnect your audio output or choose another in MicDrop."
+            message = L10n.string(
+                "voice.resume_failed_output",
+                fallback: "MicDrop could not resume. Reconnect your audio output or choose another in MicDrop.")
         default:
-            message = "MicDrop could not resume. Open MicDrop to check the connection."
+            message = L10n.string(
+                "voice.resume_failed_generic",
+                fallback: "MicDrop could not resume. Open MicDrop to check the connection.")
         }
         return VoiceCommandOutcome(performed: false, message: message)
     }

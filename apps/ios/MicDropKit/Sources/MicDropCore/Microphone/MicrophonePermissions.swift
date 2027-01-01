@@ -15,14 +15,30 @@ public enum MicrophonePermissions {
     }
 
     /// Listening can continue without permission. iOS cannot re-prompt for microphone access after a denial.
-    public static let deniedGuidance =
-        "Microphone permission was denied. To listen only, turn on Play desktop audio, then turn off Send microphone. "
-        + "To talk, allow microphone access for MicDrop in Settings."
-    public static let deniedText = deniedGuidance + " Then tap \(Strings.connect)."
+    public static var deniedGuidance: String {
+        L10n.string(
+            "device.mic_perm_denied_guidance",
+            fallback: "Microphone permission was denied. To listen only, turn on Play desktop audio, "
+                + "then turn off Send microphone. To talk, allow microphone access for MicDrop in Settings.")
+    }
+    public static var deniedText: String { deniedText(action: Strings.connect) }
+    /// Formats microphone denial guidance with the offered action button label.
+    public static func deniedText(action: String) -> String {
+        L10n.format("device.mic_perm_denied_text", fallback: "%1$@ Then tap %2$@.", deniedGuidance, action)
+    }
 
     /// The user turned off the microphone first. A silent connection is still allowed.
-    public static let listeningGuidance = "Both switches are off. To listen, turn on \(Strings.enableAudio)"
-    public static let listeningStep = listeningGuidance + ", then tap \(Strings.connect)."
+    public static var listeningGuidance: String {
+        L10n.format(
+            "device.mic_perm_listening_guidance",
+            fallback: "Both switches are off. To listen, turn on %1$@",
+            Strings.enableAudio)
+    }
+    public static var listeningStep: String { listeningStep(action: Strings.connect) }
+    /// Formats the listen-only recovery step with the offered action button label.
+    public static func listeningStep(action: String) -> String {
+        L10n.format("device.mic_perm_listening_step", fallback: "%1$@, then tap %2$@.", listeningGuidance, action)
+    }
 
     /// `denial(kind, granted)` (`A/MicrophonePermissions.kt:10-16`): `nil` iff the record permission is granted.
     /// `.undetermined` counts as not granted (Android evaluates `denial` after the request result; the iOS flow

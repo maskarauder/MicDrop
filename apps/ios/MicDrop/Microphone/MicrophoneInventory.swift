@@ -76,11 +76,10 @@ final class MicrophoneInventory {
 
     // MARK: - MicrophoneRouteProviding
 
-    /// `choices(context)` (`A/MicrophoneRouting.kt:249-268`): `MicrophoneChoice.list(ports:includeBluetooth:)`
-    /// over the inputs of `currentListing()`. Throws `ListingFailed` when no list could be read.
+    /// Localized microphone choices for the in-app selector menu.
     func choices() throws -> [MicrophoneChoice] {
         guard let listing = currentListing() else { throw ListingFailed() }
-        return MicrophoneChoice.list(ports: listing.inputs, includeBluetooth: listing.bluetoothVisible)
+        return MicrophoneChoice.list(ports: listing.inputs, includeBluetooth: listing.bluetoothVisible, localized: true)
     }
 
     /// `refresh(sel)` = Bluetooth ? `sel.refreshBluetooth(inputs)` : (`available(sel)` ? sel : nil)

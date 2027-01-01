@@ -11,8 +11,12 @@ public enum SessionShutdown {
         guard hasToken else {
             guard pendingCancellation else { return "" }
             return acknowledged
-                ? "\nYour computer confirmed the connection attempt was canceled."
-                : "\nThe connection attempt ended on this phone. Your computer did not confirm."
+                ? L10n.string(
+                    "session.confirm_cancel_acknowledged",
+                    fallback: "\nYour computer confirmed the connection attempt was canceled.")
+                : L10n.string(
+                    "session.confirm_cancel_unconfirmed",
+                    fallback: "\nThe connection attempt ended on this phone. Your computer did not confirm.")
         }
         if acknowledged { return ReportText.StopConfirmation.acknowledged.suffix }
         return (retryRecorded ? ReportText.StopConfirmation.retryOnConnect : .watchdog).suffix

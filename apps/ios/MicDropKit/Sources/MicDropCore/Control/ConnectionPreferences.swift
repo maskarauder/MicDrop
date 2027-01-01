@@ -7,7 +7,16 @@ public struct ConnectionPreferences: Sendable, Equatable {
         case lanFirst = "LAN_FIRST"
         case rendezvousFirst = "RENDEZVOUS_FIRST"
 
+        /// Fixed English label for diagnostics reports and phone-control snapshots.
         public var label: String { self == .lanFirst ? "LAN → rendezvous" : "Rendezvous → LAN" }
+
+        /// Localized label for the in-app Connection settings sheet.
+        public var localizedLabel: String {
+            switch self {
+            case .lanFirst: return L10n.string("policy.order_lan_first", fallback: label)
+            case .rendezvousFirst: return L10n.string("policy.order_rendezvous_first", fallback: label)
+            }
+        }
     }
 
     public enum Timeout: String, Sendable, CaseIterable {

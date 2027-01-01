@@ -49,7 +49,12 @@ final class OutputChoices: OutputRouteProviding {
     }
 
     func choices() -> [OutputChoice] {
-        OutputChoices.current(inspector: inspector, speakerPinnable: speakerPinnable)
+        OutputChoices.current(inspector: inspector, speakerPinnable: speakerPinnable, localized: true)
+    }
+
+    /// Fixed English choice list for phone-control wire snapshots sent to the desktop host.
+    func wireChoices() -> [OutputChoice] {
+        OutputChoices.current(inspector: inspector, speakerPinnable: speakerPinnable, localized: false)
     }
 
     func refresh(_ s: OutputSelection) -> OutputSelection? {
@@ -85,10 +90,12 @@ final class OutputChoices: OutputRouteProviding {
         return context.input == .builtIn
     }
 
-    /// Choice list for the current route (`OutputChoices.current`), via `OutputChoice.list(route:speakerPinnable:)`.
-    nonisolated static func current(inspector: AudioRouteInspecting, speakerPinnable: Bool) -> [OutputChoice] {
+    /// Choice list for the current route via `OutputChoice.list(route:speakerPinnable:localized:)`.
+    nonisolated static func current(
+        inspector: AudioRouteInspecting, speakerPinnable: Bool, localized: Bool = false
+    ) -> [OutputChoice] {
         OutputChoice.list(
             route: inspector.currentOutputs().map { (output: $0.output, name: $0.name) },
-            speakerPinnable: speakerPinnable)
+            speakerPinnable: speakerPinnable, localized: localized)
     }
 }

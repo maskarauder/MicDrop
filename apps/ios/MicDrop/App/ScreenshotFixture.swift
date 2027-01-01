@@ -122,11 +122,13 @@
                 microphoneView = MicrophoneView(
                     session: SessionView(
                         phase: .playing,
-                        message: "Streaming desktop audio and microphone.",
-                        destination: "Computer: \(Self.hostAddress):\(Self.hostPort)",
+                        message: L10n.string(
+                            "session.screenshot_streaming_duplex",
+                            fallback: "Streaming desktop audio and microphone."),
+                        destination: Strings.destinationComputer(host: Self.hostAddress, port: Self.hostPort),
                         outputEnabled: true,
                         outputSelection: OutputSelection(),
-                        networkStatus: "Network: Wi-Fi"),
+                        networkStatus: NetworkHandoff.statusText(defaultNetwork: "wifi", restoring: false)),
                     muted: false,
                     changing: false,
                     mode: .duplex,
@@ -320,8 +322,9 @@
     private final class FakeOutputRoutes: OutputRouteProviding {
         func choices() throws -> [OutputChoice] {
             [
-                OutputChoice(selection: OutputSelection(), title: OutputKind.default.label),
-                OutputChoice(selection: OutputSelection.restored(.phone), title: "\(OutputKind.phone.label) 1"),
+                OutputChoice(selection: OutputSelection(), title: OutputKind.default.localizedLabel),
+                OutputChoice(
+                    selection: OutputSelection.restored(.phone), title: "\(OutputKind.phone.localizedLabel) 1"),
             ]
         }
 
@@ -332,7 +335,7 @@
     @MainActor
     private final class FakeMicrophoneRoutes: MicrophoneRouteProviding {
         func choices() throws -> [MicrophoneChoice] {
-            [MicrophoneChoice(selection: MicrophoneSelection(), title: MicrophoneChoice.builtInTitle)]
+            [MicrophoneChoice(selection: MicrophoneSelection(), title: MicrophoneChoice.localizedBuiltInTitle)]
         }
 
         func refresh(_ selection: MicrophoneSelection) -> MicrophoneSelection? { selection }

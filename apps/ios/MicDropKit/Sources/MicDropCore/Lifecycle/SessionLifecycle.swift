@@ -114,8 +114,8 @@ public struct SessionLifecycle: Equatable, Sendable {
             if let terminalOverride, !failed {
                 let headline: String
                 switch terminalOverride {
-                case .pause: headline = "Stopped. Playback could not be paused."
-                case .focusTransient, .focusPermanent: headline = "Stopped after an audio interruption."
+                case .pause: headline = Messages.stoppedNotPaused
+                case .focusTransient, .focusPermanent: headline = Messages.stoppedInterruption
                 default: headline = terminalOverride.message
                 }
                 view.message = headline + Self.confirmationSuffix(message)
@@ -214,62 +214,103 @@ public struct SessionLifecycle: Equatable, Sendable {
 }
 
 extension SessionLifecycle {
-    /// Lifecycle-owned user-visible strings (rows owned). Strings without an Android reference are verbatim Android
-    /// text.
+    /// Lifecycle-owned localized user-visible strings.
     public enum Messages {
-        /// `begin` (`SessionLifecycle.kt:64`).
-        public static let connecting = "Connecting securely to your computer…"
-        /// `stopping` (`SessionLifecycle.kt:86`).
-        public static let stopping = "Stopping locally and notifying your computer…"
-        /// Automatic pause (`SessionLifecycle.kt:111`, adapted for iOS).
-        public static let automaticPause =
-            "Interrupted. Will resume when iOS ends the audio interruption (up to 5 minutes)."
-        /// Manual or restored pause (`SessionLifecycle.kt:112,127`).
-        public static let paused = "Paused. Play reconnects to live audio."
-        /// Queued Play (`SessionLifecycle.kt:133`).
-        public static let queuedPlay = "Play requested. Finishing the previous stream before reconnecting…"
-        /// Live microphone change (`SessionLifecycle.kt:80`).
-        public static let switchingMicrophone = "Changing microphone. Finishing the current stream before reconnecting…"
-        /// Invalid or expired link at `beginConnection` (`PlaybackService.kt:186`).
-        public static let linkUnavailable =
-            "The connection link is unavailable or expired. Paste a current link from the desktop app."
-        /// `startTransport` failure and generic activation failure (`PlaybackService.kt:258`).
-        public static let playbackStartFailed = "Playback could not start. Open MicDrop and check the pairing link."
-        /// A failed start ends the session and removes media Play (`PlaybackPromotion.kt`).
-        public static let backgroundStartDenied =
-            "iOS could not start background playback. Open MicDrop and connect again."
-        /// 10 s start timeout (`PlaybackService.kt:410`).
-        public static let startTimeout = "iOS did not make playback ready. Open MicDrop and try Reconnect."
-        /// Audio session busy (`strings.xml:89` `focus_denied`).
-        public static let audioBusy = "Audio is busy. Try again after other playback stops."
-        /// Output must be reselected (`strings.xml:16` `output_reselect` on main `5251e0c`). iOS text: Android's
-        /// "Device missing?" becomes the picker row, which a session with a pinned output (Paused included)
-        /// keeps disabled until Stop. Shown by the Connect and microphone preflights, a vanished choice during
-        /// a session and the session-start check, so it is correct in each.
-        public static let outputReselect =
-            "The selected media output is unavailable. Reconnect it or choose another output. "
-            + "If iOS is hiding a connected device, use AirPlay & Bluetooth output… to make it the iPhone output "
-            + "(tap Stop first if a session is running or paused), then choose it."
-        /// Controller torn down while busy (`PlaybackService.kt:473`).
-        public static let serviceEnded =
-            "Playback service ended. Use Reconnect after your computer finishes the stream."
-        /// iOS-only: background lease expired before audio started.
-        public static let backgroundSetupExpired =
-            "iOS paused MicDrop in the background before audio started. Open MicDrop and tap Reconnect."
-        /// Media Play lookup failure/timeout (`PlaybackService.kt:278`).
-        public static let savedConnectionUnavailable = "Saved connection could not be loaded."
-        /// Duplex pause window expired (`MicrophoneService.kt:377`).
-        public static let duplexPauseExpired = "Listen & talk pause ended after 5 minutes. Tap Connect to start again."
-        /// Duplex resume failed (`MicrophoneService.kt:373`).
-        public static let duplexResumeFailed =
-            "Listen & talk could not resume. Check microphone permission and the selected input, then tap Connect again."
+        public static var connecting: String {
+            L10n.string("session.msg_connecting", fallback: "Connecting securely to your computer…")
+        }
+        public static var stopping: String {
+            L10n.string("session.msg_stopping", fallback: "Stopping locally and notifying your computer…")
+        }
+        public static var automaticPause: String {
+            L10n.string(
+                "session.msg_automatic_pause",
+                fallback: "Interrupted. Will resume when iOS ends the audio interruption (up to 5 minutes).")
+        }
+        public static var paused: String {
+            L10n.string("session.msg_paused", fallback: "Paused. Play reconnects to live audio.")
+        }
+        public static var queuedPlay: String {
+            L10n.string(
+                "session.msg_queued_play",
+                fallback: "Play requested. Finishing the previous stream before reconnecting…")
+        }
+        public static var switchingMicrophone: String {
+            L10n.string(
+                "session.msg_switching_microphone",
+                fallback: "Changing microphone. Finishing the current stream before reconnecting…")
+        }
+        public static var linkUnavailable: String {
+            L10n.string(
+                "session.msg_link_unavailable",
+                fallback: "The connection link is unavailable or expired. Paste a current link from the desktop app.")
+        }
+        public static var playbackStartFailed: String {
+            L10n.string(
+                "session.msg_playback_start_failed",
+                fallback: "Playback could not start. Open MicDrop and check the pairing link.")
+        }
+        public static var backgroundStartDenied: String {
+            L10n.string(
+                "session.msg_background_start_denied",
+                fallback: "iOS could not start background playback. Open MicDrop and connect again.")
+        }
+        public static var startTimeout: String {
+            L10n.string(
+                "session.msg_start_timeout",
+                fallback: "iOS did not make playback ready. Open MicDrop and try Reconnect.")
+        }
+        public static var audioBusy: String { Strings.focusDenied }
+        public static var outputReselect: String {
+            L10n.string(
+                "session.msg_output_reselect",
+                fallback: "The selected media output is unavailable. Reconnect it or choose another output. "
+                    + "If iOS is hiding a connected device, use AirPlay & Bluetooth output… to make it the iPhone "
+                    + "output (tap Stop first if a session is running or paused), then choose it.")
+        }
+        public static var serviceEnded: String {
+            L10n.string(
+                "session.msg_service_ended",
+                fallback: "Playback service ended. Use Reconnect after your computer finishes the stream.")
+        }
+        public static var backgroundSetupExpired: String {
+            L10n.string(
+                "session.msg_background_setup_expired",
+                fallback: "iOS paused MicDrop in the background before audio started. Open MicDrop and tap Reconnect.")
+        }
+        public static var savedConnectionUnavailable: String {
+            L10n.string("session.msg_saved_connection_unavailable", fallback: "Saved connection could not be loaded.")
+        }
+        public static var duplexPauseExpired: String {
+            L10n.string(
+                "session.msg_duplex_pause_expired",
+                fallback: "Listen & talk pause ended after 5 minutes. Tap Connect to start again.")
+        }
+        public static var duplexResumeFailed: String {
+            L10n.string(
+                "session.msg_duplex_resume_failed",
+                fallback: "Listen & talk could not resume. Check microphone permission and the selected input, "
+                    + "then tap Connect again.")
+        }
+        public static var stoppedNotPaused: String {
+            L10n.string("session.msg_stopped_not_paused", fallback: "Stopped. Playback could not be paused.")
+        }
+        public static var stoppedInterruption: String {
+            L10n.string("session.msg_stopped_interruption", fallback: "Stopped after an audio interruption.")
+        }
 
-        /// Duplex pausing finish (`MicrophoneService.kt:430-431`): automatic resume armed or not.
+        /// Duplex pausing finish message for automatic or manual resume.
         public static func duplexPaused(automatic: Bool) -> String {
-            "Listen & talk paused for phone audio. "
-                + (automatic
-                    ? "Will resume when the interruption ends (up to 5 minutes)."
-                    : "Tap Resume listen & talk when ready (within 5 minutes).")
+            if automatic {
+                return L10n.string(
+                    "session.msg_duplex_paused_auto",
+                    fallback: "Listen & talk paused for phone audio. "
+                        + "Will resume when the interruption ends (up to 5 minutes).")
+            }
+            return L10n.string(
+                "session.msg_duplex_paused_manual",
+                fallback: "Listen & talk paused for phone audio. "
+                    + "Tap Resume listen & talk when ready (within 5 minutes).")
         }
     }
 }

@@ -1,0 +1,16 @@
+"Connect MicDrop" = "Connect MicDrop";
+"Connects MicDrop to your saved computer or resumes a paused session." = "Connects MicDrop to your saved computer or resumes a paused session.";
+"Stop MicDrop" = "Stop MicDrop";
+"Stops the current MicDrop audio session." = "Stops the current MicDrop audio session.";
+"Pause MicDrop" = "Pause MicDrop";
+"Pauses an active listen-only MicDrop playback session." = "Pauses an active listen-only MicDrop playback session.";
+"Resume MicDrop" = "Resume MicDrop";
+"Resumes a paused MicDrop session or connects to your saved computer." = "Resumes a paused MicDrop session or connects to your saved computer.";
+"Mute MicDrop" = "Mute MicDrop";
+"Mutes your microphone in MicDrop." = "Mutes your microphone in MicDrop.";
+"Unmute MicDrop" = "Unmute MicDrop";
+"Unmutes your microphone in MicDrop." = "Unmutes your microphone in MicDrop.";
+"Deafen MicDrop" = "Deafen MicDrop";
+"Silences desktop audio and mutes your microphone in MicDrop." = "Silences desktop audio and mutes your microphone in MicDrop.";
+"Undeafen MicDrop" = "Undeafen MicDrop";
+"Restores desktop audio and unmutes your microphone in MicDrop." = "Restores desktop audio and unmutes your microphone in MicDrop.";

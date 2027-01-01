@@ -122,7 +122,10 @@ public enum VoiceCommandPlanner {
             return VoiceCommandPlan(
                 effect: nil,
                 outcome: VoiceCommandOutcome(
-                    performed: false, message: "MicDrop setup is in progress. Try again in a moment."))
+                    performed: false,
+                    message: L10n.string(
+                        "voice.setup_in_progress",
+                        fallback: "MicDrop setup is in progress. Try again in a moment.")))
         }
         switch action {
         case .connect, .resume:
@@ -146,21 +149,23 @@ public enum VoiceCommandPlanner {
         if state.localOutputTest != .idle {
             let message =
                 state.localOutputTest == .running
-                ? "Stop the local output test before connecting."
+                ? L10n.string("voice.stop_local_test_first", fallback: "Stop the local output test before connecting.")
                 : Strings.statusProbeStopping
             return VoiceCommandPlan(effect: nil, outcome: VoiceCommandOutcome(performed: false, message: message))
         }
         if state.microphone.canResume {
             return VoiceCommandPlan(
                 effect: .resumeDuplex,
-                outcome: VoiceCommandOutcome(performed: true, message: "Resuming MicDrop."))
+                outcome: VoiceCommandOutcome(
+                    performed: true, message: L10n.string("voice.resuming", fallback: "Resuming MicDrop.")))
         }
         if !state.microphone.ownsSession, state.session.retained,
             state.session.phase == .paused || state.session.phase == .interrupted || state.session.phase == .pausing
         {
             return VoiceCommandPlan(
                 effect: .resumePlayback,
-                outcome: VoiceCommandOutcome(performed: true, message: "Resuming MicDrop."))
+                outcome: VoiceCommandOutcome(
+                    performed: true, message: L10n.string("voice.resuming", fallback: "Resuming MicDrop.")))
         }
         let activePhase = state.microphone.ownsSession ? state.microphone.session.phase : state.session.phase
         if state.microphone.ownsSession || state.session.busy {
@@ -168,15 +173,22 @@ public enum VoiceCommandPlanner {
                 return VoiceCommandPlan(
                     effect: nil,
                     outcome: VoiceCommandOutcome(
-                        performed: false, message: "MicDrop is stopping. Try again in a moment."))
+                        performed: false,
+                        message: L10n.string(
+                            "voice.stopping_retry", fallback: "MicDrop is stopping. Try again in a moment.")))
             }
             let message: String
             switch activePhase {
-            case .connecting: message = "MicDrop is already connecting."
-            case .switching: message = "MicDrop is changing audio devices."
-            case .recovering: message = "MicDrop is restoring the connection."
-            case .routeRecovering: message = "MicDrop is restoring the audio device."
-            default: message = "MicDrop is already connected."
+            case .connecting:
+                message = L10n.string("voice.already_connecting", fallback: "MicDrop is already connecting.")
+            case .switching:
+                message = L10n.string("voice.changing_devices", fallback: "MicDrop is changing audio devices.")
+            case .recovering:
+                message = L10n.string("voice.restoring_connection", fallback: "MicDrop is restoring the connection.")
+            case .routeRecovering:
+                message = L10n.string("voice.restoring_device", fallback: "MicDrop is restoring the audio device.")
+            default:
+                message = L10n.string("voice.already_connected", fallback: "MicDrop is already connected.")
             }
             return VoiceCommandPlan(effect: nil, outcome: VoiceCommandOutcome(performed: true, message: message))
         }
@@ -185,11 +197,14 @@ public enum VoiceCommandPlanner {
                 effect: nil,
                 outcome: VoiceCommandOutcome(
                     performed: false,
-                    message: "No paired computer is saved yet. Open MicDrop and pair with your computer first."))
+                    message: L10n.string(
+                        "voice.no_paired_computer",
+                        fallback: "No paired computer is saved yet. Open MicDrop and pair with your computer first.")))
         }
         return VoiceCommandPlan(
             effect: .connectSaved,
-            outcome: VoiceCommandOutcome(performed: true, message: "Connecting MicDrop."))
+            outcome: VoiceCommandOutcome(
+                performed: true, message: L10n.string("voice.connecting", fallback: "Connecting MicDrop.")))
     }
 
     private static func planPause(_ state: VoiceCommandState) -> VoiceCommandPlan {
@@ -198,26 +213,35 @@ public enum VoiceCommandPlanner {
                 effect: nil,
                 outcome: VoiceCommandOutcome(
                     performed: false,
-                    message: "Pause is only available in listen-only mode. Say Mute, Deafen, or Stop MicDrop instead."))
+                    message: L10n.string(
+                        "voice.pause_listen_only",
+                        fallback: "Pause is only available in listen-only mode. "
+                            + "Say Mute, Deafen, or Stop MicDrop instead.")))
         }
         if !state.session.retained {
             return VoiceCommandPlan(
                 effect: nil,
-                outcome: VoiceCommandOutcome(performed: false, message: "MicDrop is not connected."))
+                outcome: VoiceCommandOutcome(
+                    performed: false,
+                    message: L10n.string("voice.not_connected", fallback: "MicDrop is not connected.")))
         }
         if state.session.phase == .paused {
             return VoiceCommandPlan(
                 effect: nil,
-                outcome: VoiceCommandOutcome(performed: true, message: "MicDrop is already paused."))
+                outcome: VoiceCommandOutcome(
+                    performed: true,
+                    message: L10n.string("voice.already_paused", fallback: "MicDrop is already paused.")))
         }
         if state.session.phase == .stopping {
             return VoiceCommandPlan(
                 effect: nil,
-                outcome: VoiceCommandOutcome(performed: false, message: "MicDrop is stopping."))
+                outcome: VoiceCommandOutcome(
+                    performed: false, message: L10n.string("voice.is_stopping", fallback: "MicDrop is stopping.")))
         }
         return VoiceCommandPlan(
             effect: .pausePlayback,
-            outcome: VoiceCommandOutcome(performed: true, message: "Paused MicDrop."))
+            outcome: VoiceCommandOutcome(
+                performed: true, message: L10n.string("voice.paused", fallback: "Paused MicDrop.")))
     }
 
     private static func planStop(_ state: VoiceCommandState) -> VoiceCommandPlan {
@@ -226,11 +250,14 @@ public enum VoiceCommandPlanner {
             if activePhase == .stopping {
                 return VoiceCommandPlan(
                     effect: nil,
-                    outcome: VoiceCommandOutcome(performed: true, message: "MicDrop is already stopping."))
+                    outcome: VoiceCommandOutcome(
+                        performed: true,
+                        message: L10n.string("voice.already_stopping", fallback: "MicDrop is already stopping.")))
             }
             return VoiceCommandPlan(
                 effect: .stop,
-                outcome: VoiceCommandOutcome(performed: true, message: "Stopped MicDrop."))
+                outcome: VoiceCommandOutcome(
+                    performed: true, message: L10n.string("voice.stopped", fallback: "Stopped MicDrop.")))
         }
         if state.localOutputTest != .idle {
             let running = state.localOutputTest == .running
@@ -238,11 +265,17 @@ public enum VoiceCommandPlanner {
                 effect: running ? .stop : nil,
                 outcome: VoiceCommandOutcome(
                     performed: true,
-                    message: running ? "Stopped the local output test." : "The local output test is already stopping."))
+                    message: running
+                        ? L10n.string("voice.stopped_local_test", fallback: "Stopped the local output test.")
+                        : L10n.string(
+                            "voice.local_test_already_stopping",
+                            fallback: "The local output test is already stopping.")))
         }
         return VoiceCommandPlan(
             effect: nil,
-            outcome: VoiceCommandOutcome(performed: true, message: "MicDrop is already stopped."))
+            outcome: VoiceCommandOutcome(
+                performed: true,
+                message: L10n.string("voice.already_stopped", fallback: "MicDrop is already stopped.")))
     }
 
     private static func planMute(_ state: VoiceCommandState) -> VoiceCommandPlan {
@@ -250,33 +283,67 @@ public enum VoiceCommandPlanner {
             if state.microphone.muted {
                 return VoiceCommandPlan(
                     effect: nil,
-                    outcome: VoiceCommandOutcome(performed: true, message: "MicDrop microphone is already muted."))
+                    outcome: VoiceCommandOutcome(
+                        performed: true,
+                        message: L10n.string(
+                            "voice.mic_already_muted", fallback: "MicDrop microphone is already muted.")))
             }
             if state.microphone.canSetMuted(true) {
                 return VoiceCommandPlan(
                     effect: .setMicrophoneMuted(true),
-                    outcome: VoiceCommandOutcome(performed: true, message: "Muted MicDrop microphone."))
+                    outcome: VoiceCommandOutcome(
+                        performed: true,
+                        message: L10n.string("voice.mic_muted", fallback: "Muted MicDrop microphone.")))
             }
             return VoiceCommandPlan(
                 effect: nil,
                 outcome: VoiceCommandOutcome(
-                    performed: false, message: "MicDrop microphone cannot be muted right now."))
+                    performed: false,
+                    message: L10n.string(
+                        "voice.mic_cannot_mute", fallback: "MicDrop microphone cannot be muted right now.")))
         }
         if state.session.retained {
             return VoiceCommandPlan(
                 effect: nil,
                 outcome: VoiceCommandOutcome(
-                    performed: true, message: "MicDrop is in listen-only mode, so your microphone is already off."))
+                    performed: true,
+                    message: L10n.string(
+                        "voice.listen_only_mic_off",
+                        fallback: "MicDrop is in listen-only mode, so your microphone is already off.")))
         }
         if !state.preferences.microphoneEnabled {
             return VoiceCommandPlan(
                 effect: nil,
                 outcome: VoiceCommandOutcome(
-                    performed: true, message: "MicDrop microphone is already muted for the next connection."))
+                    performed: true,
+                    message: L10n.string(
+                        "voice.mic_already_muted_next",
+                        fallback: "MicDrop microphone is already muted for the next connection.")))
         }
         return VoiceCommandPlan(
             effect: .updatePreferences(outputEnabled: nil, microphoneEnabled: false),
-            outcome: VoiceCommandOutcome(performed: true, message: "Muted MicDrop microphone for the next connection."))
+            outcome: VoiceCommandOutcome(
+                performed: true,
+                message: L10n.string(
+                    "voice.mic_muted_next", fallback: "Muted MicDrop microphone for the next connection.")))
+    }
+
+    private static func phaseNotice(_ phase: SessionPhase) -> String {
+        switch phase {
+        case .idle: return L10n.string("voice.phase_idle", fallback: "MicDrop is ready.")
+        case .connecting: return L10n.string("voice.phase_connecting", fallback: "MicDrop is connecting.")
+        case .playing: return L10n.string("voice.phase_playing", fallback: "MicDrop is playing.")
+        case .recovering: return L10n.string("voice.phase_recovering", fallback: "MicDrop is recovering connection.")
+        case .routeRecovering:
+            return L10n.string("voice.phase_route_recovering", fallback: "MicDrop is restoring selected audio device.")
+        case .pausing: return L10n.string("voice.phase_pausing", fallback: "MicDrop is pausing.")
+        case .paused: return L10n.string("voice.phase_paused", fallback: "MicDrop is paused.")
+        case .interrupted:
+            return L10n.string("voice.phase_interrupted", fallback: "MicDrop is waiting for interruption to end.")
+        case .switching: return L10n.string("voice.phase_switching", fallback: "MicDrop is changing audio device.")
+        case .stopping: return L10n.string("voice.phase_stopping", fallback: "MicDrop is stopping.")
+        case .ended: return L10n.string("voice.phase_ended", fallback: "MicDrop is stopped.")
+        }
     }
 
     // A phone setting can change without starting audio. Check the requested directions
@@ -291,19 +358,21 @@ public enum VoiceCommandPlanner {
         let micHeld = mode.hasMicrophone && state.microphone.microphoneHeld
         let notice: String?
         if view.phase != .playing {
-            notice = "MicDrop is \(view.phase.label.lowercased())"
+            notice = phaseNotice(view.phase)
         } else if playbackHeld && micHeld {
-            notice = "Playback and microphone are paused"
+            notice = L10n.string("voice.both_paused", fallback: "Playback and microphone are paused.")
         } else if playbackHeld {
-            notice = "Playback is paused"
+            notice = L10n.string("voice.playback_paused", fallback: "Playback is paused.")
         } else if micHeld {
-            notice = "Microphone is paused"
+            notice = L10n.string("voice.mic_paused", fallback: "Microphone is paused.")
         } else {
-            notice = ControlsDeriver.hostAudioNotice(
+            notice = ControlsDeriver.localizedHostAudioNotice(
                 hostMuted: view.hostMuted, hostDeafened: view.hostDeafened,
-                playbackActive: mode.hasPlayback, microphoneActive: mode.hasMicrophone)
+                playbackActive: mode.hasPlayback, microphoneActive: mode.hasMicrophone
+            ).map { L10n.format("voice.host_notice_sentence", fallback: "%1$@.", $0) }
         }
-        return VoiceCommandOutcome(performed: performed, message: message + (notice.map { " \($0)." } ?? ""))
+        let reply = notice.map { L10n.format("voice.reply_with_notice", fallback: "%1$@ %2$@", message, $0) } ?? message
+        return VoiceCommandOutcome(performed: performed, message: reply)
     }
 
     private static func planUnmute(_ state: VoiceCommandState) -> VoiceCommandPlan {
@@ -311,37 +380,51 @@ public enum VoiceCommandPlanner {
             if !state.microphone.muted {
                 return VoiceCommandPlan(
                     effect: nil,
-                    outcome: audioReply(state, .microphone, "Microphone is already unmuted on this phone."))
+                    outcome: audioReply(
+                        state, .microphone,
+                        L10n.string(
+                            "voice.mic_already_unmuted",
+                            fallback: "Microphone is already unmuted on this phone.")))
             }
             if state.microphone.canSetMuted(false) {
                 return VoiceCommandPlan(
                     effect: .setMicrophoneMuted(false),
-                    outcome: audioReply(state, .microphone, "Unmuted the microphone on this phone."))
+                    outcome: audioReply(
+                        state, .microphone,
+                        L10n.string("voice.mic_unmuted", fallback: "Unmuted the microphone on this phone.")))
             }
             return VoiceCommandPlan(
                 effect: nil,
                 outcome: VoiceCommandOutcome(
-                    performed: false, message: "MicDrop microphone cannot be unmuted right now."))
+                    performed: false,
+                    message: L10n.string(
+                        "voice.mic_cannot_unmute", fallback: "MicDrop microphone cannot be unmuted right now.")))
         }
         if state.session.retained {
             return VoiceCommandPlan(
                 effect: nil,
                 outcome: VoiceCommandOutcome(
                     performed: false,
-                    message:
-                        "This session started without a microphone. "
-                        + "Stop MicDrop, unmute, and connect again to talk."))
+                    message: L10n.string(
+                        "voice.started_without_mic",
+                        fallback: "This session started without a microphone. "
+                            + "Stop MicDrop, unmute, and connect again to talk.")))
         }
         if state.preferences.microphoneEnabled {
             return VoiceCommandPlan(
                 effect: nil,
                 outcome: VoiceCommandOutcome(
-                    performed: true, message: "Send microphone is already enabled for the next connection."))
+                    performed: true,
+                    message: L10n.string(
+                        "voice.mic_already_enabled_next",
+                        fallback: "Send microphone is already enabled for the next connection.")))
         }
         return VoiceCommandPlan(
             effect: .updatePreferences(outputEnabled: nil, microphoneEnabled: true),
             outcome: VoiceCommandOutcome(
-                performed: true, message: "Enabled MicDrop microphone for the next connection."))
+                performed: true,
+                message: L10n.string(
+                    "voice.mic_enabled_next", fallback: "Enabled MicDrop microphone for the next connection.")))
     }
 
     private static func planDeafen(_ state: VoiceCommandState) -> VoiceCommandPlan {
@@ -353,14 +436,20 @@ public enum VoiceCommandPlanner {
                 if !needsOutputOff && !needsMicMute {
                     return VoiceCommandPlan(
                         effect: nil,
-                        outcome: VoiceCommandOutcome(performed: true, message: "MicDrop is already deafened."))
+                        outcome: VoiceCommandOutcome(
+                            performed: true,
+                            message: L10n.string("voice.already_deafened", fallback: "MicDrop is already deafened.")))
                 }
                 let muteArg: Bool? = needsMicMute && state.microphone.canSetMuted(true) ? true : nil
                 if canOutput && (needsOutputOff || muteArg != nil) {
                     let message =
                         needsMicMute && muteArg == nil
-                        ? "Silenced desktop audio, but microphone could not be muted right now."
-                        : "Deafened MicDrop. Desktop audio is silenced and your microphone is muted."
+                        ? L10n.string(
+                            "voice.deafen_partial",
+                            fallback: "Silenced desktop audio, but microphone could not be muted right now.")
+                        : L10n.string(
+                            "voice.deafened_duplex",
+                            fallback: "Deafened MicDrop. Desktop audio is silenced and your microphone is muted.")
                     return VoiceCommandPlan(
                         effect: .setDeafened(outputEnabled: false, microphoneMuted: muteArg),
                         outcome: VoiceCommandOutcome(performed: !(needsMicMute && muteArg == nil), message: message))
@@ -368,56 +457,77 @@ public enum VoiceCommandPlanner {
                 if let muteArg {
                     return VoiceCommandPlan(
                         effect: .setMicrophoneMuted(muteArg),
-                        outcome: VoiceCommandOutcome(performed: true, message: "Muted MicDrop microphone."))
+                        outcome: VoiceCommandOutcome(
+                            performed: true,
+                            message: L10n.string("voice.mic_muted", fallback: "Muted MicDrop microphone.")))
                 }
                 return VoiceCommandPlan(
                     effect: nil,
-                    outcome: VoiceCommandOutcome(performed: false, message: "MicDrop cannot be deafened right now."))
+                    outcome: VoiceCommandOutcome(
+                        performed: false,
+                        message: L10n.string("voice.cannot_deafen", fallback: "MicDrop cannot be deafened right now.")))
             }
             if state.microphone.muted {
                 return VoiceCommandPlan(
                     effect: nil,
                     outcome: VoiceCommandOutcome(
                         performed: true,
-                        message: "MicDrop microphone is already muted. Desktop audio is off in this session."))
+                        message: L10n.string(
+                            "voice.mic_already_muted_audio_off",
+                            fallback: "MicDrop microphone is already muted. Desktop audio is off in this session.")))
             }
             if state.microphone.canSetMuted(true) {
                 return VoiceCommandPlan(
                     effect: .setMicrophoneMuted(true),
                     outcome: VoiceCommandOutcome(
                         performed: true,
-                        message: "Muted MicDrop microphone. Desktop audio is off in this session."))
+                        message: L10n.string(
+                            "voice.mic_muted_audio_off",
+                            fallback: "Muted MicDrop microphone. Desktop audio is off in this session.")))
             }
             return VoiceCommandPlan(
                 effect: nil,
                 outcome: VoiceCommandOutcome(
-                    performed: false, message: "MicDrop microphone cannot be muted right now."))
+                    performed: false,
+                    message: L10n.string(
+                        "voice.mic_cannot_mute", fallback: "MicDrop microphone cannot be muted right now.")))
         }
         if state.session.retained {
             if !state.session.outputEnabled {
                 return VoiceCommandPlan(
                     effect: nil,
-                    outcome: VoiceCommandOutcome(performed: true, message: "MicDrop is already deafened."))
+                    outcome: VoiceCommandOutcome(
+                        performed: true,
+                        message: L10n.string("voice.already_deafened", fallback: "MicDrop is already deafened.")))
             }
             if state.session.canSetOutput {
                 return VoiceCommandPlan(
                     effect: .setOutputEnabled(false),
                     outcome: VoiceCommandOutcome(
-                        performed: true, message: "Deafened MicDrop. Desktop audio is silenced."))
+                        performed: true,
+                        message: L10n.string(
+                            "voice.deafened_playback", fallback: "Deafened MicDrop. Desktop audio is silenced.")))
             }
             return VoiceCommandPlan(
                 effect: nil,
-                outcome: VoiceCommandOutcome(performed: false, message: "MicDrop cannot be deafened right now."))
+                outcome: VoiceCommandOutcome(
+                    performed: false,
+                    message: L10n.string("voice.cannot_deafen", fallback: "MicDrop cannot be deafened right now.")))
         }
         if !state.preferences.outputEnabled && !state.preferences.microphoneEnabled {
             return VoiceCommandPlan(
                 effect: nil,
                 outcome: VoiceCommandOutcome(
-                    performed: true, message: "MicDrop is already deafened for the next connection."))
+                    performed: true,
+                    message: L10n.string(
+                        "voice.already_deafened_next",
+                        fallback: "MicDrop is already deafened for the next connection.")))
         }
         return VoiceCommandPlan(
             effect: .updatePreferences(outputEnabled: false, microphoneEnabled: false),
-            outcome: VoiceCommandOutcome(performed: true, message: "Deafened MicDrop for the next connection."))
+            outcome: VoiceCommandOutcome(
+                performed: true,
+                message: L10n.string("voice.deafened_next", fallback: "Deafened MicDrop for the next connection.")))
     }
 
     private static func planUndeafen(_ state: VoiceCommandState) -> VoiceCommandPlan {
@@ -429,7 +539,10 @@ public enum VoiceCommandPlanner {
                 if !needsOutputOn && !needsMicUnmute {
                     return VoiceCommandPlan(
                         effect: nil,
-                        outcome: audioReply(state, .duplex, "MicDrop is already undeafened on this phone."))
+                        outcome: audioReply(
+                            state, .duplex,
+                            L10n.string(
+                                "voice.already_undeafened", fallback: "MicDrop is already undeafened on this phone.")))
                 }
                 let muteArg: Bool? = needsMicUnmute && state.microphone.canSetMuted(false) ? false : nil
                 if canOutput && (needsOutputOn || muteArg != nil) {
@@ -438,9 +551,16 @@ public enum VoiceCommandPlanner {
                         partial
                         ? audioReply(
                             state, .playback,
-                            "Enabled desktop audio. Microphone is still updating. Try Unmute in a moment.",
+                            L10n.string(
+                                "voice.undeafen_partial",
+                                fallback: "Enabled desktop audio. Microphone is still updating. "
+                                    + "Try Unmute in a moment."),
                             performed: false)
-                        : audioReply(state, .duplex, "Enabled desktop audio and microphone on this phone.")
+                        : audioReply(
+                            state, .duplex,
+                            L10n.string(
+                                "voice.undeafened_duplex",
+                                fallback: "Enabled desktop audio and microphone on this phone."))
                     return VoiceCommandPlan(
                         effect: .setDeafened(outputEnabled: true, microphoneMuted: muteArg),
                         outcome: outcome)
@@ -448,59 +568,82 @@ public enum VoiceCommandPlanner {
                 if let muteArg {
                     return VoiceCommandPlan(
                         effect: .setMicrophoneMuted(muteArg),
-                        outcome: audioReply(state, .microphone, "Unmuted the microphone on this phone."))
+                        outcome: audioReply(
+                            state, .microphone,
+                            L10n.string("voice.mic_unmuted", fallback: "Unmuted the microphone on this phone.")))
                 }
                 return VoiceCommandPlan(
                     effect: nil,
-                    outcome: VoiceCommandOutcome(performed: false, message: "MicDrop cannot be undeafened right now."))
+                    outcome: VoiceCommandOutcome(
+                        performed: false,
+                        message: L10n.string(
+                            "voice.cannot_undeafen", fallback: "MicDrop cannot be undeafened right now.")))
             }
             if !state.microphone.muted {
                 return VoiceCommandPlan(
                     effect: nil,
                     outcome: audioReply(
                         state, .microphone,
-                        "Microphone is already unmuted on this phone. "
-                            + "Reconnect with Play desktop audio enabled to hear computer audio."))
+                        L10n.string(
+                            "voice.mic_already_unmuted_reconnect_audio",
+                            fallback: "Microphone is already unmuted on this phone. "
+                                + "Reconnect with Play desktop audio enabled to hear computer audio.")))
             }
             if state.microphone.canSetMuted(false) {
                 return VoiceCommandPlan(
                     effect: .setMicrophoneMuted(false),
                     outcome: audioReply(
                         state, .microphone,
-                        "Unmuted the microphone on this phone. "
-                            + "Reconnect with Play desktop audio enabled to hear computer audio."))
+                        L10n.string(
+                            "voice.mic_unmuted_reconnect_audio",
+                            fallback: "Unmuted the microphone on this phone. "
+                                + "Reconnect with Play desktop audio enabled to hear computer audio.")))
             }
             return VoiceCommandPlan(
                 effect: nil,
                 outcome: VoiceCommandOutcome(
-                    performed: false, message: "MicDrop microphone cannot be unmuted right now."))
+                    performed: false,
+                    message: L10n.string(
+                        "voice.mic_cannot_unmute", fallback: "MicDrop microphone cannot be unmuted right now.")))
         }
         if state.session.retained {
             if state.session.outputEnabled {
                 return VoiceCommandPlan(
                     effect: nil,
-                    outcome: audioReply(state, .playback, "Desktop audio is already enabled on this phone."))
+                    outcome: audioReply(
+                        state, .playback,
+                        L10n.string(
+                            "voice.audio_already_enabled",
+                            fallback: "Desktop audio is already enabled on this phone.")))
             }
             if state.session.canSetOutput {
                 return VoiceCommandPlan(
                     effect: .setOutputEnabled(true),
-                    outcome: audioReply(state, .playback, "Enabled desktop audio on this phone."))
+                    outcome: audioReply(
+                        state, .playback,
+                        L10n.string("voice.audio_enabled", fallback: "Enabled desktop audio on this phone.")))
             }
             return VoiceCommandPlan(
                 effect: nil,
-                outcome: VoiceCommandOutcome(performed: false, message: "MicDrop cannot be undeafened right now."))
+                outcome: VoiceCommandOutcome(
+                    performed: false,
+                    message: L10n.string("voice.cannot_undeafen", fallback: "MicDrop cannot be undeafened right now.")))
         }
         if state.preferences.outputEnabled && state.preferences.microphoneEnabled {
             return VoiceCommandPlan(
                 effect: nil,
                 outcome: VoiceCommandOutcome(
                     performed: true,
-                    message: "Desktop audio and microphone are already enabled for the next connection."))
+                    message: L10n.string(
+                        "voice.both_already_enabled_next",
+                        fallback: "Desktop audio and microphone are already enabled for the next connection.")))
         }
         return VoiceCommandPlan(
             effect: .updatePreferences(outputEnabled: true, microphoneEnabled: true),
             outcome: VoiceCommandOutcome(
                 performed: true,
-                message: "Undeafened MicDrop. Desktop audio and microphone are enabled for the next connection."))
+                message: L10n.string(
+                    "voice.undeafened_next",
+                    fallback: "Undeafened MicDrop. Desktop audio and microphone are enabled for the next connection.")))
     }
 }

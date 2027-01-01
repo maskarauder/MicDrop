@@ -1,0 +1,16 @@
+"Connect MicDrop" = "MicDropを接続";
+"Connects MicDrop to your saved computer or resumes a paused session." = "保存したパソコンに MicDrop を接続するか、一時停止中のセッションを再開します。";
+"Stop MicDrop" = "MicDropを停止";
+"Stops the current MicDrop audio session." = "現在の MicDrop 音声セッションを停止します。";
+"Pause MicDrop" = "MicDropを一時停止";
+"Pauses an active listen-only MicDrop playback session." = "再生中の聴く専用 MicDrop セッションを一時停止します。";
+"Resume MicDrop" = "MicDropを再開";
+"Resumes a paused MicDrop session or connects to your saved computer." = "一時停止中の MicDrop セッションを再開するか、保存したパソコンに接続します。";
+"Mute MicDrop" = "MicDropをミュート";
+"Mutes your microphone in MicDrop." = "MicDrop のマイクをミュートします。";
+"Unmute MicDrop" = "MicDropミュート解除";
+"Unmutes your microphone in MicDrop." = "MicDrop のマイクのミュートを解除します。";
+"Deafen MicDrop" = "MicDropを消音";
+"Silences desktop audio and mutes your microphone in MicDrop." = "MicDrop のデスクトップ音声とマイクを消音・ミュートします。";
+"Undeafen MicDrop" = "MicDrop消音解除";
+"Restores desktop audio and unmutes your microphone in MicDrop." = "MicDrop のデスクトップ音声とマイクを復帰します。";

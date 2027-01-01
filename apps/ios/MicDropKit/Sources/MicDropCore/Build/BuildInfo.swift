@@ -35,9 +35,9 @@ public struct BuildInfo: Sendable, Equatable {
         self.revision = Self.isRevision(revision) ? revision : Self.localRevision
     }
 
-    /// `"Build <revision>"` (`strings.xml:38` `build_label`).
+    /// Localized build revision label.
     public var buildLabel: String {
-        "Build \(revision)"
+        Strings.buildLabel(revision)
     }
 
     /// `"MicDrop <versionName> · build <revision>"`, separator space, U+00B7, space

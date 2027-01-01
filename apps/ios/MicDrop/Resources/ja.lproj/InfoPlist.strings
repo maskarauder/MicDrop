@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "MicDrop はデスクトップのペアリング QR コードをスキャンするためだけにカメラを使用します。";
+"NSLocalNetworkUsageDescription" = "MicDrop はこのネットワーク上でペアリング済みのパソコンを検索して接続します。";
+"NSMicrophoneUsageDescription" = "「マイクを送信」をオンにして接続すると、MicDrop は通話や録音のためにマイク音声をペアリング済みのパソコンに送信します。アプリ内、Siri、またはショートカットから接続できます。";

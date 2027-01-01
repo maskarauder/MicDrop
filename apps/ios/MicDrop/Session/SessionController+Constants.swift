@@ -60,65 +60,82 @@ extension SessionController {
         static let remoteICEBackstopMs = 20_000
     }
 
-    /// User-visible and copy-report strings emitted by the worker. Android text verbatim except the iOS substitutions
-    /// of (marked).
+    /// User-visible localized messages and fixed-English copy-report lines emitted by the worker.
     enum Messages {
-        static let finishingPreviousSession = SessionStopRetry.finishingPreviousText
-        static let networkChanged = "Network changed. Restoring audio; microphone and output choices are retained…"
-        static let restoringMediaConnection =
-            "Restoring the current media connection. Selected devices and mute settings are retained…"
+        static var finishingPreviousSession: String { SessionStopRetry.finishingPreviousText }
+        static var networkChanged: String {
+            L10n.string(
+                "session.network_changed",
+                fallback: "Network changed. Restoring audio; microphone and output choices are retained…")
+        }
+        static var restoringMediaConnection: String {
+            L10n.string(
+                "session.restoring_media_connection",
+                fallback: "Restoring the current media connection. Selected devices and mute settings are retained…")
+        }
 
-        /// `seconds` is `ConnectionTimeout.seconds(limitMs)` text, e.g. `7.5` (`StreamReceiver.kt:689`).
         static func connectionInterrupted(seconds: String) -> String {
-            "Connection interrupted. Trying the current Windows session for up to \(seconds) seconds…"
+            L10n.format(
+                "session.connection_interrupted",
+                fallback: "Connection interrupted. Trying the current Windows session for up to %1$@ seconds…",
+                seconds)
         }
 
         static func mediaRecoveryTimeout(seconds: String, action: String) -> String {
-            "The audio connection did not recover within \(seconds) seconds. Tap \(action) after Windows finishes the session."
+            L10n.format(
+                "session.media_recovery_timeout",
+                fallback: "The audio connection did not recover within %1$@ seconds. "
+                    + "Tap %2$@ after Windows finishes the session.",
+                seconds, action)
         }
 
-        /// `STATUS_RECOVERY_TIMEOUT` (`StreamReceiver.kt:684`).
         static func controlRecoveryTimeout(seconds: String, action: String) -> String {
-            "Connection control did not recover within \(seconds) seconds. "
-                + "Tap \(action) after Windows finishes the session."
+            L10n.format(
+                "session.control_recovery_timeout",
+                fallback: "Connection control did not recover within %1$@ seconds. "
+                    + "Tap %2$@ after Windows finishes the session.",
+                seconds, action)
         }
 
         static func hostAudioStopped(action: String) -> String {
-            "Windows audio stopped. Tap \(action) after Windows finishes the session."
+            L10n.format(
+                "session.host_audio_stopped",
+                fallback: "Windows audio stopped. Tap %1$@ after Windows finishes the session.",
+                action)
         }
 
         static func connectionLost(action: String) -> String {
-            "Connection lost. Tap \(action) after Windows finishes the session."
+            L10n.format(
+                "session.connection_lost",
+                fallback: "Connection lost. Tap %1$@ after Windows finishes the session.",
+                action)
         }
 
-        /// (`StreamReceiver.kt:1514`).
-        static let cleanupFailed = "Audio cleanup failed [TEARDOWN_FAILED]. Restart MicDrop before retrying."
-        /// iOS-only.
-        static let backgroundSetupExpired =
-            "iOS paused MicDrop in the background before audio started. Open MicDrop and tap Reconnect."
+        static var cleanupFailed: String {
+            L10n.string(
+                "session.cleanup_failed",
+                fallback: "Audio cleanup failed [TEARDOWN_FAILED]. Restart MicDrop before retrying.")
+        }
+        static var backgroundSetupExpired: String { SessionLifecycle.Messages.backgroundSetupExpired }
 
-        // Terminal diagnostics delivery.
+        // Terminal diagnostics delivery (fixed English for copy reports).
         static let terminalNotConfirmed = "not confirmed"
         static let terminalUnavailable = "unavailable on this Windows build"
-        /// (`StreamReceiver.kt:837`).
         static let terminalRejected = "rejected; retained in iPhone copy report"
         static let cancellationUnconfirmed = "not sent; pending offer cancellation unconfirmed"
         static let cancellationAcknowledged = "not sent; pending offer cancellation acknowledged"
         static let terminalDiagnosticsUnavailable = "Terminal connection diagnostics unavailable."
 
-        // Microphone route (iOS wording).
-        static let inputRouteChanged = "The selected microphone or Bluetooth audio route changed."
-        /// `seconds`: the session's configured Bluetooth route recovery window (Advanced, default `20`).
+        // Microphone route (localized user-facing status).
+        static var inputRouteChanged: String { MicrophoneStatusText.Messages.inputRouteChanged }
         static func headsetNotRestored(seconds: String) -> String {
             MicrophoneStatusText.Messages.headsetNotRestored(seconds: seconds)
         }
-        static let headsetNotReselected = "iOS could not reselect the original headset."
-        static let headsetOutputUnverified =
-            "The selected headset output could not be verified. Stop and select the input again."
+        static var headsetNotReselected: String { MicrophoneStatusText.Messages.headsetNotReselected }
+        static var headsetOutputUnverified: String { MicrophoneStatusText.Messages.headsetOutputUnverified }
 
         static func stopForInputRouteChange(detail: String, playback: Bool, action: String) -> String {
-            "\(detail) \(playback ? "Playback and microphone return stopped." : "Microphone return stopped.") "
-                + "Choose an available input and tap \(action) again."
+            MicrophoneStatusText.Messages.inputRouteStopped(detail: detail, playback: playback, action: action)
         }
 
         static func restoringHeadset(playback: Bool, seconds: String) -> String {
@@ -126,33 +143,22 @@ extension SessionController {
         }
 
         static func headsetRestored(muted: Bool) -> String {
-            "Selected headset restored.\(muted ? " Microphone remains muted." : "")"
+            MicrophoneStatusText.Messages.headsetRestored(muted: muted)
         }
 
-        // Capture / playout failures ([08], [09]).
-        static let microphoneInitFailed =
-            "The selected microphone could not start. Check microphone permission in Settings."
-        static let microphoneStartFailed = "The selected microphone failed to start."
-        static let microphoneRuntimeFailed = "The selected microphone stopped unexpectedly."
-        static let outputInitFailed = "iOS audio output could not start."
-        static let outputStartFailed = "iOS audio playback failed to start."
-        static let outputRuntimeFailed = "iOS audio output stopped unexpectedly."
+        // Capture / playout failures.
+        static var microphoneInitFailed: String { MicrophoneStatusText.Messages.microphoneInitFailed }
+        static var microphoneStartFailed: String { MicrophoneStatusText.Messages.microphoneStartFailed }
+        static var microphoneRuntimeFailed: String { MicrophoneStatusText.Messages.microphoneRuntimeFailed }
+        static var outputInitFailed: String { OutputRouteChange.Text.outputInitFailed }
+        static var outputStartFailed: String { OutputRouteChange.Text.outputStartFailed }
+        static var outputRuntimeFailed: String { OutputRouteChange.Text.outputRuntimeFailed }
 
-        /// .
-        static let mutedKeepAlive = "Muted · microphone kept open so iOS keeps MicDrop running"
+        static var mutedKeepAlive: String { MicrophoneStatusText.Messages.mutedKeptOpen }
 
-        /// Remote-only network status (`StreamReceiver.kt:1554-1566`).
+        /// Localized remote network status line shown on the status card.
         static func networkStatus(label: String, restoring: Bool) -> String {
-            let network: String
-            switch label {
-            case "wifi": network = "Wi-Fi"
-            case "cellular": network = "Cellular"
-            case "ethernet": network = "Ethernet"
-            case "vpn": network = "VPN"
-            case "none": network = "Unavailable"
-            default: network = "Checking"
-            }
-            return "Network: \(network)" + (restoring ? " · Restoring connection" : "")
+            NetworkHandoff.statusText(defaultNetwork: label, restoring: restoring)
         }
 
         /// Copy-report signalling line for remote sessions (`StreamReceiver.kt:742`).

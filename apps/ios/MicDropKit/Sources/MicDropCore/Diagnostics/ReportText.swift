@@ -207,14 +207,19 @@ public enum ReportText {
         public var suffix: String {
             switch self {
             case .acknowledged:
-                return "\nYour computer confirmed the stream ended."
+                return L10n.string(
+                    "session.confirm_stop_acknowledged",
+                    fallback: "\nYour computer confirmed the stream ended.")
             case .retryOnConnect:
-                return
-                    "\nThe stream ended on this phone. Your computer did not confirm. "
-                    + "MicDrop can retry if you reconnect to the same computer soon."
+                return L10n.string(
+                    "session.confirm_stop_retry",
+                    fallback: "\nThe stream ended on this phone. Your computer did not confirm. "
+                        + "MicDrop can retry if you reconnect to the same computer soon.")
             case .watchdog:
-                return
-                    "\nThe stream ended on this phone. Your computer did not confirm. Any remaining session will time out."
+                return L10n.string(
+                    "session.confirm_stop_watchdog",
+                    fallback: "\nThe stream ended on this phone. Your computer did not confirm. "
+                        + "Any remaining session will time out.")
             case .notSent:
                 return ""
             }

@@ -110,6 +110,15 @@ extension ConnectionPreferences.Timeout {
         case recovery = "Connection and recovery"
         case requests = "Request timeouts"
         case webRTC = "WebRTC timeouts"
+
+        /// Localized section header for the Connection settings sheet.
+        public var localizedLabel: String {
+            switch self {
+            case .recovery: return L10n.string("policy.group_recovery", fallback: rawValue)
+            case .requests: return L10n.string("policy.group_requests", fallback: rawValue)
+            case .webRTC: return L10n.string("policy.group_webrtc", fallback: rawValue)
+            }
+        }
     }
 
     public var group: Group {
@@ -120,6 +129,7 @@ extension ConnectionPreferences.Timeout {
         }
     }
 
+    /// Fixed English label for phone-control wire snapshots and diagnostics.
     public var label: String {
         switch self {
         case .recovery: return "Media connection / recovery window"
@@ -141,6 +151,31 @@ extension ConnectionPreferences.Timeout {
         case .recoveryICE: return "Recovery ICE gathering"
         case .recoveryOffer: return "Recovery offer request"
         case .recoveryAnswer: return "Recovery SDP / answer operation"
+        }
+    }
+
+    /// Localized label for the in-app Connection settings sheet.
+    public var localizedLabel: String {
+        switch self {
+        case .recovery: return L10n.string("policy.timeout_recovery", fallback: label)
+        case .setup: return L10n.string("policy.timeout_setup", fallback: label)
+        case .busyHost: return L10n.string("policy.timeout_busy_host", fallback: label)
+        case .restartDelay: return L10n.string("policy.timeout_restart_delay", fallback: label)
+        case .restartInterval: return L10n.string("policy.timeout_restart_interval", fallback: label)
+        case .lanProbe: return L10n.string("policy.timeout_lan_probe", fallback: label)
+        case .lanStatus: return L10n.string("policy.timeout_lan_status", fallback: label)
+        case .lanRequest: return L10n.string("policy.timeout_lan_request", fallback: label)
+        case .remoteRequest: return L10n.string("policy.timeout_remote_request", fallback: label)
+        case .iceService: return L10n.string("policy.timeout_ice_service", fallback: label)
+        case .lanStop: return L10n.string("policy.timeout_lan_stop", fallback: label)
+        case .remoteStop: return L10n.string("policy.timeout_remote_stop", fallback: label)
+        case .initialOffer: return L10n.string("policy.timeout_initial_offer", fallback: label)
+        case .cancelOffer: return L10n.string("policy.timeout_cancel_offer", fallback: label)
+        case .initialICE: return L10n.string("policy.timeout_initial_ice", fallback: label)
+        case .initialSDP: return L10n.string("policy.timeout_initial_sdp", fallback: label)
+        case .recoveryICE: return L10n.string("policy.timeout_recovery_ice", fallback: label)
+        case .recoveryOffer: return L10n.string("policy.timeout_recovery_offer", fallback: label)
+        case .recoveryAnswer: return L10n.string("policy.timeout_recovery_answer", fallback: label)
         }
     }
 

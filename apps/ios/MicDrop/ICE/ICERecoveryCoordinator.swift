@@ -12,8 +12,11 @@ import WebRTC
 /// LAN restarts never touch the ICE configuration.
 final class ICERecoveryCoordinator {
     /// Status published when a restore starts, with phase RECOVERING.
-    static let restoringStatus =
-        "Restoring the current media connection. Selected devices and mute settings are retained…"
+    static var restoringStatus: String {
+        L10n.string(
+            "session.restoring_media_connection",
+            fallback: "Restoring the current media connection. Selected devices and mute settings are retained…")
+    }
     /// `/recover-offer` budget cap (`StreamReceiver.kt:1586`).
     static let recoverOfferMaxMs: Int64 = 18_000
     /// Cap for each of setRemote / createAnswer / setLocal (`StreamReceiver.kt:1594-1597`).

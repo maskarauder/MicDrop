@@ -1,0 +1,16 @@
+"Connect MicDrop" = "MicDrop verbinden";
+"Connects MicDrop to your saved computer or resumes a paused session." = "Verbindet MicDrop mit deinem gespeicherten Computer oder setzt eine pausierte Sitzung fort.";
+"Stop MicDrop" = "MicDrop stoppen";
+"Stops the current MicDrop audio session." = "Stoppt die aktuelle MicDrop-Audiositzung.";
+"Pause MicDrop" = "MicDrop pausieren";
+"Pauses an active listen-only MicDrop playback session." = "Pausiert eine aktive Nur-Hören-Wiedergabesitzung in MicDrop.";
+"Resume MicDrop" = "MicDrop fortsetzen";
+"Resumes a paused MicDrop session or connects to your saved computer." = "Setzt eine pausierte MicDrop-Sitzung fort oder verbindet mit deinem gespeicherten Computer.";
+"Mute MicDrop" = "MicDrop stumm";
+"Mutes your microphone in MicDrop." = "Schaltet dein Mikrofon in MicDrop stumm.";
+"Unmute MicDrop" = "MicDrop Mikro an";
+"Unmutes your microphone in MicDrop." = "Hebt die Stummschaltung deines Mikrofons in MicDrop auf.";
+"Deafen MicDrop" = "MicDrop Ton aus";
+"Silences desktop audio and mutes your microphone in MicDrop." = "Schaltet Desktop-Audio und dein Mikrofon in MicDrop stumm.";
+"Undeafen MicDrop" = "MicDrop Ton an";
+"Restores desktop audio and unmutes your microphone in MicDrop." = "Stellt Desktop-Audio wieder her und aktiviert dein Mikrofon in MicDrop.";

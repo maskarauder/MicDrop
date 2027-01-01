@@ -31,7 +31,7 @@ public enum MicrophoneKind: String, CaseIterable, Sendable {
     /// (`G/diagnostics/report.go:97` `microphoneRoutes`).
     public static let routeLabels: [String] = MicrophoneKind.allCases.map { $0.label }
 
-    /// Fixed wire + UI label (`A/MicrophoneSelection.kt:6-7`), verbatim.
+    /// Fixed English wire + diagnostics route label, verbatim.
     public var label: String {
         switch self {
         case .builtIn: return "built-in microphone"
@@ -39,6 +39,17 @@ public enum MicrophoneKind: String, CaseIterable, Sendable {
         case .usb: return "USB microphone"
         case .sco: return "Bluetooth SCO microphone"
         case .le: return "Bluetooth LE microphone"
+        }
+    }
+
+    /// Localized label for in-app UI menus, summaries, and status lines.
+    public var localizedLabel: String {
+        switch self {
+        case .builtIn: return L10n.string("device.mic_built_in", fallback: label)
+        case .wired: return L10n.string("device.mic_wired", fallback: label)
+        case .usb: return L10n.string("device.mic_usb", fallback: label)
+        case .sco: return L10n.string("device.mic_sco", fallback: label)
+        case .le: return L10n.string("device.mic_le", fallback: label)
         }
     }
 

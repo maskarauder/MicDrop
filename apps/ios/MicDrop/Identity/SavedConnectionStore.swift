@@ -118,7 +118,7 @@ public final class SavedConnectionStore {
 
     /// `awaitLoaded` timed out (`PlaybackService.kt:277`; caller shows `message`).
     public struct LoadTimeout: Error, Sendable, Equatable, CustomStringConvertible {
-        public static let message = "Saved connection could not be loaded."
+        public static var message: String { SessionLifecycle.Messages.savedConnectionUnavailable }
         public init() {}
         public var description: String { Self.message }
     }

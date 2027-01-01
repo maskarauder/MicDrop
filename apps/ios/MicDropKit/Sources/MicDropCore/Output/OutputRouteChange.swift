@@ -143,45 +143,84 @@ public final class OutputRouteChange: @unchecked Sendable {
     /// Worker/status texts of the output subsystem (iOS wording; Android originals `StreamReceiver.kt:289, 437-441,
     /// 939, 969, 998-999, 1071-1072, 1163-1167`).
     public enum Text {
-        /// Status after `setOutputSelection` (`StreamReceiver.kt:289`).
-        public static let switching =
-            "Changing playback device. Desktop audio stays silenced until iOS verifies the route…"
-        /// Status after the temporary speaker returned to DEFAULT (`StreamReceiver.kt:939`).
-        public static let bluetoothReturned = "Bluetooth output returned. Following iPhone media output…"
-        /// `bind == false` outside speaker repair (`StreamReceiver.kt:969`), code `output_runtime`.
-        public static let selectFailed = "iOS could not select the requested playback device. " + chooseAgain
-        /// Speaker repair expiry (`StreamReceiver.kt:998`), code `output_runtime`.
-        public static let speakerRestoreTimeout =
-            "iOS did not restore the iPhone speaker within 5 seconds. Audio stayed silenced. " + chooseAgain
-        /// Pinned (non-Bluetooth) verification expiry (`StreamReceiver.kt:999`), code `output_runtime`.
-        public static let verifyTimeout =
-            "iOS did not verify the requested playback device within 5 seconds. Audio stayed silenced. " + chooseAgain
-        /// Selected Bluetooth restore expiry (`StreamReceiver.kt:1071`), code `output_runtime`. `seconds` is the
-        /// session's configured window (`AdvancedAudioPreferences.seconds`), as Android's message names its
-        /// configured `BLUETOOTH_RECOVERY` window (`StreamReceiver.kt:57-59,1142` on main `87b15af`).
-        public static func bluetoothRestoreTimeout(seconds: String) -> String {
-            "iOS did not restore the selected Bluetooth output within \(seconds) seconds. Playback stayed silenced. "
-                + chooseAgain
+        /// Status after `setOutputSelection`.
+        public static var switching: String {
+            L10n.string(
+                "device.output_switching",
+                fallback: "Changing playback device. Desktop audio stays silenced until iOS verifies the route…")
         }
-        /// Selected Bluetooth initial verification expiry (`StreamReceiver.kt:1072`), code `output_runtime`.
-        public static let bluetoothVerifyTimeout =
-            "iOS did not verify the selected Bluetooth output within 5 seconds. Playback stayed silenced. "
-            + chooseAgain
-        /// Shared last sentence of the selection/verification failures (`StreamReceiver.kt:969-1072`).
-        private static let chooseOutput = "Choose an available output"
-        private static let chooseAgain = chooseOutput + " and Connect again."
+        /// Status after the temporary speaker returned to DEFAULT.
+        public static var bluetoothReturned: String {
+            L10n.string(
+                "device.output_bluetooth_returned",
+                fallback: "Bluetooth output returned. Following iPhone media output…")
+        }
+        /// `bind == false` outside speaker repair, code `output_runtime`.
+        public static var selectFailed: String {
+            L10n.format(
+                "device.output_select_failed",
+                fallback: "iOS could not select the requested playback device. %1$@",
+                chooseAgain)
+        }
+        /// Speaker repair expiry, code `output_runtime`.
+        public static var speakerRestoreTimeout: String {
+            L10n.format(
+                "device.output_speaker_restore_timeout",
+                fallback: "iOS did not restore the iPhone speaker within 5 seconds. Audio stayed silenced. %1$@",
+                chooseAgain)
+        }
+        /// Pinned (non-Bluetooth) verification expiry, code `output_runtime`.
+        public static var verifyTimeout: String {
+            L10n.format(
+                "device.output_verify_timeout",
+                fallback: "iOS did not verify the requested playback device within 5 seconds. "
+                    + "Audio stayed silenced. %1$@",
+                chooseAgain)
+        }
+        /// Selected Bluetooth restore expiry, code `output_runtime`.
+        public static func bluetoothRestoreTimeout(seconds: String) -> String {
+            L10n.format(
+                "device.output_bluetooth_restore_timeout",
+                fallback: "iOS did not restore the selected Bluetooth output within %1$@ seconds. "
+                    + "Playback stayed silenced. %2$@",
+                seconds, chooseAgain)
+        }
+        /// Selected Bluetooth initial verification expiry, code `output_runtime`.
+        public static var bluetoothVerifyTimeout: String {
+            L10n.format(
+                "device.output_bluetooth_verify_timeout",
+                fallback: "iOS did not verify the selected Bluetooth output within 5 seconds. "
+                    + "Playback stayed silenced. %1$@",
+                chooseAgain)
+        }
+        private static var chooseAgain: String {
+            L10n.string("device.output_choose_again", fallback: "Choose an available output and Connect again.")
+        }
+        private static var chooseOnly: String {
+            L10n.string("device.output_choose_only", fallback: "Choose an available output.")
+        }
+        private static func chooseRetry(_ action: String) -> String {
+            L10n.format("device.output_choose_retry", fallback: "Choose an available output, then tap %1$@.", action)
+        }
 
         /// Keep the worker's explanation and any silence warning when the original action no longer applies.
         static func outputRetry(_ message: String, action: String?) -> String {
-            guard message.hasSuffix(". " + chooseAgain) else { return message }
-            let advice = action.map { "\(chooseOutput), then tap \($0)." } ?? "\(chooseOutput)."
-            return String(message.dropLast(chooseAgain.count)) + advice
+            let suffix = chooseAgain
+            guard message.hasSuffix(". " + suffix) || message.hasSuffix("。" + suffix) else { return message }
+            let advice = action.map(chooseRetry) ?? chooseOnly
+            return String(message.dropLast(suffix.count)) + advice
         }
 
-        /// Track errors (`StreamReceiver.kt:437-441`): codes `output_init`, `output_start`, `output_runtime`.
-        public static let outputInitFailed = "iOS audio output could not start."
-        public static let outputStartFailed = "iOS audio playback failed to start."
-        public static let outputRuntimeFailed = "iOS audio output stopped unexpectedly."
+        /// Track errors: codes `output_init`, `output_start`, `output_runtime`.
+        public static var outputInitFailed: String {
+            L10n.string("device.output_init_failed", fallback: "iOS audio output could not start.")
+        }
+        public static var outputStartFailed: String {
+            L10n.string("device.output_start_failed", fallback: "iOS audio playback failed to start.")
+        }
+        public static var outputRuntimeFailed: String {
+            L10n.string("device.output_runtime_failed", fallback: "iOS audio output stopped unexpectedly.")
+        }
         /// Copy-report identity line for a Bluetooth pin (no permission clause on iOS).
         public static let selectedIdentity = "Selected output identity: current route device"
         /// Copy-report system-route line for a Bluetooth pin.

@@ -45,36 +45,50 @@ struct ConnectionPolicyView: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Initial connection", selection: $initialOrder) { orderOptions }
-                    Picker("Recovery", selection: $recoveryOrder) { orderOptions }
+                    Picker(
+                        L10n.string("policy.initial_connection", fallback: "Initial connection"),
+                        selection: $initialOrder
+                    ) { orderOptions }
+                    Picker(
+                        L10n.string("policy.recovery", fallback: "Recovery"),
+                        selection: $recoveryOrder
+                    ) { orderOptions }
                 } header: {
-                    Text("Connection order")
+                    Text(L10n.string("policy.connection_order", fallback: "Connection order"))
                 } footer: {
                     Text(
-                        "Applies to your next connection. Direct LAN is used only after verifying your saved computer."
+                        L10n.string(
+                            "policy.connection_order_footer",
+                            fallback: "Applies to your next connection. "
+                                + "Direct LAN is used only after verifying your saved computer.")
                     )
                 }
                 ForEach(ConnectionPreferences.Timeout.Group.allCases, id: \.self) { group in
-                    Section(group.rawValue) {
+                    Section(group.localizedLabel) {
                         ForEach(ConnectionPreferences.Timeout.allCases.filter { $0.group == group }, id: \.self) {
                             timeout in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(timeout.label)
+                                Text(timeout.localizedLabel)
                                 HStack {
                                     TextField(
-                                        "Seconds",
+                                        L10n.string("policy.seconds_placeholder", fallback: "Seconds"),
                                         text: Binding(
                                             get: { seconds[timeout] ?? "" }, set: { seconds[timeout] = $0 })
                                     )
                                     .keyboardType(.decimalPad)
                                     .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
-                                    .accessibilityLabel("\(timeout.label), seconds")
-                                    Text("seconds").foregroundStyle(.secondary)
+                                    .accessibilityLabel(
+                                        L10n.format(
+                                            "policy.seconds_a11y", fallback: "%1$@, seconds", timeout.localizedLabel))
+                                    Text(L10n.string("policy.seconds_unit", fallback: "seconds"))
+                                        .foregroundStyle(.secondary)
                                 }
                                 if timeout.parseUserSeconds(seconds[timeout] ?? "") == nil {
                                     Text(
-                                        "Enter \(ConnectionPreferences.seconds(timeout.limits.minimumMs))–\(ConnectionPreferences.seconds(timeout.limits.maximumMs)) seconds with up to three decimal places."
+                                        Self.secondsRangeError(
+                                            minimumMs: timeout.limits.minimumMs,
+                                            maximumMs: timeout.limits.maximumMs)
                                     )
                                     .font(.caption)
                                     .foregroundStyle(.red)
@@ -82,7 +96,12 @@ struct ConnectionPolicyView: View {
                             }
                         }
                         if group == .recovery {
-                            Stepper("Maximum ICE restarts: \(maxRestarts)", value: $maxRestarts, in: 1...10)
+                            Stepper(
+                                L10n.format(
+                                    "policy.max_ice_restarts",
+                                    fallback: "Maximum ICE restarts: %1$@",
+                                    String(maxRestarts)),
+                                value: $maxRestarts, in: 1...10)
                             Text(Self.recoveryFooter)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -92,26 +111,38 @@ struct ConnectionPolicyView: View {
                 audioRouteRecoverySection
                 backgroundMicrophoneSection
                 Section {
-                    Button("Restore defaults") { restoreDefaults() }
+                    Button(L10n.string("policy.restore_defaults", fallback: "Restore defaults")) { restoreDefaults() }
                 }
             }
             .navigationTitle(Strings.connectionSettings)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(Strings.cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }.disabled(preferences == nil || audioPreferences == nil)
+                    Button(L10n.string("policy.save", fallback: "Save")) { save() }
+                        .disabled(preferences == nil || audioPreferences == nil)
                 }
             }
-            .alert("Could not save all settings", isPresented: $saveFailed) {
+            .alert(
+                L10n.string("policy.save_failed_title", fallback: "Could not save all settings"),
+                isPresented: $saveFailed
+            ) {
                 Button(Strings.ok, role: .cancel) {}
             } message: {
                 if savedAudioChanges && audioPreferences != openedAudio {
-                    Text("Your latest edits weren’t saved. Cancel won’t undo audio changes saved earlier.")
+                    Text(
+                        L10n.string(
+                            "policy.save_failed_latest",
+                            fallback: "Your latest edits weren’t saved. "
+                                + "Cancel won’t undo audio changes saved earlier."))
                 } else if savedAudioChanges {
-                    Text("Cancel won’t undo your saved audio changes. Tap Save to retry the connection settings.")
+                    Text(
+                        L10n.string(
+                            "policy.save_failed_audio_saved",
+                            fallback: "Cancel won’t undo your saved audio changes. "
+                                + "Tap Save to retry the connection settings."))
                 } else {
-                    Text("Try again.")
+                    Text(L10n.string("policy.save_failed_retry", fallback: "Try again."))
                 }
             }
         }
@@ -119,16 +150,20 @@ struct ConnectionPolicyView: View {
 
     /// Advanced: the Bluetooth route recovery window (`AdvancedAudioPreferences` bounds), used at Connect.
     private var audioRouteRecoverySection: some View {
-        Section {
+        let label = L10n.string("policy.bluetooth_recovery", fallback: "Bluetooth route recovery")
+        return Section {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Bluetooth route recovery")
+                Text(label)
                 HStack {
-                    TextField("Seconds", text: $bluetoothRecoverySeconds)
-                        .keyboardType(.decimalPad)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityLabel("Bluetooth route recovery, seconds")
-                    Text("seconds").foregroundStyle(.secondary)
+                    TextField(
+                        L10n.string("policy.seconds_placeholder", fallback: "Seconds"),
+                        text: $bluetoothRecoverySeconds
+                    )
+                    .keyboardType(.decimalPad)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityLabel(L10n.format("policy.seconds_a11y", fallback: "%1$@, seconds", label))
+                    Text(L10n.string("policy.seconds_unit", fallback: "seconds")).foregroundStyle(.secondary)
                 }
                 if AdvancedAudioPreferences.parseBluetoothRecoverySeconds(bluetoothRecoverySeconds) == nil {
                     Text(Self.bluetoothRecoveryBounds)
@@ -137,7 +172,7 @@ struct ConnectionPolicyView: View {
                 }
             }
         } header: {
-            Text("Advanced audio: route recovery")
+            Text(L10n.string("policy.bluetooth_recovery_section", fallback: "Advanced audio: route recovery"))
         } footer: {
             Text(Self.bluetoothRecoveryFooter)
         }
@@ -146,45 +181,63 @@ struct ConnectionPolicyView: View {
     /// Advanced: the muted background microphone keep-alive, with the approved label and explanation.
     private var backgroundMicrophoneSection: some View {
         Section {
-            Toggle("Keep microphone active while muted in background", isOn: $keepMicrophoneActive)
+            Toggle(
+                L10n.string("policy.keep_mic_active", fallback: "Keep microphone active while muted in background"),
+                isOn: $keepMicrophoneActive)
         } header: {
-            Text("Advanced audio: background microphone")
+            Text(L10n.string("policy.background_mic_section", fallback: "Advanced audio: background microphone"))
         } footer: {
             Text(Self.backgroundMicrophoneFooter)
         }
     }
 
-    /// The network recovery group caption: Android's `ConnectionSettingsDialog` RECOVERY text with iOS named
-    /// instead of Android (the host's missing-heartbeat limit is the confirmed recovery window plus 5 s,
-    /// `internal/session/recovery.go:30-31`), then the legacy-host rule (`ConnectionPreferences.legacy`).
-    private static let recoveryFooter: String =
-        "The desktop app must also be updated to extend its deadlines. Its missing-heartbeat limit follows the recovery "
-        + "window plus 5 seconds. A longer window waits for connectivity; iOS still chooses when to leave Wi-Fi. "
-        + "Custom recovery and setup windows apply only after your computer confirms them; older hosts keep their "
-        + "existing limits."
+    private static func secondsRangeError(minimumMs: Int, maximumMs: Int) -> String {
+        L10n.format(
+            "policy.seconds_range_error",
+            fallback: "Enter %1$@–%2$@ seconds with up to three decimal places.",
+            ConnectionPreferences.seconds(minimumMs),
+            ConnectionPreferences.seconds(maximumMs))
+    }
 
-    private static let bluetoothRecoveryBounds: String =
-        "Enter \(ConnectionPreferences.seconds(AdvancedAudioPreferences.bluetoothRecoveryLimits.minimumMs))–"
-        + "\(ConnectionPreferences.seconds(AdvancedAudioPreferences.bluetoothRecoveryLimits.maximumMs)) seconds "
-        + "with up to three decimal places."
+    /// Localized network recovery group caption.
+    private static var recoveryFooter: String {
+        L10n.string(
+            "policy.recovery_footer",
+            fallback: "The desktop app must also be updated to extend its deadlines. Its missing-heartbeat limit "
+                + "follows the recovery window plus 5 seconds. A longer window waits for connectivity; iOS still "
+                + "chooses when to leave Wi-Fi. Custom recovery and setup windows apply only after your computer "
+                + "confirms them; older hosts keep their existing limits.")
+    }
 
-    private static let bluetoothRecoveryFooter: String =
-        "How long MicDrop waits for the selected Bluetooth output or Bluetooth headset microphone to return before "
-        + "ending the session. Playback and microphone stay silenced until iOS verifies the route. Default "
-        + "\(ConnectionPreferences.seconds(AdvancedAudioPreferences.bluetoothRecoveryLimits.defaultMs)) seconds; "
-        + "separate from the network recovery window. It does not extend initial route verification or the time "
-        + "allowed for a microphone change. Applies to your next connection."
+    private static var bluetoothRecoveryBounds: String {
+        secondsRangeError(
+            minimumMs: AdvancedAudioPreferences.bluetoothRecoveryLimits.minimumMs,
+            maximumMs: AdvancedAudioPreferences.bluetoothRecoveryLimits.maximumMs)
+    }
 
-    private static let backgroundMicrophoneFooter: String =
-        "Helps keep microphone-only sessions connected while the screen is locked and makes unmuting quicker. "
-        + "No microphone audio is sent while muted. The microphone indicator may stay on and battery use may "
-        + "increase. Turning this off may allow iOS to suspend the session.\n\n"
-        + "Applies immediately after Save, including to a running session the next time MicDrop goes to the "
-        + "background. It never starts a session or replaces microphone permission. Changes made from your computer "
-        + "apply at your next connection."
+    private static var bluetoothRecoveryFooter: String {
+        L10n.format(
+            "policy.bluetooth_recovery_footer",
+            fallback: "How long MicDrop waits for the selected Bluetooth output or Bluetooth headset microphone to "
+                + "return before ending the session. Playback and microphone stay silenced until iOS verifies the "
+                + "route. Default %1$@ seconds; separate from the network recovery window. It does not extend initial "
+                + "route verification or the time allowed for a microphone change. Applies to your next connection.",
+            ConnectionPreferences.seconds(AdvancedAudioPreferences.bluetoothRecoveryLimits.defaultMs))
+    }
+
+    private static var backgroundMicrophoneFooter: String {
+        L10n.string(
+            "policy.background_mic_footer",
+            fallback: "Helps keep microphone-only sessions connected while the screen is locked and makes unmuting "
+                + "quicker. No microphone audio is sent while muted. The microphone indicator may stay on and battery "
+                + "use may increase. Turning this off may allow iOS to suspend the session.\n\n"
+                + "Applies immediately after Save, including to a running session the next time MicDrop goes to the "
+                + "background. It never starts a session or replaces microphone permission. Changes made from your "
+                + "computer apply at your next connection.")
+    }
 
     private var orderOptions: some View {
-        ForEach(ConnectionPreferences.Order.allCases, id: \.self) { order in Text(order.label).tag(order) }
+        ForEach(ConnectionPreferences.Order.allCases, id: \.self) { order in Text(order.localizedLabel).tag(order) }
     }
 
     private var preferences: ConnectionPreferences? {

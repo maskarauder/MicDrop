@@ -19,7 +19,8 @@ public struct ControlsInput: Equatable {
         public var paired: Bool
 
         public init(
-            message: String = "Loading saved connection…", available: Bool = false, present: Bool = false,
+            message: String = L10n.string("saved.loading", fallback: "Loading saved connection…"),
+            available: Bool = false, present: Bool = false,
             working: Bool = true, pairing: Bool = false, paired: Bool = false
         ) {
             self.message = message

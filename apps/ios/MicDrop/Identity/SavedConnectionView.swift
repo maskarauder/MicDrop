@@ -50,7 +50,13 @@ public struct SavedConnectionView: Equatable, Sendable {
     }
 
     mutating func failedPairing(id: Int64, reason: String) {
-        let detail = available ? "\(reason)\nReconnect still uses the previously saved computer." : reason
+        let detail =
+            available
+            ? L10n.format(
+                "saved.failed_pairing_keeps_previous",
+                fallback: "%1$@\nReconnect still uses the previously saved computer.",
+                reason)
+            : reason
         pairingFailure = PairingFailure(id: id, detail: detail)
         pairingSuccessID = 0
     }
@@ -72,63 +78,90 @@ public struct SavedConnectionView: Equatable, Sendable {
 
     mutating func saveFailed() {
         working = false
-        message = Messages.saveNotConfirmed
-        message +=
+        message =
             available
-            ? " Reconnect still uses the previous entry in this app session."
-            : " Connect again to retry."
+            ? L10n.string(
+                "saved.save_failed_with_previous",
+                fallback: "Could not confirm saving the connection. "
+                    + "Reconnect still uses the previous entry in this app session.")
+            : L10n.string(
+                "saved.save_failed_retry",
+                fallback: "Could not confirm saving the connection. Connect again to retry.")
     }
 
-    /// Verbatim store messages (`SavedConnections.kt`).
+    /// Localized saved-connection store messages.
     public enum Messages {
-        public static let loading = "Loading saved connection…"
+        public static var loading: String {
+            L10n.string("saved.loading", fallback: "Loading saved connection…")
+        }
         // The status card already explains how to pair. Reserve the detail line for saved data and notices.
         public static let noSavedConnection = ""
-        public static let savedUnreadable = "Saved connection could not be read. Tap Forget and connect again."
-        public static let savedOrIdentityUnreadable =
-            "Saved connection or phone identity could not be read. Tap Forget before pairing again."
-        public static let saveNotConfirmed = "Could not confirm saving the connection."
-        public static let forgetting = "Forgetting saved connection…"
-        public static let forgotten =
-            "Saved connection and phone identity forgotten. Your computer may still list this phone; remove it in the desktop app under Phones → Remove phone."
-        public static let forgetNotConfirmed = "Could not confirm removal. Tap Forget again."
-        public static let pairingRefusedUnreadable =
-            "The saved connection or identity is unreadable. Tap Forget before pairing again."
+        public static var savedUnreadable: String {
+            L10n.string(
+                "saved.unreadable",
+                fallback: "Saved connection could not be read. Tap Forget and connect again.")
+        }
+        public static var savedOrIdentityUnreadable: String {
+            L10n.string(
+                "saved.or_identity_unreadable",
+                fallback: "Saved connection or phone identity could not be read. Tap Forget before pairing again.")
+        }
+        public static var saveNotConfirmed: String {
+            L10n.string("saved.save_not_confirmed", fallback: "Could not confirm saving the connection.")
+        }
+        public static var forgetting: String {
+            L10n.string("saved.forgetting", fallback: "Forgetting saved connection…")
+        }
+        public static var forgotten: String {
+            L10n.string(
+                "saved.forgotten",
+                fallback: "Saved connection and phone identity forgotten. Your computer may still list this phone; "
+                    + "remove it in the desktop app under Phones → Remove phone.")
+        }
+        public static var forgetNotConfirmed: String {
+            L10n.string("saved.forget_not_confirmed", fallback: "Could not confirm removal. Tap Forget again.")
+        }
+        public static var pairingRefusedUnreadable: String {
+            L10n.string(
+                "saved.pairing_refused_unreadable",
+                fallback: "The saved connection or identity is unreadable. Tap Forget before pairing again.")
+        }
         // The three pairing texts are defined once, in MicDropCore's `PairingFailureText`.
-        public static let pairingStarted = PairingFailureText.connecting
-        public static let pairingCancelling = PairingFailureText.cancelling
-        public static let pairingCancelled = PairingFailureText.cancelled
-        static let pairedSuffix = "\nSaved for this phone. Ready to connect."
-        static let linkExpired = "Link expired. Paste a new link from the desktop app."
+        public static var pairingStarted: String { PairingFailureText.connecting }
+        public static var pairingCancelling: String { PairingFailureText.cancelling }
+        public static var pairingCancelled: String { PairingFailureText.cancelled }
     }
 
-    /// `savedView(text)` (`SavedConnections.kt:55-65`).
-    ///
-    /// - v3: `Paired Windows: <host>:<port>` or `Paired Windows: remote via <URL host>`, then the
-    ///   paired suffix; `available = present = paired = true`, `working = false`.
-    /// - v2: `Saved Windows: <host>:<port>\n` + expired text or
-    ///   `Link expires <date>. Connect uses the audio options below.`; `available = !expired`,
-    ///   `present = true`, `working = false`.
-    ///
-    /// `formatExpiry` renders Unix seconds as short date + short time (`expiryText(_:)`).
+    /// Builds a saved-connection view for a v3 paired record or v2 legacy connection link.
     public static func saved(
         _ link: ConnectionLink, now: Int64,
         formatExpiry: (Int64) -> String = SavedConnectionView.expiryText
     ) -> SavedConnectionView {
         let address = "\(link.endpoint.host.description):\(link.endpoint.port)"
         if link.version.rawValue == 3 {
-            let target = link.remote.map { "remote via \($0.displayHost)" } ?? address
+            let target =
+                link.remote.map { L10n.format("saved.remote_via", fallback: "remote via %1$@", $0.displayHost) }
+                ?? address
             return SavedConnectionView(
-                message: "Paired computer: \(target)" + Messages.pairedSuffix,
+                message: L10n.format(
+                    "saved.paired_computer",
+                    fallback: "Paired computer: %1$@\nSaved for this phone. Ready to connect.",
+                    target),
                 available: true, present: true, working: false, paired: true)
         }
         let expired = link.isExpired(now: now)
-        let detail =
+        let message =
             expired
-            ? Messages.linkExpired
-            : "Link expires \(formatExpiry(link.expiresAt)). Ready to connect."
+            ? L10n.format(
+                "saved.computer_expired",
+                fallback: "Saved computer: %1$@\nLink expired. Paste a new link from the desktop app.",
+                address)
+            : L10n.format(
+                "saved.computer_expires",
+                fallback: "Saved computer: %1$@\nLink expires %2$@. Ready to connect.",
+                address, formatExpiry(link.expiresAt))
         return SavedConnectionView(
-            message: "Saved computer: \(address)\n" + detail,
+            message: message,
             available: !expired, present: true, working: false)
     }
 

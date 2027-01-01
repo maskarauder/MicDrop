@@ -114,11 +114,11 @@ public enum ControlsDeriver {
         r.outputNeedsSelection = input.outputNeedsSelection || (afterHeadset && input.selectedOutput.temporarySpeaker)
         let outputTitle =
             input.outputChoices?.first(where: { $0.selection == input.selectedOutput })?.title
-            ?? input.selectedOutput.kind.label
+            ?? input.selectedOutput.kind.localizedLabel
         if r.outputNeedsSelection {
             r.outputDeviceLabel = Strings.chooseOutput
         } else if afterHeadset, input.selectedOutput == .restored(.phone), !input.outputAvailable {
-            r.outputDeviceLabel = Strings.nextMediaOutput(OutputKind.phone.label + " (with built-in mic)")
+            r.outputDeviceLabel = Strings.nextMediaOutput(Strings.withBuiltInMic(OutputKind.phone.localizedLabel))
         } else {
             let base =
                 (modeMicrophone && selection.kind.isBluetooth)
@@ -168,7 +168,7 @@ public enum ControlsDeriver {
         r.inputButtonEnabled = !setupPending && (idle || (input.microphoneAvailable && mic.canChooseInput))
         let inputTitle =
             input.inputChoices?.first(where: { $0.selection.sameDevice(selection) })?.title
-            ?? selection.kind.label
+            ?? selection.kind.localizedLabel
         if input.inputNeedsSelection {
             r.inputButtonLabel = Strings.microphoneInput
         } else {
@@ -303,10 +303,10 @@ public enum ControlsDeriver {
             r.outputStateText + " · "
             + ((modeMicrophone && selection.kind.isBluetooth)
                 ? Strings.selectedHeadset
-                : (r.outputNeedsSelection ? Strings.chooseOutput : input.selectedOutput.kind.label))
+                : (r.outputNeedsSelection ? Strings.chooseOutput : input.selectedOutput.kind.localizedLabel))
         r.microphoneSummary =
             r.microphoneStateText + " · "
-            + (input.inputNeedsSelection ? Strings.microphoneInput : selection.kind.label)
+            + (input.inputNeedsSelection ? Strings.microphoneInput : selection.kind.localizedLabel)
         r.advancedSummary = Strings.advancedSummary(
             recoverySeconds: ConnectionPreferences.seconds(input.recoveryWindowMs))
         r.diagnosticsSummary = Strings.diagnosticsSummary(versionName: input.versionName)
@@ -331,7 +331,7 @@ public enum ControlsDeriver {
         } else if input.saved.pairing {
             r.statusText = input.saved.message
         } else if current.playLookupPending {
-            r.statusText = "Checking the saved computer before resuming playback."
+            r.statusText = Strings.statusCheckingSaved
         } else if let mode {
             let pausedPlayback = mode == .playback && current.phase == .paused
             let shown = message.map {
@@ -341,7 +341,7 @@ public enum ControlsDeriver {
             }
             let hostNotice =
                 current.active
-                ? hostAudioNotice(
+                ? localizedHostAudioNotice(
                     hostMuted: current.hostMuted, hostDeafened: current.hostDeafened,
                     playbackActive: mode.hasPlayback && current.outputEnabled, microphoneActive: modeMicrophone)
                 : nil
@@ -378,17 +378,9 @@ public enum ControlsDeriver {
                 r.statusText = OutputRouteChange.Text.outputRetry(
                     r.statusText, action: savedPlayback && !hideFind ? retry : nil)
             }
-            if hideFind || playbackDraft || input.playbackFailedAfterScan,
-                let split = r.statusText.range(of: ". ", options: .backwards)
-            {
-                let last = r.statusText[split.upperBound...]
+            if hideFind || playbackDraft || input.playbackFailedAfterScan {
                 let action = hideFind ? Strings.findWindows : Strings.reconnect
-                let hideRetry = hideFind ? last.contains(action) : isReconnectPrompt(last)
-                if let advice = ConnectionFailure.adviceWithoutRetry(last, action: action) {
-                    r.statusText = String(r.statusText[..<split.upperBound]) + advice
-                } else if hideRetry {
-                    r.statusText = String(r.statusText[...split.lowerBound])
-                }
+                r.statusText = stripUnavailableRetry(r.statusText, action: action, hideFind: hideFind)
             }
         } else if input.saved.available {
             r.statusText = firstLine(input.saved.message)
@@ -424,61 +416,136 @@ public enum ControlsDeriver {
     /// Match the status card and spoken retry instruction to the available button.
     /// A new invitation still requires Connect even if another link is saved.
     public static func idleStatus(_ message: String, reconnectOffered: Bool) -> String {
-        guard reconnectOffered,
-            message == MicrophonePermissions.deniedText || message == MicrophonePermissions.listeningStep
-                || message == Strings.connectStartFailed
-        else {
-            return message
+        guard reconnectOffered else { return message }
+        if message == MicrophonePermissions.deniedText {
+            return MicrophonePermissions.deniedText(action: Strings.reconnect)
         }
-        return message.replacingOccurrences(of: Strings.connect, with: Strings.reconnect)
+        if message == MicrophonePermissions.listeningStep {
+            return MicrophonePermissions.listeningStep(action: Strings.reconnect)
+        }
+        if message == Strings.connectStartFailed {
+            return Strings.connectStartFailed(action: Strings.reconnect)
+        }
+        return message
     }
 
-    /// A single-line exit can offer a retry even without a failure ID.
-    /// Match only the final instruction so that device names stay intact.
-    private static let retryPrompts = [
-        " Tap Connect when ready.",
-        " Tap Connect to start again.",
-        " Tap Connect after Windows finishes the session.",
-        " Tap Reconnect after Windows finishes the session.",
-        " tap Connect again.",
-        " then tap Connect.",
-        " Use Reconnect when ready.",
-        " Use Reconnect after your computer finishes the stream.",
-        " try Reconnect.",
-        " tap Reconnect.",
-    ]
+    private struct RetryTemplate {
+        let key: String
+        let fallback: String
+        let actions: [() -> String]
+        let stripsSentenceOnHide: Bool
+
+        func rendered(_ action: String) -> String {
+            L10n.format(key, fallback: fallback, action)
+        }
+    }
+
+    /// Single-line exit prompt templates matched only at the end of a headline so device names stay intact.
+    private static var retryTemplates: [RetryTemplate] {
+        [
+            RetryTemplate(
+                key: "retry.open_and_try", fallback: " Open MicDrop and try %1$@.",
+                actions: [{ Strings.reconnect }], stripsSentenceOnHide: true),
+            RetryTemplate(
+                key: "retry.open_and_tap", fallback: " Open MicDrop and tap %1$@.",
+                actions: [{ Strings.reconnect }], stripsSentenceOnHide: true),
+            RetryTemplate(
+                key: "retry.tap_when_ready", fallback: " Tap %1$@ when ready.",
+                actions: [{ Strings.connect }], stripsSentenceOnHide: false),
+            RetryTemplate(
+                key: "retry.tap_start_again", fallback: " Tap %1$@ to start again.",
+                actions: [{ Strings.connect }], stripsSentenceOnHide: false),
+            RetryTemplate(
+                key: "retry.tap_after_windows", fallback: " Tap %1$@ after Windows finishes the session.",
+                actions: [{ Strings.connect }, { Strings.reconnect }], stripsSentenceOnHide: true),
+            RetryTemplate(
+                key: "retry.use_when_ready", fallback: " Use %1$@ when ready.",
+                actions: [{ Strings.reconnect }], stripsSentenceOnHide: true),
+            RetryTemplate(
+                key: "retry.use_after_computer", fallback: " Use %1$@ after your computer finishes the stream.",
+                actions: [{ Strings.reconnect }], stripsSentenceOnHide: true),
+            RetryTemplate(
+                key: "retry.tap_again_comma", fallback: " then tap %1$@ again.",
+                actions: [{ Strings.connect }], stripsSentenceOnHide: false),
+            RetryTemplate(
+                key: "retry.tap_again", fallback: " tap %1$@ again.",
+                actions: [{ Strings.connect }], stripsSentenceOnHide: false),
+            RetryTemplate(
+                key: "retry.then_tap", fallback: " then tap %1$@.",
+                actions: [{ Strings.connect }], stripsSentenceOnHide: false),
+            RetryTemplate(
+                key: "retry.try_action", fallback: " try %1$@.",
+                actions: [{ Strings.reconnect }], stripsSentenceOnHide: true),
+            RetryTemplate(
+                key: "retry.tap_action", fallback: " tap %1$@.",
+                actions: [{ Strings.reconnect }], stripsSentenceOnHide: true),
+        ]
+    }
+
+    private static func stripUnavailableRetry(_ text: String, action: String, hideFind: Bool) -> String {
+        if let updated = ConnectionFailure.replacingAdviceWithoutRetry(in: text, action: action) {
+            return updated
+        }
+        for template in retryTemplates {
+            let matchAction = hideFind ? action : Strings.reconnect
+            guard hideFind || template.stripsSentenceOnHide else { continue }
+            let suffix = template.rendered(matchAction)
+            if text.hasSuffix(suffix) {
+                let prefix = String(text.dropLast(suffix.count))
+                if prefix.hasSuffix(".") || prefix.hasSuffix("。") {
+                    return prefix
+                }
+            }
+        }
+        if let split = lastSentenceBoundary(in: text) {
+            let last = text[split.upperBound...]
+            let hideRetry = hideFind ? last.contains(action) : isReconnectPrompt(last)
+            if hideRetry {
+                return String(text[...split.lowerBound])
+            }
+        }
+        return text
+    }
+
+    private static func lastSentenceBoundary(in text: String) -> Range<String.Index>? {
+        if let range = text.range(of: ". ", options: .backwards) { return range }
+        guard let period = text.dropLast().lastIndex(of: "。") else { return nil }
+        return period..<text.index(after: period)
+    }
 
     private static func isReconnectPrompt(_ sentence: Substring) -> Bool {
         let prompt = " " + String(sentence)
-        return retryPrompts.contains { $0.contains(" \(Strings.reconnect)") && prompt.hasSuffix($0) }
+        let reconnect = Strings.reconnect
+        return retryTemplates.contains { template in
+            template.stripsSentenceOnHide && prompt.hasSuffix(template.rendered(reconnect))
+        }
     }
 
     private static func retryHeadline(_ headline: String, action: String) -> String {
-        guard let prompt = retryPrompts.first(where: { headline.hasSuffix($0) }) else { return headline }
-        let suffix =
-            prompt.replacingOccurrences(of: " Connect", with: " \(action)")
-            .replacingOccurrences(of: " Reconnect", with: " \(action)")
-        return String(headline.dropLast(prompt.count)) + suffix
+        for template in retryTemplates {
+            for candidate in template.actions {
+                let rendered = template.rendered(candidate())
+                if headline.hasSuffix(rendered) {
+                    return String(headline.dropLast(rendered.count)) + template.rendered(action)
+                }
+            }
+        }
+        return headline
     }
 
     /// The worker appends a Stop receipt to the failure text. Show only the two lines generated by
     /// ConnectionFailure.describe. Keep the original message and receipt in Diagnostics.
     private static func endedStatus(_ message: String, failed: Bool, retry: String?) -> String {
         let headline = firstLine(message)
-        guard failed, headline.hasSuffix("]."), headline.contains(" failed ["),
+        guard failed, ConnectionFailure.isDescribedHeadline(headline),
             let split = message.firstIndex(of: "\n")
         else { return retry.map { retryHeadline(headline, action: $0) } ?? headline }
         let detail = firstLine(String(message[message.index(after: split)...]))
         // An identity upgrade needs a new invitation even if a previous link remains saved.
-        guard let retry, !headline.hasSuffix("[PAIRING_KEY_UPDATE].") else {
+        guard let retry, !headline.contains("[PAIRING_KEY_UPDATE]") else {
             return headline + "\n" + detail
         }
-        var shown = detail
-        for action in [Strings.connect, Strings.reconnect] {
-            shown =
-                shown.replacingOccurrences(of: " \(action) ", with: " \(retry) ")
-                .replacingOccurrences(of: " \(action).", with: " \(retry).")
-        }
+        let shown = ConnectionFailure.replacingRetryAction(in: detail, with: retry)
         return headline + "\n" + shown
     }
 
@@ -495,12 +562,12 @@ public enum ControlsDeriver {
         // Reconnect can reach a moved computer until the new address has been saved.
         if rediscover {
             let find = reconnectOffered && !searching
-            let hint = find ? "Paused. Tap \(Strings.findWindows) to listen again." : "Paused."
+            let hint = find ? Strings.statusPausedFind : Strings.statusPausedShort
             return hint + String(message.dropFirst(paused.count))
         }
         if let restored {
             let hint =
-                restored == .differentConnection ? "Paused. The saved connection differs from this session." : "Paused."
+                restored == .differentConnection ? Strings.statusPausedDifferentConnection : Strings.statusPausedShort
             return hint + String(message.dropFirst(paused.count))
         }
         guard reconnectOffered else { return message }
@@ -542,22 +609,49 @@ public enum ControlsDeriver {
         return .ready
     }
 
-    /// Exact status lines shared with the copy report, including when replacing a previous notice at Stop.
+    /// Exact English status lines shared with the copy report, including when replacing a previous notice at Stop.
     enum HostAudioNotice: String {
         case muted = "Muted by computer"
         case deafened = "Deafened by computer"
         case both = "Muted and deafened by computer"
+
+        var localizedText: String {
+            switch self {
+            case .muted: return L10n.string("ui.host_notice_muted", fallback: rawValue)
+            case .deafened: return L10n.string("ui.host_notice_deafened", fallback: rawValue)
+            case .both: return L10n.string("ui.host_notice_both", fallback: rawValue)
+            }
+        }
     }
 
-    /// Status line describing independent host-side mute/deafen for active directions (`MainUiState.kt`).
+    /// Fixed English status line for diagnostics reports describing independent host-side mute/deafen.
     public static func hostAudioNotice(
         hostMuted: Bool, hostDeafened: Bool, playbackActive: Bool, microphoneActive: Bool
     ) -> String? {
+        hostAudioNoticeKind(
+            hostMuted: hostMuted, hostDeafened: hostDeafened,
+            playbackActive: playbackActive, microphoneActive: microphoneActive
+        )?.rawValue
+    }
+
+    /// Localized status line for UI, Now Playing, and voice replies describing independent host-side mute/deafen.
+    public static func localizedHostAudioNotice(
+        hostMuted: Bool, hostDeafened: Bool, playbackActive: Bool, microphoneActive: Bool
+    ) -> String? {
+        hostAudioNoticeKind(
+            hostMuted: hostMuted, hostDeafened: hostDeafened,
+            playbackActive: playbackActive, microphoneActive: microphoneActive
+        )?.localizedText
+    }
+
+    private static func hostAudioNoticeKind(
+        hostMuted: Bool, hostDeafened: Bool, playbackActive: Bool, microphoneActive: Bool
+    ) -> HostAudioNotice? {
         let muted = hostMuted && microphoneActive
         let deafened = hostDeafened && playbackActive
-        if muted && deafened { return HostAudioNotice.both.rawValue }
-        if muted { return HostAudioNotice.muted.rawValue }
-        if deafened { return HostAudioNotice.deafened.rawValue }
+        if muted && deafened { return .both }
+        if muted { return .muted }
+        if deafened { return .deafened }
         return nil
     }
 

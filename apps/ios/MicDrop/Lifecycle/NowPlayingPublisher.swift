@@ -55,10 +55,17 @@ final class NowPlayingPublisher {
         }
     }
 
-    /// Media3 item title (`LiveMediaPlayer.kt`).
-    static let playbackTitle = "MicDrop live audio"
-    /// Artist line when no output pause applies.
-    static let defaultArtist = "Windows audio"
+    /// Media item title shown on the lock screen and Control Center.
+    static var playbackTitle: String {
+        L10n.string("session.now_playing_playback_title", fallback: "MicDrop live audio")
+    }
+    /// Artist line when no output pause or host control notice applies.
+    static var defaultArtist: String {
+        L10n.string("session.now_playing_default_artist", fallback: "Windows audio")
+    }
+    private static var outputOffArtist: String {
+        L10n.string("session.now_playing_output_off", fallback: "Play desktop audio is off")
+    }
 
     private let center: MPNowPlayingInfoCenter
     /// The card currently set on the info center, nil when cleared.
@@ -108,7 +115,7 @@ final class NowPlayingPublisher {
         let presentation = MediaPresentation.of(view: state.view, automatic: state.automatic, queued: state.queued)
         guard presentation.visible, let token = state.token else { return nil }
         let view = state.view
-        let notice = ControlsDeriver.hostAudioNotice(
+        let notice = ControlsDeriver.localizedHostAudioNotice(
             hostMuted: view.hostMuted, hostDeafened: view.hostDeafened,
             playbackActive: view.phase == .playing && view.outputEnabled && !presentation.buffering,
             microphoneActive: false)
@@ -120,7 +127,7 @@ final class NowPlayingPublisher {
         let status = MediaPresentation.nowPlayingStatus(view, automatic: state.automatic, queued: state.queued)
         return Card(
             title: playbackTitle,
-            artist: explainOff ? "Play desktop audio is off" : route ?? notice ?? defaultArtist,
+            artist: explainOff ? outputOffArtist : route ?? notice ?? defaultArtist,
             album: off ? Strings.audioSilenced : (notice == nil ? status : Strings.audioPaused),
             rate: presentation.playWhenReady ? 1 : 0,
             contentIdentifier: "live/\(token)")

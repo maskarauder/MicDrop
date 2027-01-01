@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "MicDrop uses the camera only to scan the desktop pairing QR code.";
+"NSLocalNetworkUsageDescription" = "MicDrop finds and connects to your paired computer on this network.";
+"NSMicrophoneUsageDescription" = "MicDrop sends microphone audio to your paired computer for calls or recording when you connect with Send microphone on. You can connect in the app, with Siri or with Shortcuts.";

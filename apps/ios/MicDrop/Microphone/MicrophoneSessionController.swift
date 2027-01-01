@@ -25,7 +25,7 @@ final class MicrophoneSessionController {
     /// `PendingRouteChange` window (`MicrophoneService.kt:263`).
     static let inputChangeTimeoutMs: Int64 = 20_000
     /// Microphone sessions always reconnect with `Connect` (`StreamMode.reconnectAction`).
-    static let reconnectAction = "Connect"
+    static var reconnectAction: String { Strings.connect }
 
     /// Published state (`lastView`); observers are called synchronously from every publish.
     private(set) var view = MicrophoneView()
@@ -220,7 +220,9 @@ final class MicrophoneSessionController {
                 return
             }
         }
-        guard lifecycle.begin(id, destination: "Computer: \(link.endpoint.host):\(link.endpoint.port)") else { return }
+        let destination = Strings.destinationComputer(
+            host: link.endpoint.host.description, port: Int(link.endpoint.port))
+        guard lifecycle.begin(id, destination: destination) else { return }
         self.mode = mode
         self.input = input
         outputSelection = selectedOutput

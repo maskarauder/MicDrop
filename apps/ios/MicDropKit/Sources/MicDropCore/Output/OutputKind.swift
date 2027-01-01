@@ -20,7 +20,7 @@ public enum OutputKind: String, CaseIterable, Sendable {
     case hearingAid = "hearing_aid"
     case other = "other"
 
-    /// iOS UI label: DEFAULT/PHONE adapted, others verbatim.
+    /// Fixed English label for diagnostics reports and wire snapshots.
     public var label: String {
         switch self {
         case .default: return "iPhone media output"
@@ -31,6 +31,20 @@ public enum OutputKind: String, CaseIterable, Sendable {
         case .le: return "Bluetooth LE output"
         case .hearingAid: return "hearing aid output"
         case .other: return "audio output"
+        }
+    }
+
+    /// Localized label for in-app UI menus and summaries.
+    public var localizedLabel: String {
+        switch self {
+        case .default: return L10n.string("device.output_default", fallback: label)
+        case .phone: return L10n.string("device.output_phone", fallback: label)
+        case .wired: return L10n.string("device.output_wired", fallback: label)
+        case .usb: return L10n.string("device.output_usb", fallback: label)
+        case .bluetooth: return L10n.string("device.output_bluetooth", fallback: label)
+        case .le: return L10n.string("device.output_le", fallback: label)
+        case .hearingAid: return L10n.string("device.output_hearing_aid", fallback: label)
+        case .other: return L10n.string("device.output_other", fallback: label)
         }
     }
 

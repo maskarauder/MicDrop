@@ -20,17 +20,17 @@ public enum ConnectionStage: String, Sendable, Equatable, CaseIterable {
     /// User-visible label, shown as `"<label>…"` and in failure text (`describe`). AUDIO uses the iOS wording.
     public var label: String {
         switch self {
-        case .waiting: return "Waiting for the previous session to stop"
-        case .pairing: return "Connecting securely to computer"
-        case .audio: return "Initializing iPhone audio"
-        case .codec: return "Selecting Opus"
-        case .offer: return "Applying the computer offer"
-        case .answer: return "Creating the stereo answer"
-        case .routes: return "Gathering local network routes"
-        case .submitting: return "Sending the answer to computer"
-        case .playback: return "Receiving audio"
-        case .inputRoute: return "Selecting microphone input"
-        case .microphone: return "Sending phone microphone"
+        case .waiting: return L10n.string("stage.waiting", fallback: "Waiting for the previous session to stop")
+        case .pairing: return L10n.string("stage.pairing", fallback: "Connecting securely to computer")
+        case .audio: return L10n.string("stage.audio", fallback: "Initializing iPhone audio")
+        case .codec: return L10n.string("stage.codec", fallback: "Selecting Opus")
+        case .offer: return L10n.string("stage.offer", fallback: "Applying the computer offer")
+        case .answer: return L10n.string("stage.answer", fallback: "Creating the stereo answer")
+        case .routes: return L10n.string("stage.routes", fallback: "Gathering local network routes")
+        case .submitting: return L10n.string("stage.submitting", fallback: "Sending the answer to computer")
+        case .playback: return L10n.string("stage.playback", fallback: "Receiving audio")
+        case .inputRoute: return L10n.string("stage.input_route", fallback: "Selecting microphone input")
+        case .microphone: return L10n.string("stage.microphone", fallback: "Sending phone microphone")
         }
     }
 
@@ -44,5 +44,7 @@ public enum ConnectionStage: String, Sendable, Equatable, CaseIterable {
     public var journalCheckpoint: String { "setup_" + rawValue }
 
     /// Status text published by `step(stage)`: `"<label>…"`.
-    public var statusText: String { label + "…" }
+    public var statusText: String {
+        L10n.format("stage.status_format", fallback: "%1$@…", label)
+    }
 }

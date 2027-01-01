@@ -20,20 +20,22 @@ public enum SessionPhase: String, CaseIterable, Sendable {
     case stopping
     case ended
 
-    /// Status title (`SessionLifecycle.kt:3-7`; `interrupted` per, `routeRecovering` route-neutral).
+    /// Localized status title for the session phase.
     public var label: String {
         switch self {
-        case .idle: return "Ready"
-        case .connecting: return "Connecting"
-        case .playing: return "Playing"
-        case .recovering: return "Recovering connection"
-        case .routeRecovering: return "Restoring selected audio device"
-        case .pausing: return "Pausing"
-        case .paused: return "Paused"
-        case .interrupted: return "Waiting for interruption to end"
-        case .switching: return "Changing audio device"
-        case .stopping: return "Stopping"
-        case .ended: return "Stopped"
+        case .idle: return L10n.string("session.phase_idle", fallback: "Ready")
+        case .connecting: return L10n.string("session.phase_connecting", fallback: "Connecting")
+        case .playing: return L10n.string("session.phase_playing", fallback: "Playing")
+        case .recovering: return L10n.string("session.phase_recovering", fallback: "Recovering connection")
+        case .routeRecovering:
+            return L10n.string("session.phase_route_recovering", fallback: "Restoring selected audio device")
+        case .pausing: return L10n.string("session.phase_pausing", fallback: "Pausing")
+        case .paused: return L10n.string("session.phase_paused", fallback: "Paused")
+        case .interrupted:
+            return L10n.string("session.phase_interrupted", fallback: "Waiting for interruption to end")
+        case .switching: return L10n.string("session.phase_switching", fallback: "Changing audio device")
+        case .stopping: return L10n.string("session.phase_stopping", fallback: "Stopping")
+        case .ended: return L10n.string("session.phase_ended", fallback: "Stopped")
         }
     }
 }

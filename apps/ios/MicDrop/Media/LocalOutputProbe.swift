@@ -25,10 +25,10 @@ final class LocalOutputProbe: @unchecked Sendable {
 
     // MARK: - Constants (`LocalOutputProbe.kt`)
 
-    /// Normal end (`LocalOutputProbe.kt:36`).
-    static let stoppedMessage = "Local output test stopped."
-    /// Any failure, including a render stall (`LocalOutputProbe.kt:92`).
-    static let failedMessage = Strings.localOutputFailed
+    /// Normal end.
+    static var stoppedMessage: String { Strings.localOutputStopped }
+    /// Any failure, including a render stall.
+    static var failedMessage: String { Strings.localOutputFailed }
     /// Fixed probe format: 48 kHz stereo (the WebRTC playout format).
     static let sampleRate: Double = 48_000
     static let channelCount: AVAudioChannelCount = 2

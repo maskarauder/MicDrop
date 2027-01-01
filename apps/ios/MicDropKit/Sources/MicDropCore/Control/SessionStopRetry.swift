@@ -35,8 +35,10 @@ public final class SessionStopRetry: @unchecked Sendable {
     /// Record lifetime (`A/SessionStopRetry.kt:25`).
     public static let lifetimeMs: Int64 = 120_000
 
-    /// Status published before re-sending an old Stop (`A/StreamReceiver.kt:1205`).
-    public static let finishingPreviousText = "Finishing the previous stream…"
+    /// Status published before re-sending an old Stop.
+    public static var finishingPreviousText: String {
+        L10n.string("session.finishing_previous", fallback: "Finishing the previous stream…")
+    }
 
     private let previous = Locked<Stop?>(nil)
 

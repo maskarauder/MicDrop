@@ -181,7 +181,7 @@ struct MainView: View {
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
-                Button("Done") { invitationFocused = false }
+                Button(Strings.done) { invitationFocused = false }
             }
         }
         .onChange(of: model.invitationFocusRequest) { _, _ in
@@ -280,7 +280,7 @@ struct MainView: View {
 
 private struct AddressEditor: View {
     @Bindable var model: MainViewModel
-    private static let saveError = "Could not confirm the address change. Check the saved computer and try again."
+    private static var saveError: String { Strings.addressSaveError }
 
     private func field(_ key: WritableKeyPath<MainViewModel.AddressForm, String>) -> Binding<String> {
         Binding(
@@ -302,19 +302,19 @@ private struct AddressEditor: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .accessibilityLabel(Text(Strings.addressHostHint))
-                            .accessibilityHint("Enter a private IPv4 address, for example 192.168.1.2.")
+                            .accessibilityHint(Strings.addressHostAccessibilityHint)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Text(Strings.addressPortHint).font(.subheadline).accessibilityHidden(true)
                         TextField(Strings.addressPortHint, text: field(\.port))
                             .keyboardType(.asciiCapableNumberPad)
                             .accessibilityLabel(Text(Strings.addressPortHint))
-                            .accessibilityHint("Enter a port from 1 to 65535.")
+                            .accessibilityHint(Strings.addressPortAccessibilityHint)
                     }
                 } footer: {
                     if let form = model.addressForm {
                         if saving {
-                            ProgressView("Saving address…")
+                            ProgressView(Strings.savingAddress)
                         } else if form.endpoint == nil {
                             Text(Strings.addressInvalid).foregroundStyle(.red)
                         } else if form.saveFailure != nil {
@@ -334,7 +334,7 @@ private struct AddressEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(saving ? "Close" : Strings.cancel) { model.addressForm = nil }
+                    Button(saving ? Strings.close : Strings.cancel) { model.addressForm = nil }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(Strings.saveAddress) { model.saveAddress() }
