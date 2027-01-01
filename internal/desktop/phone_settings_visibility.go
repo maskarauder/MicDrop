@@ -3,6 +3,8 @@
 
 package desktop
 
+import "github.com/maskarauder/MicDrop/internal/i18n"
+
 func deviceByKey(state Snapshot, key string) (DeviceConnection, bool) {
 	for _, device := range state.Connections {
 		if device.Key == key {
@@ -58,6 +60,8 @@ func (u *desktopWindow) closeRemovedPhoneEditor(state Snapshot) {
 }
 
 const selectPhoneForSettings = "Select a phone to view its settings."
+
+func selectPhoneForSettingsText() string { return i18n.T("phone_settings.select_phone") }
 
 // A user can explicitly clear the selection. Drop the old target before
 // rendering so restart recovery cannot restore it during a list refresh.

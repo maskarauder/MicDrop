@@ -93,6 +93,8 @@ class MacOSAppBundleTests(unittest.TestCase):
             self.assertIn("MicDrop.app/Contents/Resources/AppIcon.icns", names)
             self.assertIn("MicDrop.app/Contents/CodeResources", names)
             self.assertIn("MicDrop.app/Contents/_CodeSignature/CodeResources", names)
+            for locale in bundle.SUPPORTED_LOCALES:
+                self.assertIn(f"MicDrop.app/Contents/Resources/{locale}.lproj/InfoPlist.strings", names)
 
         shared = release_version.read()
         info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
@@ -100,6 +102,7 @@ class MacOSAppBundleTests(unittest.TestCase):
         self.assertEqual(info["CFBundleVersion"], str(shared["android_version_code"]))
         self.assertEqual(info["MicDropVersionName"], shared["version"])
         self.assertEqual(info["CFBundleIconFile"], "AppIcon")
+        self.assertEqual(info["CFBundleLocalizations"], list(bundle.SUPPORTED_LOCALES))
 
     def test_rejects_wrong_architecture_or_higher_deployment_target(self):
         x86_64 = 0x01000007
@@ -121,7 +124,13 @@ class MacOSAppBundleTests(unittest.TestCase):
         info_path = app / "Contents" / "Info.plist"
         original = plistlib.loads(info_path.read_bytes())
 
-        for key in ("NSAudioCaptureUsageDescription", "NSLocalNetworkUsageDescription", "NSBonjourServices", "CFBundleIconFile"):
+        for key in (
+            "NSAudioCaptureUsageDescription",
+            "NSLocalNetworkUsageDescription",
+            "NSBonjourServices",
+            "CFBundleIconFile",
+            "CFBundleLocalizations",
+        ):
             mutated = dict(original)
             mutated.pop(key)
             info_path.write_bytes(plistlib.dumps(mutated))

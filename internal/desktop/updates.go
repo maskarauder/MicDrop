@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/maskarauder/MicDrop/internal/i18n"
 	"github.com/maskarauder/MicDrop/internal/updater"
 	"github.com/maskarauder/MicDrop/internal/version"
 )
@@ -88,7 +89,7 @@ func newUpdateManager(backend Backend) *updateManager {
 		ctx:        ctx,
 		cancel:     cancel,
 		currentVer: cur,
-		statusText: "Current version: " + cur,
+		statusText: i18n.Tf("update.current_version", "version", cur),
 		autoKick:   make(chan struct{}, 1),
 		recheck:    updateRecheckInterval,
 	}
@@ -185,7 +186,7 @@ func (m *updateManager) CheckNow() {
 	}
 	if m.backend.CheckUpdate == nil {
 		m.mu.Lock()
-		m.statusText = "Update checks are unavailable in this build."
+		m.statusText = i18n.T("update.unavailable")
 		m.mu.Unlock()
 		m.notifyWake()
 		return
@@ -216,7 +217,7 @@ func (m *updateManager) beginCheck(manual bool) func() {
 	}
 	if manual {
 		m.reopenOffer = true
-		m.statusText = "Checking for updates…"
+		m.statusText = i18n.T("update.checking")
 	}
 	if m.checking {
 		// Check for updates can still be enabled until the next redraw.
@@ -272,7 +273,7 @@ func (m *updateManager) check(ctx context.Context, manual bool) {
 			m.pendingNote = nil
 			m.dismissed = false
 			if !joined {
-				m.statusText = "Current version: " + m.currentVer
+				m.statusText = i18n.Tf("update.current_version", "version", m.currentVer)
 			}
 		}
 	}
@@ -292,7 +293,7 @@ func (m *updateManager) check(ctx context.Context, manual bool) {
 	manual = manual || joined
 	if err != nil {
 		if manual {
-			m.statusText = "Update check failed: " + err.Error()
+			m.statusText = i18n.Tf("update.check_failed", "err", err.Error())
 		}
 		m.mu.Unlock()
 		m.notifyWake()
@@ -306,7 +307,7 @@ func (m *updateManager) check(ctx context.Context, manual bool) {
 			m.available = nil
 			m.pendingNote = nil
 			m.dismissed = false
-			m.statusText = "MicDrop " + m.currentVer + " is up to date."
+			m.statusText = i18n.Tf("update.up_to_date", "version", m.currentVer)
 		}
 		m.mu.Unlock()
 		m.notifyWake()
@@ -321,15 +322,15 @@ func (m *updateManager) check(ctx context.Context, manual bool) {
 	if (manual && m.reopenOffer) || copied.Version != prevVer {
 		m.dismissed = false
 	}
-	m.statusText = "MicDrop " + copied.Version + " is available."
+	m.statusText = i18n.Tf("update.available", "version", copied.Version)
 	if copied.Version != m.notifiedVer {
 		m.notifiedVer = copied.Version
-		body := "Open MicDrop to download the update."
+		body := i18n.T("update.notice_download")
 		if m.canInstallLocked(&copied) {
-			body = "Open MicDrop to install the update."
+			body = i18n.T("update.notice_install")
 		}
 		m.pendingNote = &Notice{
-			Title:   "MicDrop " + copied.Version + " is available",
+			Title:   i18n.Tf("update.notice_title", "version", copied.Version),
 			Message: body,
 		}
 	}
@@ -363,7 +364,7 @@ func (m *updateManager) StartInstall(rel updater.Release, resumeHost func() bool
 	return m.startInstall(rel, resumeHost, nil) == nil
 }
 
-var errUpdateChanged = errors.New("the update on offer changed while you were deciding, so nothing was installed")
+var errUpdateChanged error = localizedError("update.changed")
 
 // The offer must still match when the host stops. The guard runs under the
 // manager lock, before any download, and must not call back into the manager.
@@ -389,7 +390,7 @@ func (m *updateManager) startInstall(rel updater.Release, resumeHost func() bool
 	m.installs++
 	m.dismissed = false
 	m.pendingErr = nil // An earlier install's failure is out of date now.
-	m.progressText = "Downloading MicDrop " + rel.Version + "…"
+	m.progressText = i18n.Tf("update.downloading", "version", rel.Version)
 	m.statusText = m.progressText
 	installFn := m.backend.InstallUpdate
 	ctx := m.ctx
@@ -418,10 +419,10 @@ func (m *updateManager) startInstall(rel updater.Release, resumeHost func() bool
 			return
 		}
 		if err != nil {
-			m.statusText = "Update failed: " + err.Error()
+			m.statusText = i18n.Tf("update.failed", "err", err.Error())
 			m.pendingErr = err
 		} else {
-			m.statusText = "Installer started for MicDrop " + rel.Version + "."
+			m.statusText = i18n.Tf("update.installer_started", "version", rel.Version)
 		}
 		m.mu.Unlock()
 		m.notifyWake()
@@ -452,12 +453,12 @@ func (m *updateManager) Snapshot() UpdateSnapshot {
 		if m.installing && m.progressText != "" {
 			snap.BannerText = m.progressText
 		} else {
-			snap.BannerText = "MicDrop " + copied.Version + " is available."
+			snap.BannerText = i18n.Tf("update.available", "version", copied.Version)
 		}
 		if snap.CanInstall {
-			snap.ActionLabel = "Install update"
+			snap.ActionLabel = i18n.T("update.action_install")
 		} else {
-			snap.ActionLabel = "Download update"
+			snap.ActionLabel = i18n.T("update.action_download")
 		}
 	}
 	return snap

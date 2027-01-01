@@ -65,6 +65,52 @@ USAGE_KEYS = (
     "NSLocalNetworkUsageDescription",
 )
 
+SUPPORTED_LOCALES = ("en", "es", "de", "ja")
+
+LOCALIZED_INFO_PLIST_STRINGS = {
+    "en": {
+        "NSAudioCaptureUsageDescription": (
+            "MicDrop captures desktop output audio only while an authenticated paired phone session is active."
+        ),
+        "NSLocalNetworkUsageDescription": (
+            "MicDrop listens on your selected local network adapter and advertises local pairing discovery "
+            "so your paired phone can connect."
+        ),
+    },
+    "es": {
+        "NSAudioCaptureUsageDescription": (
+            "MicDrop solo captura el audio de salida del escritorio mientras haya una sesión activa con un teléfono emparejado y autenticado."
+        ),
+        "NSLocalNetworkUsageDescription": (
+            "MicDrop escucha en el adaptador de red local seleccionado y anuncia el descubrimiento local para que tu teléfono emparejado pueda conectarse."
+        ),
+    },
+    "de": {
+        "NSAudioCaptureUsageDescription": (
+            "MicDrop erfasst Desktop-Ausgabeaudio nur, während eine authentifizierte Sitzung mit einem gekoppelten Telefon aktiv ist."
+        ),
+        "NSLocalNetworkUsageDescription": (
+            "MicDrop lauscht auf dem ausgewählten lokalen Netzwerkadapter und kündigt die lokale Erkennung an, damit sich Ihr gekoppeltes Telefon verbinden kann."
+        ),
+    },
+    "ja": {
+        "NSAudioCaptureUsageDescription": (
+            "MicDrop は、認証済みのペアリング済み電話とのセッションが有効な間だけデスクトップの出力音声をキャプチャします。"
+        ),
+        "NSLocalNetworkUsageDescription": (
+            "MicDrop は選択したローカルネットワークアダプタで待機し、ペアリング済みの電話が接続できるようローカル検出を通知します。"
+        ),
+    },
+}
+
+
+def format_strings_file(entries):
+    lines = []
+    for key in sorted(entries):
+        value = entries[key].replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+        lines.append(f'"{key}" = "{value}";')
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
 
 def dotted(text):
     if not isinstance(text, str) or re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", text) is None:
@@ -126,6 +172,7 @@ def make_info_plist(identity, bundle_id=DEFAULT_BUNDLE_ID, minimum_os=DEFAULT_MI
         "CFBundleIconFile": "AppIcon",
         "CFBundleIdentifier": bundle_id,
         "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleLocalizations": list(SUPPORTED_LOCALES),
         "CFBundleName": "MicDrop",
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": identity["marketing_version"],
@@ -282,6 +329,13 @@ def build_app_bundle(
     for name, src in notice_sources.items():
         copy_regular_file(src, resources_dir / name, 0o644)
 
+    for locale in SUPPORTED_LOCALES:
+        lproj_dir = resources_dir / f"{locale}.lproj"
+        lproj_dir.mkdir(parents=True, exist_ok=True)
+        strings_path = lproj_dir / "InfoPlist.strings"
+        strings_path.write_bytes(format_strings_file(LOCALIZED_INFO_PLIST_STRINGS[locale]))
+        os.chmod(strings_path, 0o644)
+
     check_app_directory(
         output_app,
         root=root,
@@ -323,6 +377,9 @@ def _validate_info_dict(info, *, expected_identity, bundle_id, minimum_os, revis
         val = info.get(key)
         if not isinstance(val, str) or not val.strip():
             raise ValueError(f"Info.plist is missing {key}")
+    localizations = info.get("CFBundleLocalizations")
+    if not isinstance(localizations, list) or any(loc not in localizations for loc in SUPPORTED_LOCALES):
+        raise ValueError(f"Info.plist CFBundleLocalizations must declare {list(SUPPORTED_LOCALES)}")
     services = info.get("NSBonjourServices")
     if not isinstance(services, list) or BONJOUR_SERVICE not in services:
         raise ValueError(f"Info.plist NSBonjourServices must declare {BONJOUR_SERVICE}")
@@ -404,6 +461,12 @@ def check_app_directory(
         res_path = app_dir / "Contents" / "Resources" / resource
         if not res_path.is_file() or res_path.stat().st_size == 0:
             raise ValueError(f"MicDrop.app is missing non-empty Contents/Resources/{resource}")
+    for locale in SUPPORTED_LOCALES:
+        lproj_strings = app_dir / "Contents" / "Resources" / f"{locale}.lproj" / "InfoPlist.strings"
+        if not lproj_strings.is_file() or lproj_strings.stat().st_size == 0:
+            raise ValueError(
+                f"MicDrop.app is missing non-empty Contents/Resources/{locale}.lproj/InfoPlist.strings"
+            )
     _check_icns_bytes(
         (app_dir / "Contents" / "Resources" / "AppIcon.icns").read_bytes(),
         "Contents/Resources/AppIcon.icns",
@@ -500,6 +563,10 @@ def check_app_zip(
 
         for resource in REQUIRED_APP_RESOURCES:
             res_name = f"MicDrop.app/Contents/Resources/{resource}"
+            if res_name not in by_name or by_name[res_name].file_size == 0:
+                raise ValueError(f"Archive is missing non-empty {res_name}")
+        for locale in SUPPORTED_LOCALES:
+            res_name = f"MicDrop.app/Contents/Resources/{locale}.lproj/InfoPlist.strings"
             if res_name not in by_name or by_name[res_name].file_size == 0:
                 raise ValueError(f"Archive is missing non-empty {res_name}")
         _check_icns_bytes(

@@ -3,7 +3,11 @@
 
 package desktop
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/maskarauder/MicDrop/internal/i18n"
+)
 
 type uiResult struct {
 	devices      []AudioDevice
@@ -20,11 +24,13 @@ type uiResult struct {
 
 const forgetRemotePrompt = "Remove remote configuration and switch the saved host to LAN only? Phones stay paired. To use remote access again, import a config and enable remote connections."
 
+func forgetRemotePromptText() string { return i18n.T("connection.forget_prompt") }
+
 func (u *desktopWindow) forgetRemote() uiResult {
 	if err := u.backend.ForgetRemote(); err != nil {
 		return uiResult{err: err}
 	}
-	return uiResult{forgotRemote: true, message: "Remote config removed. The host will use LAN only."}
+	return uiResult{forgotRemote: true, message: i18n.T("connection.remote_removed")}
 }
 
 // Finish on the UI thread. Mute and Deafen can still change while Forget
@@ -36,7 +42,7 @@ func (u *desktopWindow) disableRemote() error {
 	next := u.settings
 	next.Remote = false
 	if err := SaveSettings(u.directory, next); err != nil {
-		return errors.New("Remote config removed. Could not save LAN-only mode. Check storage, then choose Save settings before quitting.")
+		return errors.New(i18n.T("connection.remote_save_failed"))
 	}
 	u.settings = next
 	return nil
@@ -54,9 +60,9 @@ func (u *desktopWindow) save() error {
 // guaranteed to conflict. The default output can change before Start.
 func (s Settings) savedMessage() string {
 	if s.feedbackLoop(s.CaptureDevice) {
-		return "Settings saved. Choose different devices in Audio before starting the host."
+		return i18n.T("errors.saved_feedback")
 	}
-	return "Settings saved."
+	return i18n.T("errors.saved")
 }
 
 // Both Start and enabling startup save the draft. Check the local import
@@ -64,7 +70,7 @@ func (s Settings) savedMessage() string {
 func (u *desktopWindow) validateRemote(s Settings) error {
 	if s.Remote {
 		if _, err := u.backend.RemoteStatus(); err != nil {
-			return errors.New("Remote config unavailable. In Connection, choose “Import remote config…” or turn off “Enable remote connections” for LAN only.")
+			return errors.New(i18n.T("connection.remote_unavailable"))
 		}
 	}
 	return nil

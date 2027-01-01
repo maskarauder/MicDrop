@@ -20,6 +20,7 @@ import (
 	"strings"
 	"unsafe"
 
+	"github.com/maskarauder/MicDrop/internal/i18n"
 	"github.com/maskarauder/MicDrop/internal/version"
 	"golang.org/x/sys/windows"
 )
@@ -326,7 +327,7 @@ func (c *Client) DownloadAndVerifyInstaller(ctx context.Context, rel Release, pr
 	cleanupStaleUpdates(updatesDir)
 
 	if progress != nil {
-		progress("Downloading MicDrop " + rel.Version + "…")
+		progress(i18n.Tf("update.downloading", "version", rel.Version))
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, downloadTimeout)
 	defer cancel()
@@ -411,7 +412,7 @@ func (c *Client) DownloadAndInstall(ctx context.Context, rel Release, resumeHost
 		return err
 	}
 	if progress != nil {
-		progress("Verifying installer signature…")
+		progress(i18n.T("update.verifying"))
 	}
 	lockHandle, err := lockFileReadOnly(installerPath)
 	if err != nil {
@@ -445,7 +446,7 @@ func (c *Client) DownloadAndInstall(ctx context.Context, rel Release, resumeHost
 	}
 
 	if progress != nil {
-		progress("Starting MicDrop " + rel.Version + " installer…")
+		progress(i18n.Tf("update.starting_installer", "version", rel.Version))
 	}
 	if err := ctx.Err(); err != nil {
 		releaseLock()
@@ -460,7 +461,7 @@ func (c *Client) DownloadAndInstall(ctx context.Context, rel Release, resumeHost
 	}
 	releaseLock()
 	if progress != nil {
-		progress("Continue in the MicDrop " + rel.Version + " setup window.")
+		progress(i18n.Tf("update.continue_setup", "version", rel.Version))
 	}
 	waitErr := setupEnded(ctx, rel.Version, cmd.Wait)
 	if ctx.Err() == nil {

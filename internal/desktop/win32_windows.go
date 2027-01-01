@@ -13,6 +13,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	"github.com/maskarauder/MicDrop/internal/i18n"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -201,14 +202,14 @@ func check(hwnd uintptr, yes bool) {
 }
 func showError(hwnd uintptr, err error) {
 	if err != nil {
-		msg, title := wide(err.Error()), wide("MicDrop")
+		msg, title := wide(err.Error()), wide(i18n.T("app.title"))
 		messageBox.Call(hwnd, uintptr(unsafe.Pointer(msg)), uintptr(unsafe.Pointer(title)), 0x10)
 		runtime.KeepAlive(msg)
 		runtime.KeepAlive(title)
 	}
 }
 func confirm(hwnd uintptr, text string) bool {
-	msg, title := wide(text), wide("MicDrop")
+	msg, title := wide(text), wide(i18n.T("app.title"))
 	r, _, _ := messageBox.Call(hwnd, uintptr(unsafe.Pointer(msg)), uintptr(unsafe.Pointer(title)), 0x24|0x100)
 	runtime.KeepAlive(msg)
 	runtime.KeepAlive(title)
@@ -220,7 +221,7 @@ func shellOpen(hwnd uintptr, path string) error {
 	runtime.KeepAlive(verb)
 	runtime.KeepAlive(target)
 	if r <= 32 {
-		return errors.New("Windows could not open this item")
+		return errors.New(i18n.T("errors.open_item_failed"))
 	}
 	return nil
 }
@@ -236,15 +237,15 @@ func openFirewall(hwnd uintptr) error {
 	runtime.KeepAlive(target)
 	runtime.KeepAlive(args)
 	if result <= 32 {
-		return errors.New("Windows Firewall settings could not be opened")
+		return errors.New(i18n.T("errors.open_firewall_windows"))
 	}
 	return nil
 }
 
 func chooseConfig(hwnd uintptr) (string, error) {
 	var path [32768]uint16
-	filter := utf16.Encode([]rune("Remote configuration (*.json)\x00*.json\x00All files\x00*.*\x00\x00"))
-	title := wide("Import private MicDrop remote configuration")
+	filter := utf16.Encode([]rune(i18n.T("dialog.import_filter_win") + "\x00*.json\x00" + i18n.T("dialog.all_files_win") + "\x00*.*\x00\x00"))
+	title := wide(i18n.T("dialog.import_title"))
 	options := openFileName{Owner: hwnd, Filter: &filter[0], File: &path[0], MaxFile: uint32(len(path)), Title: title, Flags: 0x1000 | 0x800 | 0x80000 | 8 | 0x2000000}
 	options.Size = uint32(unsafe.Sizeof(options))
 	ok, _, _ := comdlg32.NewProc("GetOpenFileNameW").Call(uintptr(unsafe.Pointer(&options)))
@@ -254,7 +255,7 @@ func chooseConfig(hwnd uintptr) (string, error) {
 	if ok == 0 {
 		code, _, _ := comdlg32.NewProc("CommDlgExtendedError").Call()
 		if code != 0 {
-			return "", fmt.Errorf("Windows file picker failed (0x%x)", code)
+			return "", errors.New(i18n.Tf("errors.file_picker_failed", "code", fmt.Sprintf("%x", code)))
 		}
 		return "", nil
 	}
@@ -310,7 +311,7 @@ func copyText(hwnd uintptr, text string) error {
 	kernel32.NewProc("GlobalUnlock").Call(memory)
 	ok, _, _ := user32.NewProc("OpenClipboard").Call(hwnd)
 	if ok == 0 {
-		return errors.New("clipboard is busy; try again")
+		return errors.New(i18n.T("errors.clipboard_busy"))
 	}
 	defer user32.NewProc("CloseClipboard").Call()
 	ok, _, _ = user32.NewProc("EmptyClipboard").Call()
@@ -319,7 +320,7 @@ func copyText(hwnd uintptr, text string) error {
 	}
 	ok, _, _ = user32.NewProc("SetClipboardData").Call(13, memory)
 	if ok == 0 {
-		return errors.New("cannot copy pairing link")
+		return errors.New(i18n.T("errors.copy_failed"))
 	}
 	owned = false
 	// Keep one-time pairing links and remote tokens out of Windows Clipboard History and Cloud Clipboard.
@@ -344,7 +345,7 @@ func startupExecutablePath() (string, error) {
 func startupCommandFor(path string) (string, error) {
 	command := syscall.EscapeArg(path) + " desktop --background"
 	if len(utf16.Encode([]rune(command))) > 260 {
-		return "", errors.New("the app path is too long for Windows startup; move the complete application folder to a shorter path")
+		return "", errors.New(i18n.T("errors.startup_path_long"))
 	}
 	return command, nil
 }

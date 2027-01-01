@@ -6,6 +6,8 @@ package desktop
 import (
 	"errors"
 	"fmt"
+
+	"github.com/maskarauder/MicDrop/internal/i18n"
 )
 
 type startAction uint8
@@ -21,10 +23,10 @@ const (
 // default output from a fresh inventory, which can change after Refresh.
 func (s Settings) validateStart() error {
 	if s.Interface == "" {
-		return errors.New("In Connection, choose your LAN adapter. If none is listed, connect to Wi-Fi or Ethernet and click Refresh network.")
+		return errors.New(i18n.T("errors.validate_start_lan"))
 	}
 	if s.feedbackLoop(s.CaptureDevice) {
-		return errors.New("To avoid a feedback loop, choose different devices in Audio for Desktop audio source and Phone microphone destination. For listening only, set the destination to Disabled.")
+		return errors.New(i18n.T("errors.validate_start_feedback"))
 	}
 	return nil
 }
@@ -41,7 +43,7 @@ func (u *desktopWindow) changeStartup(enable bool) error {
 	}
 	if u.busy || u.controller.Snapshot().Phase != "stopped" {
 		u.setStartupChecked(false)
-		return errors.New("stop the host and save its settings before enabling startup")
+		return errors.New(i18n.T("errors.stop_before_startup"))
 	}
 	if err := u.checkStart(startAtSignIn); err != nil {
 		u.setStartupChecked(false)
@@ -60,9 +62,9 @@ func (u *desktopWindow) cancelStart() {
 func (u *desktopWindow) showStartCheck(state *Snapshot) {
 	switch u.pendingStart {
 	case startNow:
-		state.Phase, state.Status = "starting", "Checking devices…"
+		state.Phase, state.Status = "starting", i18n.T("status.checking_devices")
 	case startAtSignIn:
-		state.Phase, state.Status = "starting", "Checking sign-in settings…"
+		state.Phase, state.Status = "starting", i18n.T("status.checking_signin")
 	}
 }
 
@@ -107,7 +109,7 @@ func (b Backend) checkRoutes(s Settings) uiResult {
 	r := uiResult{start: true, shown: s}
 	networks, err := b.networks()
 	if err != nil {
-		r.err = errors.New("Could not check network adapters. In Connection, click Refresh network and try again.")
+		r.err = errors.New(i18n.T("errors.check_networks_failed"))
 		return r
 	}
 	network, err := ResolveNetwork(s, networks)
@@ -117,17 +119,17 @@ func (b Backend) checkRoutes(s Settings) uiResult {
 	}
 	devices, err := b.Devices()
 	if err != nil {
-		r.err = errors.New("Could not check audio devices. In Audio, click Refresh devices and try again.")
+		r.err = errors.New(i18n.T("errors.check_devices_failed"))
 		return r
 	}
 	for _, device := range devices {
 		if s.CaptureDevice == "" && device.Default && s.feedbackLoop(device.ID) {
-			r.err = errors.New("The default output is also the phone microphone destination. In Audio, click Refresh devices and choose separate devices to avoid a feedback loop. For listening only, set the destination to Disabled.")
+			r.err = errors.New(i18n.T("errors.default_feedback"))
 			return r
 		}
 	}
 	if err := ValidateDevices(s, devices); err != nil {
-		r.err = fmt.Errorf("In Audio, click Refresh devices and check your choices. %w", err)
+		r.err = fmt.Errorf("%s %w", i18n.T("errors.refresh_audio_prefix"), err)
 		return r
 	}
 	// A DHCP change can leave the old address ambiguous at the next
@@ -160,7 +162,7 @@ func (u *desktopWindow) finishStart(r uiResult) error {
 	u.pendingStart = noStart
 	if action == startAtSignIn {
 		if err := u.applyStartup(true); err != nil {
-			return fmt.Errorf("Settings saved, but MicDrop could not update the sign-in preference. %w", err)
+			return fmt.Errorf("%s %w", i18n.T("errors.startup_save_failed"), err)
 		}
 		return nil
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/maskarauder/MicDrop/internal/desktop"
+	"github.com/maskarauder/MicDrop/internal/i18n"
 	"github.com/maskarauder/MicDrop/internal/pairing"
 	"github.com/maskarauder/MicDrop/internal/session"
 	"github.com/maskarauder/MicDrop/internal/updater"
@@ -59,7 +60,7 @@ func (d *desktopStream) command(command desktop.Command, manager *pairing.Manage
 	case "phone_settings":
 		var id string
 		if command.Settings == nil {
-			err = errors.New("no phone settings changes were supplied")
+			err = errors.New(i18n.T("errors.no_settings_changes"))
 		} else {
 			id, err = control.QueuePhoneSettings(command.Value, command.Session, *command.Settings)
 		}
@@ -111,20 +112,20 @@ func (d *desktopStream) command(command desktop.Command, manager *pairing.Manage
 		err = manager.Approve(command.Value)
 		if errors.Is(err, pairing.ErrDeviceLimit) {
 			// The manager is authoritative if the displayed list was stale.
-			err = errors.New(desktop.PairingListFull)
+			err = errors.New(i18n.T("phones.list_full"))
 		} else if err == nil {
-			d.emit(desktop.Event{Kind: "pairing_closed", Message: "Phone approved. If the phone stays idle, tap Reconnect there."})
+			d.emit(desktop.Event{Kind: "pairing_closed", Message: i18n.T("phones.approved")})
 		}
 	case "reject":
 		err = manager.Reject(command.Value)
 		if err == nil {
-			d.emit(desktop.Event{Kind: "pairing_closed", Message: "Pairing request rejected."})
+			d.emit(desktop.Event{Kind: "pairing_closed", Message: i18n.T("phones.rejected")})
 		}
 	case "revoke":
 		err = manager.Revoke(command.Value)
 		control.Revoke(command.Value) // Persistence failure also fails closed.
 		if err == nil {
-			d.emit(desktop.Event{Kind: "pairing_closed", Message: "Phone removed. Choose Pair a phone for a new code."})
+			d.emit(desktop.Event{Kind: "pairing_closed", Message: i18n.T("phones.removed")})
 		}
 	default:
 		err = errors.New("unknown desktop operation")
@@ -253,7 +254,7 @@ func desktopBackend(directory string) desktop.Backend {
 				Commands: commands, Emit: emit, DeviceAudio: initialAudio, Interface: network.Interface,
 			})
 			if code != 0 {
-				return fmt.Errorf("host stopped: %s", strings.TrimSpace(output.String()))
+				return errors.New(i18n.Tf("errors.host_stopped", "err", strings.TrimSpace(output.String())))
 			}
 			return nil
 		},
@@ -261,11 +262,11 @@ func desktopBackend(directory string) desktop.Backend {
 		RemoteStatus: func() (string, error) {
 			c, err := loadRemote("")
 			if err != nil {
-				return "No remote configuration imported", err
+				return i18n.T("connection.no_remote"), err
 			}
 			suffix := ""
 			if c.ForceRelay {
-				suffix = " (force relay enabled)"
+				suffix = i18n.T("connection.force_relay_suffix")
 			}
 			return c.URL + suffix, nil
 		},

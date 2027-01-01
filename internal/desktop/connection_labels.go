@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/maskarauder/MicDrop/internal/i18n"
 	"github.com/maskarauder/MicDrop/internal/phonecontrol"
 )
 
@@ -34,19 +35,30 @@ func hostStatusTone(state Snapshot) int {
 func connectionStateLabel(state string) string {
 	switch state {
 	case "connected":
-		return "Connected"
+		return i18n.T("state.connected")
 	case "paused":
-		return "Paused (last reported)"
+		return i18n.T("state.paused_reported")
 	case "interrupted":
-		return "Interrupted (last reported)"
+		return i18n.T("state.interrupted_reported")
 	case "connecting", "new":
-		return "Connecting"
+		return i18n.T("state.connecting")
 	case "reconnecting", "checking", "disconnected", "failed":
 		if state != "disconnected" {
-			return "Reconnecting"
+			return i18n.T("state.reconnecting")
 		}
 	}
-	return "Offline"
+	return i18n.T("state.offline")
+}
+
+func connectionStateShortLabel(state string) string {
+	switch state {
+	case "paused":
+		return i18n.T("state.paused")
+	case "interrupted":
+		return i18n.T("state.interrupted")
+	default:
+		return connectionStateLabel(state)
+	}
 }
 
 func freshPhoneTime(value, now time.Time) bool {
@@ -65,11 +77,11 @@ func phoneSettingsUnavailableMessage(device DeviceConnection, found bool, now ti
 	case found && phoneSettingsAvailable(device, now):
 		return ""
 	case !found || device.State != "connected":
-		return "Available only while connected. Resume or reconnect it to make changes."
+		return i18n.T("phone_settings.unavailable_offline")
 	case !device.SettingsSupported:
-		return "Update MicDrop on the phone and reconnect to edit settings from this computer."
+		return i18n.T("phone_settings.unavailable_older")
 	}
-	return "Waiting for the phone to share its settings…"
+	return i18n.T("phone_settings.unavailable_waiting")
 }
 
 func deviceRowLabel(device DeviceConnection) string {
@@ -78,22 +90,22 @@ func deviceRowLabel(device DeviceConnection) string {
 	deafenChanging := device.HostAudioPending && device.HostAudioDesired.Deafened != device.HostDeafened
 	switch {
 	case muteChanging && device.HostAudioDesired.Muted:
-		tags += " [Muting…]"
+		tags += i18n.T("tags.muting")
 	case muteChanging:
-		tags += " [Unmuting…]"
+		tags += i18n.T("tags.unmuting")
 	case device.HostMuted:
-		tags += " [Muted]"
+		tags += i18n.T("tags.muted")
 	}
 	switch {
 	case deafenChanging && device.HostAudioDesired.Deafened:
-		tags += " [Deafening…]"
+		tags += i18n.T("tags.deafening")
 	case deafenChanging:
-		tags += " [Undeafening…]"
+		tags += i18n.T("tags.undeafening")
 	case device.HostDeafened:
-		tags += " [Deafened]"
+		tags += i18n.T("tags.deafened")
 	}
 	if device.HostAudioPending && !muteChanging && !deafenChanging {
-		tags += " [Updating…]"
+		tags += i18n.T("tags.updating")
 	}
 	maxName := 22
 	if tags != "" {
@@ -103,7 +115,7 @@ func deviceRowLabel(device DeviceConnection) string {
 	if len(name) > maxName {
 		name = append(name[:maxName-1], '…')
 	}
-	stateLabel := strings.TrimSuffix(connectionStateLabel(device.State), " (last reported)")
+	stateLabel := connectionStateShortLabel(device.State)
 	return string(name) + " · " + stateLabel + " · " + device.Key[:min(8, len(device.Key))] + tags
 }
 
@@ -115,28 +127,28 @@ func DeviceRowLabel(device DeviceConnection) string {
 
 func deviceMuteButton(device DeviceConnection, found bool) (label string, active bool) {
 	if !found {
-		return "Mute", false
+		return i18n.T("header.mute"), false
 	}
 	if device.HostAudioPending && (device.HostAudioMutePending || device.HostAudioDesired.Muted != device.HostMuted) {
-		return "Updating…", device.HostMuted
+		return i18n.T("header.updating"), device.HostMuted
 	}
 	if device.HostMuted {
-		return "Unmute", true
+		return i18n.T("header.unmute"), true
 	}
-	return "Mute", false
+	return i18n.T("header.mute"), false
 }
 
 func deviceDeafenButton(device DeviceConnection, found bool) (label string, active bool) {
 	if !found {
-		return "Deafen", false
+		return i18n.T("header.deafen"), false
 	}
 	if device.HostAudioPending && (device.HostAudioDeafenPending || device.HostAudioDesired.Deafened != device.HostDeafened) {
-		return "Updating…", device.HostDeafened
+		return i18n.T("header.updating"), device.HostDeafened
 	}
 	if device.HostDeafened {
-		return "Undeafen", true
+		return i18n.T("header.undeafen"), true
 	}
-	return "Deafen", false
+	return i18n.T("header.deafen"), false
 }
 
 // A phone's reported mic state is independent of the host's Mute button.
@@ -158,54 +170,54 @@ func duplexMicLabel(device DeviceConnection, now time.Time) string {
 	}
 	switch device.Mode {
 	case ModeDuplexMuted:
-		return "Selected phone mic\r\nMuted on phone"
+		return strings.ReplaceAll(i18n.T("metrics.duplex_mic_muted"), "\n", "\r\n")
 	case ModeDuplexWaiting:
-		return "Selected phone mic\r\nWaiting for input"
+		return strings.ReplaceAll(i18n.T("metrics.duplex_mic_waiting"), "\n", "\r\n")
 	}
 	return ""
 }
 
 func connectionMetricsLabel(device DeviceConnection, now time.Time) string {
 	if device.State != "connected" {
-		return connectionStateLabel(device.State) + " · Live statistics unavailable."
+		return i18n.Tf("metrics.unavailable", "state", connectionStateLabel(device.State))
 	}
 	if !freshPhoneTime(device.MetricsAt, now) {
-		return "Waiting for live phone statistics…"
+		return i18n.T("metrics.waiting")
 	}
 	number := func(value *float64) string {
 		if value == nil || math.IsNaN(*value) || math.IsInf(*value, 0) || *value < 0 {
 			return "—"
 		}
-		return fmt.Sprintf("%.0f ms", *value)
+		return i18n.Tf("metrics.ms", "value", fmt.Sprintf("%.0f", *value))
 	}
-	network := "RTT " + number(device.Metrics.RTTMS) + " · Jitter " + number(device.Metrics.JitterMS) + "\r\n"
+	network := i18n.Tf("metrics.network", "rtt", number(device.Metrics.RTTMS), "jitter", number(device.Metrics.JitterMS)) + "\r\n"
 	// Mic-only sessions have no desktop playback buffer or output queue.
 	switch device.Mode {
 	case ModeMicOnlyMuted:
-		return network + "Mic only · Muted on phone"
+		return network + i18n.T("metrics.mic_only_muted")
 	case ModeMicOnlyWaiting:
-		return network + "Mic only · Waiting for input"
+		return network + i18n.T("metrics.mic_only_waiting")
 	case ModeMicOnly:
-		return network + "Mic only · Desktop playback off"
+		return network + i18n.T("metrics.mic_only_off")
 	}
-	return network + "Buffer " + number(device.Metrics.PlaybackBufferMS) + " · Queue ~" + number(device.Metrics.OutputQueueMS)
+	return network + i18n.Tf("metrics.playback", "buffer", number(device.Metrics.PlaybackBufferMS), "queue", number(device.Metrics.OutputQueueMS))
 }
 
 // A live edit can also change the phone's saved preference. Use the
 // reported effect first: a headset mic can defer a media output change.
 func phoneFieldEffect(field phonecontrol.Field) string {
 	if field.Effect != "live" {
-		return "Saved for the next connection."
+		return i18n.T("phone_settings.effect_next")
 	}
 	switch field.Key {
 	case "live.microphone_muted":
-		return "Mute is saved. Unmute lasts for the current connection only."
+		return i18n.T("phone_settings.effect_mic_mute")
 	case "audio.output":
-		return "Switches now and saves your output choice."
+		return i18n.T("phone_settings.effect_output")
 	case "live.output_enabled":
-		return "Applies to the current connection only."
+		return i18n.T("phone_settings.effect_output_enabled")
 	}
-	return "Applies to the current connection."
+	return i18n.T("phone_settings.effect_live")
 }
 
 func phoneFieldValue(field phonecontrol.Field) string {
@@ -213,18 +225,18 @@ func phoneFieldValue(field phonecontrol.Field) string {
 	case "bool":
 		var value bool
 		if json.Unmarshal(field.Value, &value) == nil && value {
-			return "On"
+			return i18n.T("phone_settings.val_on")
 		}
-		return "Off"
+		return i18n.T("phone_settings.val_off")
 	case "choice":
 		var value string
 		_ = json.Unmarshal(field.Value, &value)
 		for _, choice := range field.Choices {
 			if value == choice.Value {
-				return choice.Label
+				return phoneChoiceLabel(choice)
 			}
 		}
-		return "Unavailable"
+		return i18n.T("phone_settings.val_unavailable")
 	default:
 		return strings.TrimSpace(string(field.Value))
 	}

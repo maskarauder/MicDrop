@@ -569,6 +569,72 @@ static char* mdDupUTF8(NSString* s) {
 static MicDropAppController* gApp = nil;
 static int gTestTerminateApprovedCount = 0;
 
+static NSString* gChromeAppTitle = nil;
+static NSString* gChromeOK = nil;
+static NSString* gChromeCancel = nil;
+static NSString* gChromeConfirm = nil;
+static NSString* gChromeImportTitle = nil;
+static NSString* gChromeTrayOpen = nil;
+static NSString* gChromeTrayStart = nil;
+static NSString* gChromeTrayStop = nil;
+static NSString* gChromeTrayQuit = nil;
+static NSString* gChromeTrayStoppedHeader = nil;
+static NSString* gChromeMenuAbout = nil;
+static NSString* gChromeMenuHide = nil;
+static NSString* gChromeMenuHideOthers = nil;
+static NSString* gChromeMenuShowAll = nil;
+static NSString* gChromeMenuQuit = nil;
+static NSString* gChromeMenuEdit = nil;
+static NSString* gChromeMenuCut = nil;
+static NSString* gChromeMenuCopy = nil;
+static NSString* gChromeMenuPaste = nil;
+static NSString* gChromeMenuSelectAll = nil;
+static NSString* gChromeMenuWindow = nil;
+static NSString* gChromeMenuMinimize = nil;
+static NSString* gChromeMenuCloseWindow = nil;
+
+static NSString* mdChrome(NSString* value, NSString* fallback) {
+  return (value != nil && value.length > 0) ? value : fallback;
+}
+
+static NSString* mdCopyCStr(const char* s) {
+  if (s == NULL || s[0] == '\0') {
+    return nil;
+  }
+  return mdString(s);
+}
+
+void md_ui_set_strings(const MdChromeStrings* s) {
+  if (s == NULL) {
+    return;
+  }
+  @autoreleasepool {
+    gChromeAppTitle = mdCopyCStr(s->app_title);
+    gChromeOK = mdCopyCStr(s->ok);
+    gChromeCancel = mdCopyCStr(s->cancel);
+    gChromeConfirm = mdCopyCStr(s->confirm);
+    gChromeImportTitle = mdCopyCStr(s->import_title);
+    gChromeTrayOpen = mdCopyCStr(s->tray_open);
+    gChromeTrayStart = mdCopyCStr(s->tray_start);
+    gChromeTrayStop = mdCopyCStr(s->tray_stop);
+    gChromeTrayQuit = mdCopyCStr(s->tray_quit);
+    gChromeTrayStoppedHeader = mdCopyCStr(s->tray_stopped_header);
+    gChromeMenuAbout = mdCopyCStr(s->menu_about);
+    gChromeMenuHide = mdCopyCStr(s->menu_hide);
+    gChromeMenuHideOthers = mdCopyCStr(s->menu_hide_others);
+    gChromeMenuShowAll = mdCopyCStr(s->menu_show_all);
+    gChromeMenuQuit = mdCopyCStr(s->menu_quit);
+    gChromeMenuEdit = mdCopyCStr(s->menu_edit);
+    gChromeMenuCut = mdCopyCStr(s->menu_cut);
+    gChromeMenuCopy = mdCopyCStr(s->menu_copy);
+    gChromeMenuPaste = mdCopyCStr(s->menu_paste);
+    gChromeMenuSelectAll = mdCopyCStr(s->menu_select_all);
+    gChromeMenuWindow = mdCopyCStr(s->menu_window);
+    gChromeMenuMinimize = mdCopyCStr(s->menu_minimize);
+    gChromeMenuCloseWindow = mdCopyCStr(s->menu_close_window);
+  }
+}
+
 static void mdPostWakeEvent(void) {
   NSEvent* wake = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
                                      location:NSMakePoint(0, 0)
@@ -690,21 +756,22 @@ static void mdDismissModal(void) {
 
 static void mdSetupMainMenu(MicDropAppController* controller) {
   NSMenu* mainMenu = [[NSMenu alloc] initWithTitle:@"MainMenu"];
+  NSString* appTitle = mdChrome(gChromeAppTitle, @"MicDrop");
 
-  NSMenuItem* appMenuItem = [[NSMenuItem alloc] initWithTitle:@"MicDrop" action:nil keyEquivalent:@""];
-  NSMenu* appMenu = [[NSMenu alloc] initWithTitle:@"MicDrop"];
-  [appMenu addItemWithTitle:@"About MicDrop"
+  NSMenuItem* appMenuItem = [[NSMenuItem alloc] initWithTitle:appTitle action:nil keyEquivalent:@""];
+  NSMenu* appMenu = [[NSMenu alloc] initWithTitle:appTitle];
+  [appMenu addItemWithTitle:mdChrome(gChromeMenuAbout, @"About MicDrop")
                      action:@selector(orderFrontStandardAboutPanel:)
               keyEquivalent:@""];
   [appMenu addItem:[NSMenuItem separatorItem]];
-  [appMenu addItemWithTitle:@"Hide MicDrop" action:@selector(hide:) keyEquivalent:@"h"];
-  NSMenuItem* hideOthers = [appMenu addItemWithTitle:@"Hide Others"
+  [appMenu addItemWithTitle:mdChrome(gChromeMenuHide, @"Hide MicDrop") action:@selector(hide:) keyEquivalent:@"h"];
+  NSMenuItem* hideOthers = [appMenu addItemWithTitle:mdChrome(gChromeMenuHideOthers, @"Hide Others")
                                               action:@selector(hideOtherApplications:)
                                        keyEquivalent:@"h"];
   hideOthers.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagOption;
-  [appMenu addItemWithTitle:@"Show All" action:@selector(unhideAllApplications:) keyEquivalent:@""];
+  [appMenu addItemWithTitle:mdChrome(gChromeMenuShowAll, @"Show All") action:@selector(unhideAllApplications:) keyEquivalent:@""];
   [appMenu addItem:[NSMenuItem separatorItem]];
-  NSMenuItem* quitItem = [[NSMenuItem alloc] initWithTitle:@"Quit MicDrop"
+  NSMenuItem* quitItem = [[NSMenuItem alloc] initWithTitle:mdChrome(gChromeMenuQuit, @"Quit MicDrop")
                                                     action:@selector(handleQuit:)
                                              keyEquivalent:@"q"];
   quitItem.target = controller;
@@ -712,19 +779,21 @@ static void mdSetupMainMenu(MicDropAppController* controller) {
   appMenuItem.submenu = appMenu;
   [mainMenu addItem:appMenuItem];
 
-  NSMenuItem* editMenuItem = [[NSMenuItem alloc] initWithTitle:@"Edit" action:nil keyEquivalent:@""];
-  NSMenu* editMenu = [[NSMenu alloc] initWithTitle:@"Edit"];
-  [editMenu addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
-  [editMenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
-  [editMenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
-  [editMenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+  NSString* editTitle = mdChrome(gChromeMenuEdit, @"Edit");
+  NSMenuItem* editMenuItem = [[NSMenuItem alloc] initWithTitle:editTitle action:nil keyEquivalent:@""];
+  NSMenu* editMenu = [[NSMenu alloc] initWithTitle:editTitle];
+  [editMenu addItemWithTitle:mdChrome(gChromeMenuCut, @"Cut") action:@selector(cut:) keyEquivalent:@"x"];
+  [editMenu addItemWithTitle:mdChrome(gChromeMenuCopy, @"Copy") action:@selector(copy:) keyEquivalent:@"c"];
+  [editMenu addItemWithTitle:mdChrome(gChromeMenuPaste, @"Paste") action:@selector(paste:) keyEquivalent:@"v"];
+  [editMenu addItemWithTitle:mdChrome(gChromeMenuSelectAll, @"Select All") action:@selector(selectAll:) keyEquivalent:@"a"];
   editMenuItem.submenu = editMenu;
   [mainMenu addItem:editMenuItem];
 
-  NSMenuItem* windowMenuItem = [[NSMenuItem alloc] initWithTitle:@"Window" action:nil keyEquivalent:@""];
-  NSMenu* windowMenu = [[NSMenu alloc] initWithTitle:@"Window"];
-  [windowMenu addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
-  [windowMenu addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];
+  NSString* windowTitle = mdChrome(gChromeMenuWindow, @"Window");
+  NSMenuItem* windowMenuItem = [[NSMenuItem alloc] initWithTitle:windowTitle action:nil keyEquivalent:@""];
+  NSMenu* windowMenu = [[NSMenu alloc] initWithTitle:windowTitle];
+  [windowMenu addItemWithTitle:mdChrome(gChromeMenuMinimize, @"Minimize") action:@selector(performMiniaturize:) keyEquivalent:@"m"];
+  [windowMenu addItemWithTitle:mdChrome(gChromeMenuCloseWindow, @"Close Window") action:@selector(performClose:) keyEquivalent:@"w"];
   windowMenuItem.submenu = windowMenu;
   [mainMenu addItem:windowMenuItem];
 
@@ -739,34 +808,36 @@ static void mdSetupStatusItem(MicDropAppController* controller) {
   if (item == nil) {
     return;
   }
+  NSString* appTitle = mdChrome(gChromeAppTitle, @"MicDrop");
+  NSString* stoppedHeader = mdChrome(gChromeTrayStoppedHeader, @"MicDrop · Stopped");
   NSStatusBarButton* button = item.button;
   if (button != nil) {
     NSImage* img = [NSImage imageWithSystemSymbolName:@"mic"
-                             accessibilityDescription:@"MicDrop"];
+                             accessibilityDescription:appTitle];
     if (img != nil) {
       [img setTemplate:YES];
       button.image = img;
     } else {
-      button.title = @"MicDrop";
+      button.title = appTitle;
     }
-    button.toolTip = @"MicDrop · Stopped";
+    button.toolTip = stoppedHeader;
   }
 
-  NSMenu* menu = [[NSMenu alloc] initWithTitle:@"MicDrop"];
-  NSMenuItem* header = [[NSMenuItem alloc] initWithTitle:@"MicDrop · Stopped"
+  NSMenu* menu = [[NSMenu alloc] initWithTitle:appTitle];
+  NSMenuItem* header = [[NSMenuItem alloc] initWithTitle:stoppedHeader
                                                   action:nil
                                            keyEquivalent:@""];
   header.enabled = NO;
   [menu addItem:header];
   [menu addItem:[NSMenuItem separatorItem]];
 
-  NSMenuItem* openItem = [[NSMenuItem alloc] initWithTitle:@"Open MicDrop"
+  NSMenuItem* openItem = [[NSMenuItem alloc] initWithTitle:mdChrome(gChromeTrayOpen, @"Open MicDrop")
                                                     action:@selector(handleOpenWindow:)
                                              keyEquivalent:@""];
   openItem.target = controller;
   [menu addItem:openItem];
 
-  NSMenuItem* toggleItem = [[NSMenuItem alloc] initWithTitle:@"Start host"
+  NSMenuItem* toggleItem = [[NSMenuItem alloc] initWithTitle:mdChrome(gChromeTrayStart, @"Start host")
                                                       action:@selector(handleToggleHost:)
                                                keyEquivalent:@""];
   toggleItem.target = controller;
@@ -774,7 +845,7 @@ static void mdSetupStatusItem(MicDropAppController* controller) {
   [menu addItem:toggleItem];
 
   [menu addItem:[NSMenuItem separatorItem]];
-  NSMenuItem* quitItem = [[NSMenuItem alloc] initWithTitle:@"Quit MicDrop"
+  NSMenuItem* quitItem = [[NSMenuItem alloc] initWithTitle:mdChrome(gChromeTrayQuit, @"Quit MicDrop")
                                                     action:@selector(handleQuit:)
                                              keyEquivalent:@""];
   quitItem.target = controller;
@@ -1619,7 +1690,7 @@ void md_ui_update_tray(const char* status, int running, int connected) {
     if (gApp == nil || gApp.statusItem == nil) {
       return;
     }
-    NSString* statusText = [NSString stringWithFormat:@"MicDrop · %@", mdString(status)];
+    NSString* statusText = mdString(status);
     NSStatusBarButton* button = gApp.statusItem.button;
     if (button != nil) {
       button.toolTip = statusText;
@@ -1636,7 +1707,7 @@ void md_ui_update_tray(const char* status, int running, int connected) {
         button.image = img;
         button.title = @"";
       } else {
-        button.title = @"MicDrop";
+        button.title = mdChrome(gChromeAppTitle, @"MicDrop");
       }
     }
     if (gApp.statusHeaderItem != nil) {
@@ -1644,10 +1715,10 @@ void md_ui_update_tray(const char* status, int running, int connected) {
     }
     if (gApp.statusToggleItem != nil) {
       if (running != 0) {
-        gApp.statusToggleItem.title = @"Stop host";
+        gApp.statusToggleItem.title = mdChrome(gChromeTrayStop, @"Stop host");
         gApp.statusToggleItem.tag = gApp.stopControlID;
       } else {
-        gApp.statusToggleItem.title = @"Start host";
+        gApp.statusToggleItem.title = mdChrome(gChromeTrayStart, @"Start host");
         gApp.statusToggleItem.tag = gApp.startControlID;
       }
     }
@@ -1703,9 +1774,9 @@ void md_ui_show_error(const char* message) {
     }
     NSAlert* alert = [[NSAlert alloc] init];
     alert.alertStyle = NSAlertStyleWarning;
-    alert.messageText = @"MicDrop";
+    alert.messageText = mdChrome(gChromeAppTitle, @"MicDrop");
     alert.informativeText = mdString(message);
-    [alert addButtonWithTitle:@"OK"];
+    [alert addButtonWithTitle:mdChrome(gChromeOK, @"OK")];
     [alert runModal];
   }
 }
@@ -1719,7 +1790,7 @@ void md_ui_show_info(const char* title, const char* message) {
     alert.alertStyle = NSAlertStyleInformational;
     alert.messageText = mdString(title);
     alert.informativeText = mdString(message);
-    [alert addButtonWithTitle:@"OK"];
+    [alert addButtonWithTitle:mdChrome(gChromeOK, @"OK")];
     [alert runModal];
   }
 }
@@ -1731,10 +1802,10 @@ int md_ui_confirm(const char* message) {
     }
     NSAlert* alert = [[NSAlert alloc] init];
     alert.alertStyle = NSAlertStyleWarning;
-    alert.messageText = @"MicDrop";
+    alert.messageText = mdChrome(gChromeAppTitle, @"MicDrop");
     alert.informativeText = mdString(message);
-    [alert addButtonWithTitle:@"Confirm"];
-    [alert addButtonWithTitle:@"Cancel"];
+    [alert addButtonWithTitle:mdChrome(gChromeConfirm, @"Confirm")];
+    [alert addButtonWithTitle:mdChrome(gChromeCancel, @"Cancel")];
     NSArray<NSButton*>* buttons = alert.buttons;
     if (buttons.count >= 2) {
       buttons[0].keyEquivalent = @"";
@@ -1750,7 +1821,7 @@ char* md_ui_choose_json_file(void) {
       return NULL;
     }
     NSOpenPanel* panel = [NSOpenPanel openPanel];
-    panel.title = @"Import private MicDrop remote configuration";
+    panel.title = mdChrome(gChromeImportTitle, @"Import private MicDrop remote configuration");
     panel.canChooseFiles = YES;
     panel.canChooseDirectories = NO;
     panel.allowsMultipleSelection = NO;

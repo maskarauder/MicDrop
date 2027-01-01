@@ -27,6 +27,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/maskarauder/MicDrop/internal/i18n"
 	"github.com/maskarauder/MicDrop/internal/updater"
 	"github.com/maskarauder/MicDrop/internal/version"
 )
@@ -200,6 +201,46 @@ func goMicDropDrainTestQueue() {
 	}
 }
 
+func syncNativeChromeStrings() {
+	var strs []*C.char
+	cstr := func(s string) *C.char {
+		p := C.CString(s)
+		strs = append(strs, p)
+		return p
+	}
+	defer func() {
+		for _, p := range strs {
+			C.free(unsafe.Pointer(p))
+		}
+	}()
+	cfg := C.MdChromeStrings{
+		app_title:           cstr(i18n.T("app.title")),
+		ok:                  cstr(i18n.T("app.ok")),
+		cancel:              cstr(i18n.T("app.cancel")),
+		confirm:             cstr(i18n.T("app.confirm")),
+		import_title:        cstr(i18n.T("dialog.import_title")),
+		tray_open:           cstr(i18n.T("tray.open")),
+		tray_start:          cstr(i18n.T("tray.start")),
+		tray_stop:           cstr(i18n.T("tray.stop")),
+		tray_quit:           cstr(i18n.T("tray.quit")),
+		tray_stopped_header: cstr(i18n.Tf("tray.header_format", "status", i18n.T("status.stopped"))),
+		menu_about:          cstr(i18n.T("menu.about")),
+		menu_hide:           cstr(i18n.T("menu.hide")),
+		menu_hide_others:    cstr(i18n.T("menu.hide_others")),
+		menu_show_all:       cstr(i18n.T("menu.show_all")),
+		menu_quit:           cstr(i18n.T("menu.quit")),
+		menu_edit:           cstr(i18n.T("menu.edit")),
+		menu_cut:            cstr(i18n.T("menu.cut")),
+		menu_copy:           cstr(i18n.T("menu.copy")),
+		menu_paste:          cstr(i18n.T("menu.paste")),
+		menu_select_all:     cstr(i18n.T("menu.select_all")),
+		menu_window:         cstr(i18n.T("menu.window")),
+		menu_minimize:       cstr(i18n.T("menu.minimize")),
+		menu_close_window:   cstr(i18n.T("menu.close_window")),
+	}
+	C.md_ui_set_strings(&cfg)
+}
+
 func ShowError(err error) {
 	if err == nil {
 		return
@@ -207,12 +248,14 @@ func ShowError(err error) {
 	if C.md_app_is_main_thread() == 0 {
 		return
 	}
+	syncNativeChromeStrings()
 	cs := C.CString(err.Error())
 	defer C.free(unsafe.Pointer(cs))
 	C.md_ui_show_error(cs)
 }
 
 func Run(backend Backend, directory string, background bool) error {
+	i18n.InitSystemLocale()
 	if runtime.GOARCH != "arm64" {
 		return errors.New("MicDrop desktop on macOS requires Apple Silicon (arm64)")
 	}
@@ -276,7 +319,8 @@ func runWindow(backend Backend, directory string, background bool, headlessTest 
 		close(u.closed)
 	}()
 
-	cTitle := C.CString("MicDrop " + version.Current().Version)
+	syncNativeChromeStrings()
+	cTitle := C.CString(i18n.Tf("app.window_title", "version", version.Current().Version))
 	var errBuf [256]C.char
 	headlessFlag := C.int(0)
 	if headlessTest {
@@ -316,7 +360,7 @@ func runWindow(backend Backend, directory string, background bool, headlessTest 
 	}
 	C.md_ui_layout()
 	u.selectPage(0)
-	u.trayUpdate("Stopped", false, false)
+	u.trayUpdate(i18n.T("status.stopped"), false, false)
 	u.refresh()
 	if u.closing {
 		return nil // The initial tick handled a quit request before startup.
@@ -510,96 +554,96 @@ func (u *desktopWindow) build() error {
 	}
 
 	// Collapsible top update banner (page -2; visible only when an update is available).
-	add(idUpdateBannerText, C.MD_KIND_LABEL, "", -2, 30, 18, -278, 20)
-	add(idUpdateBannerAction, C.MD_KIND_BUTTON, "Download update", -2, -266, 14, 152, 28)
+	add(idUpdateBannerText, C.MD_KIND_LABEL, "", -2, 30, 16, -308, 24)
+	add(idUpdateBannerAction, C.MD_KIND_BUTTON, i18n.T("update.action_download"), -2, -296, 14, 172, 28)
 	uiSetButtonStyle(idUpdateBannerAction, C.MD_STYLE_PRIMARY)
-	add(idUpdateBannerDismiss, C.MD_KIND_BUTTON, "Later", -2, -104, 14, 74, 28)
+	add(idUpdateBannerDismiss, C.MD_KIND_BUTTON, i18n.T("update.later"), -2, -114, 14, 84, 28)
 	uiSetButtonStyle(idUpdateBannerDismiss, C.MD_STYLE_DEFAULT)
 
 	// Persistent header card & navigation tabs.
-	add(idTitle, C.MD_KIND_TITLE, "MicDrop", -1, 30, 18, 148, 32)
-	add(idStatus, C.MD_KIND_STATUS, "Stopped", -1, 30, 54, 148, 40)
+	add(idTitle, C.MD_KIND_TITLE, i18n.T("app.title"), -1, 30, 18, 148, 32)
+	add(idStatus, C.MD_KIND_STATUS, i18n.T("status.stopped"), -1, 30, 54, 148, 40)
 	add(idDeviceMicStatus, C.MD_KIND_HINT, "", -1, 30, 96, 148, 38)
-	add(idDeviceCount, C.MD_KIND_LABEL, "0 devices connected", -1, 188, 16, -268, 20)
-	add(idDeviceList, C.MD_KIND_LIST, "", -1, 188, 38, -268, 52)
-	add(idDeviceMetrics, C.MD_KIND_HINT, "Select a phone to view its connection.", -1, 188, 96, -268, 38)
-	button(idStart, "Start host", C.MD_STYLE_PRIMARY, -1, -252, 20, 106)
-	button(idStop, "Stop host", C.MD_STYLE_DESTRUCTIVE, -1, -136, 20, 106)
-	button(idDeviceSettings, "Device settings…", C.MD_STYLE_DEFAULT, -1, -252, 58, 222)
-	button(idDeviceMute, "Mute", C.MD_STYLE_DEFAULT, -1, -252, 96, 106)
-	button(idDeviceDeafen, "Deafen", C.MD_STYLE_DEFAULT, -1, -136, 96, 106)
+	add(idDeviceCount, C.MD_KIND_LABEL, i18n.Plural("header.devices_connected", 0, "count", "0"), -1, 188, 16, -286, 20)
+	add(idDeviceList, C.MD_KIND_LIST, "", -1, 188, 38, -286, 52)
+	add(idDeviceMetrics, C.MD_KIND_HINT, i18n.T("header.select_phone_metrics"), -1, 188, 96, -286, 38)
+	button(idStart, i18n.T("header.start_host"), C.MD_STYLE_PRIMARY, -1, -274, 20, 118)
+	button(idStop, i18n.T("header.stop_host"), C.MD_STYLE_DESTRUCTIVE, -1, -148, 20, 118)
+	button(idDeviceSettings, i18n.T("header.device_settings"), C.MD_STYLE_DEFAULT, -1, -274, 58, 244)
+	button(idDeviceMute, i18n.T("header.mute"), C.MD_STYLE_DEFAULT, -1, -274, 96, 118)
+	button(idDeviceDeafen, i18n.T("header.deafen"), C.MD_STYLE_DEFAULT, -1, -148, 96, 118)
 
-	button(idAudio, "Audio", C.MD_STYLE_TAB, -1, 16, 152, 108)
-	button(idConnection, "Connection", C.MD_STYLE_TAB, -1, 132, 152, 124)
-	button(idPhones, "Phones", C.MD_STYLE_TAB, -1, 264, 152, 108)
-	button(idOptions, "Options", C.MD_STYLE_TAB, -1, 380, 152, 108)
-	button(idGetApp, "Get phone app", C.MD_STYLE_TAB, -1, 496, 152, 152)
+	button(idAudio, i18n.T("tabs.audio"), C.MD_STYLE_TAB, -1, 16, 152, 104)
+	button(idConnection, i18n.T("tabs.connection"), C.MD_STYLE_TAB, -1, 128, 152, 134)
+	button(idPhones, i18n.T("tabs.phones"), C.MD_STYLE_TAB, -1, 270, 152, 112)
+	button(idOptions, i18n.T("tabs.options"), C.MD_STYLE_TAB, -1, 390, 152, 112)
+	button(idGetApp, i18n.T("tabs.get_app"), C.MD_STYLE_TAB, -1, 510, 152, 174)
 
 	// Persistent footer.
-	add(idMessage, C.MD_KIND_HINT, "Select your audio devices and LAN adapter, then start the host.", -1, 18, -76, -18, 26)
-	button(idSave, "Save settings", C.MD_STYLE_PRIMARY, -1, 16, -42, 136)
-	button(idLogs, "Open logs", C.MD_STYLE_DEFAULT, -1, 164, -42, 120)
-	add(idLogWarning, C.MD_KIND_HINT, "", -1, 296, -38, -124, 22)
-	button(idExit, "Quit", C.MD_STYLE_DEFAULT, -1, -112, -42, 96)
+	add(idMessage, C.MD_KIND_HINT, i18n.T("footer.initial"), -1, 18, -76, -18, 32)
+	button(idSave, i18n.T("footer.save"), C.MD_STYLE_PRIMARY, -1, 16, -42, 176)
+	button(idLogs, i18n.T("footer.logs"), C.MD_STYLE_DEFAULT, -1, 204, -42, 148)
+	add(idLogWarning, C.MD_KIND_HINT, "", -1, 364, -38, -132, 22)
+	button(idExit, i18n.T("footer.quit"), C.MD_STYLE_DEFAULT, -1, -120, -42, 104)
 
 	// Page 0: Audio.
-	section("Audio routing", 0, 34, 208, -34, 24)
-	label("Desktop audio source", 0, 34, 244, -34, 20)
+	section(i18n.T("audio.section"), 0, 34, 208, -34, 24)
+	label(i18n.T("audio.capture_label"), 0, 34, 244, -34, 20)
 	combo(idCapture, 0, 34, 268, -34)
-	hint("System Audio Recording permission is requested when a phone connects.", 0, 34, 304, -34, 22)
-	label("Phone microphone destination", 0, 34, 344, -34, 20)
+	hint(i18n.T("audio.capture_hint_macos"), 0, 34, 304, -34, 34)
+	label(i18n.T("audio.mic_label"), 0, 34, 344, -34, 20)
 	combo(idMicrophone, 0, 34, 368, -34)
-	hint("Select a virtual cable (e.g. BlackHole 2ch) here and as the microphone input in voice apps.", 0, 34, 404, -34, 36)
-	button(idRefreshAudio, "Refresh devices", C.MD_STYLE_DEFAULT, 0, 34, 454, 148)
-	button(idCableHelp, "Audio setup…", C.MD_STYLE_DEFAULT, 0, 194, 454, 136)
+	hint(i18n.T("audio.mic_hint_macos"), 0, 34, 404, -34, 36)
+	button(idRefreshAudio, i18n.T("audio.refresh"), C.MD_STYLE_DEFAULT, 0, 34, 454, 178)
+	button(idCableHelp, i18n.T("audio.cable_help_unix"), C.MD_STYLE_DEFAULT, 0, 224, 454, 164)
 
 	// Page 1: Connection.
-	section("Local network", 1, 34, 208, -34, 24)
-	label("LAN adapter", 1, 34, 240, -34, 20)
-	combo(idNetwork, 1, 34, 264, -206)
-	button(idRefreshNetwork, "Refresh network", C.MD_STYLE_DEFAULT, 1, -194, 263, 160)
-	label("Control port", 1, 34, 308, 120, 20)
+	section(i18n.T("connection.section_lan"), 1, 34, 208, -34, 24)
+	label(i18n.T("connection.adapter_label"), 1, 34, 240, -34, 20)
+	combo(idNetwork, 1, 34, 264, -226)
+	button(idRefreshNetwork, i18n.T("connection.refresh"), C.MD_STYLE_DEFAULT, 1, -214, 263, 180)
+	label(i18n.T("connection.port_label"), 1, 34, 308, 160, 20)
 	add(idPort, C.MD_KIND_EDIT, strconv.Itoa(u.settings.Port), 1, 34, 332, 112, 26)
-	button(idFirewall, "macOS Firewall…", C.MD_STYLE_DEFAULT, 1, 162, 330, 176)
-	section("Remote access", 1, 34, 384, -34, 24)
-	add(idRemote, C.MD_KIND_CHECKBOX, "Enable remote connections", 1, 34, 416, -34, 26)
-	add(idRemoteStatus, C.MD_KIND_HINT, "Reading remote configuration…", 1, 34, 448, -34, 34)
-	button(idImport, "Import remote config…", C.MD_STYLE_DEFAULT, 1, 34, 490, 196)
-	button(idForget, "Forget remote config", C.MD_STYLE_DESTRUCTIVE, 1, 242, 490, 184)
+	button(idFirewall, i18n.T("connection.firewall_macos"), C.MD_STYLE_DEFAULT, 1, 162, 330, 196)
+	section(i18n.T("connection.section_remote"), 1, 34, 384, -34, 24)
+	add(idRemote, C.MD_KIND_CHECKBOX, i18n.T("connection.enable_remote"), 1, 34, 416, -34, 26)
+	add(idRemoteStatus, C.MD_KIND_HINT, i18n.T("connection.reading_remote"), 1, 34, 448, -34, 34)
+	button(idImport, i18n.T("connection.import"), C.MD_STYLE_DEFAULT, 1, 34, 490, 230)
+	button(idForget, i18n.T("connection.forget"), C.MD_STYLE_DESTRUCTIVE, 1, 276, 490, 220)
 
 	// Page 2: Phones.
-	section("Approved phones", 2, 34, 208, -312, 24)
+	section(i18n.T("phones.section_approved"), 2, 34, 208, -312, 24)
 	add(idPhoneList, C.MD_KIND_LIST, "", 2, 34, 236, -312, 114)
-	button(idPair, "Pair a phone", C.MD_STYLE_PRIMARY, 2, 34, 358, 144)
-	button(idRemove, "Remove phone", C.MD_STYLE_DESTRUCTIVE, 2, 190, 358, 152)
-	section("Pending approval", 2, 34, 402, -312, 22)
-	add(idPending, C.MD_KIND_MULTILINE, "No pending approval.", 2, 34, 430, -312, 68)
-	button(idApprove, "Approve", C.MD_STYLE_PRIMARY, 2, 34, 508, 110)
-	button(idReject, "Reject", C.MD_STYLE_DESTRUCTIVE, 2, 156, 508, 110)
-	section("Pairing invitation", 2, -282, 208, 248, 24)
-	add(idQR, C.MD_KIND_QR, qrPlaceholder, 2, -282, 236, 248, 248)
-	button(idCopy, "Copy pairing link", C.MD_STYLE_DEFAULT, 2, -282, 494, 248)
-	add(idExpiry, C.MD_KIND_HINT, "Pairing is closed.", 2, -282, 532, 248, 22)
+	button(idPair, i18n.T("phones.pair"), C.MD_STYLE_PRIMARY, 2, 34, 358, 156)
+	button(idRemove, i18n.T("phones.remove"), C.MD_STYLE_DESTRUCTIVE, 2, 202, 358, 166)
+	section(i18n.T("phones.section_pending"), 2, 34, 402, -312, 22)
+	add(idPending, C.MD_KIND_MULTILINE, i18n.T("phones.no_pending"), 2, 34, 430, -312, 68)
+	button(idApprove, i18n.T("phones.approve"), C.MD_STYLE_PRIMARY, 2, 34, 508, 124)
+	button(idReject, i18n.T("phones.reject"), C.MD_STYLE_DESTRUCTIVE, 2, 170, 508, 124)
+	section(i18n.T("phones.section_invitation"), 2, -282, 208, 248, 24)
+	add(idQR, C.MD_KIND_QR, qrPlaceholderText(), 2, -282, 236, 248, 248)
+	button(idCopy, i18n.T("phones.copy_link"), C.MD_STYLE_DEFAULT, 2, -282, 494, 248)
+	add(idExpiry, C.MD_KIND_HINT, i18n.T("phones.pairing_closed"), 2, -282, 532, 248, 22)
 
 	// Page 3: Options.
-	section("Startup & notifications", 3, 34, 206, -34, 22)
-	add(idStartup, C.MD_KIND_CHECKBOX, "Start host when I sign in to macOS", 3, 34, 234, -34, 24)
-	add(idNotifications, C.MD_KIND_CHECKBOX, "Show connection, pairing, and update notifications", 3, 34, 262, -34, 24)
-	section("Connection logs", 3, 34, 298, -34, 22)
-	add(idSaveLogs, C.MD_KIND_CHECKBOX, "Save connection logs", 3, 34, 326, -34, 24)
-	label("Maximum saved logs (0 keeps all)", 3, 34, 354, -34, 20)
+	section(i18n.T("options.section_startup"), 3, 34, 206, -34, 22)
+	add(idStartup, C.MD_KIND_CHECKBOX, i18n.T("options.startup_macos"), 3, 34, 234, -34, 24)
+	add(idNotifications, C.MD_KIND_CHECKBOX, i18n.T("options.notifications"), 3, 34, 262, -34, 24)
+	section(i18n.T("options.section_logs"), 3, 34, 298, -34, 22)
+	add(idSaveLogs, C.MD_KIND_CHECKBOX, i18n.T("options.save_logs"), 3, 34, 326, -34, 24)
+	label(i18n.T("options.log_limit"), 3, 34, 354, -34, 20)
 	add(idLogRetention, C.MD_KIND_EDIT, strconv.Itoa(u.settings.LogRetention), 3, 34, 376, 112, 26)
-	hint("Prunes oldest logs above the limit; active and existing files are kept.", 3, 34, 408, -34, 22)
-	section("Updates", 3, 34, 442, -34, 22)
-	add(idCheckUpdates, C.MD_KIND_CHECKBOX, "Check for updates automatically", 3, 34, 470, -34, 24)
-	button(idCheckUpdatesNow, "Check for updates", C.MD_STYLE_DEFAULT, 3, 34, 500, 160)
-	add(idUpdateStatus, C.MD_KIND_HINT, "", 3, 206, 505, -34, 22)
+	hint(i18n.T("options.log_limit_hint"), 3, 34, 406, -34, 32)
+	section(i18n.T("options.section_updates"), 3, 34, 442, -34, 22)
+	add(idCheckUpdates, C.MD_KIND_CHECKBOX, i18n.T("options.auto_updates"), 3, 34, 470, -34, 24)
+	button(idCheckUpdatesNow, i18n.T("options.check_updates"), C.MD_STYLE_DEFAULT, 3, 34, 500, 190)
+	add(idUpdateStatus, C.MD_KIND_HINT, "", 3, 236, 502, -34, 28)
 
 	// Public store codes are separate from private pairing invitations.
-	add(idStoreGuide, C.MD_KIND_LABEL, storeGuide, storePage, 34, 206, -34, 22)
-	for _, card := range storeCards {
+	add(idStoreGuide, C.MD_KIND_LABEL, storeGuideText(), storePage, 34, 202, -34, 30)
+	for _, card := range localizedStoreCards() {
 		section(card.title, storePage, card.x, 234, 200, 22)
-		add(card.qr, C.MD_KIND_STORE_QR, card.title+" store code", storePage, card.x, 258, 200, 200)
+		add(card.qr, C.MD_KIND_STORE_QR, i18n.Tf("store.code_label", "title", card.title), storePage, card.x, 258, 200, 200)
 		button(card.button, card.action, C.MD_STYLE_DEFAULT, storePage, card.x, 464, 200)
 		if first == nil {
 			if data, size := renderStoreQR(card.bitmap()); len(data) > 0 {
@@ -607,20 +651,20 @@ func (u *desktopWindow) build() error {
 			}
 		}
 	}
-	add(idStoreNext, C.MD_KIND_HINT, storeNext, storePage, 34, 502, -34, 22)
+	add(idStoreNext, C.MD_KIND_HINT, storeNextText(), storePage, 34, 496, -34, 30)
 
 	// Page 4: Phone settings editor.
-	add(idPhoneSettingsTitle, C.MD_KIND_SECTION, "Phone settings", 4, 34, 208, -162, 26)
-	button(idPhoneSettingsBack, "Back", C.MD_STYLE_DEFAULT, 4, -146, 206, 112)
+	add(idPhoneSettingsTitle, C.MD_KIND_SECTION, i18n.T("phone_settings.title"), 4, 34, 208, -172, 26)
+	button(idPhoneSettingsBack, i18n.T("app.back"), C.MD_STYLE_DEFAULT, 4, -156, 206, 122)
 	combo(idPhoneSettingsGroup, 4, 34, 246, 332)
 	add(idPhoneSettingsList, C.MD_KIND_LIST, "", 4, 34, 284, 332, 266)
-	add(idPhoneFieldLabel, C.MD_KIND_SECTION, "Select a setting.", 4, 388, 246, -34, 44)
-	add(idPhoneFieldBool, C.MD_KIND_CHECKBOX, "Enabled", 4, 388, 298, -34, 28)
+	add(idPhoneFieldLabel, C.MD_KIND_SECTION, i18n.T("phone_settings.select_setting"), 4, 388, 246, -34, 44)
+	add(idPhoneFieldBool, C.MD_KIND_CHECKBOX, i18n.T("app.enabled"), 4, 388, 298, -34, 28)
 	add(idPhoneFieldInt, C.MD_KIND_EDIT, "", 4, 388, 298, 140, 26)
 	combo(idPhoneFieldChoice, 4, 388, 298, -34)
-	add(idPhoneFieldEffect, C.MD_KIND_HINT, "", 4, 388, 336, -34, 44)
-	button(idPhoneSettingsApply, "Apply setting", C.MD_STYLE_PRIMARY, 4, 388, 392, 148)
-	button(idPhoneSettingsReload, "Reload", C.MD_STYLE_DEFAULT, 4, 548, 392, 112)
+	add(idPhoneFieldEffect, C.MD_KIND_HINT, "", 4, 388, 336, -34, 50)
+	button(idPhoneSettingsApply, i18n.T("phone_settings.apply"), C.MD_STYLE_PRIMARY, 4, 388, 392, 170)
+	button(idPhoneSettingsReload, i18n.T("app.reload"), C.MD_STYLE_DEFAULT, 4, 566, 392, 104)
 	add(idPhoneSettingsStatus, C.MD_KIND_HINT, "", 4, 388, 436, -34, 114)
 
 	if first != nil {
@@ -633,7 +677,7 @@ func (u *desktopWindow) build() error {
 	uiCheck(idCheckUpdates, u.settings.CheckUpdates)
 	startup, err := startupEnabled()
 	if err != nil {
-		uiSetText(idMessage, "macOS login startup preference could not be read.")
+		uiSetText(idMessage, i18n.T("options.startup_read_macos"))
 	}
 	u.setStartupChecked(startup)
 	u.tick()
@@ -684,7 +728,7 @@ func (u *desktopWindow) preferences() (Settings, error) {
 	s := u.inventorySettings()
 	port, err := strconv.Atoi(strings.TrimSpace(uiTextAt(idPort)))
 	if err != nil {
-		return s, errors.New("enter a LAN port between 1 and 65535")
+		return s, errors.New(i18n.T("errors.invalid_port"))
 	}
 	s.Port = port
 	s.Remote = uiChecked(idRemote)
@@ -712,7 +756,7 @@ func (u *desktopWindow) commitPreferences(s Settings) error {
 func wakeAfterWork() { C.md_app_dispatch_wake() }
 
 func (u *desktopWindow) inventory(r uiResult) {
-	u.audioInventory(r, "Default macOS output", uiComboItems)
+	u.audioInventory(r, i18n.T("audio.default_macos"), uiComboItems)
 	labels, selection := u.networkChoices(r.shown, r.networks)
 	uiComboItems(idNetwork, labels, selection)
 }
@@ -775,7 +819,7 @@ func (u *desktopWindow) trayUpdate(status string, running, connected bool) {
 	u.trayStatus = status
 	u.trayRunning = running
 	u.trayConnected = connected
-	cs := C.CString(status)
+	cs := C.CString(i18n.Tf("tray.header_format", "status", status))
 	runFlag := C.int(0)
 	if running {
 		runFlag = 1
@@ -944,9 +988,10 @@ func (u *desktopWindow) tick() {
 		}
 	}
 
-	expiry := "Pairing is closed."
+	expiry := i18n.T("phones.pairing_closed")
 	if state.Link != "" {
-		expiry = "Private · expires in " + strconv.Itoa(max(0, int(time.Until(state.Expires).Seconds()))) + " seconds"
+		secs := max(0, int(time.Until(state.Expires).Seconds()))
+		expiry = i18n.Plural("phones.expires_in", secs, "seconds", strconv.Itoa(secs))
 	}
 	if uiTextAt(idExpiry) != expiry {
 		uiSetText(idExpiry, expiry)
@@ -1027,7 +1072,7 @@ func (u *desktopWindow) action(id int) {
 		ok := C.md_ui_open_url(cs)
 		C.free(unsafe.Pointer(cs))
 		if ok == 0 {
-			u.showErr(errors.New("Could not open the store. Scan its code with your phone camera."))
+			u.showErr(errors.New(i18n.T("store.open_error")))
 		}
 	case idDeviceSettings:
 		u.openPhoneSettings()
@@ -1070,13 +1115,13 @@ func (u *desktopWindow) action(id int) {
 			return
 		}
 		u.work(func() uiResult {
-			return uiResult{err: u.backend.ImportRemote(path), message: "Remote config imported. Enable remote connections and save."}
+			return uiResult{err: u.backend.ImportRemote(path), message: i18n.T("connection.remote_imported")}
 		})
 	case idForget:
 		if state.Phase != "stopped" || u.busy {
 			return
 		}
-		if u.askConfirm(forgetRemotePrompt) {
+		if u.askConfirm(forgetRemotePromptText()) {
 			if u.closing || u.destroyed || u.busy || u.controller.Snapshot().Phase != "stopped" {
 				return
 			}
@@ -1100,7 +1145,7 @@ func (u *desktopWindow) action(id int) {
 		pending := state.Pending
 		action := "reject"
 		if id == idApprove {
-			if !u.askConfirm("Approve this phone only if its request ID matches:\n\n" + pending.ID + "\n\nUnverified name: " + pending.Name + "\nPhone key: " + pending.Key) {
+			if !u.askConfirm(i18n.Tf("phones.approve_confirm", "nl", "\n", "id", pending.ID, "name", pending.Name, "key", pending.Key)) {
 				return
 			}
 			action = "approve"
@@ -1115,7 +1160,7 @@ func (u *desktopWindow) action(id int) {
 			ok := C.md_ui_copy_clipboard(cs)
 			C.free(unsafe.Pointer(cs))
 			if ok == 0 {
-				return errors.New("cannot copy pairing link")
+				return errors.New(i18n.T("errors.copy_failed"))
 			}
 			return nil
 		}))
@@ -1128,26 +1173,18 @@ func (u *desktopWindow) action(id int) {
 			ok := C.md_ui_open_path(cs)
 			C.free(unsafe.Pointer(cs))
 			if ok == 0 {
-				u.showErr(errors.New("macOS could not open the logs folder"))
+				u.showErr(errors.New(i18n.T("errors.open_logs_macos")))
 			}
 		}
 	case idFirewall:
 		if C.md_ui_open_firewall_settings() == 0 {
-			u.showErr(errors.New("macOS Firewall settings could not be opened"))
+			u.showErr(errors.New(i18n.T("errors.open_firewall_macos")))
 		}
 	case idCableHelp:
 		if !u.modal && !u.headlessTest {
 			u.modal = true
-			cTitle := C.CString("Audio and virtual microphone setup")
-			cMsg := C.CString(
-				"Desktop audio:\n" +
-					"Allow MicDrop under System Settings > Privacy & Security > Screen & System Audio Recording when prompted on first connection.\n\n" +
-					"Phone microphone (optional):\n" +
-					"1. Install a virtual audio cable separately (e.g. BlackHole 2ch).\n" +
-					"2. " + refreshCable + "\n" +
-					"3. Choose your speakers or headphones for Desktop audio source and the cable for Phone microphone destination. Click Start host.\n" +
-					"4. Select the same virtual cable as microphone input in Discord, Zoom, or your voice app.\n\n" +
-					"MicDrop does not bundle an audio driver.")
+			cTitle := C.CString(i18n.T("audio.help_title_unix"))
+			cMsg := C.CString(i18n.Tf("audio.help_body_macos", "refresh", refreshCableText()))
 			C.md_ui_show_info(cTitle, cMsg)
 			C.free(unsafe.Pointer(cTitle))
 			C.free(unsafe.Pointer(cMsg))
@@ -1181,7 +1218,7 @@ func (u *desktopWindow) action(id int) {
 		ok := C.md_ui_open_url(cs)
 		C.free(unsafe.Pointer(cs))
 		if ok == 0 {
-			u.showErr(errors.New("macOS could not open the MicDrop release page"))
+			u.showErr(errors.New(i18n.T("errors.open_release_macos")))
 		}
 	case idExit:
 		u.closing = true

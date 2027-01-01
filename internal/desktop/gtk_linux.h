@@ -45,6 +45,23 @@ enum {
   MD_EVENT_DBLCLK = 2,
 };
 
+typedef struct {
+  const char* app_title;
+  const char* cancel;
+  const char* confirm;
+  const char* import_title;
+  const char* import_filter;
+  const char* import_btn;
+  const char* cancel_btn;
+  const char* tray_open;
+  const char* tray_start;
+  const char* tray_stop;
+  const char* tray_quit;
+  const char* tray_stopped_header;
+} MdChromeStrings;
+
+void md_ui_set_strings(const MdChromeStrings* strings);
+
 int md_app_init(const char* window_title, int headless_test, int start_id, int stop_id, int exit_id, char* err_buf, size_t err_cap);
 int md_app_has_tray(void);
 void md_app_show_window(int activate);

@@ -19,6 +19,7 @@ import (
 	"github.com/maskarauder/MicDrop/internal/desktop"
 	"github.com/maskarauder/MicDrop/internal/diagnostics"
 	"github.com/maskarauder/MicDrop/internal/discovery"
+	"github.com/maskarauder/MicDrop/internal/i18n"
 	"github.com/maskarauder/MicDrop/internal/pairing"
 	"github.com/maskarauder/MicDrop/internal/rendezvous"
 	"github.com/maskarauder/MicDrop/internal/rtc"
@@ -112,12 +113,15 @@ func (ui *desktopStream) startDiscovery(ip net.IP, port int, key string,
 		return ad, ""
 	}
 	if errors.Is(err, discovery.ErrAdapterMismatch) {
+		if ui != nil {
+			return nil, i18n.T("connection.lan_discovery_mismatch")
+		}
 		return nil, "LAN discovery off. Stop and choose a unique LAN address."
 	}
 	if ui == nil {
 		return nil, "LAN discovery unavailable. Try QR/manual setup or check multicast and Private-network firewall access."
 	}
-	return nil, "LAN discovery unavailable. Try QR or enter this address."
+	return nil, i18n.T("connection.lan_discovery_unavailable")
 }
 
 func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.Writer, ui *desktopStream) int {
@@ -517,17 +521,19 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 				ui.command(cmd, manager, control, ip.String(), *port, formatInvitation)
 			}
 		})
-		message := "LAN control: " + net.JoinHostPort(*host, strconv.Itoa(*port))
+		message := i18n.Tf("connection.lan_control", "addr", net.JoinHostPort(*host, strconv.Itoa(*port)))
+		replaceOnStop := true
 		if discoveryWarning != "" {
 			message += " · " + discoveryWarning
 		}
 		if *remote {
-			message += " · Remote configured (reachability checked when connecting)"
+			message += " · " + i18n.T("connection.remote_configured")
 			if localListener == nil {
-				message = "LAN listener unavailable; remote configured. Stop and check the adapter/port."
+				message = i18n.T("connection.lan_listener_unavailable_remote")
+				replaceOnStop = false
 			}
 		}
-		ui.emit(desktop.Event{Kind: "ready", Message: message})
+		ui.emit(desktop.Event{Kind: "ready", Message: message, ReplaceOnStop: replaceOnStop})
 		ui.phones(manager)
 	}
 	ticker := time.NewTicker(2 * time.Second)

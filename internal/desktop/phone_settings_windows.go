@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/maskarauder/MicDrop/internal/i18n"
 	"github.com/maskarauder/MicDrop/internal/phonecontrol"
 )
 
@@ -37,12 +38,9 @@ func (u *desktopWindow) renderConnections(state Snapshot) {
 			paused++
 		}
 	}
-	count := fmt.Sprintf("%d devices connected", connected)
-	if connected == 1 {
-		count = "1 device connected"
-	}
+	count := i18n.Plural("header.devices_connected", connected, "count", strconv.Itoa(connected))
 	if paused != 0 {
-		count += fmt.Sprintf(" · %d paused", paused)
+		count += i18n.Tf("header.devices_paused_suffix", "count", strconv.Itoa(paused))
 	}
 	if textAt(u.controls[idDeviceCount].handle) != count {
 		setText(u.controls[idDeviceCount].handle, count)
@@ -100,15 +98,14 @@ func (u *desktopWindow) renderConnections(state Snapshot) {
 func (u *desktopWindow) loadPhoneSettings(device DeviceConnection) {
 	e := u.phoneEditor
 	e.load(device)
-	setText(u.controls[idPhoneSettingsTitle].handle, "Phone settings — "+device.Name+" · "+device.Key[:min(12, len(device.Key))])
-	groups := []string{"Live", "Audio", "Advanced"}
+	setText(u.controls[idPhoneSettingsTitle].handle, i18n.Tf("phone_settings.title_for", "name", device.Name, "key", device.Key[:min(12, len(device.Key))]))
 	selection := 0
-	for i, group := range groups {
+	for i, group := range phoneGroupWire {
 		if e.group == group {
 			selection = i
 		}
 	}
-	comboItems(u.controls[idPhoneSettingsGroup].handle, groups, selection)
+	comboItems(u.controls[idPhoneSettingsGroup].handle, phoneGroupLabels(), selection)
 	u.phoneSettingsGroupChanged()
 	u.updatePhoneEditor(u.controller.Snapshot())
 }
@@ -119,10 +116,10 @@ func (u *desktopWindow) phoneSettingsGroupChanged() {
 		return
 	}
 	group := int(int32(send(u.controls[idPhoneSettingsGroup].handle, 0x147, 0, 0)))
-	if group < 0 || group >= 3 {
+	if group < 0 || group >= len(phoneGroupWire) {
 		return
 	}
-	e.group = []string{"Live", "Audio", "Advanced"}[group]
+	e.group = phoneGroupWire[group]
 	e.indices = nil
 	send(u.controls[idPhoneSettingsList].handle, 0x184, 0, 0)
 	selection := 0
@@ -132,7 +129,7 @@ func (u *desktopWindow) phoneSettingsGroupChanged() {
 				continue
 			}
 			e.indices = append(e.indices, i)
-			label := field.Label + ": " + phoneFieldValue(field)
+			label := phoneFieldLabel(field) + ": " + phoneFieldValue(field)
 			sendText(u.controls[idPhoneSettingsList].handle, 0x180, 0, label)
 			if field.Key == e.field {
 				selection = len(e.indices) - 1
@@ -163,17 +160,18 @@ func (u *desktopWindow) phoneSettingSelected() {
 	}
 	field := u.selectedPhoneField()
 	if field == nil {
-		setText(u.controls[idPhoneFieldLabel].handle, "No settings in this group.")
+		setText(u.controls[idPhoneFieldLabel].handle, i18n.T("phone_settings.no_settings"))
 		setText(u.controls[idPhoneFieldEffect].handle, "")
 	} else {
 		u.phoneEditor.field = field.Key
 		// Windows names edit boxes and pickers from the preceding label,
 		// but reads a checkbox's own caption. Keep ampersands literal.
-		heading := field.Label
+		fieldLabel := phoneFieldLabel(*field)
+		heading := fieldLabel
 		if field.Kind == "bool" {
-			heading = "Selected setting"
+			heading = i18n.T("phone_settings.selected_setting")
 			box := u.controls[idPhoneFieldBool].handle
-			if caption := strings.ReplaceAll(field.Label, "&", "&&"); textAt(box) != caption {
+			if caption := i18n.EscapeWin32Ampersand(fieldLabel); textAt(box) != caption {
 				setText(box, caption)
 			}
 		}
@@ -182,7 +180,7 @@ func (u *desktopWindow) phoneSettingSelected() {
 		}
 		effect := phoneFieldEffect(*field)
 		if strings.Contains(strings.ToLower(field.Key), "volume") {
-			effect += " Changes Android system volume."
+			effect += i18n.T("phone_settings.volume_android")
 		}
 		switch field.Kind {
 		case "bool":
@@ -193,7 +191,7 @@ func (u *desktopWindow) phoneSettingSelected() {
 			setText(u.controls[idPhoneFieldInt].handle, string(field.Value))
 			send(u.controls[idPhoneFieldInt].handle, 0xC5, 12, 0) // EM_LIMITTEXT
 			if field.Minimum != nil && field.Maximum != nil {
-				effect += fmt.Sprintf("\r\nAllowed: %d–%d.", *field.Minimum, *field.Maximum)
+				effect += "\r\n" + i18n.Tf("phone_settings.allowed_range", "min", strconv.Itoa(*field.Minimum), "max", strconv.Itoa(*field.Maximum))
 			}
 		case "choice":
 			var value string
@@ -201,7 +199,7 @@ func (u *desktopWindow) phoneSettingSelected() {
 			labels := make([]string, 0, len(field.Choices))
 			selection := -1
 			for i, choice := range field.Choices {
-				labels = append(labels, choice.Label)
+				labels = append(labels, phoneChoiceLabel(choice))
 				if choice.Value == value {
 					selection = i
 				}
@@ -258,8 +256,8 @@ func (u *desktopWindow) showPhoneControl(id int, visible bool) {
 }
 
 func (u *desktopWindow) showNoPhoneSelected() {
-	setText(u.controls[idPhoneSettingsTitle].handle, "Phone settings")
-	setText(u.controls[idPhoneSettingsStatus].handle, selectPhoneForSettings)
+	setText(u.controls[idPhoneSettingsTitle].handle, i18n.T("phone_settings.title"))
+	setText(u.controls[idPhoneSettingsStatus].handle, selectPhoneForSettingsText())
 	u.enablePhoneControl(idPhoneSettingsApply, false)
 	u.enablePhoneControl(idPhoneSettingsReload, false)
 }
@@ -315,7 +313,7 @@ func (u *desktopWindow) applyPhoneSetting() {
 	case "int":
 		number, err := strconv.Atoi(strings.TrimSpace(textAt(u.controls[idPhoneFieldInt].handle)))
 		if err != nil || field.Minimum == nil || field.Maximum == nil || number < *field.Minimum || number > *field.Maximum {
-			e.validationMessage = "Enter a whole number within the displayed range."
+			e.validationMessage = i18n.T("phone_settings.err_int_range")
 			u.updatePhoneEditor(state)
 			return
 		}
@@ -330,7 +328,7 @@ func (u *desktopWindow) applyPhoneSetting() {
 		return
 	}
 	if bytes.Equal(bytes.TrimSpace(field.Value), value) {
-		e.validationMessage = "This setting already has that value."
+		e.validationMessage = i18n.T("phone_settings.err_unchanged")
 		u.updatePhoneEditor(state)
 		return
 	}

@@ -235,13 +235,17 @@ jobs:
           MICDROP_DESKTOP_PREVIEW_DIR: ${{ github.workspace }}/build/linux-desktop-preview
         run: |
           set -euo pipefail
-          if ! command -v xvfb-run >/dev/null 2>&1 || ! command -v xauth >/dev/null 2>&1 || ! ldconfig -p | grep -q 'libgtk-3\.so\.0'; then
+          if ! command -v xvfb-run >/dev/null 2>&1 || ! command -v xauth >/dev/null 2>&1 || ! ldconfig -p | grep -q 'libgtk-3\.so\.0' || ! fc-list :lang=ja 2>/dev/null | grep -q .; then
             bash tools/ci_apt_install.sh update
             GTK_PKG="libgtk-3-0t64"
             if ! apt-cache show "$GTK_PKG" >/dev/null 2>&1; then
               GTK_PKG="libgtk-3-0"
             fi
-            bash tools/ci_apt_install.sh install xvfb xauth fonts-dejavu-core adwaita-icon-theme "$GTK_PKG"
+            CJK_FONT_PKG="fonts-ipafont-gothic"
+            if ! apt-cache show "$CJK_FONT_PKG" >/dev/null 2>&1; then
+              CJK_FONT_PKG="fonts-noto-cjk"
+            fi
+            bash tools/ci_apt_install.sh install xvfb xauth fonts-dejavu-core "$CJK_FONT_PKG" adwaita-icon-theme "$GTK_PKG"
           fi
           G_DEBUG=fatal-criticals xvfb-run -a -s "-screen 0 1280x960x24" go test -count=1 -v ./internal/desktop
       - name: Retain Linux desktop UI preview

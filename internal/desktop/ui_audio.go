@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/maskarauder/MicDrop/internal/i18n"
 )
 
 const refreshCable = "If the host is running, click Stop host. This disconnects all phones. In Audio, click Refresh devices."
@@ -18,6 +20,12 @@ const (
 	missingReturn  = "Destination unavailable — Refresh devices or choose Disabled for listening"
 	noDefault      = "unavailable"
 )
+
+func refreshCableText() string   { return i18n.T("audio.refresh_cable") }
+func disabledReturnText() string { return i18n.T("audio.disabled_return") }
+func missingOutputText() string  { return i18n.T("audio.missing_output") }
+func missingReturnText() string  { return i18n.T("audio.missing_return") }
+func noDefaultText() string      { return i18n.T("audio.no_default") }
 
 // Use exactly the text available in the default preview when checking for
 // ambiguous names. Keep full device names in both pickers.
@@ -41,8 +49,8 @@ func audioChoiceLabels(first string, devices []AudioDevice) (string, []AudioDevi
 	// Reserve its beginning regardless of which device is default today.
 	defaultPrefix := key(first + " — ")
 	reserved := map[string]bool{
-		"": true, key(first): true, key(disabledReturn): true, key(noDefault): true,
-		key(missingOutput): true, key(missingReturn): true,
+		"": true, key(first): true, key(disabledReturnText()): true, key(noDefaultText()): true,
+		key(missingOutputText()): true, key(missingReturnText()): true,
 	}
 	for i, d := range devices {
 		k := key(d.Name)
@@ -64,7 +72,7 @@ func audioChoiceLabels(first string, devices []AudioDevice) (string, []AudioDevi
 			}
 			for {
 				n++
-				label := "Device " + strconv.Itoa(n) + suffix
+				label := i18n.Tf("audio.device_numbered", "number", strconv.Itoa(n)) + suffix
 				short := key(label)
 				if groups[short] == nil && !reserved[short] {
 					rows[i].Name = label
@@ -93,10 +101,10 @@ func defaultOutputLabel(first string, devices []AudioDevice) string {
 			if name == "" {
 				return first
 			}
-			return first + " — " + name + " at last refresh"
+			return i18n.Tf("audio.default_at_refresh", "first", first, "name", name)
 		}
 	}
-	return first + " — " + noDefault + " at last refresh"
+	return i18n.Tf("audio.default_at_refresh", "first", first, "name", noDefaultText())
 }
 
 // Refresh keeps each choice by ID, even if it is an unsaved edit or the
@@ -123,6 +131,6 @@ func (u *desktopWindow) audioInventory(r uiResult, first string, setItems func(i
 		setItems(id, labels, selection)
 		return ids
 	}
-	u.captureIDs = choices(idCapture, r.shown.CaptureDevice, preview, missingOutput)
-	u.microphoneIDs = choices(idMicrophone, r.shown.MicrophoneDevice, disabledReturn, missingReturn)
+	u.captureIDs = choices(idCapture, r.shown.CaptureDevice, preview, missingOutputText())
+	u.microphoneIDs = choices(idMicrophone, r.shown.MicrophoneDevice, disabledReturnText(), missingReturnText())
 }
