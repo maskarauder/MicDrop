@@ -843,7 +843,17 @@ def _release_files(assets, *, stable):
     return files
 
 
-def finish(api, release_id, run, identity, notes, output, *, ios_assets=None):
+def _iphone_build():
+    """The package and finish steps receive the same pair validated by prepare."""
+    pair = os.environ.get("IOS_RUN_ID"), os.environ.get("IOS_ATTEMPT")
+    if pair == (None, None):  # Direct CLI use without the workflow.
+        return None
+    if not all(re.fullmatch(r"[1-9][0-9]*", value or "") for value in pair):
+        raise ValueError("Expected the iPhone run ID and attempt from prepare")
+    return pair
+
+
+def finish(api, release_id, run, identity, notes, output, *, ios_assets=None, ios_build=None):
     release = owned_draft(api, release_id, run, identity)
     prefix = "MicDrop-" + identity["version"]
     required = {
@@ -878,6 +888,16 @@ def finish(api, release_id, run, identity, notes, output, *, ios_assets=None):
     stable = "-" not in identity["version"]
     files = _release_files((by_name[name] for name in packaged), stable=stable)
     builds = _verified_build_manifests(api, by_name, prefix, run, identity, include_ios=include_ios)
+    legacy_ipa = False
+    if include_ios and ios_build is not None:
+        meta = builds["ios"]
+        recorded = meta.get("build_run_id"), meta.get("build_attempt")
+        if recorded != ios_build:
+            # The package job checks out the selected source, which may
+            # predate recording the Apple run in the IPA build JSON.
+            if recorded != (str(run["id"]), str(run["run_attempt"])):
+                raise ValueError("iPhone build manifest differs from the selected iPhone run or attempt")
+            legacy_ipa = True
     complete_body = release_body(run, identity, notes, True, builds=builds)
     if release["body"] not in {release_body(run, identity, notes, False), complete_body}:
         raise ValueError("Release notes were edited manually; refusing to overwrite them")
@@ -905,6 +925,7 @@ def finish(api, release_id, run, identity, notes, output, *, ios_assets=None):
         raise ValueError("Release was published during finalization; its publication state was not changed")
     if updated.get("tag_name") != "v" + identity["version"]:
         raise ValueError("Draft tag changed during finalization")
+    return legacy_ipa
 
 
 def _review_summary(version):
@@ -966,16 +987,23 @@ def main():
         if args.operation == "upload":
             if read() != identity:
                 raise ValueError("Checkout and selected build version differ")
+            ios_build = _iphone_build() if args.ios_ipa is not None else None
+            build_id, attempt = ios_build or (run["id"], run["run_attempt"])
             paths = stage(args.platform, None if args.ios_ipa is not None else artifact_root(),
-                          args.output, run["id"], run["run_attempt"], run["head_sha"], identity, ios_ipa=args.ios_ipa)
+                          args.output, build_id, attempt, run["head_sha"], identity, ios_ipa=args.ios_ipa)
             for path in paths:
                 upload(api, args.release_id, run, identity, path)
         else:
-            finish(api, args.release_id, run, identity, notes, args.output, ios_assets=args.ios_assets)
+            ios_build = _iphone_build() if args.ios_assets == "required" else None
+            legacy_ipa = finish(api, args.release_id, run, identity, notes, args.output,
+                                ios_assets=args.ios_assets, ios_build=ios_build)
             summary = os.environ.get("GITHUB_STEP_SUMMARY")
             if summary:
                 with Path(summary).open("a", encoding="utf-8") as out:
                     out.write(_review_summary(identity["version"]))
+                    if legacy_ipa:
+                        out.write("This older IPA manifest identifies the desktop build. Check the selected "
+                                  f"iPhone run {ios_build[0]} (attempt {ios_build[1]}) before publishing.\n\n")
     print("Draft release only; publication remains a manual action.")
 
 
