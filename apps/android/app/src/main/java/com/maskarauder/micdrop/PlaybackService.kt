@@ -69,6 +69,20 @@ internal fun SessionLifecycle.cancelInvalidPlaybackResume(output: OutputSelectio
     return true
 }
 
+internal enum class NoisyPlaybackAction { PROTECT_DEFAULT, IGNORE, PAUSE, STOP }
+
+// A live media worker handles its own route checks first. A requested switch
+// is already gated and verifies its target, so transition noise cannot cancel it.
+internal fun SessionView.noisyPlaybackAction(output: OutputSelection, switching: Boolean) = when {
+    !output.explicit && retained -> NoisyPlaybackAction.PROTECT_DEFAULT
+    output.kind == OutputKind.PHONE || switching -> NoisyPlaybackAction.IGNORE
+    // A global broadcast can arrive before or after the exact port removal.
+    // Keep the quiet card for reselection, but cancel queued Play and focus return.
+    (phase == SessionPhase.PAUSING || phase == SessionPhase.INTERRUPTED) &&
+        (output.kind == OutputKind.WIRED || output.kind == OutputKind.USB) -> NoisyPlaybackAction.PAUSE
+    else -> NoisyPlaybackAction.STOP
+}
+
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 class PlaybackService : MediaLibraryService() {
     private val handler = Handler(Looper.getMainLooper())
@@ -644,24 +658,24 @@ class PlaybackService : MediaLibraryService() {
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             expireInterruptionIfNeeded()
-            if (!noisyRegistered) return
-            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && receiver?.mediaOutputBecomingNoisy() == true) {
+            if (!noisyRegistered || intent?.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
+            if (receiver?.mediaOutputBecomingNoisy() == true) {
                 record("media_output_checking")
                 return
             }
-            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && !outputSelection.explicit && sessionState.view.retained) {
-                protectedDefaultSpeaker = true
-                updateTicketProtection()
-                receiver?.mediaOutputBecomingNoisy()
-                record("default_output_waiting")
-                return
-            }
-            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && outputSelection.kind == OutputKind.PHONE) return
-            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && receiver?.outputSwitchPending() != true) {
-                // A requested change is already gated and verifies its target;
-                // transition noise must not cancel it as an unexpected removal.
-                record("output_disconnected")
-                sessionState.token?.let { stopSession(it, StopReason.OUTPUT) }
+            when (sessionState.view.noisyPlaybackAction(outputSelection, receiver?.outputSwitchPending() == true)) {
+                NoisyPlaybackAction.PROTECT_DEFAULT -> {
+                    protectedDefaultSpeaker = true
+                    updateTicketProtection()
+                    receiver?.mediaOutputBecomingNoisy()
+                    record("default_output_waiting")
+                }
+                NoisyPlaybackAction.IGNORE -> return
+                NoisyPlaybackAction.PAUSE -> pauseFromActivity()
+                NoisyPlaybackAction.STOP -> {
+                    record("output_disconnected")
+                    sessionState.token?.let { stopSession(it, StopReason.OUTPUT) }
+                }
             }
         }
     }
