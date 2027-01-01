@@ -58,6 +58,10 @@
 "failure.active_session_no_action" = "Stoppe eine Sitzung oder warte auf das Ende der vorherigen Einrichtung.";
 "failure.active_session_with_action" = "Stoppe eine Sitzung oder warte auf das Ende der vorherigen Einrichtung und tippe dann auf %1$@.";
 "failure.certificate_time" = "Ein Sicherheitszertifikat liegt außerhalb seiner Gültigkeitsdauer. Prüfe die Geräteuhren und das Serverzertifikat und verbinde erneut.";
+"failure.check_desktop_no_action" = "Prüfe die Desktop-App.";
+"failure.check_desktop_with_action" = "Prüfe die Desktop-App und versuche dann %1$@.";
+"failure.copy_report_no_action" = "Kopiere den Sitzungsbericht.";
+"failure.copy_report_with_action" = "Kopiere den Sitzungsbericht und tippe dann auf %1$@.";
 "failure.expired_link_no_action" = "Wenn der Link abgelaufen ist, öffne die Desktop-App erneut und füge einen neuen Link ein.";
 "failure.expired_link_with_action" = "Nutze %1$@, falls der Link noch gültig ist; öffne sonst die Desktop-App erneut und füge einen neuen Link ein.";
 "failure.headline" = "%1$@ fehlgeschlagen [%2$@].";
@@ -68,7 +72,7 @@
 "failure.http_409_410" = "Die Sitzung oder der Link wurde beendet. %1$@";
 "failure.http_423" = "Dieses Telefon hat möglicherweise noch eine aktive Sitzung oder der Computer hat sein Limit von 4 Telefonen erreicht. %1$@";
 "failure.http_429_503" = "Dein Computer ist ausgelastet. Warte kurz und versuche erneut zu verbinden.";
-"failure.http_default" = "Dein Computer konnte diese Anfrage nicht abschließen. Prüfe die Desktop-App und versuche dann %1$@.";
+"failure.http_default" = "Dein Computer konnte diese Anfrage nicht abschließen. %1$@";
 "failure.ice_clock" = "Die STUN-/TURN-Konfiguration des Rendezvous-Servers liegt außerhalb des von diesem Telefon akzeptierten Zeitfensters. Prüfe Datum und Uhrzeit auf Telefon und Server und verbinde erneut.";
 "failure.key_update" = "Diese Telefonidentität wurde mit einem älteren Build ohne TLS-Signatur erstellt. Tippe auf Gespeicherte Verbindung vergessen, füge eine neue Kopplungseinladung aus der Desktop-App ein und tippe auf Verbinden.";
 "failure.label_connection_control" = "Verbindungssteuerung";
@@ -78,7 +82,7 @@
 "failure.network_io" = "Die Netzwerkverbindung wurde beendet. Prüfe die Desktop-App und den Netzwerkzugriff und verbinde erneut.";
 "failure.pairing_timeout" = "Dein Computer hat nicht rechtzeitig geantwortet. Prüfe IP, WLAN-/Client-Isolation und Firewall und verbinde erneut.";
 "failure.setup_failed" = "Einrichtung der Audioverbindung fehlgeschlagen. Melde diese Phase, den Code und den Status der Desktop-App ohne Einladung.";
-"failure.signaling_unavailable" = "Die Steuerungsanfrage konnte weder über Rendezvous noch direkt über LAN abgeschlossen werden. Kopiere den Sitzungsbericht und tippe dann auf %1$@.";
+"failure.signaling_unavailable" = "Die Steuerungsanfrage konnte weder über Rendezvous noch direkt über LAN abgeschlossen werden. %1$@";
 "failure.stage_timeout" = "Zeitüberschreitung in dieser Verbindungsphase. Prüfe die Desktop-App und verbinde erneut.";
 "failure.stream_ended" = "Die sichere Signalisierungsverbindung wurde unterbrochen. Prüfe den Netzwerkzugriff und versuche erneut zu verbinden.";
 "failure.tls_connection" = "Die sichere Signalisierungsverbindung ist fehlgeschlagen. Kopiere den letzten Stream-Bericht für Details und versuche erneut zu verbinden.";
