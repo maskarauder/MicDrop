@@ -874,8 +874,12 @@ on the strength of CI alone; investigate the exact reported file and detection.
 See [Microsoft's command reference](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus)
 and the [EICAR test-file description](https://www.eicar.org/download-anti-malware-testfile/).
 
-Before APK and Play AAB publication, CI checks that each native library in
-`app-debug.apk` and `app-release.aab` matches its Android ABI folder. An
+Before APK and Play AAB publication, CI runs `tools/check_android_page_sizes.py`
+with `--require-webrtc`. It checks for exactly one copy of
+`lib/arm64-v8a/libjingle_peerconnection_so.so` in the APK and the same path
+under `base/` in the AAB. Without that library the app cannot initialize
+WebRTC for streaming. Other native libraries still undergo the alignment and
+ABI checks. Each library must match its Android ABI folder. An
 x86_64 library in `lib/arm64-v8a` cannot run on an ARM64 phone even if its
 alignment is correct. CI also checks LOAD alignment, mapping congruence and
 the RELRO end, then runs SDK `zipalign` with `-P 16` on the APK. The

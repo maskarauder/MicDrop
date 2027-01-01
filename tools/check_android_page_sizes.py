@@ -54,11 +54,18 @@ def is_packaged_native_library(filename):
     return False
 
 
-def check_apk(path):
+def check_apk(path, *, require_webrtc=False):
     failures = []
     with zipfile.ZipFile(path) as apk:
         libraries = [entry for entry in apk.infolist()
                      if is_packaged_native_library(entry.filename)]
+        if require_webrtc:
+            # Only the base app can supply the library needed at stream startup.
+            runtime = "lib/arm64-v8a/libjingle_peerconnection_so.so"
+            if Path(path).suffix.lower() == ".aab":
+                runtime = "base/" + runtime
+            if sum(entry.filename == runtime for entry in libraries) != 1:
+                raise ValueError(f"Expected exactly one WebRTC library at {runtime}")
         if not libraries:
             raise ValueError("APK/AAB contains no native libraries")
         for entry in libraries:
@@ -76,8 +83,10 @@ def check_apk(path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk", type=Path)
+    parser.add_argument("--require-webrtc", action="store_true",
+                        help="Require the MicDrop arm64 WebRTC runtime in the APK or AAB base module.")
     arguments = parser.parse_args()
     try:
-        check_apk(arguments.apk)
+        check_apk(arguments.apk, require_webrtc=arguments.require_webrtc)
     except (ValueError, zipfile.BadZipFile) as error:
         parser.exit(1, f"Android 16 KB compatibility check failed: {error}\n")

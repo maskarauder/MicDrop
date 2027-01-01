@@ -979,9 +979,9 @@ jobs:
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleDebug :app:bundleRelease :app:lintDebug :app:lintVitalRelease
       - name: Verify Android native 16 KB alignment
         run: |
-          python tools/check_android_page_sizes.py apps/android/app/build/outputs/apk/debug/app-debug.apk
+          python tools/check_android_page_sizes.py apps/android/app/build/outputs/apk/debug/app-debug.apk --require-webrtc
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 apps/android/app/build/outputs/apk/debug/app-debug.apk
-          python tools/check_android_page_sizes.py apps/android/app/build/outputs/bundle/release/app-release.aab
+          python tools/check_android_page_sizes.py apps/android/app/build/outputs/bundle/release/app-release.aab --require-webrtc
       - name: Verify offline help in both Android packages
         run: |
           python tools/check_setup_guides.py apps/android/app/build/outputs/apk/debug/app-debug.apk
