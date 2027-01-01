@@ -199,6 +199,182 @@ func TestPhoneSettingsDraftAfterOptOut(t *testing.T) {
 	}
 }
 
+func TestPhoneSettingsOptOutBetweenHostChecks(t *testing.T) {
+	for _, duringDispatch := range []bool{false, true} {
+		name := "open draft"
+		if duringDispatch {
+			name = "waiting for dispatch"
+		}
+		t.Run(name, func(t *testing.T) {
+			c, emit, commands := testController(t, nil)
+			emit(Event{Kind: "phones", Phones: []Phone{{Key: "one"}}})
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "one"})
+			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			var host phonecontrol.State
+			now := time.Now()
+			publish := func() DeviceConnection {
+				settings, _, _ := host.View(now)
+				row := DeviceConnection{Key: "one", Settings: settings, UpdatedAt: now}
+				emit(Event{Kind: "phone_state", Session: 1, Connection: &row})
+				return c.Snapshot().Connections[0]
+			}
+			on := controlSnapshot()
+			host.Receive(on, now)
+			editor := phoneSettingsEditor{key: "one"}
+			editor.load(publish())
+			apply := func() error {
+				return c.applyPhoneDraft(&editor, on.Fields[0].Key, json.RawMessage("false"))
+			}
+			if duringDispatch {
+				if err := apply(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Two phone reports, one desktop sample. Everything including
+			// the revision is back to its original value.
+			off := phonecontrol.CloneSnapshot(on)
+			off.Enabled, off.Revision = false, strings.Repeat("b", 64)
+			host.Receive(off, now)
+			host.Receive(on, now)
+			if duringDispatch {
+				if _, err := host.Queue(*(<-commands).Settings, now); err == nil || host.Command(now) != nil {
+					t.Fatal("host sent the earlier edit after computer changes were re-enabled")
+				}
+				return
+			}
+			current := publish()
+			if err := apply(); err == nil || len(commands) != 0 {
+				t.Fatal("Apply accepted an old draft after the host saw an opt-out")
+			}
+			if !editor.refreshReadOnly(current) || !editor.stale || apply() == nil {
+				t.Fatal("the editor did not replace the draft and require Reload")
+			}
+			row, ok := c.reloadPhoneSettings("one")
+			if !ok {
+				t.Fatal("Reload unavailable")
+			}
+			editor.load(row)
+			if err := apply(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := host.Queue(*(<-commands).Settings, now); err != nil {
+				t.Fatal("the reloaded draft should reach the phone", err)
+			}
+		})
+	}
+}
+
+func TestPhoneSettingsReplyDoesNotReloadAfterOptOut(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		optOut, showOff, showOn bool
+	}{
+		{name: "ordinary reply"},
+		{name: "off and on between samples", optOut: true},
+		{name: "read-only reply before queue notification", optOut: true, showOff: true},
+		{name: "opt-in before queue notification", optOut: true, showOn: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, emit, commands := testController(t, nil)
+			emit(Event{Kind: "phones", Phones: []Phone{{Key: "one"}}})
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "one"})
+			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			var host phonecontrol.State
+			now := time.Now()
+			editor := phoneSettingsEditor{key: "one"}
+			render := func() DeviceConnection {
+				settings, pending, message := host.View(now)
+				row := DeviceConnection{Key: "one", SettingsSupported: true, Settings: settings, UpdatedAt: now,
+					SettingsCommandID: host.LastCommandID(), SettingsAckID: host.LastAckID(),
+					SettingsPending: pending, SettingsMessage: message}
+				emit(Event{Kind: "phone_state", Session: 1, Connection: &row})
+				row = c.Snapshot().Connections[0]
+				// Follow updatePhoneEditor on both native frontends.
+				if editor.finishEdit(row) || editor.canLoadFirstReport(row) {
+					editor.load(row)
+				} else {
+					editor.refreshReadOnly(row)
+				}
+				return row
+			}
+			on := controlSnapshot()
+			host.Receive(on, now)
+			render()
+			apply := func(value string) error {
+				return c.applyPhoneDraft(&editor, on.Fields[0].Key, json.RawMessage(value))
+			}
+			if err := apply("false"); err != nil {
+				t.Fatal(err)
+			}
+			editor.awaiting = true
+			id, err := host.Queue(*(<-commands).Settings, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			queued := Event{Kind: "phone_settings_queued", Session: 1, PhoneKey: "one", SettingsCommandID: id}
+			// The watchdog can publish the new fields while the command
+			// worker is still reporting the queued ID to the controller.
+			if !tc.showOff && !tc.showOn {
+				emit(queued)
+			}
+			ack := phonecontrol.Ack{ID: id, Status: "applied", Message: "Saved."}
+			on.Fields[0].Value, on.Revision = json.RawMessage("false"), strings.Repeat("c", 64)
+			if !tc.showOff {
+				on.Ack = &ack
+				host.Receive(on, now)
+				on.Ack = nil
+			}
+			if tc.optOut {
+				off := phonecontrol.CloneSnapshot(on)
+				off.Enabled, off.Revision = false, strings.Repeat("b", 64)
+				if tc.showOff {
+					off.Ack = &ack
+				}
+				host.Receive(off, now)
+				if tc.showOff {
+					render()
+				}
+				host.Receive(on, now)
+				if tc.showOn {
+					render()
+				}
+			}
+			if tc.showOff || tc.showOn {
+				if !editor.awaiting || editor.snapshot.Enabled != tc.showOn {
+					t.Fatal("the phone report settled the edit before the queue notification")
+				}
+				emit(queued)
+			}
+			row := render()
+			if editor.awaiting || !row.settingsAcknowledged() || row.SettingsAckID != id {
+				t.Fatal("lost a timely phone reply")
+			}
+			if tc.optOut {
+				if msg, stale := editor.statusMessage(row, true, ""); !stale || !strings.Contains(msg, "Reload") {
+					t.Errorf("reply bypassed Reload after opt-out: %q", msg)
+				}
+				if apply("true") == nil || len(commands) != 0 {
+					t.Fatal("queued the next edit without Reload")
+				}
+				var ok bool
+				if row, ok = c.reloadPhoneSettings("one"); !ok {
+					t.Fatal("Reload unavailable")
+				}
+				editor.load(row)
+			}
+			if msg, stale := editor.statusMessage(row, true, ""); stale || msg != ack.Message {
+				t.Errorf("expected the original acknowledgment, got %q", msg)
+			}
+			if err := apply("true"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := host.Queue(*(<-commands).Settings, now); err != nil {
+				t.Fatal("fresh edit", err)
+			}
+		})
+	}
+}
+
 func TestPhoneSettingsDraftSurvivesRecoveryWithoutOptOut(t *testing.T) {
 	c, emit, commands := testController(t, nil)
 	emit(Event{Kind: "phones", Phones: []Phone{{Key: "one"}, {Key: "two"}}})

@@ -19,11 +19,18 @@ type State struct {
 	lastID   string
 	lastAck  *Ack
 	message  string
+	optOuts  uint64
 }
 
 func (s *State) Receive(snapshot *Snapshot, now time.Time) {
 	s.Expire(now)
+	// More than one report can arrive between desktop checks. Remember
+	// the transition even if the read-only fields themselves expire.
+	if !snapshot.Enabled && (s.snapshot == nil || s.snapshot.Enabled) {
+		s.optOuts++
+	}
 	s.snapshot = CloneSnapshot(snapshot)
+	s.snapshot.OptOutCount = s.optOuts
 	s.received = now
 	// Only the pending edit can settle. A replay, timeout or opt-out must
 	// never let a later reply replace an already settled outcome.

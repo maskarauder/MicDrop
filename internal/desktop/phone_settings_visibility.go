@@ -86,12 +86,18 @@ func (u *desktopWindow) openPhoneSettings() {
 	if key == "" {
 		return
 	}
-	device, found := deviceByKey(u.controller.Snapshot(), key)
+	state := u.controller.Snapshot()
+	device, found := deviceByKey(state, key)
 	if !found {
 		return
 	}
 	if u.phoneEditor == nil || u.phoneEditor.key != key {
 		u.phoneEditor = &phoneSettingsEditor{key: key, group: "Live"}
+	} else if u.page == 4 {
+		// Activating the same row only refreshes the open editor. Keep
+		// drafts across report gaps and require Reload after a reconnect.
+		u.updatePhoneEditor(state)
+		return
 	}
 	if !u.phoneEditor.awaiting {
 		u.loadPhoneSettings(device)
