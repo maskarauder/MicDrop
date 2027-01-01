@@ -20,6 +20,50 @@ class PlaybackLookupTest {
     private val usb = OutputSelection(OutputKind.USB, 7, AudioDeviceInfo.TYPE_USB_HEADSET)
     private val unplugged = usb.afterRemoval(listOf(RemovedAudioPort(7, usb.deviceType, source = false, sink = true)))
 
+    @Test fun noisyEventDuringDirectOutputTeardownKeepsTheTicketButRequiresManualPlay() {
+        val wire = OutputSelection(OutputKind.WIRED, 5, AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+        for (choice in listOf(usb, wire)) for (order in listOf("queued", "removal first", "interrupted")) {
+            val session = SessionLifecycle()
+            val handoff = VoiceCommandHandoff { 0L }
+            val receipt = "\nYour computer confirmed the stream ended."
+            assertTrue(session.begin("saved", "host"))
+            assertTrue(session.update("saved", SessionPhase.PLAYING))
+            assertTrue(session.pause("saved", automatic = order != "queued"))
+            if (order == "queued") assertTrue(session.queuePlay("saved"))
+            if (order == "interrupted") assertTrue(session.finish("saved", "Stopped." + receipt))
+            val lost = choice.afterRemoval(listOf(RemovedAudioPort(choice.deviceId, choice.deviceType, false, true)))
+            val removalFirst = order == "removal first"
+            if (removalFirst) assertTrue(session.cancelInvalidPlaybackResume(lost, lookup, handoff))
+
+            val action = session.view.noisyPlaybackAction(if (removalFirst) lost else choice, switching = false)
+            assertEquals("${choice.kind}/$order", NoisyPlaybackAction.PAUSE, action)
+            assertTrue(session.pause("saved", automatic = false))
+            assertFalse(lookup.playQueued(session) || session.focusGained())
+            if (!removalFirst) assertTrue(session.cancelInvalidPlaybackResume(lost, lookup, handoff))
+            if (order != "interrupted") assertTrue(session.finish("saved", "Stopped." + receipt))
+            assertEquals(SessionPhase.PAUSED, session.view.phase)
+            assertEquals("saved", session.token)
+            val shown = session.view.copy(outputSelection = lost).withPlaybackResumeNotice()
+            assertEquals(playbackArtist(shown) + receipt, shown.message)
+            assertTrue(session.stopping("saved", StopReason.USER))
+        }
+    }
+
+    @Test fun noisyFallbackPreservesLiveStopSpeakerProtectionAndBluetoothPolicy() {
+        for (phase in listOf(SessionPhase.CONNECTING, SessionPhase.PLAYING, SessionPhase.RECOVERING)) {
+            val live = SessionView(phase)
+            assertEquals(NoisyPlaybackAction.STOP, live.noisyPlaybackAction(usb, switching = false))
+            assertEquals(NoisyPlaybackAction.IGNORE, live.noisyPlaybackAction(usb, switching = true))
+        }
+        for (phase in listOf(SessionPhase.PAUSING, SessionPhase.INTERRUPTED)) {
+            val paused = SessionView(phase)
+            assertEquals(NoisyPlaybackAction.PROTECT_DEFAULT, paused.noisyPlaybackAction(OutputSelection(), false))
+            assertEquals(NoisyPlaybackAction.IGNORE, paused.noisyPlaybackAction(OutputSelection.restored(OutputKind.PHONE), false))
+            for (kind in OutputKind.entries.filter { it.bluetooth })
+                assertEquals(NoisyPlaybackAction.STOP, paused.noisyPlaybackAction(OutputSelection(kind), false))
+        }
+    }
+
     @Test fun unplugCancelsPlayOrFocusReturnWithoutLosingThePauseOrWindowsReceipt() {
         for (event in listOf("queued", "focus", "interrupted", "lookup")) {
             val session = SessionLifecycle()
