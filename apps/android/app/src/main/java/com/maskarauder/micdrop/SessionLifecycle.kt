@@ -142,9 +142,14 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
         if (view.active) return false
         duplexResumeOrigin = token.takeIf { resumingDuplex &&
             (view.phase == SessionPhase.PAUSED || view.phase == SessionPhase.INTERRUPTED) }
+        // Focus recovery and Play queued during teardown reuse the in-memory link.
+        // Their transport reconnect flag says nothing about whether the paste was saved.
+        val retainedPaste = view.takeIf { !resumingDuplex && it.savedPlayback == false &&
+            (it.phase == SessionPhase.INTERRUPTED || playAfterPause) }
         resumeOnFocus = false; focusReturned = false; playAfterPause = false
         token = id; view = SessionView(SessionPhase.CONNECTING, "Connecting securely to your computer…", destination = destination,
             discoveryRevision = if (resumingDuplex) view.discoveryRevision else discoveryRevision,
+            savedPlayback = retainedPaste?.savedPlayback, playbackSaveRevision = retainedPaste?.playbackSaveRevision,
             uiMessage = UiText.Res(R.string.session_connecting_securely), uiDestination = uiDestination)
         return true
     }
@@ -163,7 +168,7 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     fun setDestination(id: String, destination: String, discoveryRevision: Long? = null, savedPlayback: Boolean? = null,
         uiDestination: UiText? = null) {
         if (token == id) view = view.copy(destination = destination, discoveryRevision = discoveryRevision,
-            savedPlayback = savedPlayback, uiDestination = uiDestination)
+            savedPlayback = view.savedPlayback ?: savedPlayback, uiDestination = uiDestination)
     }
     fun recordPlaybackSave(id: String, revision: Long?) {
         if (token == id && view.phase == SessionPhase.PLAYING && view.savedPlayback == false)

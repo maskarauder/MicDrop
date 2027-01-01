@@ -184,12 +184,17 @@ internal fun idleMessageAfterInvitationEdit(message: String?, string: (Int) -> S
     else -> message
 }
 
-// A restored card and the paired computer are loaded independently. A missing
-// ticket or pending Play says nothing about which computer was saved.
+// A manual pause drops the in-memory link. Play and Reconnect then both
+// depend on the saved computer, even if the service has never restarted.
+internal val SessionView.checkPausedDestination: Boolean get() = restoredPause || savedPlayback == false
+
 internal fun SessionLifecycle.restoredPlaybackMatch(saved: SavedConnectionView, queued: Boolean,
-    ticket: () -> ResumeTicket?, connection: () -> String?): Boolean? {
-    if (!view.restoredPause || view.phase != SessionPhase.PAUSED || queued ||
-        saved.working || !saved.available || !saved.paired) return null
+    ticket: () -> ResumeTicket?, connection: () -> String?, savedRevision: Long? = null): Boolean? {
+    if (!view.checkPausedDestination || view.phase != SessionPhase.PAUSED || queued ||
+        saved.working || !saved.available) return null
+    if (!view.restoredPause) return view.savedPlaybackAt(savedRevision)
+    // A restored card and the paired computer are loaded independently.
+    if (!saved.paired) return null
     val current = ticket()?.takeIf { it.id == token } ?: return null
     return connection()?.let { current.matches(it) }
 }

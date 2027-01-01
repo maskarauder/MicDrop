@@ -196,6 +196,102 @@ class MainUiStateTest {
         assertEquals(PAUSED_MESSAGE + receipt, paused.message)
     }
 
+    @Test fun failedSaveOfPastedPlaybackDoesNotOfferReconnectOrPlayWhilePaused() {
+        val session = SessionLifecycle()
+        val saved = SavedConnectionView(available = true, present = true, paired = true).saveFailed()
+        val receipt = "\nWindows acknowledged Stop."
+        assertTrue(session.begin("paste", ""))
+        session.setDestination("paste", "computer B", savedPlayback = false)
+        assertTrue(session.update("paste", SessionPhase.PLAYING))
+        session.recordPlaybackSave("paste", 2L)
+        assertTrue(session.pause("paste", false))
+        assertTrue(session.finish("paste", "Paused.$receipt"))
+        assertFalse(session.view.restoredPause)
+        assertTrue(session.view.checkPausedDestination)
+        assertTrue(canConnectFromIdle(true, "", saved.available, false, true))
+        fun noLookup(): Nothing = error("the live session already knows its save attempt")
+        fun checkSave(revision: Long, state: SavedConnectionView = saved, queued: Boolean = false) =
+            session.restoredPlaybackMatch(state, queued, ::noLookup, ::noLookup, revision)
+        val match = checkSave(1L)
+        assertEquals(false, match)
+        assertEquals("Paused. The saved connection differs from this session.$receipt",
+            pausedStatus(session.view.message, reconnectOffered = true, restoredMatch = match))
+        assertEquals(false, checkSave(3L))
+        assertNull(checkSave(2L, queued = true))
+        val first = SavedConnectionView.unpaired()
+        val expired = SavedConnectionView(present = true, working = false, available = false, paired = false)
+        for (unavailable in listOf(saved.copy(working = true), first.copy(working = true), first.saveFailed(), expired)) {
+            val unknown = checkSave(1L, unavailable)
+            assertNull(unknown)
+            assertEquals("Paused.$receipt",
+                pausedStatus(session.view.message, reconnectOffered = false, restoredMatch = unknown))
+        }
+        // Both an unexpired v2 link and a paired v3 computer support playback.
+        for (paired in listOf(true, false)) {
+            val committed = SavedConnectionView(available = true, present = true, paired = paired, working = false)
+            assertEquals(false, checkSave(1L, committed.saveFailed()))
+            assertEquals(PAUSED_RECONNECT_STATUS + receipt,
+                pausedStatus(session.view.message, reconnectOffered = true, restoredMatch = checkSave(2L, committed)))
+        }
+        assertEquals(PAUSED_MESSAGE + receipt, session.view.message)
+    }
+
+    private fun rejoinPastedPlayback(queued: Boolean): SessionLifecycle {
+        val session = SessionLifecycle()
+        assertTrue(session.begin("paste", ""))
+        session.setDestination("paste", "computer B", savedPlayback = false)
+        assertTrue(session.update("paste", SessionPhase.PLAYING))
+        session.recordPlaybackSave("paste", 2L)
+        assertTrue(session.pause("paste", automatic = !queued))
+        if (queued) assertTrue(session.queuePlay("paste"))
+        assertTrue(session.finish("paste", "Paused."))
+        if (queued) {
+            assertTrue(session.playAfterPause)
+            assertTrue(session.begin("resume", ""))
+        } else {
+            assertTrue(session.focusGained())
+            val window = PauseWindow().apply { retain(100L) }
+            assertTrue(window.beginPlaybackFocusResume(session, "resume", 200L))
+        }
+        // Both service paths reconnect using the retained link, without loading the saved computer.
+        session.setDestination("resume", "computer B", savedPlayback = true)
+        return session
+    }
+
+    @Test fun inMemoryPlaybackRejoinTimeoutChecksTheOriginalSave() {
+        val timeout = "Android did not make playback ready. Open MicDrop and try Reconnect."
+        val ui = UiText.Retryable(R.string.playback_not_ready_action, R.string.playback_not_ready_no_action,
+            defaultIsReconnect = true)
+        for (queued in listOf(false, true)) {
+            val session = rejoinPastedPlayback(queued)
+            assertTrue(session.finish("resume", timeout, failed = true, uiMessage = ui))
+            assertEquals(R.string.invalid_invitation, session.view.pastedPlaybackRetry(false, 1L))
+            assertFalse(endedStatus(session.view, true, 1L).contains("Reconnect"))
+            assertEquals(timeout, endedStatus(session.view, true, 2L))
+        }
+    }
+
+    @Test fun inMemoryPlaybackRejoinThenPauseChecksTheLatestSave() {
+        for (queued in listOf(false, true)) {
+            val session = rejoinPastedPlayback(queued)
+            assertTrue(session.update("resume", SessionPhase.PLAYING))
+            session.recordPlaybackSave("resume", 3L)
+            session.recordPlaybackSave("paste", 1L)
+            assertTrue(session.pause("resume", automatic = false))
+            assertTrue(session.finish("resume", "Paused."))
+            val saved = SavedConnectionView(available = true, present = true, paired = true, working = false)
+            fun match(revision: Long) = session.restoredPlaybackMatch(saved, false, { null }, { null }, revision)
+            assertEquals(false, match(1L))
+            assertEquals(false, match(2L))
+            assertEquals(true, match(3L))
+            // A normal Reconnect after the pause really does load saved computer A.
+            assertTrue(session.begin("fresh", ""))
+            session.setDestination("fresh", "computer A", savedPlayback = true)
+            assertEquals(true, session.view.savedPlayback)
+            assertNull(session.view.playbackSaveRevision)
+        }
+    }
+
     @Test fun aManualOrRestoredPauseUsesTheTextTheStatusRuleLooksFor() {
         val manual = SessionLifecycle()
         manual.begin("first", "host")
