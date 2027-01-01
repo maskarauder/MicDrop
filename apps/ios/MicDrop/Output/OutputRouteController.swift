@@ -504,7 +504,15 @@ final class OutputRouteController: @unchecked Sendable {
                 muteLocked()
                 outputProbeUntil = now + OutputRouteController.probeWindowMs
             }
-            if interruptedLocked { return true }
+            if interruptedLocked {
+                // The main-queue pause can still be pending. Keep user and network changes from
+                // reopening the pin until the worker verifies it again. Bluetooth has its own hold.
+                if selected.explicit && !selected.kind.isBluetooth {
+                    gate.hold()
+                    muteLocked()
+                }
+                return true
+            }
             if selected.kind.isBluetooth {
                 if !boundVerifiesLocked(ticket, selected) { holdSelectedBluetoothOutputLocked(now) }
             } else if selected.explicit && !boundVerifiesLocked(ticket, selected) {
@@ -660,14 +668,18 @@ final class OutputRouteController: @unchecked Sendable {
         }
         if request.interrupted { return }
         if !request.pending {
-            if boundVerifies(request.id, request.selected) {
-                // "A global noisy broadcast may concern another Bluetooth device. The actual pinned track
-                // is sufficient to clear its temporary hold, without changing focus or user silence."
-                withCurrentOutput(request.id) {
-                    outputRefresh = false
-                    gate.verified()
-                    applyMuteLocked()
-                }
+            // A noisy event can concern another device. Clear the hold only under the same lock
+            // as the route read: losing a wired or USB pin mutes without changing its ticket.
+            let released = withAudioLock { () -> Bool in
+                guard boundVerifiesLocked(request.id, request.selected), !isClosedLocked, !interruptedLocked,
+                    route.ticket == request.id, !route.invalid
+                else { return false }
+                outputRefresh = false
+                gate.verified()
+                applyMuteLocked()
+                return true
+            }
+            if released {
                 publishOutputState()
             } else {
                 outputRouteChanged(ticket: request.id, selection: request.selected)
