@@ -63,6 +63,10 @@ resuming, so its status reads accordingly without a second connected notice (see
 the [Windows desktop guide](WINDOWS_DESKTOP.md#host-ownership-and-settings)). Live media-output changes and microphone replacement have different
 route/reconnect behavior; observe the reported effective route before testing.
 
+If you press Play on a headset or media card while MicDrop is still loading
+the saved connection, tap **Keep paused** in the app to cancel that request.
+You can use Play again later. **Stop** also dismisses the paused session.
+
 When using Android's default output, try unplugging headphones while paused
 and while changing between a USB and built-in microphone in Listen & Talk.
 Check that audio stays off the phone speaker until you explicitly choose it.

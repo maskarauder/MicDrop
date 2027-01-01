@@ -384,7 +384,7 @@
   <string name="session_stopped_focus">Detenido al cambiar el foco de audio.</string>
   <string name="session_paused_play">En pausa. Reproducir reconecta con el audio en directo.</string>
   <string name="session_paused_reconnect">En pausa. Pulsa %1$s aquí o Reproducir en los controles multimedia.</string>
-  <string name="session_paused_find">En pausa. Pulsa %1$s para volver a escuchar.</string>
+  <string name="session_paused_find">En pausa. Pulsa %1$s y selecciona tu equipo.</string>
   <string name="session_paused_plain">En pausa.</string>
   <string name="session_paused_differs">En pausa. La conexión guardada difiere de esta sesión.</string>
   <string name="session_interrupted_auto">Interrumpido. Se reanudará cuando Android devuelva el foco de audio (hasta 5 minutos).</string>
@@ -415,6 +415,8 @@
   <string name="playback_start_failed_action">Android no pudo iniciar la reproducción. Mantén MicDrop abierto e intenta %1$s de nuevo.</string>
   <string name="playback_start_denied">Android no pudo iniciar la reproducción en segundo plano. Abre MicDrop y vuelve a conectar.</string>
   <string name="playback_link_unavailable">El enlace de conexión no está disponible o ha caducado. Pega un enlace actual desde la app de escritorio.</string>
+  <string name="playback_resume_differs">No se pudo reanudar la reproducción. La conexión guardada no coincide con la de esta sesión. Comprueba la dirección del equipo antes de volver a conectarte.</string>
+  <string name="playback_resume_unavailable">No se pudo reanudar la reproducción. Comprueba la conexión guardada en MicDrop.</string>
   <string name="playback_start_error">No se pudo iniciar la reproducción. Abre MicDrop y comprueba el enlace de vinculación.</string>
   <string name="playback_not_ready_action">Android no dejó lista la reproducción. Abre MicDrop e intenta %1$s.</string>
   <string name="playback_not_ready_no_action">Android no dejó lista la reproducción. Abre MicDrop.</string>

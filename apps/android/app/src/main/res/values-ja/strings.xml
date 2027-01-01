@@ -384,7 +384,7 @@
   <string name="session_stopped_focus">オーディオフォーカスの変更により停止しました。</string>
   <string name="session_paused_play">一時停止中。再生を押すとライブ音声に再接続します。</string>
   <string name="session_paused_reconnect">一時停止中。ここで %1$s をタップするか、メディアコントロールで再生を押してください。</string>
-  <string name="session_paused_find">一時停止中。再び聴くには %1$s をタップしてください。</string>
+  <string name="session_paused_find">一時停止中。「%1$s」をタップしてから、パソコンを選んでください。</string>
   <string name="session_paused_plain">一時停止中。</string>
   <string name="session_paused_differs">一時停止中。保存された接続はこのセッションと異なります。</string>
   <string name="session_interrupted_auto">中断されました。Androidがオーディオフォーカスを戻すと再開します（最大5分間）。</string>
@@ -415,6 +415,8 @@
   <string name="playback_start_failed_action">Androidで再生を開始できませんでした。MicDropを開いたままもう一度 %1$s を試してください。</string>
   <string name="playback_start_denied">Androidがバックグラウンド再生を開始できませんでした。MicDropを開いて再接続してください。</string>
   <string name="playback_link_unavailable">接続リンクが利用できないか期限切れです。デスクトップアプリから有効なリンクを貼り付けてください。</string>
+  <string name="playback_resume_differs">再生を再開できませんでした。保存された接続はこのセッションと異なります。再接続する前にパソコンのアドレスを確認してください。</string>
+  <string name="playback_resume_unavailable">再生を再開できませんでした。MicDrop で保存した接続を確認してください。</string>
   <string name="playback_start_error">再生を開始できませんでした。MicDropを開いてペアリングリンクを確認してください。</string>
   <string name="playback_not_ready_action">Androidが再生を準備できませんでした。MicDropを開いて %1$s を試してください。</string>
   <string name="playback_not_ready_no_action">Androidが再生を準備できませんでした。MicDropを開いてください。</string>

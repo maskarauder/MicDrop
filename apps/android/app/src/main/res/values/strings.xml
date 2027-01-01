@@ -387,7 +387,7 @@
   <string name="session_stopped_focus">Stopped after audio focus changed.</string>
   <string name="session_paused_play">Paused. Play reconnects to live audio.</string>
   <string name="session_paused_reconnect">Paused. Tap %1$s here or Play in the media controls.</string>
-  <string name="session_paused_find">Paused. Tap %1$s to listen again.</string>
+  <string name="session_paused_find">Paused. Tap %1$s, then select your computer.</string>
   <string name="session_paused_plain">Paused.</string>
   <string name="session_paused_differs">Paused. The saved connection differs from this session.</string>
   <string name="session_interrupted_auto">Interrupted. Will resume when Android returns audio focus (up to 5 minutes).</string>
@@ -418,6 +418,8 @@
   <string name="playback_start_failed_action">Android could not start playback. Keep MicDrop open and try %1$s again.</string>
   <string name="playback_start_denied">Android could not start background playback. Open MicDrop and connect again.</string>
   <string name="playback_link_unavailable">The connection link is unavailable or expired. Paste a current link from the desktop app.</string>
+  <string name="playback_resume_differs">Playback could not resume. The saved connection differs from this session. Check the computer address before reconnecting.</string>
+  <string name="playback_resume_unavailable">Playback could not resume. Check the saved connection in MicDrop.</string>
   <string name="playback_start_error">Playback could not start. Open MicDrop and check the pairing link.</string>
   <string name="playback_not_ready_action">Android did not make playback ready. Open MicDrop and try %1$s.</string>
   <string name="playback_not_ready_no_action">Android did not make playback ready. Open MicDrop.</string>

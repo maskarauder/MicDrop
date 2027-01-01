@@ -530,6 +530,10 @@ internal object AppStrings {
                 rediscover -> context.getString(R.string.session_paused_plain)
                 restoredMatch == null -> context.getString(R.string.session_paused_plain)
                 !restoredMatch -> context.getString(R.string.session_paused_differs)
+                current.phase == SessionPhase.PAUSED && current.outputSelection.kind.bluetooth &&
+                    OutputPermissions.denial(current.outputSelection.kind) {
+                        context.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    } != null -> context.getString(R.string.perm_output_denied)
                 reconnectOffered -> context.getString(
                     R.string.session_paused_reconnect,
                     context.getString(R.string.reconnect),
@@ -551,6 +555,9 @@ internal object AppStrings {
         findLabel: String? = null,
     ): String {
         if (current.message.contains(" snapshot:")) return context.getString(R.string.stop_user)
+        current.failedPlayFindLabel(savedRevision, reconnectOffered, findLabel)?.let {
+            return context.getString(R.string.stop_failure_action, it)
+        }
         val moved = current.needsDiscovery(savedRevision)
         return when (val ui = current.uiMessage) {
             null -> endedStatus(current, reconnectOffered, savedRevision, findLabel)

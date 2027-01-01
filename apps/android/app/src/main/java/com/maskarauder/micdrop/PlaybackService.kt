@@ -124,6 +124,7 @@ class PlaybackService : MediaLibraryService() {
     internal fun outputActionToken(): String? = sessionState.token.takeIf {
         !destroyed && sessionState.view.retained && sessionState.view.phase != SessionPhase.STOPPING
     }
+    internal fun loadingPlay(): Boolean = !destroyed && playLookup.loadingPlay(sessionState.view)
     internal fun restoredPlaybackMatch(state: SavedConnectionView): Boolean? =
         if (destroyed) null else sessionState.restoredPlaybackMatch(state, playLookup.playQueued(sessionState),
             { PausedPlayback.ticket(this) }, { saved.connection() })
@@ -282,12 +283,15 @@ class PlaybackService : MediaLibraryService() {
     private fun checkPlayback(text: String, selected: OutputSelection): PlaybackCheck? = try {
         val invitation = LanInvitation.parse(text)
         require(!invitation.expired())
-        val denial = OutputPermissions.denial(selected.kind) {
+        fun denial() = OutputPermissions.denial(selected.kind) {
             checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED
         }
-        val output = if (denial == null && !AppAudioSettings.load(this).needsOutputSelection(selected) &&
+        val before = denial()
+        val output = if (before == null && !AppAudioSettings.load(this).needsOutputSelection(selected) &&
             OutputDevices.available(this, selected)) OutputDevices.refresh(this, selected) else null
-        PlaybackCheck(invitation, output, denial)
+        // Nearby access can lapse during a device query, even when it returns a matching port.
+        val blocked = before ?: denial()
+        PlaybackCheck(invitation, output.takeIf { blocked == null }, blocked)
     } catch (_: Exception) { null }
 
     private fun beginConnection(text: String, fastRecovery: Boolean, baseline: OutputSnapshot?, keepFocus: Boolean, reconnect: Boolean,
@@ -299,6 +303,16 @@ class PlaybackService : MediaLibraryService() {
         if (MicrophoneService.lastView.ownsSession || sessionState.view.active) return
         val id = UUID.randomUUID().toString()
         val checked = checkPlayback(text, selectedOutput)
+        // Nearby access can change while paused. Keep the existing media card
+        // and permission request target without queuing a start on later grant.
+        if (resume != null && checked?.denial != null) {
+            if (expireInterruptionIfNeeded()) return
+            val pausedId = sessionState.token ?: return
+            VoiceSessionBridge.handoff.cancelPlaybackResume(pausedId)
+            sessionState.pause(pausedId, automatic = false)
+            if (link != null) completePause() else publish()
+            return
+        }
         if (resume == SessionResume.Reason.FOCUS_REGAIN) {
             if (!interruptionWindow.beginPlaybackFocusResume(sessionState, id, SystemClock.elapsedRealtime())) {
                 expireInterruptionIfNeeded()
@@ -451,8 +465,9 @@ class PlaybackService : MediaLibraryService() {
             // connection() can publish an expiry update. Unsubscribe first.
             saved.removeObserver(observer)
             val text = saved.connection()
-            if (destroyed || PausedPlayback.ticket(this)?.id != ticket.id || text == null || !ticket.matches(text))
+            if (destroyed || PausedPlayback.ticket(this)?.id != ticket.id || text == null)
                 result.setException(IllegalStateException("The saved connection expired, changed or was forgotten."))
+            else if (!ticket.matches(text)) result.setException(PlaybackLinkMismatch())
             else result.set(text)
         }
         result.addListener({ saved.removeObserver(observer); handler.removeCallbacks(timeout); lookups.remove(result) }, mainExecutor)
@@ -474,11 +489,11 @@ class PlaybackService : MediaLibraryService() {
         if (sessionState.view.phase == SessionPhase.INTERRUPTED) { resumeInterrupted(true); return }
         if (sessionState.view.phase != SessionPhase.PAUSED) return
         val ticket = PausedPlayback.ticket(this) ?: run {
-            stopSession(id, StopReason.FAILURE); return
+            stopSession(id, StopReason.FAILURE, playbackResumeFailure()); return
         }
-        playLookup.start(mainExecutor, { loadSaved(ticket) }) { text ->
+        playLookup.start(mainExecutor, { loadSaved(ticket) }) { text, error ->
             if (destroyed || sessionState.token != id || sessionState.view.phase != SessionPhase.PAUSED) return@start
-            if (text == null) stopSession(id, StopReason.FAILURE)
+            if (text == null) stopSession(id, StopReason.FAILURE, playbackResumeFailure(error))
             else beginConnection(text, ticket.fast, null, false, true, resume = SessionResume.Reason.MANUAL,
                 adaptiveJitterHold = ticket.adaptiveJitterHold)
         }
@@ -535,15 +550,15 @@ class PlaybackService : MediaLibraryService() {
             adaptiveJitterHold = adaptiveJitterHold)
     }
 
-    private fun stopSession(id: String, reason: StopReason) {
+    private fun stopSession(id: String, reason: StopReason, lookupFailure: StreamEnd? = null) {
         if (!sessionState.stopping(id, reason)) return
         record("stop_${reason.wire}")
         pending = null; cancelLookups(); cancelInterruption(); handler.removeCallbacks(startTimeout)
         PausedPlayback.clear(this)
         receiver?.close(reason)
         publish()
-        if (receiver == null) finish(id, reason.message, reason == StopReason.FAILURE,
-            uiMessage = UiText.StopEnded(StreamMode.PLAYBACK, reason))
+        if (receiver == null) finish(id, lookupFailure?.message ?: reason.message, reason == StopReason.FAILURE,
+            uiMessage = lookupFailure?.uiMessage ?: UiText.StopEnded(StreamMode.PLAYBACK, reason))
     }
 
     private fun finish(id: String, message: String, failed: Boolean = false, diagnostics: String? = null,

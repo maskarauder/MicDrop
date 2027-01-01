@@ -224,7 +224,9 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     }
 
     fun pause(id: String, automatic: Boolean, duplex: Boolean = false): Boolean {
-        if (token != id || !view.busy || view.phase == SessionPhase.STOPPING) return false
+        // Queued Play checks output permission after the old worker has finished.
+        val queuedPlayback = view.phase == SessionPhase.PAUSED && playAfterPause && !automatic && !duplex
+        if (token != id || (!view.busy && !queuedPlayback) || view.phase == SessionPhase.STOPPING) return false
         playAfterPause = false
         // Repeated loss cannot re-arm resume after a user Pause/permanent loss.
         if (view.phase != SessionPhase.PAUSING && view.phase != SessionPhase.INTERRUPTED) {
@@ -240,8 +242,8 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
             resumeOnFocus -> R.string.session_interrupted_auto
             else -> R.string.session_paused_play
         })
-        // Only an already interrupted session has received the worker's result.
-        val finished = view.phase == SessionPhase.INTERRUPTED
+        // Both paths have already received the worker's result.
+        val finished = view.phase == SessionPhase.INTERRUPTED || queuedPlayback
         view = view.copy(phase = if (!finished) SessionPhase.PAUSING else if (automatic) SessionPhase.INTERRUPTED else SessionPhase.PAUSED,
             message = if (finished) view.message.withStopHeadline(hint) else hint,
             uiMessage = uiHint,

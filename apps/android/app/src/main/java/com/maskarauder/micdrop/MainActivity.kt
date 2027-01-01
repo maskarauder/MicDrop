@@ -2562,7 +2562,8 @@ open class MainActivity : ComponentActivity() {
             preferences = AppAudioSettings.load(this)
             val local = localProbe != null
             val setupPending = awaitingVoiceStart || connectionSetupPending()
-            val idle = !setupPending && !sessionView.busy && !microphoneView.ownsSession &&
+            val loadingPlay = !microphoneView.ownsSession && playback?.loadingPlay() == true
+            val idle = !setupPending && !loadingPlay && !sessionView.busy && !microphoneView.ownsSession &&
                 !local && playback != null && !savedState.working
             val loadingChoices = idle && !sessionView.retained
             if (loadingChoices) {
@@ -2766,11 +2767,11 @@ open class MainActivity : ComponentActivity() {
             invitationInput.isEnabled = idle
             clickButton.isEnabled = localProbe != null
             clickButton.visibility = if (localProbe != null) View.VISIBLE else View.GONE
-            val canPause = !microphoneView.ownsSession && !pendingConnect && playback != null && sessionView.phase in
-                listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.SWITCHING, SessionPhase.INTERRUPTED, SessionPhase.PAUSING)
-            pauseButton.visibility = if (canPause) View.VISIBLE else View.GONE
-            pauseButton.isEnabled = canPause
-            pauseButton.text = getString(if (sessionView.phase == SessionPhase.INTERRUPTED) R.string.keep_paused else R.string.pause)
+            val pauseLabel = if (!microphoneView.ownsSession && !pendingConnect && playback != null)
+                sessionView.pauseButtonLabel(loadingPlay) else null
+            pauseButton.visibility = if (pauseLabel != null) View.VISIBLE else View.GONE
+            pauseButton.isEnabled = pauseLabel != null
+            if (pauseLabel != null) pauseButton.text = getString(pauseLabel)
             stopButton.isEnabled = setupPending || savedState.pairing || local ||
                 (microphoneView.ownsSession && microphoneView.session.phase != SessionPhase.STOPPING && microphone != null) ||
                 (sessionView.retained && sessionView.phase != SessionPhase.STOPPING && playback != null)
@@ -2813,7 +2814,7 @@ open class MainActivity : ComponentActivity() {
             advancedSection.summarize(getString(R.string.advanced_summary,
                 ConnectionTimeout.seconds(AppConnectionSettings.load(this)[ConnectionTimeout.RECOVERY])))
             diagnosticsSection.summarize(getString(R.string.version_label, BuildConfig.VERSION_NAME))
-            renderStatus(local, current, mode, reconnectOffered)
+            renderStatus(local, current.withPendingPlay(loadingPlay), mode, reconnectOffered, loadingPlay)
             if (scan != null && idle && idleMessage == null &&
                 !current.failedAfterScan(playbackFailureAtScan, showingMicrophone, savedConnections.retired(current))) {
                 statusTitle.text = if (scan.expired) scanSummary else getString(R.string.scan_ready_title)
@@ -2961,12 +2962,13 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun renderStatus(local: Boolean, current: SessionView, mode: StreamMode?, reconnectOffered: Boolean) {
+    private fun renderStatus(local: Boolean, current: SessionView, mode: StreamMode?, reconnectOffered: Boolean,
+        loadingPlay: Boolean) {
         val prompt = pendingMicrophoneText?.let { MicrophonePermissions.prompt(selectedMicrophone.kind, ::permissionGranted) }
         val pendingPermission = prompt != null || pendingInputChoice != null || pendingOutputPermission != null
         statusTitle.text = when {
             local -> getString(R.string.status_local_audio_test)
-            pendingConnect -> getString(R.string.status_connecting)
+            pendingConnect || loadingPlay -> getString(R.string.status_connecting)
             prompt != null -> prompt.localizedTitle(this)
             pendingInputChoice != null -> getString(R.string.status_input_permission)
             pendingOutputPermission != null -> getString(R.string.status_bluetooth_output_permission)
@@ -2981,7 +2983,7 @@ open class MainActivity : ComponentActivity() {
         }
         applyStatusTone(statusTone(
             local = local,
-            pendingConnect = pendingConnect,
+            pendingConnect = pendingConnect || loadingPlay,
             pendingPermission = pendingPermission,
             pairing = savedState.pairing,
             hasSession = mode != null,
