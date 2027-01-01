@@ -360,6 +360,21 @@ class ReleaseWorkflowHardeningTests(unittest.TestCase):
                 f"build.yml:{job_id} must preserve required branch-protection check name",
             )
 
+    def test_android_build_requires_the_webrtc_runtime_in_both_packages(self):
+        steps = parse_workflow(BUILD_WORKFLOW.read_text(encoding="utf-8"))["android"]["steps"]
+        for artifact, retention in (
+            ("apk/debug/app-debug.apk", "android_apk"),
+            ("bundle/release/app-release.aab", "android_bundle_identity"),
+        ):
+            with self.subTest(artifact=artifact):
+                package = f"apps/android/app/build/outputs/{artifact}"
+                command = f"tools/check_android_page_sizes.py {package}"
+                check, = (s for s in steps if command in step_run_body(s))
+                retain, = (s for s in steps if f"id: {retention}" in s)
+                self.assertIn(f"{command} --require-webrtc", step_run_body(check))
+                self.assertLess(steps.index(check), steps.index(retain))
+                self.assertNotIn("continue-on-error", check)
+
     def test_offline_guides_are_checked_before_retaining_each_phone_build(self):
         for workflow, job, package, retention in (
             (BUILD_WORKFLOW, "android", "apps/android/app/build/outputs/apk/debug/app-debug.apk", "android_apk"),

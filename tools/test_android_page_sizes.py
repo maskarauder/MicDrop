@@ -57,6 +57,34 @@ class AndroidPageSizeTest(unittest.TestCase):
                     self.assertIn(arm, str(failure.exception))
                     self.assertIn(x86, str(failure.exception))
 
+    def test_micdrop_requires_one_arm64_webrtc_library_in_the_app(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for suffix, root, misplaced in (("apk", "", "base/"), ("aab", "base/", "feature/")):
+                path = Path(directory) / f"micdrop.{suffix}"
+                runtime = "lib/arm64-v8a/libjingle_peerconnection_so.so"
+                expected = root + runtime
+                for case, extra in (
+                    ("missing", []),
+                    ("misplaced", [misplaced + runtime]),
+                    ("duplicate", [expected, expected]),
+                    ("present", [expected]),
+                ):
+                    with self.subTest(suffix=suffix, case=case):
+                        with zipfile.ZipFile(path, "w") as package:
+                            # A different, correctly aligned library used to suffice.
+                            package.writestr(root + "lib/arm64-v8a/libaux.so", library())
+                            for member in extra:
+                                if member in package.namelist():
+                                    with self.assertWarns(UserWarning):
+                                        package.writestr(member, library())
+                                else:
+                                    package.writestr(member, library())
+                        if case == "present":
+                            check_apk(path, require_webrtc=True)
+                        else:
+                            with self.assertRaisesRegex(ValueError, "libjingle_peerconnection_so"):
+                                check_apk(path, require_webrtc=True)
+
     def test_checks_every_packaged_library(self):
         with tempfile.TemporaryDirectory() as directory:
             apk = Path(directory) / "fixture.apk"
