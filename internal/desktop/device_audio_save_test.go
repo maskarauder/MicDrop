@@ -276,6 +276,61 @@ func TestDeviceAudioToggleKeepsPendingIntent(t *testing.T) {
 	click(true, DeviceAudioState{Deafened: true})
 }
 
+func TestDeviceAudioRowWaitsForReappliedControl(t *testing.T) {
+	for _, tc := range []struct {
+		name, otherTag string
+		mute           bool
+	}{
+		{"mute", "[Deafening…]", true},
+		{"deafen", "[Muting…]", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, emit, commands := testController(t, nil)
+			emit(Event{Kind: "phones", Phones: []Phone{{Key: "a"}, {Key: "b"}}})
+			for i, key := range []string{"a", "b"} {
+				id := uint64(i + 1)
+				emit(Event{Kind: "session_begin", Session: id, PhoneKey: key})
+				emit(Event{Kind: "session_status", Session: id, State: "connected"})
+			}
+			c.SyncDeviceAudio("a", DeviceAudioState{Muted: tc.mute, Deafened: !tc.mute})
+			c.SyncDeviceAudio("b", DeviceAudioState{Muted: true, Deafened: true})
+			u := desktopWindow{controller: c}
+			click := func(mute bool) Command {
+				t.Helper()
+				row, _ := deviceByKey(c.Snapshot(), "a")
+				if err := u.changeDeviceAudio("ready", row, mute, !mute); err != nil {
+					t.Fatal(err)
+				}
+				return <-commands
+			}
+			// Unmute (or Undeafen) has started. The next click requests
+			// the old value again before the first success reaches the UI.
+			first := click(tc.mute)
+			click(tc.mute)
+			emit(Event{Kind: "device_audio", PhoneKey: "a", RequestID: first.RequestID, Audio: first.Audio})
+			row, _ := deviceByKey(c.Snapshot(), "a")
+			if got := deviceRowLabel(row); !strings.HasSuffix(got, " · a [Updating…]") {
+				t.Errorf("unconfirmed return to previous state: %q", got)
+			}
+			last := click(!tc.mute)
+			row, _ = deviceByKey(c.Snapshot(), "a")
+			if got := deviceRowLabel(row); !strings.HasSuffix(got, " · a "+tc.otherTag+" [Updating…]") {
+				t.Errorf("both buttons pending: %q", got)
+			}
+			peer, _ := deviceByKey(c.Snapshot(), "b")
+			if got := deviceRowLabel(peer); !strings.HasSuffix(got, " [Muted] [Deafened]") {
+				t.Errorf("unrelated phone changed: %q", got)
+			}
+			// The worker can coalesce the two remaining clicks.
+			emit(Event{Kind: "device_audio", PhoneKey: "a", RequestID: last.RequestID, Audio: last.Audio})
+			row, _ = deviceByKey(c.Snapshot(), "a")
+			if got := deviceRowLabel(row); !strings.HasSuffix(got, " [Muted] [Deafened]") {
+				t.Errorf("confirmed row: %q", got)
+			}
+		})
+	}
+}
+
 func TestQueuedButtonSavesTheHostResultAfterDisconnect(t *testing.T) {
 	key := strings.Repeat("b", 64)
 	c, emit, commands := testController(t, nil)
