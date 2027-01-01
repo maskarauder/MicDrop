@@ -440,6 +440,7 @@
   "errors.feedback_running_explicit": "To avoid feedback, Stop host if running, then choose different devices in Audio.",
   "errors.feedback_running_default": "To avoid feedback, change this computer’s default output, then reconnect from the phone.",
   "errors.saved": "Settings saved.",
+  "errors.not_saved": "Settings not saved.",
   "errors.saved_feedback": "Settings saved. Choose different devices in Audio before starting the host.",
   "errors.open_item_failed": "Windows could not open this item",
   "errors.open_firewall_windows": "Windows Firewall settings could not be opened",

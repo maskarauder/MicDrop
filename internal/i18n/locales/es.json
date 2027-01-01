@@ -440,6 +440,7 @@
   "errors.feedback_running_explicit": "Para evitar acoples, detén el host y elige dispositivos distintos en Audio.",
   "errors.feedback_running_default": "Para evitar acoples, cambia la salida predeterminada del equipo y reconecta el teléfono.",
   "errors.saved": "Ajustes guardados.",
+  "errors.not_saved": "No se guardaron los ajustes.",
   "errors.saved_feedback": "Ajustes guardados. Elige dispositivos distintos en Audio antes de iniciar el host.",
   "errors.open_item_failed": "Windows no pudo abrir este elemento",
   "errors.open_firewall_windows": "No se pudo abrir la configuración del Firewall de Windows",

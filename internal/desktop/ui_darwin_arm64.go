@@ -743,16 +743,6 @@ func (u *desktopWindow) preferences() (Settings, error) {
 	return s, s.Validate()
 }
 
-func (u *desktopWindow) commitPreferences(s Settings) error {
-	if err := SaveSettings(u.directory, s); err != nil {
-		return err
-	}
-	u.settings = s
-	u.updates.SetAutoCheck(s.CheckUpdates)
-	uiSetText(idMessage, s.savedMessage())
-	return nil
-}
-
 func wakeAfterWork() { C.md_app_dispatch_wake() }
 
 func (u *desktopWindow) inventory(r uiResult) {

@@ -79,7 +79,7 @@ func (u *desktopWindow) applyStartup(enable bool) error {
 }
 
 func (u *desktopWindow) checkStart(action startAction) error {
-	s, err := u.preferences()
+	s, err := u.preferencesForSave()
 	if err != nil {
 		return err
 	}
@@ -162,7 +162,9 @@ func (u *desktopWindow) finishStart(r uiResult) error {
 	u.pendingStart = noStart
 	if action == startAtSignIn {
 		if err := u.applyStartup(true); err != nil {
-			return fmt.Errorf("%s %w", i18n.T("errors.startup_save_failed"), err)
+			message := i18n.T("errors.startup_save_failed")
+			u.setSaveMessage(message)
+			return fmt.Errorf("%s %w", message, err)
 		}
 		return nil
 	}

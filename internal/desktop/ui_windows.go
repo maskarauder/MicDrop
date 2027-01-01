@@ -980,12 +980,8 @@ func (u *desktopWindow) preferences() (Settings, error) {
 	s.LogRetention = retention
 	return s, s.Validate()
 }
-func (u *desktopWindow) commitPreferences(s Settings) error {
-	if err := u.saveSettings(s); err != nil {
-		return err
-	}
-	setText(u.controls[idMessage].handle, s.savedMessage())
-	return nil
+func (u *desktopWindow) setSaveMessage(message string) {
+	setText(u.controls[idMessage].handle, message)
 }
 func (u *desktopWindow) saveSettings(s Settings) error {
 	if err := SaveSettings(u.directory, s); err != nil {
