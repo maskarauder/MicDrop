@@ -83,7 +83,9 @@ internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     // Without a live snapshot, keep the recovery phase's conservative readout.
     private val recovering get() = phase == SessionPhase.RECOVERING || phase == SessionPhase.ROUTE_RECOVERING
     val microphoneHeld: Boolean get() = audioHolds?.microphone ?: recovering
-    private val outputHeld: Boolean get() = audioHolds?.output ?: recovering
+    // A live output switch supplies its own gate. During input replacement
+    // the old worker is closed, so SWITCHING has no snapshot and no playback.
+    private val outputHeld: Boolean get() = audioHolds?.output ?: (recovering || phase == SessionPhase.SWITCHING)
     val recoveringAudio: Boolean get() = recovering && microphoneHeld && outputHeld
     val outputPaused: Boolean get() = outputEnabled && (outputPause != null || outputHeld ||
         phase == SessionPhase.PAUSING || phase == SessionPhase.PAUSED || phase == SessionPhase.INTERRUPTED)

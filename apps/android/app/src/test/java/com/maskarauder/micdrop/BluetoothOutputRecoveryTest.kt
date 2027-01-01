@@ -52,6 +52,49 @@ class BluetoothOutputRecoveryTest {
         assertEquals(OutputPause.BLUETOOTH.detail, playbackArtist(speakerHold))
     }
 
+    @Test fun replacingTheMicrophonePausesAHealthyOutputUntilTheNewWorkerTakesOver() {
+        val state = SessionLifecycle()
+        assertTrue(state.begin("old", "host"))
+        assertTrue(state.update("old", SessionPhase.PLAYING))
+        fun live() = state.view.withMicrophoneAudio(true, selected, null, null,
+            replacingInput = false) { AudioHolds(false, false) }
+        assertFalse(live().outputPaused)
+        assertTrue(state.switchRoute("old"))
+        // A live output switch can still have both gates open.
+        assertFalse(live().outputPaused)
+        val switching = state.view.withMicrophoneAudio(true, selected, null, null,
+            replacingInput = true) { error("The old receiver was closed") }
+        assertEquals("Changing audio device · audio gated",
+            MicrophoneView(switching, muted = false, changing = true, mode = StreamMode.DUPLEX).notificationText())
+        assertTrue(switching.outputPaused)
+        assertTrue(switching.outputEnabled)
+        assertNull(switching.outputPauseDetail)
+        assertFalse(switching.copy(outputEnabled = false).outputPaused)
+    }
+
+    @Test fun duplexResumeShowsTheNewWorkersOutputGateBeforePlaying() {
+        val state = SessionLifecycle()
+        assertTrue(state.begin("old", "host"))
+        assertTrue(state.update("old", SessionPhase.PLAYING))
+        assertTrue(state.pause("old", automatic = false, duplex = true))
+        assertTrue(state.finish("old", "Paused."))
+        val window = PauseWindow()
+        window.retain(100L)
+        assertTrue(window.beginDuplexResume(state, "new", "host", 110L))
+        val gate = AudioOutputGate(held = true)
+        fun shown() = state.view.withMicrophoneAudio(gate.enabled, selected, null, null,
+            replacingInput = false) { AudioHolds.from(false, false, null, gate) }
+        assertEquals(SessionPhase.CONNECTING, shown().phase)
+        assertTrue(shown().outputPaused)
+        assertFalse(shown().microphoneHeld)
+        gate.request(false)
+        assertFalse(shown().outputPaused)
+        gate.request(true)
+        assertTrue(shown().outputPaused)
+        gate.verified()
+        assertFalse(shown().outputPaused)
+    }
+
     @Test fun replacingTheMicrophoneRetiresTheClosedWorkersBluetoothWait() {
         val state = SessionLifecycle()
         assertTrue(state.begin("old", "host"))
