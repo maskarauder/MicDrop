@@ -18,6 +18,11 @@ internal class AudioSettingsStore(private val read: () -> Map<String, *>,
     @Volatile private var heldOutput: OutputSelection? = null
     @Volatile private var heldInput: MicrophoneSelection? = null
 
+    // Port IDs can be reused before the next inventory read, even while
+    // the screen and both services are gone. Only transient choices need
+    // removal events in that gap. Stable choices can resolve by identity.
+    fun keepPortWatch(hasObservers: Boolean) = hasObservers || heldInput != null || heldOutput != null
+
     fun load(): AudioPreferences = AudioPreferences.from(read())
 
     // Activity and notification controls update just their own preference.

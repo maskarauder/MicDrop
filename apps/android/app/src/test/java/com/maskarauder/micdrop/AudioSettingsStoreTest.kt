@@ -518,6 +518,43 @@ class AudioSettingsStoreTest {
         assertEquals(-1, prefs.output(listOf(media)).deviceId)
     }
 
+    @Test fun removingTheLastObserverCannotLoseRemovalOfAHeldInputOrOutput() {
+        val masked = headsetSink.copy(address = "XX:XX:XX:XX:90:AB")
+        for ((source, sink) in listOf(usbMic to usb, wiredMic to wired, masked to headset.copy(address = masked.address))) {
+            val prefs = Preferences()
+            val mic = chosen(source).let { if (it.kind.bluetooth) it.copy(headsetEndpoint = HeadsetEndpoint(source)) else it }
+            val output = chosen(sink)
+            prefs.store.selectInput(mic)
+            prefs.store.selectOutput(output)
+            // The screen and both idle services detach. A later inventory
+            // already contains the same IDs, types and visible addresses.
+            assertTrue(prefs.store.keepPortWatch(hasObservers = false))
+            prefs.store.devicesRemoved(listOf(RemovedAudioPort(sink.id, sink.type, false, true)))
+            assertTrue(output.afterServiceRestart(prefs.output(listOf(sink))).requiresReselection)
+            assertTrue(prefs.store.keepPortWatch(hasObservers = false))
+            prefs.store.devicesRemoved(listOf(RemovedAudioPort(source.id, source.type, source.source, !source.source)))
+            assertTrue(prefs.input(listOf(source)).requiresReselection)
+            assertFalse(prefs.store.keepPortWatch(hasObservers = false))
+            assertTrue(prefs.store.keepPortWatch(hasObservers = true))
+            prefs.store.selectOutput(output)
+            assertTrue(prefs.store.keepPortWatch(hasObservers = false))
+            prefs.store.selectOutput(OutputSelection())
+            assertFalse(prefs.store.keepPortWatch(hasObservers = false))
+        }
+    }
+
+    @Test fun builtInDefaultAndStableHeadsetChoicesNeedNoUnboundObserver() {
+        val prefs = Preferences()
+        assertFalse(prefs.store.keepPortWatch(hasObservers = false))
+        for (input in listOf(MicrophoneSelection(), headsetMic())) {
+            prefs.store.selectInput(input)
+            for (output in listOf(OutputSelection(), chosen(speaker), OutputSelection.fallbackSpeaker(), chosen(headset))) {
+                prefs.store.selectOutput(output)
+                assertFalse(prefs.store.keepPortWatch(hasObservers = false))
+            }
+        }
+    }
+
     @Test fun anUnpluggedPortIsForgottenAndAReplugIsNeverBoundSilently() {
         val prefs = Preferences()
         prefs.store.selectOutput(chosen(wired))
