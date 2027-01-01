@@ -660,14 +660,18 @@ final class OutputRouteController: @unchecked Sendable {
         }
         if request.interrupted { return }
         if !request.pending {
-            if boundVerifies(request.id, request.selected) {
-                // "A global noisy broadcast may concern another Bluetooth device. The actual pinned track
-                // is sufficient to clear its temporary hold, without changing focus or user silence."
-                withCurrentOutput(request.id) {
-                    outputRefresh = false
-                    gate.verified()
-                    applyMuteLocked()
-                }
+            // A noisy event can concern another device. Clear the hold only under the same lock
+            // as the route read: losing a wired or USB pin mutes without changing its ticket.
+            let released = withAudioLock { () -> Bool in
+                guard boundVerifiesLocked(request.id, request.selected), !isClosedLocked, !interruptedLocked,
+                    route.ticket == request.id, !route.invalid
+                else { return false }
+                outputRefresh = false
+                gate.verified()
+                applyMuteLocked()
+                return true
+            }
+            if released {
                 publishOutputState()
             } else {
                 outputRouteChanged(ticket: request.id, selection: request.selected)
