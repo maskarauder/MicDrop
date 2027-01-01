@@ -587,9 +587,10 @@ class MicrophoneService : Service() {
     internal fun setOutputEnabled(enabled: Boolean, fromWindows: Boolean = false) {
         if (expirePauseIfNeeded() || destroyed || !mode.playback || !state.view.canSetOutput) return
         outputEnabled = enabled
-        AppAudioSettings.update(this) { it.afterOutput(enabled, fromWindows) }
-        if (enabled && outputFocusPause != null) resumeOutputFocus()
-        receiver?.setOutputEnabled(enabled)
+        applyOutputSetting(enabled, { receiver?.setOutputEnabled(it) }) {
+            AppAudioSettings.update(this) { it.afterOutput(enabled, fromWindows) }
+            if (enabled && outputFocusPause != null) resumeOutputFocus()
+        }
         publish()
     }
     private fun canResumeOutputFocus() = mediaFocus.canResumeFromNotification(

@@ -101,6 +101,38 @@ class AudioOutputGateTest {
         assertFalse(gate.muted)
     }
 
+    @Test fun outputOffSurvivesRouteVerificationDuringThePreferenceUpdate() {
+        for (fromWindows in listOf(false, true)) {
+            val gate = AudioOutputGate(held = true)
+            val preferences = AudioPreferences(microphoneEnabled = true)
+            var written: Map<String, Any?>? = null
+            val store = AudioSettingsStore({
+                // The worker can finish verifying a route while the service reads settings.
+                gate.verified()
+                assertTrue("fromWindows=$fromWindows", gate.muted)
+                preferences.fields()
+            }) { written = it }
+            applyOutputSetting(false, gate::request) { store.update { it.afterOutput(false, fromWindows) } }
+            assertTrue(gate.muted)
+            val expected = if (fromWindows) preferences else preferences.copy(outputEnabled = false)
+            assertEquals(expected.fields(), written)
+        }
+    }
+
+    @Test fun outputOnWaitsForTheUpdateAndStillHonorsRouteHolds() {
+        val gate = AudioOutputGate(enabled = false, held = true)
+        var updated = false
+        applyOutputSetting(true, gate::request) {
+            assertFalse(gate.enabled)
+            updated = true
+        }
+        assertTrue(updated)
+        assertTrue(gate.enabled)
+        assertTrue(gate.muted)
+        gate.verified()
+        assertFalse(gate.muted)
+    }
+
     @Test fun aFreshFocusResumeCanKeepBothItsInitialHoldAndSilence() {
         val previous = AudioOutputGate()
         previous.request(false)
