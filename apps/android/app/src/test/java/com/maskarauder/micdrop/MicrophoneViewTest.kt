@@ -5,6 +5,58 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MicrophoneViewTest {
+    @Test fun deafenClosesBothDirectionsBeforeOneSaveAndNeverStartsAPausedWorker() {
+        for (phase in listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.PAUSED,
+                SessionPhase.PAUSING, SessionPhase.INTERRUPTED)) {
+            for (muted in listOf(false, true)) {
+                val view = MicrophoneView(SessionView(phase), muted, changing = true, mode = StreamMode.DUPLEX)
+                val plan = VoiceCommandPlanner.plan(VoiceCommandAction.DEAFEN, VoiceCommandState(microphone = view))
+                val effect = plan.effect as VoiceCommandEffect.SetDeafened
+                assertFalse(effect.outputEnabled)
+                val events = mutableListOf<String>()
+                view.applyDeafen(effect.microphoneMuted == true, { events.add("mute") }, { events.add("silence") }) {
+                    assertEquals(!muted, it)
+                    events.add("save")
+                }
+                val expected = when {
+                    phase != SessionPhase.PLAYING && phase != SessionPhase.RECOVERING -> listOf("save")
+                    muted -> listOf("silence", "save")
+                    else -> listOf("mute", "silence", "save")
+                }
+                assertEquals(phase.name, expected, events)
+            }
+        }
+    }
+
+    @Test fun activeMuteClosesTheGateBeforeSavingButUnmuteStillWaitsForTheSave() {
+        for (mode in listOf(StreamMode.MICROPHONE, StreamMode.DUPLEX)) {
+            for (value in listOf(true, false)) {
+                val view = MicrophoneView(SessionView(SessionPhase.PLAYING), muted = !value, mode = mode)
+                assertTrue(view.canSetMuted(value))
+                val events = mutableListOf<String>()
+                view.applyMute(value, { events.add("request $it") }) { events.add("save") }
+                val expected = if (value) listOf("request true", "save") else listOf("save", "request false")
+                assertEquals(mode.name, expected, events)
+            }
+        }
+    }
+
+    @Test fun muteCancelsPendingUnmuteBeforeSavingAndPausedEditsNeverReachTheWorker() {
+        for (phase in listOf(SessionPhase.CONNECTING, SessionPhase.SWITCHING, SessionPhase.RECOVERING,
+                SessionPhase.ROUTE_RECOVERING, SessionPhase.PAUSING, SessionPhase.INTERRUPTED, SessionPhase.PAUSED)) {
+            val pending = phase !in listOf(SessionPhase.INTERRUPTED, SessionPhase.PAUSED)
+            val view = MicrophoneView(SessionView(phase), muted = false, changing = pending, mode = StreamMode.DUPLEX)
+            assertTrue(view.canSetMuted(true))
+            val events = mutableListOf<String>()
+            view.applyMute(true, { events.add("request $it") }) { events.add("save") }
+            if (phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED, SessionPhase.PAUSING)) {
+                assertEquals(listOf("save"), events)
+                if (!pending) view.copy(muted = true).applyMute(false, { fail() }) { events.add("save") }
+                assertEquals(if (pending) 1 else 2, events.size)
+            } else assertEquals(phase.name, listOf("request true", "save"), events)
+        }
+    }
+
     @Test fun computerMuteAndDeafenDescribeSeparateDirectionsWithoutChangingPhoneControls() {
         for (mode in listOf(StreamMode.MICROPHONE, StreamMode.DUPLEX)) {
             val state = SessionLifecycle()

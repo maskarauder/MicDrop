@@ -57,6 +57,27 @@ internal data class MicrophoneView(val session: SessionView = SessionView(),
     fun canSetMuted(value: Boolean): Boolean = mode.microphone && value != muted && (!changing || value) &&
         (duplexPaused || session.phase in listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING) ||
             (value && session.phase in listOf(SessionPhase.CONNECTING, SessionPhase.SWITCHING)))
+
+    // A retained pause changes only the preference for Resume.
+    inline fun applyMute(value: Boolean, request: (Boolean) -> Unit, remember: () -> Unit) {
+        // Silence samples before any synchronous settings work. Keep the
+        // existing save-before-request order for enabling the microphone.
+        if (value && !duplexPaused) request(true)
+        remember()
+        if (!value && !duplexPaused) request(false)
+    }
+
+    // Deafen is one action. Never publish or save a partially silenced session.
+    inline fun applyDeafen(muteRequested: Boolean, mute: () -> Unit, silence: () -> Unit,
+        remember: (Boolean) -> Unit) {
+        val muteInput = muteRequested && canSetMuted(true)
+        if (!duplexPaused) {
+            if (muteInput) mute()
+            silence()
+        }
+        remember(muteInput)
+    }
+
     // Windows may unmute only capture this phone enabled in the session, while
     // permission is granted. It never grants permission or starts first capture.
     fun offersPhoneControlMute(permissionGranted: Boolean, phoneEnabledCapture: Boolean): Boolean =
@@ -530,15 +551,39 @@ class MicrophoneService : Service() {
 
     internal fun setMuted(value: Boolean, fromWindows: Boolean = false) {
         if (expirePauseIfNeeded()) return
-        if (!MicrophoneView(state.view, muted, changing, mode).canSetMuted(value)) return
+        val current = MicrophoneView(state.view, muted, changing, mode)
+        if (!current.canSetMuted(value)) return
         muted = value
-        AppAudioSettings.update(this) { it.afterMute(value, fromWindows) }
-        if (state.view.phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED, SessionPhase.PAUSING)) {
-            // Changing the retained preference cannot start capture while paused.
-            changing = state.view.phase == SessionPhase.PAUSING
-        } else { changing = true; receiver?.setMicrophoneMuted(value) }
+        changing = !current.duplexPaused || current.session.phase == SessionPhase.PAUSING
+        current.applyMute(value, { receiver?.setMicrophoneMuted(it) }) {
+            AppAudioSettings.update(this) { it.afterMute(value, fromWindows) }
+        }
         publish()
     }
+    internal fun setDeafened(effect: VoiceCommandEffect.SetDeafened) {
+        if (effect.outputEnabled) {
+            // Keep Undeafen's focus request and separate Unmute eligibility check.
+            setOutputEnabled(true)
+            effect.microphoneMuted?.let { setMuted(it) }
+            return
+        }
+        if (expirePauseIfNeeded() || destroyed || mode != StreamMode.DUPLEX || !state.view.canSetOutput) return
+        val current = MicrophoneView(state.view, muted, changing, mode)
+        current.applyDeafen(effect.microphoneMuted == true,
+            mute = { receiver?.setMicrophoneMuted(true) },
+            silence = { receiver?.setOutputEnabled(false) }) { muteInput ->
+            outputEnabled = false
+            if (muteInput) {
+                muted = true
+                changing = !current.duplexPaused || current.session.phase == SessionPhase.PAUSING
+            }
+            AppAudioSettings.update(this) { previous ->
+                previous.copy(outputEnabled = false, microphoneEnabled = !muteInput && previous.microphoneEnabled)
+            }
+        }
+        publish()
+    }
+
     internal fun setOutputEnabled(enabled: Boolean, fromWindows: Boolean = false) {
         if (expirePauseIfNeeded() || destroyed || !mode.playback || !state.view.canSetOutput) return
         outputEnabled = enabled

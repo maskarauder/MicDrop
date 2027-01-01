@@ -1327,8 +1327,7 @@ open class MainActivity : ComponentActivity() {
                 showVoiceFeedback(renderedOutcome)
             }
             is VoiceCommandEffect.SetDeafened -> {
-                microphone?.setOutputEnabled(effect.outputEnabled)
-                effect.microphoneMuted?.let { microphone?.setMuted(it) }
+                microphone?.setDeafened(effect)
                 updateControls()
                 showVoiceFeedback(renderedOutcome)
             }
