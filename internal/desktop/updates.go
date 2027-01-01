@@ -247,56 +247,68 @@ func (m *updateManager) prepareCheckLocked(manual bool) func() {
 
 func (m *updateManager) check(ctx context.Context, manual bool) {
 	m.notifyWake()
+	var finish func(bool)
+	if !manual {
+		ctx, finish = updater.DeferAutoCheckRecord(ctx)
+	}
 	rel, err := m.backend.CheckUpdate(ctx, manual)
 
 	m.mu.Lock()
+	// Only a check started after a confirmed install can replace its status.
+	accepted := false
+	if m.ctx.Err() == nil && m.installs == m.checkStart {
+		accepted = ctx.Err() == nil
+		m.applyCheckLocked(manual, !accepted, rel, err)
+	}
+	if finish != nil {
+		// Keep this check reserved until its timestamp is settled, without
+		// holding the UI lock during disk I/O. A manual click can still join.
+		m.mu.Unlock()
+		finish(accepted)
+		m.mu.Lock()
+	}
 	m.checking = false
 	m.autoCancel = nil
-	joined := m.manualWanted
+	retry := m.manualWanted
 	m.manualWanted = false
 	if m.ctx.Err() != nil {
 		m.mu.Unlock()
 		return
 	}
-	if m.installs != m.checkStart {
-		// Only a check started after a confirmed install can replace
-		// the banner and status showing its progress or outcome.
+	if retry && m.installs == m.checkStart {
+		check := m.prepareCheckLocked(true)
 		m.mu.Unlock()
-		m.notifyWake()
+		check()
 		return
 	}
-	if ctx.Err() != nil {
+	m.mu.Unlock()
+	m.notifyWake()
+}
+
+func (m *updateManager) applyCheckLocked(manual, canceled bool, rel *updater.Release, err error) {
+	if canceled {
 		// A complete answer can race with opt-out. Never announce a
 		// new offer from it, but retire one it shows is no longer valid.
 		if err == nil && m.available != nil && (rel == nil || *rel != *m.available) {
 			m.available = nil
 			m.pendingNote = nil
 			m.dismissed = false
-			if !joined {
+			if !m.manualWanted {
 				m.statusText = i18n.Tf("update.current_version", "version", m.currentVer)
 			}
 		}
-	}
-	// Share an actual response. A skipped or canceled automatic check
-	// cannot answer the click, so run just one independent manual check.
-	if joined && (ctx.Err() != nil || errors.Is(err, updater.ErrCheckSkipped)) {
-		check := m.prepareCheckLocked(true)
-		m.mu.Unlock()
-		check()
 		return
 	}
-	if ctx.Err() != nil {
-		m.mu.Unlock()
-		m.notifyWake()
+	// A skipped or canceled check cannot answer a pending manual click.
+	if m.manualWanted && errors.Is(err, updater.ErrCheckSkipped) {
 		return
 	}
-	manual = manual || joined
+	manual = manual || m.manualWanted
+	m.manualWanted = false
 	if err != nil {
 		if manual {
 			m.statusText = i18n.Tf("update.check_failed", "err", err.Error())
 		}
-		m.mu.Unlock()
-		m.notifyWake()
 		return
 	}
 	if rel == nil {
@@ -309,8 +321,6 @@ func (m *updateManager) check(ctx context.Context, manual bool) {
 			m.dismissed = false
 			m.statusText = i18n.Tf("update.up_to_date", "version", m.currentVer)
 		}
-		m.mu.Unlock()
-		m.notifyWake()
 		return
 	}
 	copied := *rel
@@ -334,8 +344,6 @@ func (m *updateManager) check(ctx context.Context, manual bool) {
 			Message: body,
 		}
 	}
-	m.mu.Unlock()
-	m.notifyWake()
 }
 
 // Dismiss hides only the version shown when Later was pressed. A check

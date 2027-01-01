@@ -998,6 +998,76 @@ func TestUpdateManagerOptInAfterCanceledReply(t *testing.T) {
 	}
 }
 
+func TestUpdateManagerOptOutAfterClientReturns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		var m *updateManager
+		defer func() { m.Close() }()
+		var discard bool
+		var result error
+		checks, requests := 0, 0
+		start := func() {
+			client := updater.NewClient(dir)
+			client.CurrentVersion = "0.1.2"
+			client.Now = func() time.Time { return time.Unix(1_800_000_000, 0) }
+			client.HTTPClient = &http.Client{Transport: latestRelease(func() string {
+				requests++
+				return "0.1.3"
+			})}
+			m = newUpdateManager(Backend{
+				CheckUpdate: func(ctx context.Context, manual bool) (*updater.Release, error) {
+					if manual {
+						t.Error("re-enabling automatic checks bypassed the normal schedule")
+					}
+					rel, err := client.Check(ctx, manual)
+					checks++
+					result = err
+					if discard {
+						// The client has returned, but the desktop hasn't taken the reply.
+						m.SetAutoCheck(false)
+					}
+					return rel, err
+				},
+			})
+			m.StartAutoCheck(false, time.Hour)
+		}
+		enable := func(cancel bool, wantRequests int, wantErr error) {
+			t.Helper()
+			before := checks
+			discard = cancel
+			m.SetAutoCheck(true)
+			synctest.Wait()
+			if checks != before+1 || requests != wantRequests || !errors.Is(result, wantErr) {
+				t.Fatalf("after opt-in: checks=%d requests=%d err=%v, want %d, %d, %v",
+					checks, requests, result, before+1, wantRequests, wantErr)
+			}
+		}
+
+		start()
+		for attempt := 1; attempt <= 2; attempt++ {
+			enable(true, attempt, nil)
+			if got := m.Snapshot(); got.Checking || got.Available != nil || m.TakeNotice() != nil {
+				t.Fatalf("opt-out %d announced a discarded reply: %+v", attempt, got)
+			}
+		}
+		m.Close()
+		synctest.Wait()
+		start()
+		enable(false, 3, nil)
+		if got := m.Snapshot(); !got.BannerVisible || got.Available.Version != "0.1.3" || m.TakeNotice() == nil {
+			t.Fatalf("opt-in after restart did not announce the update: %+v", got)
+		}
+
+		// An accepted reply survives a restart. Opt-out during a skipped
+		// check must not make another request due.
+		m.Close()
+		synctest.Wait()
+		start()
+		enable(true, 3, updater.ErrCheckSkipped)
+		enable(false, 3, updater.ErrCheckSkipped)
+	})
+}
+
 // A release can be withdrawn after MicDrop has offered it. The next automatic
 // check that gets an answer must take the offer back, as Check for updates
 // does; one that is not due yet has no answer and leaves the offer alone.
