@@ -577,13 +577,17 @@ extern "C" int mdw_bridge_live(const char* endpoint_id, mdw_cancel* cancel, void
       const auto current = gate(context);
       const bool first = !stop.started;
       if (first || current != revision) {
+        auto reset = [&] { check(client.p->Reset(), "Discard queued microphone audio"); };
         if (!first) {
           check(client.p->Stop(), "Stop microphone cable for mute change");
           stop.started = false;
-          check(client.p->Reset(), "Discard queued microphone audio");
+          if (cancelled()) return 2;
+          reset();
         }
-        revision = current;
-        write(report.buffer_frames);
+        if (!micdrop::wasapi::prefill_live_renderer(
+                revision, cancelled, [&] { return gate(context); }, reset, [&] { write(report.buffer_frames); })) {
+          return 2;
+        }
         auto start = [&] {
           check(client.p->Start(), first ? "Start microphone cable renderer" : "Restart microphone cable after mute change");
           stop.started = true;

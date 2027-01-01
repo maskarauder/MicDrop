@@ -34,6 +34,46 @@ static bool test_wasapi_tuning_contracts() {
   ok = ok && !should_retry_default_loopback_buffer(static_cast<int32_t>(0x88890004u));
   ok = ok && !should_retry_default_loopback_buffer(static_cast<int32_t>(0x80070005u));
 
+  // One peer's Unmute expires during prefill. A surviving peer can stay
+  // muted (6) or unmute (9). Even the same enabled bit needs a fresh buffer.
+  for (const uint64_t next : {5u, 6u, 9u}) {
+    uint64_t revision = 0, current = 5, queued = 0;
+    int writes = 0, resets = 0;
+    const bool filled = prefill_live_renderer(
+        revision, [] { return false; }, [&] { return current; },
+        [&] { ++resets; queued = 0; },
+        [&] { ++writes; queued = revision; current = next; });
+    ok = ok && filled && queued == next && resets == (next == 5 ? 0 : 1) && writes == resets + 1;
+  }
+  // The surviving phone unmutes during Reset. Do not discard its first block.
+  {
+    uint64_t revision = 0, current = 5;
+    int writes = 0;
+    const bool filled = prefill_live_renderer(
+        revision, [] { return false; }, [&] { return current; },
+        [&] { current = 9; }, [&] { if (++writes == 1) current = 6; });
+    ok = ok && filled && revision == 9 && writes == 2;
+  }
+  // A gate change or cancellation during the original Stop/Reset also
+  // precedes the first Pull.
+  for (const bool cancelled : {false, true}) {
+    uint64_t revision = 5;
+    int writes = 0, resets = 0;
+    const bool filled = prefill_live_renderer(
+        revision, [&] { return cancelled; }, [] { return 9u; },
+        [&] { ++resets; }, [&] { ++writes; });
+    ok = ok && filled == !cancelled && !resets &&
+         (cancelled ? writes == 0 : writes == 1 && revision == 9);
+  }
+  {
+    uint64_t revision = 0;
+    int writes = 0, resets = 0;
+    const bool filled = prefill_live_renderer(
+        revision, [&] { return resets != 0; }, [&] { return writes ? 6u : 5u; },
+        [&] { ++resets; }, [&] { ++writes; });
+    ok = ok && !filled && resets == 1 && writes == 1;
+  }
+
   // Stop can arrive during submission, Start or the first queue read. Never
   // acknowledge that revision, even when both renderer operations succeeded.
   for (int stop_at = 0; stop_at <= 3; ++stop_at) {
