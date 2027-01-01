@@ -82,7 +82,10 @@ return, without kernel extensions:
   `AudioDeviceStart`). The aggregate keeps that IOProc running while the
   selected output is idle, so a silent Mac still delivers silence frames
   and a phone can start listening before desktop playback begins. macOS
-  prompts for System Audio Recording permission on first capture.
+  prompts for System Audio Recording permission on first capture. After
+  setup, MicDrop checks for cancellation and verifies the selected output
+  again before starting the tap. If you stop during a permission prompt,
+  MicDrop waits for the current CoreAudio call to return.
 - **Microphone return cable:** Renders returned `Float32` PCM through an output
   `HALOutput` AudioUnit (`kAudioUnitSubType_HALOutput`) into an explicitly
   selected output device UID (for example a user-space CoreAudio AudioServerPlugIn
