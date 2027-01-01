@@ -4,6 +4,7 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -53,7 +54,11 @@ func (u *desktopWindow) changeStartup(enable bool) error {
 }
 
 func (u *desktopWindow) cancelStart() {
-	if u.pendingStart == startAtSignIn && !u.destroyed {
+	if u.cancelRouteCheck != nil {
+		u.cancelRouteCheck()
+		u.cancelRouteCheck = nil
+	}
+	if u.pendingStart == startAtSignIn && !u.closing && !u.destroyed {
 		u.setStartupChecked(false)
 	}
 	u.pendingStart = noStart
@@ -89,13 +94,20 @@ func (u *desktopWindow) checkStart(action startAction) error {
 	if err := u.validateRemote(s); err != nil {
 		return err
 	}
-	// The user may have plugged in a cable, changed the system default
-	// or lost the adapter since Refresh. Keep enumeration off the UI thread.
-	u.pendingStart = action
-	u.work(func() uiResult {
-		return u.backend.checkRoutes(s)
-	})
+	u.beginRouteCheck(action, s)
 	return nil
+}
+
+// Keep enumeration off the UI thread. The worker gets a separate cancellation
+// signal since only the UI thread may read or change the pending action.
+func (u *desktopWindow) beginRouteCheck(action startAction, s Settings) {
+	ctx, cancel := context.WithCancel(context.Background())
+	u.pendingStart, u.cancelRouteCheck = action, cancel
+	backend := u.backend
+	u.work(func() uiResult {
+		defer cancel()
+		return backend.checkRoutes(ctx, s)
+	})
 }
 
 func (b Backend) networks() ([]Network, error) {
@@ -105,9 +117,17 @@ func (b Backend) networks() ([]Network, error) {
 	return Networks()
 }
 
-func (b Backend) checkRoutes(s Settings) uiResult {
+func (b Backend) checkRoutes(ctx context.Context, s Settings) uiResult {
 	r := uiResult{start: true, shown: s}
+	if r.err = ctx.Err(); r.err != nil {
+		return r
+	}
 	networks, err := b.networks()
+	// A synchronous inventory may finish after Stop. Don't keep Start
+	// and Save disabled for a second native call in that case.
+	if r.err = ctx.Err(); r.err != nil {
+		return r
+	}
 	if err != nil {
 		r.err = errors.New(i18n.T("errors.check_networks_failed"))
 		return r
@@ -140,6 +160,7 @@ func (b Backend) checkRoutes(s Settings) uiResult {
 }
 
 func (u *desktopWindow) finishStart(r uiResult) error {
+	u.cancelRouteCheck = nil
 	action := u.pendingStart
 	if action == noStart || u.closing || u.destroyed || u.controller.Snapshot().Phase != "stopped" {
 		u.cancelStart()

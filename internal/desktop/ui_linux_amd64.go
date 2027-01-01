@@ -112,6 +112,7 @@ type desktopWindow struct {
 	busy, closing, destroyed   bool
 	checkingInventory          bool
 	pendingStart               startAction
+	cancelRouteCheck           func()
 	modal                      bool
 	allowTestModals            bool
 	modalRunner                func(kind, title, message string) (bool, string)
@@ -906,6 +907,9 @@ func (u *desktopWindow) tick() {
 		u.closing = true
 		u.updates.Close()
 		u.controller.Stop()
+	}
+	if u.closing {
+		u.cancelStart()
 	}
 	if u.closing && u.modal {
 		u.dismissModal()
