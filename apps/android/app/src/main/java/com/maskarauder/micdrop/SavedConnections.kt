@@ -70,6 +70,33 @@ internal data class SavedConnectionView(val message: String = LOADING_MESSAGE,
     )
 }
 
+// Enrollment has no stream report. Reconnect, if offered, still uses the
+// previous computer. Playback also uses the PAIRING stage, so keep this local.
+internal fun enrollmentRecovery(error: Throwable): UiText {
+    if (error is HttpFailure && error.status in listOf(409, 410)) return UiText.Res(R.string.pairing_window_ended)
+    val info = ConnectionFailure.classify(ConnectionStage.PAIRING, error)
+    val failure = UiText.Failure(info, defaultIsReconnect = false)
+    if (error is PairingKeyUpgradeRequired) return failure
+    val detail = when (info.reason) {
+        FailureReason.HTTP_400 -> R.string.pairing_request_rejected
+        FailureReason.TLS_CONNECTION, FailureReason.SIGNALING_UNAVAILABLE,
+        FailureReason.SIGNALING_ENDED -> R.string.pairing_check_network
+        FailureReason.BUSY_SESSION -> R.string.failure_busy_session_no_action
+        FailureReason.ENDED_LINK -> R.string.failure_ended_link_no_action
+        FailureReason.HTTP_OTHER -> R.string.failure_http_other_no_action
+        else -> null
+    }
+    val explanation = if (detail == null) failure else {
+        val label = when (info.label) {
+            FailureLabel.CONNECTION_CONTROL -> R.string.stage_connection_control
+            FailureLabel.SECURE_SIGNALING -> R.string.stage_secure_signaling
+            FailureLabel.STAGE -> R.string.stage_pairing
+        }
+        UiText.Lines(UiText.Res(R.string.failure_headline, UiText.Res(label), info.code), UiText.Res(detail))
+    }
+    return UiText.Lines(explanation, UiText.Res(R.string.pairing_not_saved))
+}
+
 // A save started at Playing can finish after a new failure. Snapshot both
 // services before the write, because either cached view can return on rotation.
 internal class SavedDestinationStatus(playback: SessionView, microphone: SessionView) {
@@ -212,13 +239,14 @@ internal class SavedConnections private constructor(context: Context) {
     }
 
     // Save a stream only after it first reaches Playing, or a validated address edit.
+    // The returned revision owns Reconnect only once it matches committedRevision.
     // Legacy v1 links are intentionally unsaved.
-    fun remember(text: String) {
-        if (LanInvitation.parse(text).version < 2 || pairingAttempt != null) return
+    fun remember(text: String): Long? {
+        if (LanInvitation.parse(text).version < 2 || pairingAttempt != null) return null
         val normalized = text.trim()
         if (link == normalized && !view.working) {
             dismissPairingFailure()
-            return
+            return committedRevision
         }
         val operation = ++revision
         val previous = beforeWrite()
@@ -234,6 +262,7 @@ internal class SavedConnections private constructor(context: Context) {
                 else publish(view.saveFailed())
             }
         }
+        return operation
     }
 
     fun forget() {
@@ -328,20 +357,8 @@ internal class SavedConnections private constructor(context: Context) {
                 Thread.interrupted()
             } catch (error: Exception) {
                 failed = true
-                if (error is PairingKeyUpgradeRequired) {
-                    message = ConnectionFailure.describe(ConnectionStage.PAIRING, error)
-                    uiReason = UiText.Failure(ConnectionFailure.classify(ConnectionStage.PAIRING, error), defaultIsReconnect = true)
-                } else if (error is HttpFailure && error.status in listOf(409, 410)) {
-                    message = applicationContext.getString(R.string.pairing_window_ended)
-                    uiReason = UiText.Res(R.string.pairing_window_ended)
-                } else {
-                    message = ConnectionFailure.describe(ConnectionStage.PAIRING, error) +
-                        "\n" + applicationContext.getString(R.string.pairing_not_saved)
-                    uiReason = UiText.Lines(
-                        UiText.Failure(ConnectionFailure.classify(ConnectionStage.PAIRING, error), defaultIsReconnect = true),
-                        UiText.Res(R.string.pairing_not_saved),
-                    )
-                }
+                uiReason = enrollmentRecovery(error)
+                message = uiReason.render(applicationContext)
             } finally { attempt.thread = null }
             val completed = record
             main.post {

@@ -552,20 +552,20 @@ internal object AppStrings {
     ): String {
         if (current.message.contains(" snapshot:")) return context.getString(R.string.stop_user)
         val moved = current.needsDiscovery(savedRevision)
-        return when (val ui = current.uiMessage) {
-            null -> endedStatus(current, reconnectOffered, savedRevision, findLabel)
+        val paste = current.pastedPlaybackRetry(moved, savedRevision)
+        fun retry(defaultIsReconnect: Boolean, output: Boolean = false) =
+            if (paste != null) null else resolveRetryAction(context, defaultIsReconnect, output,
+                current.savedPlaybackAt(savedRevision), reconnectOffered, moved, findLabel)
+        val shown = when (val ui = current.uiMessage) {
+            null -> return endedStatus(current, reconnectOffered, savedRevision, findLabel)
             is UiText.Failure -> {
                 val retryAction = if (ui.info.reason == FailureReason.PAIRING_KEY_UPDATE) {
                     context.getString(R.string.connect)
-                } else {
-                    resolveRetryAction(context, ui.defaultIsReconnect, false, current.savedPlayback,
-                        reconnectOffered, moved, findLabel)
-                }
+                } else retry(ui.defaultIsReconnect)
                 formatFailure(context, ui.info, retryAction)
             }
             is UiText.Retryable -> {
-                val retryAction = resolveRetryAction(context, ui.defaultIsReconnect, ui.isOutputRetry,
-                    current.savedPlayback, reconnectOffered, moved, findLabel)
+                val retryAction = retry(ui.defaultIsReconnect, ui.isOutputRetry)
                 if (retryAction != null) {
                     context.getString(ui.withActionRes, *(ui.prefixArgs + retryAction).toTypedArray())
                 } else {
@@ -573,8 +573,7 @@ internal object AppStrings {
                 }
             }
             is UiText.InputRouteStopped -> {
-                val retryAction = resolveRetryAction(context, ui.defaultIsReconnect, false, current.savedPlayback,
-                    reconnectOffered, moved, findLabel)
+                val retryAction = retry(ui.defaultIsReconnect)
                 val detailText = ui.detail.render(context)
                 when {
                     ui.duplex && retryAction != null ->
@@ -585,12 +584,9 @@ internal object AppStrings {
                     else -> context.getString(R.string.stream_input_stopped_mic_no_action, detailText)
                 }
             }
-            is UiText.StopEnded -> {
-                val retryAction = resolveRetryAction(context, !ui.mode.microphone, false, current.savedPlayback,
-                    reconnectOffered, moved, findLabel)
-                renderStopEnded(context, ui.mode, ui.reason, retryAction)
-            }
+            is UiText.StopEnded -> renderStopEnded(context, ui.mode, ui.reason, retry(!ui.mode.microphone))
             else -> ui.render(context)
         }
+        return if (paste == null) shown else "$shown\n" + context.getString(paste)
     }
 }

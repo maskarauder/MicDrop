@@ -368,7 +368,7 @@ class PlaybackService : MediaLibraryService() {
                     if (!destroyed && sessionState.update(id, phase = phase)) {
                         if (phase == SessionPhase.PLAYING && !remembered) {
                             remembered = true; resumable = invitation.version >= 2
-                            saved.remember(connection.text)
+                            sessionState.recordPlaybackSave(id, saved.remember(connection.text))
                             if (resumable) saveTicket(id)
                             record("stream_playing")
                         }

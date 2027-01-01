@@ -70,7 +70,8 @@ internal data class SessionView(val phase: SessionPhase = SessionPhase.IDLE,
     val hostMuted: Boolean = false, val hostDeafened: Boolean = false,
     val audioHolds: AudioHolds? = null, val bluetoothRecoveryMs: Int? = null,
     val uiMessage: UiText? = null, val uiDestination: UiText? = null,
-    val uiNetworkStatus: UiText? = null, val uiConfirmation: UiText? = null) {
+    val uiNetworkStatus: UiText? = null, val uiConfirmation: UiText? = null,
+    val playbackSaveRevision: Long? = null) {
     val active: Boolean get() = phase in listOf(SessionPhase.CONNECTING, SessionPhase.PLAYING,
         SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.SWITCHING, SessionPhase.PAUSING, SessionPhase.STOPPING)
     val busy: Boolean get() = active || phase == SessionPhase.INTERRUPTED
@@ -163,6 +164,10 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
         uiDestination: UiText? = null) {
         if (token == id) view = view.copy(destination = destination, discoveryRevision = discoveryRevision,
             savedPlayback = savedPlayback, uiDestination = uiDestination)
+    }
+    fun recordPlaybackSave(id: String, revision: Long?) {
+        if (token == id && view.phase == SessionPhase.PLAYING && view.savedPlayback == false)
+            view = view.copy(playbackSaveRevision = revision)
     }
     // An accepted choice can repeat the same endpoint. Automatic route changes,
     // including the return from a temporary speaker to Default, are not choices.

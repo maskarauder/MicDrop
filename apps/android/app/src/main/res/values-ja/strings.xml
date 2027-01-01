@@ -135,6 +135,8 @@
   <string name="scan_ready_title">ペアリング準備完了</string>
   <string name="pairing_invitation_expired">そのペアリング招待は期限切れです。デスクトップアプリで「電話 → 電話をペアリング」を開いて新しく作成してください。</string>
   <string name="pairing_window_ended">ペアリングが終了または拒否されたか、別のスマホが保留中です。デスクトップアプリで「電話 → 電話をペアリング」を開いて新しい招待を作成してください。</string>
+  <string name="pairing_request_rejected">パソコンがペアリング要求を拒否しました。両方のアプリが最新か確認してください。</string>
+  <string name="pairing_check_network">ネットワーク接続を確認し、デスクトップアプリが起動していることを確かめてください。</string>
   <string name="pairing_not_saved">ペアリングは保存されませんでした。パソコン側では既にこのスマホが承認されている可能性があります。有効期限内に同じ招待を再試行するか、デスクトップアプリで「電話をペアリング」を選択してください。</string>
   <string name="pairing_cancelled">ペアリングをキャンセルしました。承認を取り消すには、リクエストを表示したパソコンで「電話 → 電話を削除」を開いてください。</string>
   <string name="connection_forgotten">保存した接続とスマホIDを削除しました。パソコン側の一覧に残っている場合は、デスクトップアプリの「電話 → 電話を削除」から削除してください。</string>

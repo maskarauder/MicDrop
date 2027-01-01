@@ -137,6 +137,8 @@
   <string name="scan_ready_title">Ready to pair</string>
   <string name="pairing_invitation_expired">That pairing invitation expired. In the desktop app, open Phones → Pair a phone for a new one.</string>
   <string name="pairing_window_ended">Pairing ended, was rejected, or another phone is pending. In the desktop app, open Phones → Pair a phone for a new invitation.</string>
+  <string name="pairing_request_rejected">Your computer rejected the pairing request. Check that both apps are up to date.</string>
+  <string name="pairing_check_network">Check your network connection and make sure the desktop app is running.</string>
   <string name="pairing_not_saved">Pairing was not saved. Your computer may already have approved this phone; retry the same invitation while it is valid, or select Pair a phone in the desktop app for a new one.</string>
   <string name="pairing_cancelled">Pairing cancelled. To undo an approval, open Phones → Remove phone on the computer that showed the pairing request.</string>
   <string name="connection_forgotten">Saved connection and phone identity forgotten. Your computer may still list this phone; remove it in the desktop app under Phones → Remove phone.</string>

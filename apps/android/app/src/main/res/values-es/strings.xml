@@ -135,6 +135,8 @@
   <string name="scan_ready_title">Listo para vincular</string>
   <string name="pairing_invitation_expired">Esa invitación de vinculación caducó. En la app de escritorio, abre Teléfonos → Emparejar teléfono para obtener una nueva.</string>
   <string name="pairing_window_ended">La vinculación terminó, fue rechazada o hay otro teléfono pendiente. En la app de escritorio, abre Teléfonos → Emparejar teléfono para obtener una invitación nueva.</string>
+  <string name="pairing_request_rejected">Tu equipo rechazó la solicitud de vinculación. Comprueba que ambas apps estén actualizadas.</string>
+  <string name="pairing_check_network">Comprueba tu conexión de red y asegúrate de que la app de escritorio esté en ejecución.</string>
   <string name="pairing_not_saved">No se guardó la vinculación. Puede que tu equipo ya haya aprobado este teléfono; reintenta la misma invitación mientras sea válida o elige Emparejar teléfono en la app de escritorio para una nueva.</string>
   <string name="pairing_cancelled">Vinculación cancelada. Para deshacer una aprobación, abre Teléfonos → Eliminar teléfono en el equipo que mostró la solicitud.</string>
   <string name="connection_forgotten">Conexión guardada e identidad del teléfono olvidadas. Tu equipo puede seguir mostrando este teléfono; elimínalo en la app de escritorio en Teléfonos → Eliminar teléfono.</string>

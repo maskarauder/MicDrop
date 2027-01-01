@@ -9,6 +9,35 @@ class PairingStatusTest {
     private val approval = empty.copy(message = PairingClient.pendingText("0123456789ab"), working = true, pairing = true)
     private val reason = "Pairing ended. Open Phones → Pair a phone."
 
+    @Test fun enrollmentKeepsTheStageAndCodeButDoesNotRecommendAStreamReportOrReconnect() {
+        val previous = empty.copy(available = true, present = true, paired = true)
+        for ((error, label, detail) in listOf(
+            Triple(HttpFailure(400), R.string.stage_pairing, R.string.pairing_request_rejected),
+            Triple(javax.net.ssl.SSLException("private"), R.string.stage_secure_signaling, R.string.pairing_check_network),
+            Triple(SignalingRoutesUnavailable(), R.string.stage_connection_control, R.string.pairing_check_network),
+            Triple(SignalingStreamEnded(), R.string.stage_secure_signaling, R.string.pairing_check_network),
+            Triple(HttpFailure(423), R.string.stage_pairing, R.string.failure_busy_session_no_action),
+            Triple(HttpFailure(500), R.string.stage_pairing, R.string.failure_http_other_no_action),
+            Triple(Exception(HttpFailure(410)), R.string.stage_pairing, R.string.failure_ended_link_no_action),
+        )) {
+            val info = ConnectionFailure.classify(ConnectionStage.PAIRING, error)
+            val headline = UiText.Res(R.string.failure_headline, UiText.Res(label), info.code)
+            val expected = UiText.Lines(UiText.Lines(headline, UiText.Res(detail)), UiText.Res(R.string.pairing_not_saved))
+            val advice = enrollmentRecovery(error)
+            assertEquals(expected, empty.failedPairing(7, info.code, advice).pairingFailure?.uiDetail)
+            assertEquals(UiText.Res(R.string.saved_pair_failed_prev, expected),
+                previous.failedPairing(7, info.code, advice).pairingFailure?.uiDetail)
+        }
+    }
+
+    @Test fun closedPairingWindowAndIdentityUpgradeKeepTheirSpecificInstructions() {
+        for (status in listOf(409, 410)) {
+            assertEquals(UiText.Res(R.string.pairing_window_ended), enrollmentRecovery(HttpFailure(status)))
+        }
+        val upgrade = enrollmentRecovery(PairingKeyUpgradeRequired()) as UiText.Failure
+        assertEquals(FailureReason.PAIRING_KEY_UPDATE, upgrade.info.reason)
+    }
+
     @Test fun unpairedKeepsIdentityStateWithoutRepeatingTheScanPrompt() {
         for (present in listOf(false, true)) {
             val state = SavedConnectionView.unpaired(present)

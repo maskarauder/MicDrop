@@ -135,6 +135,8 @@
   <string name="scan_ready_title">Bereit zum Koppeln</string>
   <string name="pairing_invitation_expired">Diese Kopplungseinladung ist abgelaufen. Öffne in der Desktop-App Telefone → Telefon koppeln für eine neue.</string>
   <string name="pairing_window_ended">Die Kopplung wurde beendet, abgelehnt oder ein anderes Telefon wartet. Öffne in der Desktop-App Telefone → Telefon koppeln für eine neue Einladung.</string>
+  <string name="pairing_request_rejected">Dein Computer hat die Kopplungsanfrage abgelehnt. Prüfe, ob beide Apps aktuell sind.</string>
+  <string name="pairing_check_network">Prüfe deine Netzwerkverbindung und stelle sicher, dass die Desktop-App läuft.</string>
   <string name="pairing_not_saved">Die Kopplung wurde nicht gespeichert. Möglicherweise hat dein Computer dieses Telefon bereits genehmigt; versuche dieselbe Einladung erneut, solange sie gültig ist, oder wähle Telefon koppeln in der Desktop-App für eine neue.</string>
   <string name="pairing_cancelled">Kopplung abgebrochen. Um eine Genehmigung rückgängig zu machen, öffne Telefone → Telefon entfernen auf dem Computer, der die Anfrage gezeigt hat.</string>
   <string name="connection_forgotten">Gespeicherte Verbindung und Telefonidentität vergessen. Dein Computer listet dieses Telefon eventuell noch auf; entferne es in der Desktop-App unter Telefone → Telefon entfernen.</string>
