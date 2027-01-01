@@ -514,7 +514,13 @@ func (c *Client) Check(ctx context.Context, manual bool) (*Release, error) {
 		}
 		return nil, err
 	}
-	c.recordCheck(now)
+	if !manual && ctx.Err() != nil {
+		// The desktop can still retire a withdrawn offer from this reply,
+		// but it won't show a new one. Leave the next automatic check due.
+		rollbackAuto()
+	} else {
+		c.recordCheck(now)
+	}
 
 	currentVer := c.CurrentVersion
 	if currentVer == "" {

@@ -929,6 +929,75 @@ func (latest latestRelease) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(body))), Header: make(http.Header), Request: r}, nil
 }
 
+func TestUpdateManagerOptInAfterCanceledReply(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply string
+		restart     bool
+	}{
+		{"newer release", "0.1.4", false},
+		{"withdrawn release then restart", "0.1.2", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			now := time.Unix(1_800_000_000, 0)
+			requests := 0
+			var m *updateManager
+			transport := latestRelease(func() string {
+				requests++
+				switch requests {
+				case 1:
+					return "0.1.3"
+				case 2:
+					// A complete reply arrives despite the preference change.
+					m.SetAutoCheck(false)
+					m.SetAutoCheck(true)
+					return tc.reply
+				}
+				return "0.1.4"
+			})
+			newManager := func() *updateManager {
+				client := updater.NewClient(dir)
+				client.CurrentVersion = "0.1.2"
+				client.Now = func() time.Time { return now }
+				client.HTTPClient = &http.Client{Transport: transport}
+				manager := newUpdateManager(Backend{CheckUpdate: client.Check})
+				t.Cleanup(manager.Close)
+				manager.SetAutoCheck(true)
+				return manager
+			}
+			m = newManager()
+			m.runCheck(false)
+			if got := m.Snapshot(); !got.BannerVisible || got.Available.Version != "0.1.3" {
+				t.Fatalf("initial offer missing: %+v", got)
+			}
+
+			now = now.Add(updater.AutoCheckInterval)
+			m.runCheck(false)
+			if got := m.Snapshot(); requests != 2 || got.Available != nil || m.TakeNotice() != nil {
+				t.Fatalf("canceled reply should only retire the old offer: %+v", got)
+			}
+
+			// Re-enabling checks should work immediately, even if the host
+			// restarts and reads the last completed check from disk.
+			checkAgain := func() {
+				if tc.restart {
+					m.Close()
+					m = newManager()
+				}
+				m.runCheck(false)
+			}
+			checkAgain()
+			if got := m.Snapshot(); requests != 3 || !got.BannerVisible || got.Available.Version != "0.1.4" || m.TakeNotice() == nil {
+				t.Fatalf("after opt-in, got %d requests and %+v", requests, got)
+			}
+			checkAgain()
+			if requests != 3 {
+				t.Fatalf("a completed check did not throttle the next one: %d requests", requests)
+			}
+		})
+	}
+}
+
 // A release can be withdrawn after MicDrop has offered it. The next automatic
 // check that gets an answer must take the offer back, as Check for updates
 // does; one that is not due yet has no answer and leaves the offer alone.
