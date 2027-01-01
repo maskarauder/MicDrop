@@ -1888,7 +1888,11 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         let controlLog = ControlEventLog(clock: clock)
-        let lease = BackgroundExecutionLease.Backend(begin: { _, _ in 1 }, end: { _ in })
+        let lease = BackgroundExecutionLease.Backend(
+            begin: { _, _ in
+                listener?.leases += 1
+                return 1
+            }, end: { _ in listener?.leases -= 1 })
         let tickets = PausedPlaybackStore(directory: directory)
         listener?.tickets = tickets
         let playback = PlaybackSessionController(
@@ -1913,6 +1917,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
                 makeLease: { name, onExpire in BackgroundExecutionLease(name: name, backend: lease, onExpire: onExpire)
                 },
                 prepareAudio: { plan, completion in
+                    listener?.beforeActivationCompletes?()
                     completion(.success(AudioSessionArbiter.Activation(id: .max, plan: plan)))
                 },
                 advancedAudio: { AdvancedAudioPreferences() }))
@@ -1957,6 +1962,92 @@ final class MicrophoneSessionControllerTests: XCTestCase {
             XCTAssertEqual(permission.requests, 0)
             XCTAssertEqual(result, accepted ? .success : .commandFailed)
             mic.stop()
+        }
+    }
+
+    @MainActor
+    func testNewInterruptionCancelsResumeDuringAudioActivation() async throws {
+        func drainMainQueue() async {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.main.async { continuation.resume() }
+            }
+        }
+        @MainActor
+        func run(duplex: Bool, manual: Bool, queued: Bool) async throws {
+            let made = Made()
+            let clock = Clock()
+            let mic = try makeController(made, clock: clock)
+            let coordinator = try makeCoordinator(
+                microphone: mic, clock: clock, store: try XCTUnwrap(made.store), listener: made)
+            let playback = coordinator.playback
+            let monitor = coordinator.monitor
+            let subscription = monitor.addMainSink { coordinator.handle($0) }
+            defer {
+                subscription.cancel()
+                made.beforeActivationCompletes = nil
+                _ = coordinator.stopCommand()
+            }
+            @MainActor
+            func connect() throws {
+                if duplex {
+                    _ = try connectPlaying(mic, made, mode: .duplex)
+                } else {
+                    playback.connect(
+                        text: try Self.pairedLink(), fastRecovery: true, baseline: nil, reconnect: false,
+                        outputEnabled: true, outputSelection: OutputSelection())
+                    try XCTUnwrap(made.receivers.last).callbacks.onPhase(.playing)
+                }
+            }
+            try connect()
+            monitor.deliver(.interruptionBegan(.default))
+            await drainMainQueue()
+            let receipt = ReportText.StopConfirmation.acknowledged.suffix
+            try XCTUnwrap(made.receivers.first).callbacks.onEnded(
+                StreamEnd(reason: .focusTransient, message: "Paused." + receipt))
+            let interrupted = duplex ? mic.view.session : playback.view
+            XCTAssertEqual(interrupted.phase, .interrupted)
+            XCTAssertTrue(interrupted.message.hasSuffix(receipt))
+            var activated = false
+            made.beforeActivationCompletes = {
+                activated = true
+                XCTAssertEqual(duplex ? mic.view.session.phase : playback.view.phase, .connecting)
+                XCTAssertEqual(made.leases, 1)
+                // The second loss is already known, but main may receive it just after activation.
+                if queued {
+                    monitor.deliver(.interruptionBegan(.default))
+                    XCTAssertTrue(monitor.hasPendingFocusLoss)
+                } else {
+                    coordinator.handle(.interruptionBegan(.default))
+                }
+            }
+            if manual {
+                _ = coordinator.playCommand()
+            } else {
+                monitor.deliver(.interruptionEnded(shouldResume: true))
+                await drainMainQueue()
+            }
+            XCTAssertTrue(activated)
+            made.beforeActivationCompletes = nil
+            monitor.deliver(.interruptionEnded(shouldResume: true))
+            await drainMainQueue()
+            let stopped = duplex ? mic.view.session : playback.view
+            XCTAssertEqual(made.receivers.count, 1)
+            XCTAssertEqual(stopped.phase, .ended)
+            let expected =
+                duplex ? StreamMode.duplex.endedMessage(.focus) : SessionLifecycle.Messages.stoppedInterruption
+            XCTAssertEqual(stopped.message, expected)
+            XCTAssertEqual(made.leases, 0)
+            guard stopped.phase == .ended else { return }
+            try connect()
+            XCTAssertEqual(made.receivers.count, 2)
+            XCTAssertNil(made.configurations.last?.resume)
+            XCTAssertEqual(duplex ? mic.view.session.phase : playback.view.phase, .playing)
+        }
+        for duplex in [false, true] {
+            for manual in [false, true] {
+                try await run(duplex: duplex, manual: manual, queued: false)
+                try await run(duplex: duplex, manual: manual, queued: true)
+            }
         }
     }
 

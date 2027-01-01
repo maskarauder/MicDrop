@@ -316,6 +316,12 @@ final class MicrophoneSessionController {
             connectionPreferences: ConnectionPreferencesStore.shared.load(),
             bluetoothRecoveryMs: dependencies.advancedAudio().bluetoothRecoveryWindowMs, resume: pendingResume,
             phoneControl: phoneControlBinding(for: id))
+        // A new interruption may still be queued after Resume activated audio. Use the
+        // same Connecting stop path as a loss delivered before activation completed.
+        if pendingResume == .manual || pendingResume == .focusRegain, hasPendingFocusLoss() {
+            handleInterruption(began: true, shouldResume: false)
+            return
+        }
         bluetoothRecoveryMs = configuration.bluetoothRecoveryMs
         captureRetainedWhileMuted = false
         do {

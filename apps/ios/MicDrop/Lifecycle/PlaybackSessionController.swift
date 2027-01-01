@@ -718,6 +718,12 @@ final class PlaybackSessionController {
                 plan: dependencies.playbackPlan, connectionPreferences: ConnectionPreferencesStore.shared.load(),
                 bluetoothRecoveryMs: dependencies.advancedAudio().bluetoothRecoveryWindowMs,
                 resume: connection.resume, phoneControl: phoneControlBinding(for: connection.id))
+            // Activation may finish just ahead of a second call on main. Apply the usual
+            // Connecting interruption before creating a replacement receiver.
+            if connection.resume != nil, hasPendingFocusLoss() {
+                interruptionBegan()
+                return
+            }
             bluetoothRecoveryMs = configuration.bluetoothRecoveryMs
             let worker = try dependencies.makeReceiver(
                 configuration,
