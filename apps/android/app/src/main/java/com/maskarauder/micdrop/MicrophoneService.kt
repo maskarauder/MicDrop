@@ -284,12 +284,9 @@ class MicrophoneService : Service() {
         if (!MicrophoneRouting.available(this, requestedInput))
             throw MicrophoneRouteException(MicrophoneRouteProblem.UNAVAILABLE)
         val selectedOutput = if (requestedMode.usesMediaOutput(requestedInput.kind)) {
-            if (AppAudioSettings.load(this).needsOutputSelection(outputSelection))
-                throw IllegalStateException("Output selection unavailable")
             // A live input change may spend several seconds closing the old peer.
-            OutputPermissions.whileGranted(outputSelection.kind, { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
-                OutputDevices.refresh(this, outputSelection)
-            } ?: throw IllegalStateException("Output selection unavailable")
+            OutputPermissions.requireOutput(outputSelection, AppAudioSettings.load(this),
+                { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) { OutputDevices.refresh(this, it) }
         } else outputSelection
         val id = UUID.randomUUID().toString()
         val destination = "Computer: ${invitation.host}:${invitation.port}"
@@ -637,7 +634,13 @@ class MicrophoneService : Service() {
             val needed = MicrophoneRouting.attributes(input)
             val keepFocus = keepDuplexFocus(userRequested, held?.usage, held?.contentType, needed.usage, needed.contentType)
             beginConnection(text, mode, input, muted, keepFocus, resume = SessionResume.resumed(userRequested))
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (expirePauseIfNeeded()) return
+            if (error is OutputPermissions.Unavailable) {
+                val ui = if (error.denial != null) UiText.Res(R.string.perm_output_denied) else UiText.Res(R.string.output_reselect)
+                stop(StopReason.FAILURE, error.denial ?: getString(R.string.output_reselect), ui)
+                return
+            }
             stop(StopReason.FAILURE, "Listen & talk could not resume. Check microphone permission and the selected input, then tap Connect again.",
                 UiText.Retryable(R.string.mic_resume_failed_action, R.string.mic_resume_failed_no_action, defaultIsReconnect = false))
         }

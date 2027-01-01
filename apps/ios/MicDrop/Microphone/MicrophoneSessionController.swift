@@ -959,7 +959,7 @@ final class MicrophoneSessionController {
     /// `resumeConnection(userRequested)` (`:367-375`): expired → return; only from PAUSED/INTERRUPTED with
     /// a retained link; `beginConnection(link, mode, input, muted, keepFocus: !userRequested, resume: SessionResume.resumed(userRequested:))`
     /// (`MicrophoneService.kt:389`: in-app Resume, lock-screen Play, `.resumeDuplex`, a queued Play and focus
-    /// return); failure → `stop(.failure, Messages.duplexResumeFailed)`.
+    /// return). A failed output check identifies the missing route unless the pause already expired.
     private func resumeConnection(userRequested: Bool) {
         if expirePauseIfNeeded() { return }
         let phase = lifecycle.view.phase
@@ -969,7 +969,13 @@ final class MicrophoneSessionController {
                 text: text, mode: mode, input: input, initiallyMuted: muted, keepFocus: !userRequested,
                 resume: SessionResume.resumed(userRequested: userRequested))
         } catch {
-            stop(.failure, message: MicrophoneStatusText.Messages.duplexResumeFailed)
+            // A failed route query can also outlast the pause window.
+            if expirePauseIfNeeded() { return }
+            if let refusal = error as? PreflightError, refusal == .outputUnavailable {
+                stop(.failure, message: SessionLifecycle.Messages.outputReselect)
+            } else {
+                stop(.failure, message: MicrophoneStatusText.Messages.duplexResumeFailed)
+            }
         }
     }
 

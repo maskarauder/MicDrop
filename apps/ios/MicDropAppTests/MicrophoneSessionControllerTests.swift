@@ -1623,6 +1623,9 @@ final class MicrophoneSessionControllerTests: XCTestCase {
             XCTAssertEqual(made.configurations.count, 1)
             XCTAssertEqual(permission.requests, 0)
             XCTAssertEqual(controller.view.session.phase, .ended)
+            let expected =
+                revoked ? SessionLifecycle.Messages.duplexResumeFailed : SessionLifecycle.Messages.duplexPauseExpired
+            XCTAssertEqual(controller.view.session.message, expected)
             XCTAssertTrue(controller.view.muted)
         }
     }
@@ -2263,6 +2266,57 @@ final class MicrophoneSessionControllerTests: XCTestCase {
                     XCTAssertEqual(controller.view.session.message, MicrophoneStatusText.Messages.duplexPauseExpired)
                     XCTAssertTrue(controller.view.muted)
                     XCTAssertFalse(controller.view.canResume)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testDuplexResumeLosingItsPinnedOutputReportsTheRouteUnlessThePauseExpired() throws {
+        for manual in [false, true] {
+            for delay: Int64 in [0, 1, 2] {
+                let made = Made()
+                let clock = Clock()
+                let controller = try makeController(made, clock: clock)
+                let store = try XCTUnwrap(made.store)
+                let worker = try connectPlaying(controller, made, mode: .duplex)
+                XCTAssertTrue(controller.setOutputSelection(Self.pin))
+                controller.handleInterruption(began: true, shouldResume: false)
+                worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                if manual { controller.handleInterruption(began: false, shouldResume: false) }
+
+                // The output disappears between the availability check and the final route read.
+                clock.advance(299_999)
+                made.unavailableOutput = Self.pin
+                var refreshed = false
+                made.beforeOutputRefreshReturns = {
+                    refreshed = true
+                    clock.advance(delay)
+                }
+                if manual {
+                    controller.resume()
+                } else {
+                    controller.handleInterruption(began: false, shouldResume: true)
+                }
+
+                XCTAssertTrue(refreshed)
+                XCTAssertEqual(made.configurations.count, 1)
+                XCTAssertEqual(controller.view.session.phase, .ended)
+                XCTAssertTrue(controller.view.muted)
+                XCTAssertFalse(controller.view.canResume)
+                XCTAssertEqual(store.restoredOutputSelection(), Self.pin)
+                XCTAssertEqual(controller.view.session.failureId != nil, delay == 0)
+                let expected =
+                    delay == 0 ? SessionLifecycle.Messages.outputReselect : SessionLifecycle.Messages.duplexPauseExpired
+                XCTAssertEqual(controller.view.session.message, expected)
+                if delay == 0 {
+                    let input = ControlsInput(
+                        prefs: store.load(), mic: controller.view, saved: .init(available: true, working: false),
+                        showingMicrophone: true, selectedOutput: Self.pin, outputAvailable: false)
+                    let controls = ControlsDeriver.derive(input)
+                    XCTAssertEqual(controls.statusText, expected)
+                    XCTAssertTrue(controls.outputDeviceEnabled)
+                    XCTAssertTrue(controls.systemOutputPickerEnabled)
                 }
             }
         }

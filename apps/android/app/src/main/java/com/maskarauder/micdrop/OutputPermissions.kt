@@ -17,6 +17,19 @@ internal object OutputPermissions {
         return lookup()?.takeIf { denial(kind, granted) == null }
     }
 
+    // A failed refresh can also mean that permission was revoked during
+    // the lookup. Keep the reason for Resume without retrying a failed read.
+    class Unavailable(val denial: String? = null) : IllegalStateException("Output selection unavailable")
+
+    fun requireOutput(selection: OutputSelection, saved: AudioPreferences, granted: (String) -> Boolean,
+        refresh: (OutputSelection) -> OutputSelection?): OutputSelection {
+        if (saved.needsOutputSelection(selection)) throw Unavailable()
+        denial(selection.kind, granted)?.let { throw Unavailable(it) }
+        val result = refresh(selection)
+        denial(selection.kind, granted)?.let { throw Unavailable(it) }
+        return result ?: throw Unavailable()
+    }
+
     // A rejected picker choice might not be the selected output. All Bluetooth
     // media profiles require both permissions, including after a Settings visit.
     fun denialResolved(message: String?, granted: (String) -> Boolean): Boolean =

@@ -19,6 +19,27 @@ class OutputPermissionsTest {
         }
     }
 
+    @Test fun outputPreflightSeparatesNearbyDenialFromAChangedOrMissingRoute() {
+        val chosen = OutputSelection(OutputKind.BLUETOOTH, 8)
+        val saved = AudioPreferences(preferredOutputKind = chosen.kind)
+        var granted = false
+        fun checkRoute(prefs: AudioPreferences = saved, lookup: () -> OutputSelection?) =
+            OutputPermissions.requireOutput(chosen, prefs, { granted }) { lookup() }
+        fun unavailable(block: () -> Unit) =
+            assertThrows(OutputPermissions.Unavailable::class.java) { block() }.denial
+
+        assertEquals(OutputPermissions.DENIED, unavailable { checkRoute { error("permission required") } })
+        for (result in listOf(chosen, null)) {
+            granted = true
+            assertEquals(OutputPermissions.DENIED, unavailable { checkRoute { granted = false; result } })
+        }
+        granted = true
+        assertNull(unavailable { checkRoute(AudioPreferences()) { error("selection changed") } })
+        assertNull(unavailable { checkRoute { null } })
+        val refreshed = chosen.copy(deviceId = 9)
+        assertSame(refreshed, checkRoute { refreshed })
+    }
+
     @Test fun eachExplicitBluetoothProfileRequestsOnlyNearbyDevices() {
         for (kind in listOf(OutputKind.BLUETOOTH, OutputKind.LE, OutputKind.HEARING_AID)) {
             assertEquals(listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN), OutputPermissions.required(kind))
