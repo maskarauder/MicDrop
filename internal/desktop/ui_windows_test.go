@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -63,6 +64,66 @@ func TestWindowsStartInsideWorkArea(t *testing.T) {
 		if x, y := startInside(c.frame, c.work); x != c.x || y != c.y {
 			t.Errorf("%s: start at %d,%d, want %d,%d", c.name, x, y, c.x, c.y)
 		}
+	}
+}
+
+func TestWindowsTaskbarFallbackAfterTrayLoss(t *testing.T) {
+	u := &desktopWindow{tray: true}
+	if u.needsTaskbarFallback(true) {
+		t.Fatal("a restored tray icon should keep the window hidden")
+	}
+	u.tray = false
+	if !u.needsTaskbarFallback(true) {
+		t.Fatal("a failed tray restore needs a way to reopen a hidden host")
+	}
+	if u.needsTaskbarFallback(false) {
+		t.Fatal("a failed initial tray registration should leave the window alone")
+	}
+	u.closing = true
+	if u.needsTaskbarFallback(true) {
+		t.Fatal("Exit should not bring back the window")
+	}
+	u.closing, u.destroyed = false, true
+	if u.needsTaskbarFallback(true) {
+		t.Fatal("a destroyed window should stay closed")
+	}
+}
+
+func TestWindowsTrayRetriesFailedStatus(t *testing.T) {
+	u := &desktopWindow{}
+	var calls []uintptr
+	var tip string
+	accept := false
+	submit := func(operation uintptr, data *iconData) bool {
+		calls = append(calls, operation)
+		if data.Flags&0x10 != 0 {
+			t.Fatal("a status change must not send a balloon")
+		}
+		if accept && operation != 4 {
+			tip = windows.UTF16ToString(data.Tip[:])
+		}
+		return accept
+	}
+	u.sendTrayStatus("Connected", submit)
+	if u.tray {
+		t.Fatal("a failed add claimed the tray icon was available")
+	}
+	accept = true
+	u.sendTrayStatus("Connected", submit)
+	if !u.tray || !strings.Contains(tip, "Connected") || !slices.Equal(calls, []uintptr{0, 0, 4}) {
+		t.Fatalf("tray registration: calls %v, tip %q", calls, tip)
+	}
+	calls = nil
+	accept = false
+	u.sendTrayStatus("Stopped", submit)
+	if !u.tray {
+		t.Fatal("a failed status change removed the icon")
+	}
+	accept = true
+	u.sendTrayStatus("Stopped", submit)
+	u.sendTrayStatus("Stopped", submit)
+	if !strings.Contains(tip, "Stopped") || !slices.Equal(calls, []uintptr{1, 1}) {
+		t.Fatalf("want one failed modify and one retry, got calls %v, tip %q", calls, tip)
 	}
 }
 

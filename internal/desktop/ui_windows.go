@@ -1593,35 +1593,44 @@ func (u *desktopWindow) action(id int) {
 	}
 	u.tick()
 }
-func (u *desktopWindow) trayData() iconData {
+func (u *desktopWindow) trayData(status string) iconData {
 	d := iconData{Window: u.hwnd, ID: 1, Flags: 1 | 2 | 4, Callback: wmTray, Icon: u.icon}
 	d.Size = uint32(unsafe.Sizeof(d))
-	copy(d.Tip[:len(d.Tip)-1], utf16Text(i18n.Tf("tray.header_format", "status", u.trayStatus)))
+	copy(d.Tip[:len(d.Tip)-1], utf16Text(i18n.Tf("tray.header_format", "status", status)))
 	return d
 }
 func utf16Text(text string) []uint16 { value, _ := windows.UTF16FromString(text); return value }
 func (u *desktopWindow) trayUpdate(status string) {
+	u.sendTrayStatus(status, func(operation uintptr, data *iconData) bool {
+		ok, _, _ := notifyIcon.Call(operation, uintptr(unsafe.Pointer(data)))
+		return ok != 0
+	})
+}
+func (u *desktopWindow) sendTrayStatus(status string, submit func(uintptr, *iconData) bool) {
 	if u.destroyed || (u.tray && u.trayStatus == status) {
 		return
 	}
-	u.trayStatus = status
-	data := u.trayData()
+	data := u.trayData(status)
 	operation := uintptr(1)
 	if !u.tray {
 		operation = 0
 	}
-	ok, _, _ := notifyIcon.Call(operation, uintptr(unsafe.Pointer(&data)))
-	if ok != 0 {
+	if submit(operation, &data) {
+		// Keep the last accepted status so tick retries a failed change.
+		u.trayStatus = status
 		u.tray = true
 		if operation == 0 {
 			data.Version = 4
-			notifyIcon.Call(4, uintptr(unsafe.Pointer(&data)))
+			submit(4, &data)
 		}
 	}
 }
+func (u *desktopWindow) needsTaskbarFallback(hadTray bool) bool {
+	return hadTray && !u.tray && !u.closing && !u.destroyed
+}
 func (u *desktopWindow) removeTray() {
 	if u.tray {
-		data := u.trayData()
+		data := u.trayData(u.trayStatus)
 		notifyIcon.Call(2, uintptr(unsafe.Pointer(&data)))
 		u.tray = false
 	}
@@ -1630,7 +1639,7 @@ func (u *desktopWindow) notify(notice Notice) {
 	if !u.tray || u.destroyed {
 		return
 	}
-	data := u.trayData()
+	data := u.trayData(u.trayStatus)
 	data.Flags = 0x10
 	data.InfoFlags = 1 | 0x80
 	if notice.Warning {
@@ -1741,8 +1750,15 @@ func desktopProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uint
 		return r
 	}
 	if message == u.taskbarMessage && u.taskbarMessage != 0 {
+		hadTray := u.tray
 		u.tray = false
 		u.trayUpdate(u.controller.Snapshot().Status)
+		// A window hidden to the old icon needs a way back while tick retries.
+		if u.needsTaskbarFallback(hadTray) {
+			if visible, _, _ := user32.NewProc("IsWindowVisible").Call(hwnd); visible == 0 {
+				showWindow.Call(hwnd, 7) // SW_SHOWMINNOACTIVE
+			}
+		}
 		return 0
 	}
 	switch message {
