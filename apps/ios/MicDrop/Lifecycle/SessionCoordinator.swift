@@ -39,6 +39,10 @@ final class SessionCoordinator {
         self.nowPlaying = nowPlaying
         self.commands = commands
         self.controlLog = controlLog
+        playback.resumeHintIsCurrent = { monitor.resumeHintIsCurrent }
+        microphone.resumeHintIsCurrent = { monitor.resumeHintIsCurrent }
+        playback.hasPendingFocusLoss = { monitor.hasPendingFocusLoss }
+        microphone.hasPendingFocusLoss = { monitor.hasPendingFocusLoss }
     }
 
     /// Launch wiring (before the first run-loop turn): installs the remote-command targets, tells the playback

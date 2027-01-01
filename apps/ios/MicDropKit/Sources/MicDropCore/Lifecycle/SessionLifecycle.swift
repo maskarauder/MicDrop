@@ -195,6 +195,14 @@ public struct SessionLifecycle: Equatable, Sendable {
         return true
     }
 
+    /// A call can overtake the worker's finish on main. Keep the paused session and its receipt.
+    public mutating func cancelQueuedPlay(duplex: Bool = false) {
+        guard playAfterPause, view.phase == .paused else { return }
+        playAfterPause = false
+        let paused = duplex ? Messages.duplexPaused(automatic: false) : Messages.paused
+        view.message = paused + Self.confirmationSuffix(view.message)
+    }
+
     /// Worker confirmation lines carried into a pausing `finish` (`PlaybackService.kt:376`): the part of the
     /// worker message after its first `"\n"`, prefixed with `"\n"`, or `""` when there is none. A pausing
     /// finish shows `view.message + confirmationSuffix(end.message)`, e.g.

@@ -50,4 +50,29 @@ final class AudioSessionInterruptionTests: XCTestCase {
         monitor.deliver(.interruptionEnded(shouldResume: true))
         XCTAssertFalse(monitor.isInterrupted)
     }
+
+    @MainActor
+    func testOnlySupersededResumeHintsAreSkippedOnMain() async {
+        typealias Event = AudioSessionEventMonitor.Event
+        let began = Event.interruptionBegan(.default)
+        let gain = Event.interruptionEnded(shouldResume: true)
+        let denied = Event.interruptionEnded(shouldResume: false)
+        let monitor = AudioSessionEventMonitor(center: NotificationCenter())
+        let immediate = Locked<[Event]>([])
+        let synchronous = monitor.addSynchronousSink { event in immediate.withLock { $0.append(event) } }
+        var delivered: [Event] = []
+        let main = monitor.addMainSink { delivered.append($0) }
+        defer {
+            synchronous.cancel()
+            main.cancel()
+        }
+        let overlapping: [Event] = [began, gain, began, denied, began, gain, .mediaServicesWereReset]
+        let kept: [Event] = [began, gain, .interruptionBegan(.routeDisconnected), .interruptionBegan(.appWasSuspended)]
+        for event in overlapping + kept { monitor.deliver(event) }
+        XCTAssertEqual(immediate.value, overlapping + kept)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        XCTAssertEqual(delivered, [began, began, denied, began, .mediaServicesWereReset] + kept)
+    }
 }

@@ -8,7 +8,8 @@ import XCTest
 @MainActor
 final class VoiceCommandControllerTests: XCTestCase {
     @MainActor
-    private final class Harness {
+    final class Harness {
+        var overrideDependencies: ((inout VoiceCommandController.Dependencies) -> Void)?
         var session = SessionView()
         var microphone = MicrophoneView()
         var preferences = AudioPreferences()
@@ -28,7 +29,7 @@ final class VoiceCommandControllerTests: XCTestCase {
         var now: () -> ContinuousClock.Instant = { .now }
 
         func makeController(screen: MainViewModel? = nil) -> VoiceCommandController {
-            VoiceCommandController(
+            configuredController(
                 dependencies: VoiceCommandController.Dependencies(
                     expireDeadlines: { self.actions.append("expire") },
                     sessionView: { self.session },
@@ -92,6 +93,12 @@ final class VoiceCommandControllerTests: XCTestCase {
                     foregroundWaitDeadlineNs: foregroundWaitDeadlineNs,
                     pollIntervalNs: 10_000_000,
                     now: now))
+        }
+
+        private func configuredController(dependencies: VoiceCommandController.Dependencies) -> VoiceCommandController {
+            var dependencies = dependencies
+            overrideDependencies?(&dependencies)
+            return VoiceCommandController(dependencies: dependencies)
         }
     }
 

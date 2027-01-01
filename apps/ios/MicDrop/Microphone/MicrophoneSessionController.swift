@@ -30,6 +30,8 @@ final class MicrophoneSessionController {
     /// Published state (`lastView`); observers are called synchronously from every publish.
     private(set) var view = MicrophoneView()
     @ObservationIgnored private(set) var outputChoiceRevision: UInt64 = 0
+    @ObservationIgnored var resumeHintIsCurrent: @MainActor () -> Bool = { true }
+    @ObservationIgnored var hasPendingFocusLoss: @MainActor () -> Bool = { false }
 
     private let dependencies: Dependencies
 
@@ -219,6 +221,16 @@ final class MicrophoneSessionController {
                 stop(.focus, message: MicrophoneStatusText.Messages.duplexPauseExpired)
                 return
             }
+            if resume == .focusRegain && !resumeHintIsCurrent() { return }
+            if resume == .manual, hasPendingFocusLoss() {
+                if lifecycle.view.phase == .interrupted, let pausedID = lifecycle.token {
+                    pauseForFocus(pausedID, automatic: false, reason: .focusPermanent)
+                } else {
+                    lifecycle.cancelQueuedPlay(duplex: true)
+                    publish()
+                }
+                return
+            }
         }
         let destination = Strings.destinationComputer(
             host: link.endpoint.host.description, port: Int(link.endpoint.port))
@@ -304,6 +316,12 @@ final class MicrophoneSessionController {
             connectionPreferences: ConnectionPreferencesStore.shared.load(),
             bluetoothRecoveryMs: dependencies.advancedAudio().bluetoothRecoveryWindowMs, resume: pendingResume,
             phoneControl: phoneControlBinding(for: id))
+        // A new interruption may still be queued after Resume activated audio. Use the
+        // same Connecting stop path as a loss delivered before activation completed.
+        if pendingResume == .manual || pendingResume == .focusRegain, hasPendingFocusLoss() {
+            handleInterruption(began: true, shouldResume: false)
+            return
+        }
         bluetoothRecoveryMs = configuration.bluetoothRecoveryMs
         captureRetainedWhileMuted = false
         do {
@@ -955,6 +973,7 @@ final class MicrophoneSessionController {
     /// return); failure → `stop(.failure, Messages.duplexResumeFailed)`.
     private func resumeConnection(userRequested: Bool) {
         if expirePauseIfNeeded() { return }
+        if !userRequested && !resumeHintIsCurrent() { return }
         let phase = lifecycle.view.phase
         guard phase == .paused || phase == .interrupted, let text = retainedLink else { return }
         do {
