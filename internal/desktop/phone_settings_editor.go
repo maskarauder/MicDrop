@@ -126,7 +126,13 @@ func (e *phoneSettingsEditor) finishEdit(device DeviceConnection) bool {
 	}
 	e.awaiting = false
 	if acknowledged {
-		return true
+		// The reply settles the edit, but cannot stand in for Reload after
+		// opt-out. A read-only refresh may already have advanced the counter
+		// or marked the editor stale while the command ID was on its way.
+		if e.settingsOptOut != device.settingsOptOut || (e.snapshot != nil && !e.snapshot.Enabled) {
+			e.stale = true
+		}
+		return !e.stale
 	}
 	e.stale = true
 	e.errorMessage = device.SettingsMessage
