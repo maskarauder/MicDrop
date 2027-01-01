@@ -48,6 +48,9 @@ func startupEnabled() (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if err := refreshMovedAutostartAt(configDir, exe); err != nil {
+		return false, err
+	}
 	return autostartEnabledAt(configDir, exe)
 }
 
