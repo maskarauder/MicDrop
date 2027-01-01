@@ -661,6 +661,9 @@ func (h *Host) StartChecks(includePhone bool, onResult func(SessionStatus, *Phon
 			var phone *PhoneStatus
 			if live && includePhone {
 				phone = h.phoneStatusFor(cur)
+				// Stop can land after the media poll but before this snapshot.
+				// Don't announce a connection while its peer is closing.
+				live = phone != nil
 			}
 			// Reserve delivery before allowing another check. A slow consumer
 			// must not accumulate goroutines or receive samples out of order.
