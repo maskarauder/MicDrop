@@ -54,8 +54,10 @@
   <string name="bluetooth_settings">Bluetooth-Einstellungen</string>
   <string name="stop_and_open_output_picker">Stoppen &amp; Auswahl öffnen</string>
   <string name="stop_and_open_bluetooth_settings">Stoppen &amp; Einstellungen öffnen</string>
-  <string name="bluetooth_device_help">Android zeigt MicDrop möglicherweise nur das aktive Bluetooth-Gerät. Öffne die Android-Ausgabeauswahl, wähle das Gerät dort aus, kehre dann zurück und wähle es in MicDrop, um es zu merken. Deine aktuelle MicDrop-Auswahl bleibt gespeichert.\n\nAktiviere für ein Headset-Mikrofon falls verfügbar die Option „Telefonanrufe“ in den Bluetooth-Einstellungen. Eine Medienausgabe unterstützt nicht zwingend Mikrofoneingabe.</string>
-  <string name="device_picker_stops_session">Das Öffnen der Auswahl oder Einstellungen beendet diese Sitzung. Tippe nach der Gerätewahl auf Erneut verbinden für einen gespeicherten PC oder auf Verbinden für einen neuen Link. Die Mikrofonaufnahme startet nicht automatisch neu.</string>
+  <string name="bluetooth_device_help">Android zeigt MicDrop möglicherweise nur das aktive Bluetooth-Gerät. %1$s Kehre dann zu MicDrop zurück und wähle das Gerät aus, um deine Auswahl zu speichern. Bis dahin bleibt deine bisherige Auswahl gespeichert.\n\nAktiviere für ein Headset-Mikrofon falls verfügbar die Option „Telefonanrufe“ in den Bluetooth-Einstellungen. Eine Medienausgabe unterstützt nicht zwingend Mikrofoneingabe.</string>
+  <string name="bluetooth_settings_step">Wähle das Gerät in den Bluetooth-Einstellungen aus.</string>
+  <string name="bluetooth_picker_step">Wähle das Gerät in der Android-Ausgabeauswahl aus. Ist sie nicht verfügbar, öffnet MicDrop die Bluetooth-Einstellungen.</string>
+  <string name="device_picker_stops_session">Wenn du fortfährst, beendet MicDrop diese Sitzung. Tippe nach der Gerätewahl auf Erneut verbinden für einen gespeicherten PC oder auf Verbinden für einen neuen Link. Die Mikrofonaufnahme startet nicht automatisch neu.</string>
   <string name="device_picker_state_changed">Die Sitzung hat sich geändert, während dieser Dialog geöffnet war. Öffne Gerät fehlt? erneut.</string>
   <string name="bluetooth_settings_unavailable">Öffne die Android-Bluetooth-Einstellungen, verbinde dein Audiogerät und kehre dann zu MicDrop zurück.</string>
   <string name="playback_volume">Android-Wiedergabelautstärke</string>
