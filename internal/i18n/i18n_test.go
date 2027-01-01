@@ -60,6 +60,35 @@ func TestCatalogParityAndPlaceholders(t *testing.T) {
 	}
 }
 
+func TestWindowsAccessKeysAcrossLocales(t *testing.T) {
+	// Keep the shortcuts in docs/WINDOWS_DESKTOP.md usable in every language.
+	// Reserve Alt+X for Exit so a familiar action can never quit the host.
+	shortcuts := []struct {
+		key  string
+		want byte
+	}{
+		{"tabs.win.audio", 'a'},
+		{"tabs.win.connection", 'c'},
+		{"tabs.win.phones", 'p'},
+		{"tabs.win.options", 'o'},
+		{"header.start_host.win", 'h'},
+		{"header.stop_host.win", 't'},
+		{"header.stay_off.win", 't'},
+		{"footer.save.win", 's'},
+		{"footer.exit.win", 'x'},
+		{"options.check_updates.win", 'u'},
+	}
+	for _, code := range Supported() {
+		msgs, _ := CatalogMap(code)
+		for _, shortcut := range shortcuts {
+			label := msgs[shortcut.key]
+			if got := Win32Mnemonic(label); got != shortcut.want {
+				t.Errorf("locale %q key %q (%q) has mnemonic %q, want %q", code, shortcut.key, label, got, shortcut.want)
+			}
+		}
+	}
+}
+
 func TestWin32MnemonicsUniquePerPage(t *testing.T) {
 	shared := []string{
 		"header.start_host.win",
