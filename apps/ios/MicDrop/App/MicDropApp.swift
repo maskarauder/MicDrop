@@ -139,6 +139,8 @@ final class AppEnvironment {
                 refreshOutput: { selection, input in
                     OutputChoices(inspector: inspector, pinContext: { pins.context(input: input) }).refresh(selection)
                 },
+                bluetoothMediaInRoute: { inspector.bluetoothMediaInRoute },
+                bluetoothMediaGeneration: { AudioSessionEventMonitor.shared.bluetoothMediaGeneration },
                 sessionDependencies: { configuration in
                     try AppEnvironment.sessionDependencies(for: configuration, phoneControl: phoneControl)
                 },

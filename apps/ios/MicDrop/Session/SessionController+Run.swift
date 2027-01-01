@@ -42,7 +42,12 @@ extension SessionController {
         observer.start(evidence: evidence, onNetworkChanged: { [weak self] in self?.defaultNetworkChanged() })
         publishNetworkStatus()
         lanRoute.start()
-        if usesMediaOutput { outputController.startObservers() }
+        if usesMediaOutput {
+            outputController.startObservers {
+                guard let baseline = configuration.speakerBluetoothGeneration else { return false }
+                return AudioSessionEventMonitor.shared.bluetoothMediaGeneration != baseline
+            }
+        }
     }
 
     /// INPUT_ROUTE (steps 2-3; `StreamReceiver.kt:361-367`). Playback-only sessions return `nil` without a stage

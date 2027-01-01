@@ -298,7 +298,8 @@ final class SessionController: StreamReceiving, @unchecked Sendable {
             engine: playout,
             inspector: AudioRouteInspector(arbiter: dependencies.arbiter),
             clock: dependencies.clock,
-            bluetoothRecoveryMs: configuration.bluetoothRecoveryMs)
+            bluetoothRecoveryMs: configuration.bluetoothRecoveryMs,
+            bluetoothMediaGeneration: { AudioSessionEventMonitor.shared.bluetoothMediaGeneration })
         host.owner = self
         playout.owner = self
         microphoneHooks.owner = self

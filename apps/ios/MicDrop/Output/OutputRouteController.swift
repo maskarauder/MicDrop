@@ -151,6 +151,7 @@ final class OutputRouteController: @unchecked Sendable {
     let usesMediaOutput: Bool
     let inspector: AudioRouteInspecting
     let clock: any MonotonicClock
+    private let bluetoothMediaGeneration: @Sendable () -> UInt64
     /// Set right after the host's own initialization (the host owns this controller).
     weak var host: OutputSessionHost?
 
@@ -167,6 +168,7 @@ final class OutputRouteController: @unchecked Sendable {
     private let defaultOutput: DefaultOutputPolicy
     private let restarts = OutputRestartBudget()
     private let inventory = BluetoothRouteInventory()
+    private var generationAtSpeakerChoice: UInt64
     /// `OutputDeviceWatch.ports`: current outputs with a known kind.
     private var watchedPorts: Set<RouteOutput> = []
     private var outputFocus: OutputPause?
@@ -203,7 +205,8 @@ final class OutputRouteController: @unchecked Sendable {
         initiallyEnabled: Bool, protectedDefaultSpeaker: Bool, initialFocus: OutputPause? = nil,
         host: OutputSessionHost? = nil, engine: OutputPlayoutEngine? = nil,
         inspector: AudioRouteInspecting, clock: any MonotonicClock,
-        bluetoothRecoveryMs: Int64 = OutputRouteChange.bluetoothRecoveryMs
+        bluetoothRecoveryMs: Int64 = OutputRouteChange.bluetoothRecoveryMs,
+        bluetoothMediaGeneration: @escaping @Sendable () -> UInt64 = { 0 }
     ) {
         self.mode = mode
         self.microphoneKind = microphoneKind
@@ -212,6 +215,8 @@ final class OutputRouteController: @unchecked Sendable {
         self.usesMediaOutput = mode.usesMediaOutput(microphoneKind)
         self.inspector = inspector
         self.clock = clock
+        self.bluetoothMediaGeneration = bluetoothMediaGeneration
+        self.generationAtSpeakerChoice = selection.temporarySpeaker ? bluetoothMediaGeneration() : 0
         self.host = host
         self.engine = engine
         self.gate = AudioOutputGate.session(
@@ -337,9 +342,11 @@ final class OutputRouteController: @unchecked Sendable {
     /// `setOutputSelection` (`StreamReceiver.kt:278-291`).
     func setOutputSelection(_ s: OutputSelection) {
         guard usesMediaOutput else { return }
+        let generation = s.temporarySpeaker ? bluetoothMediaGeneration() : 0
         let now = clock.nowMs()
         let accepted: Bool = withAudioLock {
             guard !isClosedLocked, route.request(s) else { return false }
+            generationAtSpeakerChoice = generation
             defaultOutput.select(s)
             restarts.newRoute()
             outputWaitingSince = nil
@@ -449,8 +456,14 @@ final class OutputRouteController: @unchecked Sendable {
     /// Watch refresh (rule 2). Record a Bluetooth return under the same lock as the inventory update:
     /// it may leave again before the worker runs, or Pause may close the gates first. Only the worker
     /// binds and verifies the new route.
-    func outputDevicesObserved(_ current: [RouteOutput], bluetoothRemoved: Bool, bluetoothAdded: Bool) {
+    func outputDevicesObserved(
+        _ current: [RouteOutput], bluetoothRemoved: Bool, bluetoothAdded: Bool,
+        bluetoothReturnedBeforeStart: Bool = false
+    ) {
         guard usesMediaOutput else { return }
+        // The monitor's first route read can see Bluetooth even if our second read
+        // already sees the speaker. Sample its counter outside the audio lock.
+        let observed = bluetoothMediaGeneration()
         let now = clock.nowMs()
         var returned = false
         let woke: Bool = withAudioLock {
@@ -458,7 +471,12 @@ final class OutputRouteController: @unchecked Sendable {
             let latest = Set(current.filter { $0.kind != nil })
             let previous = inventory.generation
             inventory.update(current, bluetoothAdded: bluetoothAdded)
-            guard latest != watchedPorts || bluetoothRemoved || bluetoothAdded else { return false }
+            // An older callback can acquire the lock after a newer choice. Compare the
+            // wrapping counter in order, and keep pre-registration history on ticket zero.
+            let afterChoice = Int64(bitPattern: observed &- generationAtSpeakerChoice) > 0
+            let missedReturn =
+                route.selection.temporarySpeaker && (afterChoice || (bluetoothReturnedBeforeStart && route.ticket == 0))
+            guard latest != watchedPorts || bluetoothRemoved || bluetoothAdded || missedReturn else { return false }
             watchedPorts = latest
 
             if route.selection.kind.isBluetooth {
@@ -466,7 +484,8 @@ final class OutputRouteController: @unchecked Sendable {
             } else if route.selection.explicit {
                 guard route.selection.temporarySpeaker else { return false }
                 // Retire the temporary ticket before any in-flight speaker bind can release the gate.
-                if route.returnToDefault(route.ticket, bluetoothReturned: inventory.generation != previous) {
+                let bluetoothReturned = missedReturn || inventory.generation != previous
+                if route.returnToDefault(route.ticket, bluetoothReturned: bluetoothReturned) {
                     defaultOutput.select(.default, protectSpeakerOnReturn: true)
                     restarts.newRoute()
                     returned = true
@@ -611,9 +630,9 @@ final class OutputRouteController: @unchecked Sendable {
     // MARK: - Worker integration
 
     /// Starts the route-change sink (`StreamReceiver.kt:360`), only when `usesMediaOutput`.
-    func startObservers() {
+    func startObservers(bluetoothReturned: () -> Bool = { false }) {
         guard usesMediaOutput else { return }
-        observer.start()
+        observer.start(bluetoothReturned: bluetoothReturned)
     }
 
     /// Cleanup steps `output_observers_close` / `input_observers_close`, worker only: stops the sink, drops the routing

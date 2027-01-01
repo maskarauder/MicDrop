@@ -35,7 +35,11 @@ final class PlaybackSessionControllerTests: XCTestCase {
         func start() {}
         func close(_ reason: StopReason) { closes.append(reason) }
         func setOutputEnabled(_ enabled: Bool) { outputEnabled.append(enabled) }
-        func setOutputSelection(_ s: OutputSelection) { selections.append(s) }
+        var beforeOutputSelection: (() -> Void)?
+        func setOutputSelection(_ s: OutputSelection) {
+            beforeOutputSelection?()
+            selections.append(s)
+        }
         func setOutputFocus(_ p: OutputPause?) {}
         func setMicrophoneMuted(_ muted: Bool) { XCTFail("playback has no microphone") }
         var microphoneMuteRequested: Bool { true }
@@ -917,6 +921,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
             let next = try XCTUnwrap(made.configurations.last)
             let returned = order != .beforeChoice && order != .newerChoice
             XCTAssertEqual(next.outputSelection, returned ? .default : .fallbackSpeaker(), "\(order)")
+            XCTAssertEqual(next.speakerBluetoothGeneration, returned ? nil : inspector.bluetoothGeneration)
             let policy = DefaultOutputPolicy(next.outputSelection, protectedSpeaker: next.protectedDefaultSpeaker)
             policy.observe([.phone])
             XCTAssertEqual(policy.held, returned, "\(order)")
@@ -943,6 +948,26 @@ final class PlaybackSessionControllerTests: XCTestCase {
         controller.refreshPausedOutput()
         XCTAssertEqual(controller.view.outputSelection, .fallbackSpeaker())
         XCTAssertEqual(made.tickets?.ticket()?.protectDefaultSpeaker, false)
+    }
+
+    @MainActor
+    func testPlaybackWorkerOwnsTheTemporarySpeakerBeforeSavingIt() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        defer { controller.stop() }
+        let worker = try playing(made)
+        worker.protectSpeakerOnResume = true
+        worker.callbacks.onOutputState(.bluetooth, true)
+        let store = try XCTUnwrap(made.store)
+        // A permanent choice saved for next time gives the two writes distinct values.
+        store.rememberOutput(.restored(.phone))
+        worker.beforeOutputSelection = {
+            XCTAssertEqual(store.restoredOutputSelection(), .restored(.phone))
+        }
+        XCTAssertTrue(controller.setOutputSelection(.fallbackSpeaker()))
+        worker.beforeOutputSelection = nil
+        XCTAssertEqual(worker.selections, [.fallbackSpeaker()])
+        XCTAssertEqual(store.restoredOutputSelection(), .default)
     }
 
     @MainActor

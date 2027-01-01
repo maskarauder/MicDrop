@@ -29,6 +29,8 @@ struct SessionConfiguration: Sendable {
     let outputSelection: OutputSelection
     /// Speaker protection carried across reconnects.
     let protectedDefaultSpeaker: Bool
+    /// Count of Bluetooth media observations when the temporary speaker was chosen, local to this process.
+    let speakerBluetoothGeneration: UInt64?
     /// Always `nil` on iOS (duplex interruptions use Path B); kept for the pure `MediaOutputFocus` parity path.
     let initialOutputFocus: OutputPause?
     /// Selected microphone; `.builtIn` default for playback sessions.
@@ -69,6 +71,7 @@ struct SessionConfiguration: Sendable {
         initiallyOutputEnabled: Bool,
         outputSelection: OutputSelection,
         protectedDefaultSpeaker: Bool,
+        speakerBluetoothGeneration: UInt64? = nil,
         initialOutputFocus: OutputPause? = nil,
         microphoneSelection: MicrophoneSelection,
         initiallyMicrophoneMuted: Bool,
@@ -87,6 +90,7 @@ struct SessionConfiguration: Sendable {
         self.initiallyOutputEnabled = initiallyOutputEnabled
         self.outputSelection = outputSelection
         self.protectedDefaultSpeaker = protectedDefaultSpeaker
+        self.speakerBluetoothGeneration = outputSelection.temporarySpeaker ? speakerBluetoothGeneration : nil
         self.initialOutputFocus = initialOutputFocus
         self.microphoneSelection = microphoneSelection
         self.initiallyMicrophoneMuted = initiallyMicrophoneMuted

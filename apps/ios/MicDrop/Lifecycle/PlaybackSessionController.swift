@@ -418,9 +418,8 @@ final class PlaybackSessionController {
     /// Output choice: `phase.acceptsOutputChoice` (playing, recovering, routeRecovering, paused, interrupted — the UI's
     /// rule; iOS adds routeRecovering, reached while a selected output recovers or the default route is probed) and the
     /// provider refresh succeeds; PHONE clears the speaker protection; an explicit choice clears the output pause;
-    /// persists the identity and `preferredOutputKind = preferenceKind` (`rememberOutput`); records
-    /// `output_selected_<kind>`; forwards to the receiver, which keeps playback gated until the new route verifies
-    /// (PAUSED: used by the next reconnect). A Windows `audio.output` choice takes this same path (`applyPhoneOutput`).
+    /// the receiver gates playback until the new route verifies. Save the choice for the next reconnect
+    /// and record `output_selected_<kind>`. A Windows `audio.output` choice takes this same path (`applyPhoneOutput`).
     func setOutputSelection(_ selection: OutputSelection) -> Bool {
         _ = expireInterruptionIfNeeded()
         guard !terminating, lifecycle.view.phase.acceptsOutputChoice,
@@ -431,10 +430,12 @@ final class PlaybackSessionController {
         if refreshed.temporarySpeaker { speakerBluetoothGeneration = dependencies.bluetoothMediaGeneration() }
         if selection.kind == .phone { protectedDefaultSpeaker = false }
         if selection.explicit { outputPause = nil }
+        // A headset can return and leave during the synchronous preference and ticket writes.
+        // Give the live worker the choice first so its observer can retire a temporary speaker.
+        receiver?.setOutputSelection(refreshed)
         dependencies.preferences.rememberOutput(refreshed)
         updateTicketProtection()
         record(ControlEventLog.Event.outputSelected(selection.kind))
-        receiver?.setOutputSelection(refreshed)
         publish()
         return true
     }
@@ -698,6 +699,7 @@ final class PlaybackSessionController {
                 initiallyOutputEnabled: outputEnabled,
                 outputSelection: outputSelection,
                 protectedDefaultSpeaker: protectedDefaultSpeaker,
+                speakerBluetoothGeneration: speakerBluetoothGeneration,
                 initialOutputFocus: nil,
                 microphoneSelection: .builtIn,
                 initiallyMicrophoneMuted: true,

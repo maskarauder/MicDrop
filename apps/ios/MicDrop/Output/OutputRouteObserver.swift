@@ -76,7 +76,7 @@ final class OutputRouteObserver: @unchecked Sendable {
     /// performs the initial watch refresh — Android's registration delivers an initial "added" callback for existing
     /// devices, which advances the inventory generation ("Initial state"): `refresh(current, removed: false, added:
     /// bluetoothNow)`.
-    func start() {
+    func start(bluetoothReturned: () -> Bool = { false }) {
         stateLock.lock()
         let wasStarted = started
         started = true
@@ -85,7 +85,11 @@ final class OutputRouteObserver: @unchecked Sendable {
         OutputRouteObserver.registry.add(self)
         let current = inspector.currentRouteOutputs()
         let bluetoothNow = current.contains { $0.kind?.isBluetooth == true }
-        controller?.outputDevicesObserved(current, bluetoothRemoved: false, bluetoothAdded: bluetoothNow)
+        // Read the monitor after registration, outside both the registry and audio locks.
+        // The route may have returned to the speaker while this worker waited for audio.
+        controller?.outputDevicesObserved(
+            current, bluetoothRemoved: false, bluetoothAdded: bluetoothNow,
+            bluetoothReturnedBeforeStart: bluetoothReturned())
     }
 
     /// Worker cleanup step `output_observers_close`. Idempotent.
