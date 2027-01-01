@@ -109,19 +109,23 @@ public final class NetworkHandoff: @unchecked Sendable {
         stopped = true
     }
 
-    /// Remote network status line (`StreamReceiver.kt:1554-1566`): `"Network: <X>"` plus `" · Restoring connection"`
-    /// while `restoring` (`lanRecovery.active || networkHandoff.waiting()`). `defaultNetwork` is the runtime
-    /// `default_network` label. The session publishes it only when the text changes.
+    /// Localized remote network status line shown on the status card.
     public static func statusText(defaultNetwork: String, restoring: Bool) -> String {
         let network: String
         switch defaultNetwork {
-        case "wifi": network = "Wi-Fi"
-        case "cellular": network = "Cellular"
-        case "ethernet": network = "Ethernet"
-        case "vpn": network = "VPN"
-        case "none": network = "Unavailable"
-        default: network = "Checking"
+        case "wifi": network = L10n.string("session.network_wifi", fallback: "Wi-Fi")
+        case "cellular": network = L10n.string("session.network_cellular", fallback: "Cellular")
+        case "ethernet": network = L10n.string("session.network_ethernet", fallback: "Ethernet")
+        case "vpn": network = L10n.string("session.network_vpn", fallback: "VPN")
+        case "none": network = L10n.string("session.network_unavailable", fallback: "Unavailable")
+        default: network = L10n.string("session.network_checking", fallback: "Checking")
         }
-        return "Network: \(network)" + (restoring ? " · Restoring connection" : "")
+        if restoring {
+            return L10n.format(
+                "session.network_status_restoring",
+                fallback: "Network: %1$@ · Restoring connection",
+                network)
+        }
+        return L10n.format("session.network_status", fallback: "Network: %1$@", network)
     }
 }

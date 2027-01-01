@@ -147,9 +147,11 @@ final class PhoneControlAdapter: @unchecked Sendable {
     /// `current()` lists them in that table's order with its groups, kinds and bounds.
     typealias Key = PhoneControlKeys
 
-    /// Field labels. Audio and Advanced labels are the iPhone's own UI strings, so Windows names match the phone
-    /// screen; the rest are Android's.
+    /// Fixed English wire field labels sent to the desktop host (never localized).
     enum Label {
+        static let fastRecovery = "Faster recovery after audio interruptions"
+        static let echoCancellation = "Reduce microphone echo (experimental)"
+        static let noiseReduction = "Reduce microphone background noise"
         static let keepMicrophoneActive = "Keep microphone active while muted in background"
         static let input = "Microphone input"
         static let output = "Media output"
@@ -323,9 +325,9 @@ final class PhoneControlAdapter: @unchecked Sendable {
         let connection = environment.connection()
         let advanced = environment.advanced()
         var fields: [PhoneSetting] = [
-            .bool(Key.fastRecovery, Strings.fastRecovery, group: .audio, value: audio.fastRecovery),
-            .bool(Key.echoCancellation, Strings.microphoneEcho, group: .audio, value: audio.echoCancellation),
-            .bool(Key.noiseReduction, Strings.microphoneNoise, group: .audio, value: audio.noiseReduction),
+            .bool(Key.fastRecovery, Label.fastRecovery, group: .audio, value: audio.fastRecovery),
+            .bool(Key.echoCancellation, Label.echoCancellation, group: .audio, value: audio.echoCancellation),
+            .bool(Key.noiseReduction, Label.noiseReduction, group: .audio, value: audio.noiseReduction),
         ]
         if environment.keepAliveForNextConnection {
             fields.append(

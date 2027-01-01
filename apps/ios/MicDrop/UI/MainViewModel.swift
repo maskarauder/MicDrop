@@ -223,9 +223,9 @@ final class MainViewModel {
         var instruction: String {
             switch self {
             case .rediscover:
-                return "In \(Strings.connectionSetup), tap \(Strings.findWindows) and select your computer again."
+                return Strings.micRetryRediscover(section: Strings.connectionSetup, action: Strings.findWindows)
             case .clearPasted:
-                return "To use your saved computer, clear the pasted link, then tap \(Strings.reconnect)."
+                return Strings.micRetryClearPasted(action: Strings.reconnect)
             }
         }
     }
@@ -411,7 +411,9 @@ final class MainViewModel {
 
     /// Starts a foreground connection to the saved computer, returning a failure description if rejected immediately.
     func connectSavedForVoice() -> String? {
-        guard screenResumed else { return "Open MicDrop to finish connecting." }
+        guard screenResumed else {
+            return L10n.string("voice.open_to_finish_connecting", fallback: "Open MicDrop to finish connecting.")
+        }
         if micView.canResume {
             microphone.resume()
             derive()
@@ -422,7 +424,9 @@ final class MainViewModel {
             invitationPrompt = Strings.invitationRequired
             focusInvitation()
             derive()
-            return "No paired computer is saved yet. Open MicDrop and pair with your computer first."
+            return L10n.string(
+                "voice.no_paired_computer",
+                fallback: "No paired computer is saved yet. Open MicDrop and pair with your computer first.")
         }
         idleMessage = nil
         connect(text, reconnect: true, forVoice: true)
@@ -671,7 +675,7 @@ final class MainViewModel {
         else { return }
         guard stillEditing(form) else {
             addressForm = nil
-            showConnectionNotice("The saved computer changed. Check the address and try again.")
+            showConnectionNotice(Strings.savedComputerChangedAddress)
             return
         }
         guard endpoint != form.original else {
@@ -1064,9 +1068,15 @@ final class MainViewModel {
                 let denied = prefs.microphoneEnabled && permissions.recordPermission != .granted
                 let silent = !prefs.microphoneEnabled && !prefs.outputEnabled
                 if denied {
-                    idleMessage = MicrophonePermissions.deniedGuidance + " " + retry.instruction
+                    idleMessage = L10n.format(
+                        "device.mic_perm_denied_with_retry",
+                        fallback: "%1$@ %2$@",
+                        MicrophonePermissions.deniedGuidance, retry.instruction)
                 } else if silent {
-                    idleMessage = MicrophonePermissions.listeningGuidance + ". " + retry.instruction
+                    idleMessage = L10n.format(
+                        "device.mic_perm_listening_with_retry",
+                        fallback: "%1$@. %2$@",
+                        MicrophonePermissions.listeningGuidance, retry.instruction)
                 } else {
                     idleMessage = retry.instruction
                 }
@@ -1315,9 +1325,8 @@ final class MainViewModel {
             if selectedOutput.temporarySpeaker {
                 expand(.output)
                 showConnectionFailure(
-                    "The earlier speaker choice was temporary. In Audio output, choose iPhone media output "
-                        + "or another output, then change the microphone again.",
-                    notice: "Choose an audio output before changing microphones.")
+                    Strings.tempSpeakerSwitchDetail,
+                    notice: Strings.tempSpeakerSwitchNotice)
                 return false
             }
             // The current headset route cannot offer the speaker. For a saved speaker pin, let
@@ -1447,12 +1456,12 @@ final class MainViewModel {
         // A voice command cannot silently adopt new audio directions after the prompt.
         if request.forVoice && !permissions.protectedDataAvailable {
             pendingMicrophone = nil
-            showConnectionFailure("Unlock your iPhone and try again.")
+            showConnectionFailure(Strings.unlockIPhoneTryAgain)
             return
         }
         if request.forVoice && saved.connection() != request.text {
             pendingMicrophone = nil
-            showConnectionFailure("The saved computer changed. Check your connection and try again.")
+            showConnectionFailure(Strings.savedComputerChangedConnection)
             return
         }
         let latest = settings.load()

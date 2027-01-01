@@ -23,18 +23,21 @@ public struct OutputChoice: Identifiable, Hashable, Sendable {
     ///    order, titled `"<kind.label> <n>"` + `" · <sanitized name>"` unless the name is empty,
     ///    where n = (choices already of that kind) + 1.
     /// The system route picker is a separate UI element, not a choice.
-    public static func list(route: [(output: RouteOutput, name: String)], speakerPinnable: Bool) -> [OutputChoice] {
-        var choices = [OutputChoice(selection: OutputSelection(), title: OutputKind.default.label)]
+    public static func list(
+        route: [(output: RouteOutput, name: String)], speakerPinnable: Bool, localized: Bool = false
+    ) -> [OutputChoice] {
+        func kindLabel(_ kind: OutputKind) -> String { localized ? kind.localizedLabel : kind.label }
+        var choices = [OutputChoice(selection: OutputSelection(), title: kindLabel(.default))]
         let onSpeaker = !route.isEmpty && route.allSatisfy { $0.output.kind == .phone }
         if speakerPinnable || onSpeaker {
             choices.append(
-                OutputChoice(selection: OutputSelection.restored(.phone), title: "\(OutputKind.phone.label) 1"))
+                OutputChoice(selection: OutputSelection.restored(.phone), title: "\(kindLabel(.phone)) 1"))
         }
         for entry in route {
             guard let kind = entry.output.kind, kind != .phone, !entry.output.uid.isEmpty else { continue }
             let number = choices.filter { $0.selection.kind == kind }.count + 1
             let name = sanitizedName(entry.name)
-            let title = "\(kind.label) \(number)" + (name.isEmpty ? "" : " · \(name)")
+            let title = "\(kindLabel(kind)) \(number)" + (name.isEmpty ? "" : " · \(name)")
             choices.append(
                 OutputChoice(
                     selection: OutputSelection(kind: kind, portType: entry.output.portType, uid: entry.output.uid),

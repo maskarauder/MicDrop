@@ -535,14 +535,18 @@ class StoreReviewTests(unittest.TestCase):
             self.assertIn("https://github.com/maskarauder/MicDrop/releases/", notes)
         android = self.root / "apps/android/app/src/main"
         ios = self.root / "apps/ios/MicDropKit/Sources/MicDropCore/Presentation/Strings.swift"
+        ios_en = self.root / "apps/ios/MicDropKit/Sources/MicDropCore/Resources/en.lproj/Localizable.strings"
         xml = (android / "res/values/strings.xml").read_text(encoding="utf-8")
         strings = ios.read_text(encoding="utf-8")
+        ios_catalog = ios_en.read_text(encoding="utf-8")
         for label in phone + pair[:4] + ["Connection setup"]:
             self.assertIn(f">{label}<", xml)
-            self.assertIn(f'= "{label}"', strings)
+            self.assertIn(f'fallback: "{label}"', strings)
+            self.assertIn(f'= "{label}";', ios_catalog)
         state = android / "java/com/maskarauder/micdrop/MainUiState.kt"
         self.assertIn('RECONNECT_LABEL = "Reconnect"', state.read_text(encoding="utf-8"))
-        self.assertIn('= "Reconnect"', strings)
+        self.assertIn('fallback: "Reconnect"', strings)
+        self.assertIn('= "Reconnect";', ios_catalog)
         desktop_labels = pc + ["Approve", "Stop host", "Phone microphone destination"]
         en_catalog = json.loads((self.root / "internal/i18n/locales/en.json").read_text(encoding="utf-8"))
         en_values = {v.replace("&", "") for v in en_catalog.values()}

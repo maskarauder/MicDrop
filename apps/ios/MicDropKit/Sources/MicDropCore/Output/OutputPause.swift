@@ -17,6 +17,7 @@ public enum OutputPause: String, CaseIterable, Sendable {
     /// Kept as pure code; never driven on iOS.
     case focusManual = "focus_manual"
 
+    /// Fixed English detail for diagnostics snapshots and copied reports.
     public var detail: String {
         switch self {
         case .route:
@@ -38,13 +39,33 @@ public enum OutputPause: String, CaseIterable, Sendable {
         }
     }
 
-    /// `detail` with the session's effective selected-Bluetooth window (status and copy report), e.g.
-    /// `Playback paused while waiting for the selected Bluetooth output to return (up to 20 seconds).`; the other
-    /// pauses are unchanged.
+    /// Fixed English detail with the session's effective selected-Bluetooth window for copy reports.
     public func detail(bluetoothRecoveryMs: Int64) -> String {
         guard self == .selectedBluetooth else { return detail }
         return "Playback paused while waiting for the selected Bluetooth output to return "
             + "(up to \(AdvancedAudioPreferences.seconds(bluetoothRecoveryMs)) seconds)."
+    }
+
+    /// Localized detail for user-visible status cards and Now Playing.
+    public var localizedDetail: String {
+        switch self {
+        case .route: return L10n.string("device.output_pause_route", fallback: detail)
+        case .bluetooth: return L10n.string("device.output_pause_bluetooth", fallback: detail)
+        case .unavailable: return L10n.string("device.output_pause_unavailable", fallback: detail)
+        case .selectedBluetooth: return L10n.string("device.output_pause_selected_bluetooth", fallback: detail)
+        case .focus: return L10n.string("device.output_pause_focus", fallback: detail)
+        case .focusManual: return L10n.string("device.output_pause_focus_manual", fallback: detail)
+        }
+    }
+
+    /// Localized detail including the session's effective selected-Bluetooth window.
+    public func localizedDetail(bluetoothRecoveryMs: Int64) -> String {
+        guard self == .selectedBluetooth else { return localizedDetail }
+        return L10n.format(
+            "device.output_pause_selected_bluetooth_window",
+            fallback: "Playback paused while waiting for the selected Bluetooth output to return "
+                + "(up to %1$@ seconds).",
+            AdvancedAudioPreferences.seconds(bluetoothRecoveryMs))
     }
 
     /// Wire label; same as `rawValue`.

@@ -15,18 +15,31 @@ public enum StopReason: String, CaseIterable, Sendable {
     /// Precise wire label for hosts with `session_lifecycle_version >= 2`.
     public var wire: String { rawValue }
 
-    /// Playback-mode end message (`SessionLifecycle.kt:10-17`; FOCUS, FOCUS_TRANSIENT, FOCUS_PERMANENT and SERVICE
-    /// adapted for iOS).
+    /// Localized playback-mode end message.
     public var message: String {
         switch self {
-        case .user: return "Stopped."
-        case .pause: return "Paused."
-        case .focus: return "Stopped after another app took audio. Use Reconnect when ready."
-        case .focusTransient: return "Temporarily interrupted by another audio source."
-        case .focusPermanent: return "Another app took over audio. Tap Play to resume."
-        case .output: return "Stopped because the audio output was disconnected. Choose an output and reconnect."
-        case .service: return "Playback stopped by iOS. Use Reconnect when ready."
-        case .failure: return "Connection ended. Use Reconnect when ready."
+        case .user: return L10n.string("session.stop_user", fallback: "Stopped.")
+        case .pause: return L10n.string("session.stop_pause", fallback: "Paused.")
+        case .focus:
+            return L10n.string(
+                "session.stop_focus",
+                fallback: "Stopped after another app took audio. Use Reconnect when ready.")
+        case .focusTransient:
+            return L10n.string(
+                "session.stop_focus_transient",
+                fallback: "Temporarily interrupted by another audio source.")
+        case .focusPermanent:
+            return L10n.string(
+                "session.stop_focus_permanent",
+                fallback: "Another app took over audio. Tap Play to resume.")
+        case .output:
+            return L10n.string(
+                "session.stop_output",
+                fallback: "Stopped because the audio output was disconnected. Choose an output and reconnect.")
+        case .service:
+            return L10n.string("session.stop_service", fallback: "Playback stopped by iOS. Use Reconnect when ready.")
+        case .failure:
+            return L10n.string("session.stop_failure", fallback: "Connection ended. Use Reconnect when ready.")
         }
     }
 
@@ -50,15 +63,30 @@ public enum StopReason: String, CaseIterable, Sendable {
     /// a detail followed by `" Tap <reconnectAction> when ready."`; other reasons return `message`.
     public func endedMessage(microphone: Bool, reconnectAction: String) -> String {
         if !microphone { return message }
-        let detail: String
         switch self {
-        case .focus: detail = "Stopped after another app took audio."
-        case .output: detail = "Stopped because the audio output was disconnected. Choose an output."
-        case .service: detail = "Microphone session stopped by iOS."
-        case .failure: detail = "Connection ended."
-        default: return message
+        case .focus:
+            return L10n.format(
+                "session.stop_mic_focus",
+                fallback: "Stopped after another app took audio. Tap %1$@ when ready.",
+                reconnectAction)
+        case .output:
+            return L10n.format(
+                "session.stop_mic_output",
+                fallback: "Stopped because the audio output was disconnected. Choose an output. Tap %1$@ when ready.",
+                reconnectAction)
+        case .service:
+            return L10n.format(
+                "session.stop_mic_service",
+                fallback: "Microphone session stopped by iOS. Tap %1$@ when ready.",
+                reconnectAction)
+        case .failure:
+            return L10n.format(
+                "session.stop_mic_failure",
+                fallback: "Connection ended. Tap %1$@ when ready.",
+                reconnectAction)
+        default:
+            return message
         }
-        return "\(detail) Tap \(reconnectAction) when ready."
     }
 }
 

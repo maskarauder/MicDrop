@@ -62,7 +62,13 @@ public struct MediaPresentation: Equatable, Sendable {
         let base = of(view.phase, automatic: automatic, queued: queued)
         let shown = of(view: view, automatic: automatic, queued: queued)
         if shown.suppressed { return SessionPhase.interrupted.label }
-        if shown.buffering { return base.buffering ? view.phase.label : "Audio paused" }
-        return shown.playWhenReady ? "Live" : "Paused"
+        if shown.buffering {
+            return base.buffering
+                ? view.phase.label
+                : L10n.string("session.now_playing_audio_paused", fallback: "Audio paused")
+        }
+        return shown.playWhenReady
+            ? L10n.string("session.now_playing_live", fallback: "Live")
+            : L10n.string("session.now_playing_paused", fallback: "Paused")
     }
 }

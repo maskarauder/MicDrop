@@ -260,7 +260,7 @@ final class AppEnvironment {
             saveAdvanced: { try advanced.saveForNextConnection($0) },
             keepAliveForNextConnection: true,
             inputs: { inventory.sessionChoices() },
-            outputs: { outputs.choices() },
+            outputs: { outputs.wireChoices() },
             outputAvailable: { outputs.available($0) })
     }
 }

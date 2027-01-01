@@ -133,11 +133,19 @@ public struct PairingClient: Sendable {
     /// HTTP statuses retried within the window (`PairingClient.kt:117`).
     public static let retryableStatuses: Set<Int> = [429, 503]
 
-    /// Retryable-error progress text (`PairingClient.kt:118`).
-    public static let retryText = "Waiting for your computer. Pairing will retry within the approval window."
+    /// Retryable-error progress text.
+    public static var retryText: String {
+        L10n.string(
+            "pairing.retry_text",
+            fallback: "Waiting for your computer. Pairing will retry within the approval window.")
+    }
     /// Retry progress while iOS Local Network access may be blocked.
-    public static let localNetworkRetryText =
-        "Waiting for your computer. Allow Local Network access for MicDrop if iOS asks. Pairing will retry within the approval window."
+    public static var localNetworkRetryText: String {
+        L10n.string(
+            "pairing.local_network_retry_text",
+            fallback: "Waiting for your computer. Allow Local Network access for MicDrop if iOS asks. "
+                + "Pairing will retry within the approval window.")
+    }
 
     /// No-op lease (default when the caller does not need background time).
     public static let noLease: IterationLease = { return {} }
@@ -506,16 +514,29 @@ public struct PairingClient: Sendable {
         }
     }
 
-    /// Pending progress text (`PairingClient.kt:109`).
+    private static var pendingTemplate: String {
+        L10n.string(
+            "pairing.pending_text",
+            fallback: "Waiting for approval on your computer.\nRequest ID: %1$@\n"
+                + "In the desktop app, open Phones, check that this request ID matches, then select Approve.")
+    }
+
+    /// Pending progress text.
     public static func pendingText(_ id: String) -> String {
-        "Waiting for approval on your computer.\nRequest ID: \(id)\nIn the desktop app, open Phones, check that this request ID matches, then select Approve."
+        L10n.apply(pendingTemplate, arguments: [id])
     }
 
     /// Only the exact pending message can direct accessibility focus. Never read arbitrary progress as an ID.
     public static func pendingRequestID(in message: String) -> String? {
-        let lines = message.split(separator: "\n", maxSplits: 2, omittingEmptySubsequences: false)
-        guard lines.count == 3 else { return nil }
-        let id = String(lines[1].suffix(12))
+        let template = pendingTemplate
+        guard let placeholder = template.range(of: "%1$@") else { return nil }
+        let prefix = template[..<placeholder.lowerBound]
+        let suffix = template[placeholder.upperBound...]
+        guard message.hasPrefix(prefix), message.hasSuffix(suffix) else { return nil }
+        let start = message.index(message.startIndex, offsetBy: prefix.count)
+        let end = message.index(message.endIndex, offsetBy: -suffix.count)
+        guard start <= end else { return nil }
+        let id = String(message[start..<end])
         guard isRequestID(id), message.utf8.elementsEqual(pendingText(id).utf8) else { return nil }
         return id
     }

@@ -14,25 +14,32 @@ public struct MicrophoneChoice: Identifiable, Equatable, Sendable {
     /// without exposing the port uid.
     public var id: String { title }
 
-    /// First row, always present (`A/MicrophoneRouting.kt:252`).
+    /// Fixed English built-in microphone title for wire snapshots and tests.
     public static let builtInTitle = "Built-in phone microphone"
+
+    /// Localized built-in microphone title for in-app UI lists.
+    public static var localizedBuiltInTitle: String {
+        L10n.string("device.mic_built_in_title", fallback: builtInTitle)
+    }
 
     /// Selector footer while a retained session hides Bluetooth inputs (a non-Bluetooth microphone session, or a
     /// playback session, Paused included; D042): HFP inputs cannot be listed without rerouting live audio.
-    public static let bluetoothUnavailableFooter = "Stop to choose a Bluetooth headset microphone."
+    public static var bluetoothUnavailableFooter: String {
+        L10n.string(
+            "ui.microphone_dialog_bluetooth_footer",
+            fallback: "Stop to choose a Bluetooth headset microphone.")
+    }
 
     /// Port selector names keep at most this many characters (`A/MicrophoneRouting.kt:261`).
     public static let nameLimit = 60
 
-    /// `choices(context)` (`A/MicrophoneRouting.kt:249-268`) over iOS ports, verbatim order:
-    /// 1. always `Built-in phone microphone`;
-    /// 2. direct inputs (wired, USB) in `ports` order, then Bluetooth HFP inputs (only when
-    ///    `includeBluetooth`, i.e. the current category exposes HFP and changing it would not
-    ///    reroute a live non-Bluetooth session; Bluetooth ports with an empty uid are skipped).
-    /// Title: `"<kind.label> <n>"` + (name empty ? "" : `" · <name>"`), `n` = existing rows of
-    /// the same kind + 1, name = `displayName(port.name)`.
-    public static func list(ports: [AudioPortDescriptor], includeBluetooth: Bool) -> [MicrophoneChoice] {
-        var choices = [MicrophoneChoice(selection: MicrophoneSelection(), title: builtInTitle)]
+    /// Lists available microphone choices in canonical order; pass `localized: true` for UI menus.
+    public static func list(
+        ports: [AudioPortDescriptor], includeBluetooth: Bool, localized: Bool = false
+    ) -> [MicrophoneChoice] {
+        var choices = [
+            MicrophoneChoice(selection: MicrophoneSelection(), title: localized ? localizedBuiltInTitle : builtInTitle)
+        ]
         let direct = ports.filter { port in
             guard port.isInput, let kind = MicrophoneKind(portTypeRaw: port.type) else { return false }
             return kind == .wired || kind == .usb
@@ -45,7 +52,8 @@ public struct MicrophoneChoice: Identifiable, Equatable, Sendable {
             guard let selection = MicrophoneSelection(port: port) else { continue }
             let name = displayName(port.name)
             let number = choices.filter { $0.selection.kind == selection.kind }.count + 1
-            let title = "\(selection.kind.label) \(number)" + (name.isEmpty ? "" : " · \(name)")
+            let kindLabel = localized ? selection.kind.localizedLabel : selection.kind.label
+            let title = "\(kindLabel) \(number)" + (name.isEmpty ? "" : " · \(name)")
             choices.append(MicrophoneChoice(selection: selection, title: title))
         }
         return choices

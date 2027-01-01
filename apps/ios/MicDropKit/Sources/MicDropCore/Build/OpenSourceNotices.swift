@@ -11,9 +11,12 @@ public enum OpenSourceNotices {
     /// `docs/LICENSING.md`), first as on Android. `ios-notices.txt` comes from `third_party/ios-assets/`;
     /// `webrtc-notice.txt` is the pinned WebRTC archive's `NOTICE`, installed by `tools/fetch_webrtc.py ios`.
     public static let resourceNames = ["NOTICE", "LICENSE", "ios-notices.txt", "webrtc-notice.txt"]
-    /// Dialog title (`strings.xml:81` `notices`).
-    public static let title = "Open-source notices"
-    public static let unavailableText = "Open-source notices are unavailable in this build."
+    /// Localized dialog title for open-source notices.
+    public static var title: String { Strings.notices }
+    /// Localized fallback shown when bundled notice files cannot be read.
+    public static var unavailableText: String {
+        L10n.string("ui.notices_unavailable", fallback: "Open-source notices are unavailable in this build.")
+    }
 
     /// Loads `resourceNames` in order and joins them with `"\n\n"`; the first loader error propagates.
     public static func combined(_ load: (String) throws -> String) rethrows -> String {

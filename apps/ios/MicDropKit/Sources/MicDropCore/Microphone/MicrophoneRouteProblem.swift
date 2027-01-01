@@ -18,24 +18,35 @@ public enum MicrophoneRouteProblem: String, CaseIterable, Sendable {
     /// Android LE Audio stereo. Never raised on iOS (no LE Audio input).
     case leStereoUnavailable = "LE_STEREO_UNAVAILABLE"
 
-    /// User-visible detail; iOS texts per /, Android verbatim otherwise.
+    /// User-visible detail localized for the active app locale.
     public var detail: String {
         switch self {
         case .bluetoothPermission:
-            return
-                "Allow Nearby devices permission for MicDrop to identify and recover your selected headset. You can still use the phone or a wired microphone without it."
+            return L10n.string(
+                "device.mic_route_bluetooth_permission",
+                fallback: "Allow Nearby devices permission for MicDrop to identify and recover your selected headset. "
+                    + "You can still use the phone or a wired microphone without it.")
         case .unavailable:
-            return
-                "The selected microphone is unavailable. Tap Microphone input, choose a connected input and start again."
+            return L10n.string(
+                "device.mic_route_unavailable",
+                fallback: "The selected microphone is unavailable. "
+                    + "Tap Microphone input, choose a connected input and start again.")
         case .inUse:
-            return
-                "iPhone is in a call or another app is using audio. End that session before selecting a Bluetooth microphone."
+            return L10n.string(
+                "device.mic_route_in_use",
+                fallback: "iPhone is in a call or another app is using audio. "
+                    + "End that session before selecting a Bluetooth microphone.")
         case .unverified:
-            return
-                "iOS could not verify the selected microphone route. Check the headset connection, choose an available input and start again."
+            return L10n.string(
+                "device.mic_route_unverified",
+                fallback: "iOS could not verify the selected microphone route. "
+                    + "Check the headset connection, choose an available input and start again.")
         case .leStereoUnavailable:
-            return
-                "Android could not provide verified stereo output on the selected LE Audio headset. Turn off LE Audio stereo playback to try mono compatibility, or choose the phone microphone for media playback."
+            return L10n.string(
+                "device.mic_route_le_stereo",
+                fallback: "Android could not provide verified stereo output on the selected LE Audio headset. "
+                    + "Turn off LE Audio stereo playback to try mono compatibility, or choose the phone microphone "
+                    + "for media playback.")
         }
     }
 }

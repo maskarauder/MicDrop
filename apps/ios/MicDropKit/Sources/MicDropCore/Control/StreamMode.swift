@@ -10,10 +10,13 @@ public enum StreamMode: String, Sendable, Equatable, CaseIterable, Codable {
     case microphone
     case duplex
 
-    /// Sent when a fresh offer does not confirm the requested mode (`A/StreamReceiver.kt:388`),
-    /// code `.modeNotConfirmed`.
-    public static let modeNotConfirmedMessage =
-        "The computer didn't confirm the selected audio mode. Check that both apps are up to date, then reconnect."
+    /// Sent when a fresh offer does not confirm the requested mode, code `.modeNotConfirmed`.
+    public static var modeNotConfirmedMessage: String {
+        L10n.string(
+            "session.mode_not_confirmed",
+            fallback: "The computer didn't confirm the selected audio mode. "
+                + "Check that both apps are up to date, then reconnect.")
+    }
 
     /// Kotlin `microphone`: the phone sends its microphone (microphone and duplex).
     public var hasMicrophone: Bool { self != .playback }
@@ -30,9 +33,9 @@ public enum StreamMode: String, Sendable, Equatable, CaseIterable, Codable {
         }
     }
 
-    /// `Reconnect` for playback, `Connect` for microphone and duplex (`:15-17`).
+    /// Localized `Reconnect` for playback, `Connect` for microphone and duplex.
     public var reconnectAction: String {
-        self == .playback ? "Reconnect" : "Connect"
+        self == .playback ? Strings.reconnect : Strings.connect
     }
 
     /// `usesMediaOutput(input) = playback && (!microphone || !input.bluetooth)` (`:12`): a
@@ -85,15 +88,20 @@ public enum StreamMode: String, Sendable, Equatable, CaseIterable, Codable {
     public func offerFailure(status: Int) -> (message: String, code: SessionFailure)? {
         if self == .duplex && status == 400 {
             return (
-                "The computer rejected listening and talking together. Check that both apps are up to date. To listen only, turn off Send microphone and reconnect.",
+                L10n.string(
+                    "session.offer_duplex_rejected",
+                    fallback: "The computer rejected listening and talking together. Check that both apps are up to "
+                        + "date. To listen only, turn off Send microphone and reconnect."),
                 .modeNotConfirmed
             )
         }
         if hasMicrophone && status == 409 {
             return (
-                "The computer can't receive your mic. To listen only, turn on Play desktop audio, "
-                    + "turn off Send microphone and reconnect. For voice, choose a virtual cable under "
-                    + "Audio → Phone microphone destination while the host is stopped. Save and start the host.",
+                L10n.string(
+                    "session.offer_mic_not_configured",
+                    fallback: "The computer can't receive your mic. To listen only, turn on Play desktop audio, "
+                        + "turn off Send microphone and reconnect. For voice, choose a virtual cable under "
+                        + "Audio → Phone microphone destination while the host is stopped. Save and start the host."),
                 .hostMicrophoneGate
             )
         }
@@ -104,10 +112,14 @@ public enum StreamMode: String, Sendable, Equatable, CaseIterable, Codable {
     public static func microphoneControlFailure(status: Int) -> String? {
         switch status {
         case 410:
-            return "The computer ended the session. Check that the host is running, then reconnect."
+            return L10n.string(
+                "session.mic_control_410",
+                fallback: "The computer ended the session. Check that the host is running, then reconnect.")
         case 500:
-            return "The computer couldn't apply the microphone change. Check the virtual cable under "
-                + "Audio → Phone microphone destination before reconnecting."
+            return L10n.string(
+                "session.mic_control_500",
+                fallback: "The computer couldn't apply the microphone change. Check the virtual cable under "
+                    + "Audio → Phone microphone destination before reconnecting.")
         default:
             return nil
         }

@@ -6,8 +6,12 @@
 /// state). `outputEnabled`, `outputSelection` and `outputPause` are overlaid by the owning controller in its
 /// `shownView()` (`PlaybackService.kt:455-457`), and on iOS `bluetoothRecoveryMs`.
 public struct SessionView: Equatable, Sendable {
-    /// Default `message` (`SessionLifecycle.kt:29`, adapted for iOS).
-    public static let readyMessage = "Ready. Choose your output in Control Center or with AirPlay."
+    /// Default ready message shown before any connection starts.
+    public static var readyMessage: String {
+        L10n.string(
+            "session.ready_message",
+            fallback: "Ready. Choose your output in Control Center or with AirPlay.")
+    }
 
     public var phase: SessionPhase
     public var message: String
@@ -91,8 +95,8 @@ public struct SessionView: Equatable, Sendable {
             && (networkHeld || outputPause != nil || phase == .pausing || phase == .paused || phase == .interrupted)
     }
 
-    /// The user-visible `outputPause` text (status card, output help, Now Playing): `OutputPause.detail`, with this
-    /// session's selected-Bluetooth window when known (`detail(bluetoothRecoveryMs:)`, e.g. "(up to 7.5 seconds)").
+    /// The user-visible `outputPause` text (status card, output help, Now Playing), with this session's
+    /// selected-Bluetooth window when known.
     public var outputPauseDetail: String? {
         guard let outputPause else { return nil }
         // A closing worker no longer probes the route or owns a Bluetooth recovery timer.
@@ -100,8 +104,8 @@ public struct SessionView: Equatable, Sendable {
         if outputPause == .selectedBluetooth || outputPause == .route {
             guard active, phase != .pausing, phase != .stopping, !playLookupPending else { return nil }
         }
-        guard let bluetoothRecoveryMs else { return outputPause.detail }
-        return outputPause.detail(bluetoothRecoveryMs: bluetoothRecoveryMs)
+        guard let bluetoothRecoveryMs else { return outputPause.localizedDetail }
+        return outputPause.localizedDetail(bluetoothRecoveryMs: bluetoothRecoveryMs)
     }
 
     /// Temporary speaker fallback is offered only on a live default-output session held for Bluetooth

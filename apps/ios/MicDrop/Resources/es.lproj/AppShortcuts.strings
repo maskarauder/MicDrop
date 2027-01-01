@@ -1,0 +1,12 @@
+"Connect ${applicationName}" = "Conectar ${applicationName}";
+"Start ${applicationName}" = "Iniciar ${applicationName}";
+"Stop ${applicationName}" = "Detener ${applicationName}";
+"Disconnect ${applicationName}" = "Desconectar ${applicationName}";
+"Pause ${applicationName}" = "Pausar ${applicationName}";
+"Resume ${applicationName}" = "Reanudar ${applicationName}";
+"Mute ${applicationName}" = "Silenciar ${applicationName}";
+"Mute microphone in ${applicationName}" = "Silenciar micrófono en ${applicationName}";
+"Unmute ${applicationName}" = "Activar micrófono en ${applicationName}";
+"Unmute microphone in ${applicationName}" = "Quitar silencio del micrófono en ${applicationName}";
+"Deafen ${applicationName}" = "Silenciar todo en ${applicationName}";
+"Undeafen ${applicationName}" = "Activar audio y micrófono en ${applicationName}";

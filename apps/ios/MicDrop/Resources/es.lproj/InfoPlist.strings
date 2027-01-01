@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "MicDrop usa la cámara solo para escanear el código QR de vinculación del equipo.";
+"NSLocalNetworkUsageDescription" = "MicDrop busca y se conecta a tu equipo vinculado en esta red.";
+"NSMicrophoneUsageDescription" = "MicDrop envía el audio del micrófono a tu equipo vinculado para llamadas o grabaciones cuando conectas con Enviar micrófono activado. Puedes conectar desde la app, con Siri o con Atajos.";

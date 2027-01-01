@@ -1,0 +1,12 @@
+"Connect ${applicationName}" = "${applicationName}を接続";
+"Start ${applicationName}" = "${applicationName}を開始";
+"Stop ${applicationName}" = "${applicationName}を停止";
+"Disconnect ${applicationName}" = "${applicationName}を切断";
+"Pause ${applicationName}" = "${applicationName}を一時停止";
+"Resume ${applicationName}" = "${applicationName}を再開";
+"Mute ${applicationName}" = "${applicationName}をミュート";
+"Mute microphone in ${applicationName}" = "${applicationName}のマイクをミュート";
+"Unmute ${applicationName}" = "${applicationName}のミュートを解除";
+"Unmute microphone in ${applicationName}" = "${applicationName}のマイクのミュートを解除";
+"Deafen ${applicationName}" = "${applicationName}を消音";
+"Undeafen ${applicationName}" = "${applicationName}の消音を解除";

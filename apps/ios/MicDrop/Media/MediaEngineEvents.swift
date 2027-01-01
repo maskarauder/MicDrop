@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import MicDropCore
 
 /// Callbacks from one `MediaEngine` to its session (Kotlin observer and ADM callbacks `StreamReceiver.kt:408-442,
 /// 1713-1754`). Implemented by `SessionController.EngineEventsBridge`.
@@ -66,9 +67,9 @@ enum OutputFailureKind: String, Sendable, CaseIterable {
     /// Failure message when the output policy cannot recover (`StreamReceiver.kt:437-441`).
     var failureText: String {
         switch self {
-        case .initialization: return "iOS audio output could not start."
-        case .start: return "iOS audio playback failed to start."
-        case .runtime: return "iOS audio output stopped unexpectedly."
+        case .initialization: return OutputRouteChange.Text.outputInitFailed
+        case .start: return OutputRouteChange.Text.outputStartFailed
+        case .runtime: return OutputRouteChange.Text.outputRuntimeFailed
         }
     }
 }
@@ -88,9 +89,9 @@ enum CaptureFailureKind: String, Sendable, CaseIterable {
     /// Failure message (`StreamReceiver.kt:432-434`).
     var failureText: String {
         switch self {
-        case .initialization: return "The selected microphone could not start. Check microphone permission in Settings."
-        case .start: return "The selected microphone failed to start."
-        case .runtime: return "The selected microphone stopped unexpectedly."
+        case .initialization: return MicrophoneStatusText.Messages.microphoneInitFailed
+        case .start: return MicrophoneStatusText.Messages.microphoneStartFailed
+        case .runtime: return MicrophoneStatusText.Messages.microphoneRuntimeFailed
         }
     }
 }

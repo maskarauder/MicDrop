@@ -5,6 +5,7 @@ let applePlatforms: [Platform] = [.iOS, .macOS]
 
 let package = Package(
     name: "MicDropKit",
+    defaultLocalization: "en",
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "MicDropCore", targets: ["MicDropCore"]),
@@ -22,7 +23,8 @@ let package = Package(
     targets: [
         .target(
             name: "MicDropCore",
-            dependencies: [.product(name: "Crypto", package: "swift-crypto")]
+            dependencies: [.product(name: "Crypto", package: "swift-crypto")],
+            resources: [.process("Resources")]
         ),
         .target(
             name: "MicDropIdentity",
