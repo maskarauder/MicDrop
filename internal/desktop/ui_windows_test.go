@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -85,6 +86,44 @@ func TestWindowsTaskbarFallbackAfterTrayLoss(t *testing.T) {
 	u.closing, u.destroyed = false, true
 	if u.needsTaskbarFallback(true) {
 		t.Fatal("a destroyed window should stay closed")
+	}
+}
+
+func TestWindowsTrayRetriesFailedStatus(t *testing.T) {
+	u := &desktopWindow{}
+	var calls []uintptr
+	var tip string
+	accept := false
+	submit := func(operation uintptr, data *iconData) bool {
+		calls = append(calls, operation)
+		if data.Flags&0x10 != 0 {
+			t.Fatal("a status change must not send a balloon")
+		}
+		if accept && operation != 4 {
+			tip = windows.UTF16ToString(data.Tip[:])
+		}
+		return accept
+	}
+	u.sendTrayStatus("Connected", submit)
+	if u.tray {
+		t.Fatal("a failed add claimed the tray icon was available")
+	}
+	accept = true
+	u.sendTrayStatus("Connected", submit)
+	if !u.tray || !strings.Contains(tip, "Connected") || !slices.Equal(calls, []uintptr{0, 0, 4}) {
+		t.Fatalf("tray registration: calls %v, tip %q", calls, tip)
+	}
+	calls = nil
+	accept = false
+	u.sendTrayStatus("Stopped", submit)
+	if !u.tray {
+		t.Fatal("a failed status change removed the icon")
+	}
+	accept = true
+	u.sendTrayStatus("Stopped", submit)
+	u.sendTrayStatus("Stopped", submit)
+	if !strings.Contains(tip, "Stopped") || !slices.Equal(calls, []uintptr{1, 1}) {
+		t.Fatalf("want one failed modify and one retry, got calls %v, tip %q", calls, tip)
 	}
 }
 

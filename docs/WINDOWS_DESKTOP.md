@@ -383,7 +383,9 @@ controls visibility. They do not grant approval, start capture, or promise a
 persistent Notification Center history. If the tray icon is unavailable at
 startup, the window stays visible. If Explorer restarts and MicDrop cannot
 restore the icon, a hidden window appears minimized on the taskbar without
-taking focus. MicDrop keeps trying to restore its icon.
+taking focus. MicDrop keeps trying to restore its icon. If Windows rejects a
+tray status change, MicDrop retries the current status on refresh without
+repeating notifications.
 
 ## Focused checks
 
