@@ -1953,7 +1953,8 @@ open class MainActivity : ComponentActivity() {
                         showConnectionNotice(R.string.output_change_unavailable)
                         return@setItems
                     }
-                    if (!requestOutputConsent(PendingOutputPermission(selected, outputPermissionScope(), OutputPermissionAction.SELECT)))
+                    if (!requestOutputConsent(PendingOutputPermission(selected, outputPermissionScope(picker = true),
+                            OutputPermissionAction.SELECT)))
                         applyOutputChoice(selected)
                 }.setNeutralButton(R.string.more_bluetooth_devices) { _, _ -> showBluetoothDeviceHelp() }
                 .setNegativeButton(android.R.string.cancel, null).create(), menu)
@@ -1962,9 +1963,13 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun outputPermissionScope(): OutputPermissionScope = when {
-        microphoneView.ownsSession -> OutputPermissionScope(microphoneView.mode, microphone?.outputActionToken())
-        sessionView.retained -> OutputPermissionScope(StreamMode.PLAYBACK, playback?.outputActionToken())
+    // A newer Windows choice can arrive while Nearby devices is open, without
+    // changing the session. Only a pending picker competes with that choice.
+    private fun outputPermissionScope(picker: Boolean = false): OutputPermissionScope = when {
+        microphoneView.ownsSession -> OutputPermissionScope(microphoneView.mode, microphone?.outputActionToken(),
+            microphoneView.session.outputChoiceRevision.takeIf { picker })
+        sessionView.retained -> OutputPermissionScope(StreamMode.PLAYBACK, playback?.outputActionToken(),
+            sessionView.outputChoiceRevision.takeIf { picker })
         else -> OutputPermissionScope(null, null)
     }
     private fun showBluetoothDeviceHelp() {
@@ -2024,7 +2029,7 @@ open class MainActivity : ComponentActivity() {
     }
     private fun showOutputDenial(pending: PendingOutputPermission, denial: String) {
         val pickerOnly = pending.action == OutputPermissionAction.SELECT
-        if (pickerOnly && !pending.scope.matches(outputPermissionScope())) {
+        if (pickerOnly && !pending.scope.matches(outputPermissionScope(picker = true))) {
             updateControls(); return
         }
         val message = pending.scope.denialMessage(denial, pickerOnly, idleMessage, microphoneRetry)
@@ -2036,7 +2041,7 @@ open class MainActivity : ComponentActivity() {
         val pending = pendingOutputPermission ?: return
         if (!outputPermissionReady || !screenResumed || !screenVisible || playback == null ||
             (microphoneView.ownsSession && microphone == null)) return
-        if (!pending.scope.matches(outputPermissionScope())) {
+        if (!pending.scope.matches(outputPermissionScope(picker = pending.action == OutputPermissionAction.SELECT))) {
             pendingOutputPermission = null; outputPermissionReady = false; updateControls(); return
         }
         // A focus interruption can still be disposing its old peer. Wait for

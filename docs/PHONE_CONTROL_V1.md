@@ -59,8 +59,11 @@ running session (for local iPhone Save behavior, see [iPhone](#iphone) below).
 `audio.output` is `live` in
 playback sessions and in duplex with a built-in, wired or USB microphone: it
 applies at once through the same verified in-session switch as the phone's own
-chooser and is saved like a local choice. A refused output (a session that is
-connecting or changing audio device, or a Bluetooth output without Nearby
+chooser and is saved like a local choice. If Windows changes the output while
+the phone is asking for Nearby devices permission for an earlier picker choice,
+answering that prompt leaves the newer output in place.
+A refused output (a session that is connecting or changing audio device,
+or a Bluetooth output without Nearby
 devices permission, which is rejected rather than prompted) rejects the whole
 command before any other live change. It is `next_connection` in
 microphone-only sessions (saved only) and in Bluetooth headset-microphone
