@@ -6,6 +6,44 @@ import org.junit.Test
 class PendingRouteChangeTest {
     private val handoff = VoiceCommandHandoff { 120L }
 
+    @Test fun permanentFocusLossRejectsResumeSentDuringTransientHeadsetInterruption() {
+        for (workerClosed in listOf(false, true)) for (delivered in listOf(false, true)) {
+            val state = SessionLifecycle()
+            val change = PendingRouteChange<String>()
+            val headset = MicrophoneSelection(MicrophoneKind.SCO, 40, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+            fun loseFocus(id: String, automatic: Boolean) =
+                state.pauseDuplexForFocus(id, automatic, change, 110L, Runnable { fail() }, handoff)
+            fun acceptsResume(generation: String) = RouteActionScope.accepts(state, generation, null,
+                safetyOnly = false, duplexResume = true)
+            assertTrue(state.begin("mic", "host"))
+            assertTrue(state.update("mic", SessionPhase.PLAYING))
+            assertTrue(loseFocus("mic", true))
+            if (workerClosed) assertTrue(state.finish("mic", "Closed."))
+
+            // Both a notification tap and an activity launch can arrive after a second focus callback.
+            assertTrue(MicrophoneView(state.view, muted = false, mode = StreamMode.DUPLEX, input = headset).canResume)
+            val sent = state.duplexResumeGeneration("mic")
+            val target = VoiceCommandHandoff.Target.Paused(StreamMode.DUPLEX, "mic")
+            val launch = handoff.begin(target)
+            val waiting = if (delivered) requireNotNull(handoff.take(launch, target.action)) else null
+            assertFalse(loseFocus("stale", false))
+            assertTrue(acceptsResume(sent))
+            if (waiting == null) assertTrue(handoff.setupPending()) else assertFalse(waiting.expired())
+            assertTrue(loseFocus("mic", false))
+            if (!workerClosed) assertTrue(state.finish("mic", "Closed."))
+            assertEquals(SessionPhase.PAUSED, state.view.phase)
+            assertFalse(state.focusGained() || state.playAfterPause)
+            assertFalse("An earlier Resume can still reclaim focus", acceptsResume(sent))
+            assertTrue(acceptsResume(state.duplexResumeGeneration("mic")))
+            assertTrue(RouteActionScope.accepts(state, "mic", null, safetyOnly = true))
+            val scope = OutputPermissionScope(target.mode, state.token)
+            if (waiting == null) assertNull(handoff.take(launch, target.action))
+            else assertFalse(waiting.matches(VoiceCommandEffect.ResumeDuplex, scope, 0L))
+            val fresh = requireNotNull(handoff.take(handoff.begin(target), target.action))
+            assertTrue(fresh.matches(VoiceCommandEffect.ResumeDuplex, scope, 0L))
+        }
+    }
+
     @Test fun noiseRetiresOnlyTheEarlierDuplexResumeNotification() {
         for (workerClosed in listOf(false, true)) {
             val state = SessionLifecycle()
@@ -14,7 +52,7 @@ class PendingRouteChangeTest {
             assertTrue(state.update("old", SessionPhase.PLAYING))
             assertTrue(change.begin("old", "headset", 100L))
             assertTrue(state.switchRoute("old"))
-            assertTrue(state.pauseDuplexForFocus("old", true, change, 110L, Runnable { fail() }))
+            assertTrue(state.pauseDuplexForFocus("old", true, change, 110L, Runnable { fail() }, handoff))
             if (workerClosed) assertTrue(state.finish("old", "Closed."))
 
             // The notification's generation identifies both its PendingIntent
@@ -51,7 +89,7 @@ class PendingRouteChangeTest {
             assertTrue(state.update("old", SessionPhase.PLAYING))
             assertTrue(change.begin("old", headset, 100L))
             assertTrue(state.switchRoute("old"))
-            assertTrue(state.pauseDuplexForFocus("old", true, change, 110L, Runnable { fail() }))
+            assertTrue(state.pauseDuplexForFocus("old", true, change, 110L, Runnable { fail() }, handoff))
             window.retain(110L)
             if (workerClosed) assertTrue(state.finish("old", "Closed."))
 
@@ -92,7 +130,7 @@ class PendingRouteChangeTest {
             assertTrue(state.update("old", SessionPhase.PLAYING))
             assertTrue(change.begin("old", "headset", 100))
             assertTrue(state.switchRoute("old"))
-            assertTrue(state.pauseDuplexForFocus("old", true, change, 110, Runnable { fail() }))
+            assertTrue(state.pauseDuplexForFocus("old", true, change, 110, Runnable { fail() }, handoff))
             window.retain(110)
             when (event) {
                 "queued" -> assertTrue(state.queuePlay("old"))
@@ -187,10 +225,10 @@ class PendingRouteChangeTest {
                 change.cancel()
                 assertTrue(session.stopping("old"))
             }
-            assertFalse(session.pauseDuplexForFocus("stale", automatic, change, 21_001, timeout))
+            assertFalse(session.pauseDuplexForFocus("stale", automatic, change, 21_001, timeout, handoff))
             assertTrue(change.matches("old"))
             val timely = delay < 20_000
-            assertEquals(timely, session.pauseDuplexForFocus("old", automatic, change, 1000 + delay, timeout))
+            assertEquals(timely, session.pauseDuplexForFocus("old", automatic, change, 1000 + delay, timeout, handoff))
             assertFalse(change.matches("old"))
             assertEquals(if (timely) SessionPhase.PAUSING else SessionPhase.STOPPING, session.view.phase)
             if (automatic) assertFalse(session.focusGained())
