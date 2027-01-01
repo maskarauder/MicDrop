@@ -1,5 +1,6 @@
 """Reject malformed, signed or incompletely embedded iPhone IPAs before publication."""
 import plistlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -116,6 +117,26 @@ def entries(**overrides):
     for name, value in overrides.items():
         files[name.replace("__", "/")] = value
     return files
+
+
+class IPhoneShortcutTests(unittest.TestCase):
+    def test_translated_undeafen_explains_both_audio_and_microphone(self):
+        # Undeafen can unmute a live mic or enable it for the next connection.
+        # Check the short tile as well as the Siri phrase, without relying on
+        # the longer intent description being visible.
+        resources = Path(__file__).resolve().parents[1] / "apps/ios/MicDrop/Resources"
+        for locale, audio, mic in (("de", "ton", "mikro"), ("es", "audio", "mic"), ("ja", "音声", "マイク")):
+            for table, name in (("Localizable", "MicDrop"), ("AppShortcuts", "${applicationName}")):
+                with self.subTest(locale=locale, table=table):
+                    source = (resources / f"{locale}.lproj/{table}.strings").read_text(encoding="utf-8")
+                    labels = dict(re.findall(r'^"([^"]+)"\s*=\s*"((?:[^"\\]|\\.)*)";$', source, re.M))
+                    label = labels[f"Undeafen {name}"]
+                    words = label.replace(name, "").casefold()
+                    self.assertIn(audio, words)
+                    self.assertIn(mic, words)
+                    self.assertNotEqual(label, labels[f"Unmute {name}"])
+                    if table == "AppShortcuts":
+                        self.assertEqual(label.count(name), 1)
 
 
 class IPhoneBundleTest(unittest.TestCase):

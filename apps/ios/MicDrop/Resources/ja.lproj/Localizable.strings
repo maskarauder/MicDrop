@@ -12,5 +12,5 @@
 "Unmutes your microphone in MicDrop." = "MicDrop のマイクのミュートを解除します。";
 "Deafen MicDrop" = "MicDropを消音";
 "Silences desktop audio and mutes your microphone in MicDrop." = "MicDrop のデスクトップ音声とマイクを消音・ミュートします。";
-"Undeafen MicDrop" = "MicDrop消音解除";
+"Undeafen MicDrop" = "MicDropの音声とマイクをオン";
 "Restores desktop audio and unmutes your microphone in MicDrop." = "MicDrop のデスクトップ音声とマイクを復帰します。";
