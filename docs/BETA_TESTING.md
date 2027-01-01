@@ -226,12 +226,17 @@ can add substantial delay outside MicDrop's network path.
     output selection at the same deadline. Check the saved output after
     the pause ends, including when the selected device disappears during
     the check. A valid selection made before the limit should still work.
-  - With **Listen & Talk** paused, leave the microphone connected and
-    disconnect the selected media output. Try **Resume** before five minutes.
-    If output verification fails, the message should point to the output,
-    or to Nearby devices if Android lost that permission. Keep the original
-    selection and check that the microphone stays off. If verification
-    finishes at or after the limit, look for the pause expiry message instead.
+  - Start **Listen & Talk** with the built-in microphone and a separate
+    media output. Try a remembered Bluetooth headset on Android. During
+    a full pause, disconnect that output. Check which button appears.
+    - If Android shows **Choose audio output**, as it can after a USB
+      disconnect, check that the session stays paused. Choose an available
+      output, then tap **Resume listen & talk**.
+    - If **Resume listen & talk** is still available, tap it before five
+      minutes. A failed output check should identify the missing output or
+      the lost Nearby devices permission on Android. Check that the original
+      choice is kept and the microphone stays off. If verification finishes
+      at or after the limit, expect the pause expiry message instead.
   - On Android while listening, open the output picker. If Nearby devices
     permission is requested, disconnect the chosen Bluetooth device before
     granting it. Once the phone asks you to choose again, change the live output
