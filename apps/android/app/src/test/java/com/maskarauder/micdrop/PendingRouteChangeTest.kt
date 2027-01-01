@@ -4,6 +4,50 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PendingRouteChangeTest {
+    @Test fun noisyDuringInterruptedHeadsetSwitchRequiresFreshResumeWithinOriginalDeadline() {
+        for (event in listOf("queued", "gain", "interrupted")) {
+            val state = SessionLifecycle()
+            val change = PendingRouteChange<String>()
+            val window = PauseWindow()
+            val receipt = "\nWindows acknowledged Stop."
+            assertTrue(state.begin("old", "host"))
+            assertTrue(state.update("old", SessionPhase.PLAYING))
+            assertTrue(change.begin("old", "headset", 100))
+            assertTrue(state.switchRoute("old"))
+            assertTrue(state.pauseDuplexForFocus("old", true, change, 110, Runnable { fail() }))
+            window.retain(110)
+            when (event) {
+                "queued" -> assertTrue(state.queuePlay("old"))
+                "gain" -> assertFalse(state.focusGained())
+                "interrupted" -> assertTrue(state.finish("old", "Closed.$receipt"))
+            }
+            assertTrue(state.holdDuplexAfterNoise("old") { fail("A paused handoff is not a live output") })
+            if (event != "interrupted") assertTrue(state.finish("old", "Closed.$receipt"))
+            assertFalse(state.playAfterPause || state.resumeOnFocus || state.focusReturned || state.focusGained())
+            assertEquals(SessionPhase.PAUSED, state.view.phase)
+            assertEquals(duplexPausedMessage(false) + receipt, state.view.message)
+            assertFalse(state.holdDuplexAfterNoise("old") { fail("Already paused") })
+            assertFalse(window.beginDuplexResume(state, "late", "host", 110 + window.limitMs))
+            assertEquals("old", state.token)
+        }
+    }
+
+    @Test fun noisyKeepsTheExistingLiveAndReplacingHeadsetGuards() {
+        val state = SessionLifecycle()
+        var stops = 0
+        fun noisy(origin: String?) = state.holdDuplexAfterNoise(origin) { stops++ }
+        assertTrue(state.begin("call", "host"))
+        assertFalse(noisy("old"))
+        assertEquals(0, stops)
+        assertFalse(noisy(null))
+        assertTrue(state.update("call", SessionPhase.PLAYING))
+        assertFalse(noisy(null))
+        assertEquals(2, stops)
+        assertTrue(state.switchRoute("call"))
+        assertFalse(noisy("call"))
+        assertEquals(2, stops)
+    }
+
     @Test fun onlyALiveOutputCanPauseWithoutInterruptingTheMicrophone() {
         val switching = SessionView(phase = SessionPhase.SWITCHING)
         for (kind in MicrophoneKind.entries) {

@@ -122,6 +122,19 @@ internal fun SessionLifecycle.cancelInvalidResume(current: MicrophoneView): Bool
     return pause(id, automatic = false, duplex = true)
 }
 
+internal fun SessionLifecycle.holdDuplexAfterNoise(inputSwitchOrigin: String?, stop: () -> Unit): Boolean {
+    val id = token ?: return false
+    // The old media listener can outlive a switch to a headset microphone.
+    // An uncertain route cancels queued Play and focus return, but the old
+    // worker has already closed both gates. Keep the original pause deadline.
+    if (view.phase == SessionPhase.PAUSING || view.phase == SessionPhase.INTERRUPTED)
+        return pause(id, automatic = false, duplex = true)
+    if (view.runningWithDevices && view.phase != SessionPhase.SWITCHING &&
+        !(view.phase == SessionPhase.CONNECTING && inputSwitchOrigin != null))
+        stop()
+    return false
+}
+
 internal fun SessionLifecycle.pauseDuplexForFocus(id: String, automatic: Boolean,
     inputChange: PendingRouteChange<*>, nowMs: Long, onTimeout: Runnable): Boolean {
     if (token != id) return false
@@ -187,9 +200,10 @@ class MicrophoneService : Service() {
             }
             if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && usesMediaOutput) return
             if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && mode == StreamMode.DUPLEX &&
-                state.view.phase != SessionPhase.SWITCHING &&
-                !(state.view.phase == SessionPhase.CONNECTING && inputSwitchActionOrigin != null))
-                stop(StopReason.OUTPUT)
+                state.holdDuplexAfterNoise(inputSwitchActionOrigin) { stop(StopReason.OUTPUT) }) {
+                releasePlaybackFocus()
+                publish()
+            }
         }
     }
 
