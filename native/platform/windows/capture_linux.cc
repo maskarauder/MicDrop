@@ -1398,6 +1398,20 @@ extern "C" int mdw_bridge_live(
       }
     };
 
+    // Uncork can dispatch a renderer loss before returning success. Check
+    // before publishing the revision, as well as after each mainloop poll.
+    auto check_renderer = [&]() {
+      if (cancel->is_cancelled()) return false;
+      const bool context_ready = api.context_get_state(session.context) == PA_CONTEXT_READY;
+      const bool stream_ready = api.stream_get_state(stream.stream) == PA_STREAM_READY;
+      const bool suspended = context_ready && stream_ready && api.stream_is_suspended(stream.stream) > 0;
+      require_state(
+          micdrop::pulse::LiveRendererReady(
+              context_ready, stream_ready, moved.load(std::memory_order_acquire), suspended),
+          "Selected microphone cable became unavailable");
+      return true;
+    };
+
     uint64_t revision = gate(context);
     write_frames(report.buffer_frames);
     micdrop::pulse::StreamOpStatus start_status{};
@@ -1406,16 +1420,13 @@ extern "C" int mdw_bridge_live(
             start_status, cancel, "Uncork microphone cable renderer")) {
       return 2;
     }
+    if (!check_renderer()) return 2;
     applied(context, revision);
     status(context, &report);
 
     auto last_progress = std::chrono::steady_clock::now();
     while (true) {
-      if (cancel->is_cancelled()) return 2;
-      if (moved.load(std::memory_order_acquire) || api.stream_is_suspended(stream.stream) > 0 ||
-          api.stream_get_state(stream.stream) != PA_STREAM_READY) {
-        fail_throw(kErrFail, "Selected microphone cable became unavailable");
-      }
+      if (!check_renderer()) return 2;
 
       const uint64_t current = gate(context);
       if (current != revision) {
@@ -1439,6 +1450,7 @@ extern "C" int mdw_bridge_live(
                 uncork_status, cancel, "Restart microphone cable after mute change")) {
           return 2;
         }
+        if (!check_renderer()) return 2;
         applied(context, revision);
         last_progress = std::chrono::steady_clock::now();
       }

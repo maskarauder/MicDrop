@@ -76,6 +76,7 @@ static bool test_wasapi_tuning_contracts() {
 static bool test_pulse_status_contracts() {
   using micdrop::pulse::ClassifyListCallback;
   using micdrop::pulse::ListStep;
+  using micdrop::pulse::LiveRendererReady;
   using micdrop::pulse::StreamOpStatus;
 
   StreamOpStatus pending{};
@@ -86,6 +87,13 @@ static bool test_pulse_status_contracts() {
   StreamOpStatus accepted{};
   accepted.OnDone(1);
   ok = ok && accepted.invoked && accepted.Succeeded();
+
+  // Even with a successful operation, only a live renderer can acknowledge the gate.
+  ok = ok && LiveRendererReady(true, true, false, false);
+  ok = ok && !LiveRendererReady(false, true, false, false);
+  ok = ok && !LiveRendererReady(true, false, false, false);
+  ok = ok && !LiveRendererReady(true, true, true, false);
+  ok = ok && !LiveRendererReady(true, true, false, true);
 
   ok = ok && ClassifyListCallback(-1, false) == ListStep::kError;
   ok = ok && ClassifyListCallback(-1, true) == ListStep::kError;

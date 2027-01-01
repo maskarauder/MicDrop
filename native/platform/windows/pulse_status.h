@@ -21,6 +21,11 @@ struct StreamOpStatus {
   bool Succeeded() const { return invoked && success != 0; }
 };
 
+// A successful uncork can share a dispatch with loss of the selected sink.
+inline bool LiveRendererReady(bool context_ready, bool stream_ready, bool moved, bool suspended) {
+  return context_ready && stream_ready && !moved && !suspended;
+}
+
 // PulseAudio introspection callbacks report end-of-list with eol > 0 and server
 // errors with eol < 0 (typically with info == nullptr).
 enum class ListStep { kItem, kEnd, kError };
