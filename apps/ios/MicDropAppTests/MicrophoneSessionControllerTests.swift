@@ -132,7 +132,7 @@ final class MicrophoneSessionControllerTests: XCTestCase {
                 },
                 refreshOutput: { selection, _ in
                     made.beforeOutputRefreshReturns?()
-                    return selection
+                    return selection == made.unavailableOutput ? nil : selection
                 },
                 loadPreferences: { store.load() },
                 updatePreferences: { change in _ = store.update(change) },
@@ -1928,6 +1928,53 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         XCTAssertTrue(microphone.selections.isEmpty)
         XCTAssertEqual(made.outputSaves, 0)
         controller.stop()
+    }
+
+    @MainActor
+    func testOutputChoiceRechecksDuplexExpiryWhenTheRouteLookupReturns() throws {
+        for phase in [SessionPhase.playing, .paused, .interrupted] {
+            for available in [false, true] {
+                for delay: Int64 in [0, 1] {
+                    let made = Made()
+                    let clock = Clock()
+                    let controller = try makeController(made, clock: clock)
+                    defer { controller.stop() }
+                    let store = try XCTUnwrap(made.store)
+                    let worker = try connectPlaying(controller, made, mode: .duplex)
+                    if phase != .playing {
+                        controller.handleInterruption(began: true, shouldResume: false)
+                        worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                        if phase == .paused { controller.handleInterruption(began: false, shouldResume: false) }
+                    }
+                    XCTAssertEqual(controller.view.session.phase, phase)
+                    let token = try XCTUnwrap(controller.outputActionToken())
+                    let revision = controller.outputChoiceRevision
+                    clock.advance(299_999)
+                    let before = clock.nowMs()
+                    made.unavailableOutput = available ? nil : Self.pin
+                    made.beforeOutputRefreshReturns = { clock.advance(delay) }
+
+                    let expires = phase != .playing && delay == 1
+                    let accepted = available && !expires
+                    XCTAssertEqual(controller.setOutputSelection(Self.pin), accepted)
+                    XCTAssertEqual(clock.nowMs(), before + delay)
+                    XCTAssertEqual(controller.view.session.phase, expires ? .ended : phase)
+                    XCTAssertEqual(controller.outputActionToken(), expires ? nil : token)
+                    XCTAssertEqual(controller.outputChoiceRevision, accepted ? revision + 1 : revision)
+                    XCTAssertEqual(controller.view.session.outputSelection, accepted ? Self.pin : .default)
+                    XCTAssertEqual(made.outputSaves, accepted ? 1 : 0)
+                    XCTAssertEqual(store.restoredOutputSelection(), accepted ? Self.pin : .default)
+                    XCTAssertEqual(worker.selections, phase == .playing && accepted ? [Self.pin] : [])
+                    XCTAssertTrue(worker.muteRequests.isEmpty)
+                    XCTAssertEqual(made.configurations.count, 1)
+                    if expires {
+                        XCTAssertEqual(
+                            controller.view.session.message, MicrophoneStatusText.Messages.duplexPauseExpired)
+                        XCTAssertTrue(controller.view.muted)
+                    }
+                }
+            }
+        }
     }
 
     /// An automatic output update of the session is saved only while the saved output is the session's previous or new

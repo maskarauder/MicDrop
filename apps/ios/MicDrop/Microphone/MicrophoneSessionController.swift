@@ -649,9 +649,10 @@ final class MicrophoneSessionController {
     /// `audio.output` choice takes this same path (`applyPhoneOutput`).
     func setOutputSelection(_ selection: OutputSelection) -> Bool {
         if expirePauseIfNeeded() || terminating || mode == .microphone { return false }
-        guard lifecycle.view.phase.acceptsOutputChoice,
-            let refreshed = dependencies.refreshOutput(selection, input)
-        else { return false }
+        guard lifecycle.view.phase.acceptsOutputChoice else { return false }
+        let refreshed = dependencies.refreshOutput(selection, input)
+        // A slow route query can outlast the pause, even if the output disappeared.
+        guard !expirePauseIfNeeded(), let refreshed else { return false }
         outputSelection = refreshed
         outputChoiceRevision &+= 1
         if selection.kind == .phone { protectedDefaultSpeaker = false }

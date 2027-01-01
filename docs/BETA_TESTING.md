@@ -222,7 +222,10 @@ can add substantial delay outside MicDrop's network path.
     **Reconnect** should use USB. Repeat without selecting USB again on the
     phone and check that the Windows choice takes effect instead.
     If a Listen & Talk pause expires while the phone checks a microphone,
-    the pending tap should leave the saved choice alone.
+    the pending tap should leave the saved choice alone. Repeat with an
+    output selection at the same deadline. Check the saved output after
+    the pause ends, including when the selected device disappears during
+    the check. A valid selection made before the limit should still work.
   - On Android while listening, open the output picker. If Nearby devices
     permission is requested, disconnect the chosen Bluetooth device before
     granting it. Once the phone asks you to choose again, change the live output

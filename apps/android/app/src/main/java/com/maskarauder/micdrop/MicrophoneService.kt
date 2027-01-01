@@ -522,7 +522,9 @@ class MicrophoneService : Service() {
                 SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING, SessionPhase.PAUSED, SessionPhase.INTERRUPTED) ||
             (input.kind.bluetooth && selected.temporarySpeaker) ||
             OutputPermissions.denial(selected.kind) { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED } != null) return false
-        val refreshed = OutputDevices.refresh(this, selected) ?: return false
+        val refreshed = OutputDevices.refresh(this, selected)
+        // Even a failed route lookup can outlast a duplex pause.
+        if (expirePauseIfNeeded() || refreshed == null) return false
         outputSelection = refreshed
         if (selected.kind == OutputKind.PHONE) protectedDefaultSpeaker = false
         AppAudioSettings.selectOutput(this, refreshed)
