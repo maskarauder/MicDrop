@@ -8,8 +8,8 @@ escucharlo en el celu. También podés seguir escuchando un tutorial con los
 auriculares y la pantalla del celular bloqueada. Dejá la compu encendida, sin
 que entre en suspensión, y el programa de escritorio en marcha.
 
-**Si ya vinculaste el celu en casa**, activá **Play desktop audio**, dejá
-**Send microphone** apagado y tocá **Reconnect**. Probá exportar un video corto
+**Si ya vinculaste el celu en casa**, activá **Reproducir audio del escritorio**, dejá
+**Enviar micrófono** apagado y tocá **Reconectar**. Probá exportar un video corto
 antes de irte a otra habitación. Si solo aparece un cartel o cambia la barra de
 progreso, no hay sonido para transmitir. MicDrop no controla la exportación ni
 te manda una notificación cuando termina.
@@ -22,19 +22,19 @@ te manda una notificación cuando termina.
    En las tiendas pagás una sola vez. También hay [versiones gratuitas para instalar por tu cuenta](../../README.md#download--quick-start).
    Para escuchar no necesitás habilitar el micrófono ni instalar un cable de audio virtual.
 2. Conectá el celu al wifi de casa. La compu puede estar en la misma red por
-   cable. Reproducí algo en la PC. En **Audio → Desktop audio source**, elegí la
-   salida por la que lo escuchás. En **Connection**, elegí el adaptador de tu
-   red en **LAN adapter**. Hacé clic en **Save settings** y después en **Start host**.
+   cable. Reproducí algo en la PC. En **Audio → Fuente de audio del escritorio**, elegí la
+   salida por la que lo escuchás. En **Conexión**, elegí el adaptador de tu
+   red en **Adaptador LAN**. Hacé clic en **Guardar ajustes** y después en **Iniciar host**.
    Si Windows te pide permiso, consultá la [guía de configuración](../WINDOWS_DESKTOP.md#start-without-a-console).
-3. En el celu, activá **Audio output → Play desktop audio** y dejá desactivada
-   la opción **Microphone → Send microphone**. En el iPhone, permití el acceso
-   a la red local. En la compu, abrí **Phones → Pair a phone**. En el celu,
-   tocá **Connection setup → Scan pairing QR**, escaneá el código privado y tocá **Connect**.
-   Hacé clic en **Approve** en la compu solo si los códigos de solicitud coinciden.
-   Si se guardó la vinculación pero el celu quedó desconectado, tocá **Reconnect**.
+3. En el celu, activá **Salida de audio → Reproducir audio del escritorio** y dejá desactivada
+   la opción **Micrófono → Enviar micrófono**. En el iPhone, permití el acceso
+   a la red local. En la compu, abrí **Teléfonos → Emparejar teléfono**. En el celu,
+   tocá **Configuración de conexión → Escanear QR de vinculación**, escaneá el código privado y tocá **Conectar**.
+   Hacé clic en **Aprobar** en la compu solo si los códigos de solicitud coinciden.
+   Si se guardó la vinculación pero el celu quedó desconectado, tocá **Reconectar**.
 4. Empezá con el volumen bajo en el celu. Abrí la [prueba de sonido estéreo](https://maskarauder.com/tools/stereo-test/)
    en el **navegador de la compu**. Después probá el programa que vas a usar con
-   el celu bloqueado. Cuando termines, tocá **Stop**. La vinculación queda guardada.
+   el celu bloqueado. Cuando termines, tocá **Detener**. La vinculación queda guardada.
 
 Si [varias personas escuchan la misma compu](COMPARTIR_AUDIO.md), pueden oír
 otros sonidos que salgan por ese dispositivo. MicDrop no apaga los parlantes.
@@ -56,14 +56,14 @@ Fijate si el programa tiene activado el aviso sonoro. En el
 [mezclador de volumen de Windows](https://support.microsoft.com/es-es/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows),
 revisá el volumen y la salida del programa. El navegador puede usar los parlantes
 y el editor, unos auriculares USB. Para cambiar la salida que captura MicDrop,
-hacé clic en **Stop host**. Se van a desconectar todos. Hacé clic en
-**Audio → Refresh devices** y esperá a que se actualice la lista. En
-**Desktop audio source**, elegí la salida que usa el programa. Hacé clic en
-**Save settings** y después en **Start host**. En cada celu vinculado,
-tocá **Reconnect**.
+hacé clic en **Detener host**. Se van a desconectar todos. Hacé clic en
+**Audio → Actualizar dispositivos** y esperá a que se actualice la lista. En
+**Fuente de audio del escritorio**, elegí la salida que usa el programa. Hacé clic en
+**Guardar ajustes** y después en **Iniciar host**. En cada celu vinculado,
+tocá **Reconectar**.
 
-Si el celu dice **Deafened by computer**, elegí ese celular en la compu y
-hacé clic en **Undeafen** para volver a escuchar. Si no aparece ese aviso,
+Si el celu dice **Ensordecido por el equipo** (o **Ensordecido desde el equipo**), elegí ese celular en la compu y
+hacé clic en **Oír audio** para volver a escuchar. Si no aparece ese aviso,
 [revisá la salida de audio](https://maskarauder.com/guides/micdrop-no-sound/).
 Si en Android el audio se corta al bloquear la pantalla, revisá
 [los ajustes de batería](../BETA_TESTING.md#background-battery-and-permission-settings).
@@ -86,8 +86,8 @@ prueba mientras estés cerca de la compu.
    Probá el sonido en ambos momentos. Windows puede
    [cambiar la salida de audio durante la conexión remota](https://learn.microsoft.com/es-es/windows/win32/coreaudio/loopback-recording).
    Si se corta, fijate si el video usa la salida que elegiste en MicDrop.
-   Si elegiste **Default Windows output**, tocá **Stop** y después
-   **Reconnect** en MicDrop en el celu para usar la salida predeterminada actual.
+   Si elegiste **Salida predeterminada de Windows**, tocá **Detener** y después
+   **Reconectar** en MicDrop en el celu para usar la salida predeterminada actual.
 
 El escritorio remoto y MicDrop se conectan por separado. Si vas a usar
 MicDrop con datos móviles, seguí los pasos de abajo.

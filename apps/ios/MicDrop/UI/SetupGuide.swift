@@ -2,7 +2,7 @@
 
 import Foundation
 
-/// Offline help only. The rest of the app still uses the control names in these instructions.
+/// Offline setup help. Localized UI languages cite translated control names; others cite English.
 struct SetupGuide: Decodable, Identifiable {
     let id: String
     let name: String

@@ -29,9 +29,17 @@ desktop host must approve new pairings. Discovery locates hosts; it does not
 establish trust or start audio. Camera permission is optional when using a
 pasted invitation.
 
+The in-app interface, launcher shortcuts, and voice-command replies are
+localized in **English**, **Spanish**, **German**, and **Japanese**, following
+your Android system language (or your per-app choice under Android 13+
+**App info → Language**). Stream reports, crash reports, and logs stay in
+English for troubleshooting.
+
 The listening guide in **Connection setup** and the guide in **Microphone**
 work offline in 39 languages, covering camera-less link pasting, virtual audio
-cable setup, and sharing the Windows desktop app link. They share your language
+cable setup, and sharing the Windows desktop app link. Guides for localized UI
+languages cite the translated button names; other languages cite English button
+names. They share your language
 choice. If you rotate the phone while reading, each guide stays open or closed
 as you left it. Opening a guide doesn’t connect to a computer or turn on the
 microphone.

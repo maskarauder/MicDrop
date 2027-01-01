@@ -570,6 +570,99 @@ class StoreReviewTests(unittest.TestCase):
                 self.assertIn(f'"{key}"', desktop)
                 self.assertIn(en_catalog[key].replace("&", ""), desktop_labels)
 
+    def test_localized_setup_guides_match_desktop_and_mobile_catalogs(self):
+        guides = {g["id"]: g for g in json.loads(
+            (self.root / "apps/shared/setup/micdrop-setup.json").read_text(encoding="utf-8")
+        )}
+        guide_locales = {
+            "en": "en",
+            "es-AR": "es",
+            "es-419": "es",
+            "es-ES": "es",
+            "de": "de",
+            "ja": "ja",
+        }
+        mobile_keys = (
+            ("audio_output", "ui.audio_output"),
+            ("enable_audio", "ui.enable_audio"),
+            ("microphone", "ui.microphone"),
+            ("enable_microphone", "ui.enable_microphone"),
+            ("connection_setup", "ui.connection_setup"),
+            ("scan_pairing", "ui.scan_pairing"),
+            ("invitation_hint", "ui.invitation_hint"),
+            ("connect", "ui.connect"),
+            ("reconnect", "ui.reconnect"),
+            ("stop", "ui.stop"),
+        )
+        for guide_id, ui_locale in guide_locales.items():
+            with self.subTest(guide=guide_id, locale=ui_locale):
+                desktop = json.loads(
+                    (self.root / f"internal/i18n/locales/{ui_locale}.json").read_text(encoding="utf-8")
+                )
+                android_dir = "values" if ui_locale == "en" else f"values-{ui_locale}"
+                android_root = ET.parse(
+                    self.root / f"apps/android/app/src/main/res/{android_dir}/strings.xml"
+                ).getroot()
+                android = {el.get("name"): (el.text or "") for el in android_root.findall("string")}
+                ios_text = (
+                    self.root / f"apps/ios/MicDropKit/Sources/MicDropCore/Resources/{ui_locale}.lproj/Localizable.strings"
+                ).read_text(encoding="utf-8")
+                ios = dict(re.findall(r'^"([^"]+)"\s*=\s*"((?:[^"\\]|\\.)*)";$', ios_text, re.M))
+
+                mobile = {}
+                for android_key, ios_key in mobile_keys:
+                    self.assertEqual(
+                        android[android_key],
+                        ios[ios_key],
+                        f"{ui_locale}: Android {android_key} != iOS {ios_key}",
+                    )
+                    mobile[android_key] = android[android_key]
+
+                entry = guides[guide_id]
+                listen = "\n".join(entry["listen"])
+                mic = "\n".join(entry["mic"])
+                audio_path = f"{mobile['audio_output']} → {mobile['enable_audio']}"
+                mic_path = f"{mobile['microphone']} → {mobile['enable_microphone']}"
+                scan_path = f"{mobile['connection_setup']} → {mobile['scan_pairing']}"
+                firewall_path = f"{desktop['tabs.connection']} → {desktop['connection.firewall_windows']}"
+                refresh_path = f"{desktop['tabs.audio']} → {desktop['audio.refresh']}"
+
+                for label in (
+                    desktop["audio.capture_label"],
+                    desktop["connection.adapter_label"],
+                    desktop["footer.save"],
+                    desktop["header.start_host"],
+                    firewall_path,
+                    desktop["phones.pair"],
+                    desktop["phones.approve"],
+                    desktop["phones.copy_link"],
+                    desktop["header.undeafen"],
+                    audio_path,
+                    mic_path,
+                    scan_path,
+                    mobile["invitation_hint"],
+                    mobile["connect"],
+                    mobile["reconnect"],
+                ):
+                    self.assertIn(label, listen, f"{guide_id} listen missing {label!r}")
+
+                for label in (
+                    desktop["header.stop_host"],
+                    refresh_path,
+                    desktop["audio.mic_label"],
+                    desktop["footer.save"],
+                    desktop["header.start_host"],
+                    desktop["header.unmute"],
+                    mic_path,
+                    mobile["stop"],
+                    mobile["reconnect"],
+                    mobile["enable_audio"],
+                ):
+                    self.assertIn(label, mic, f"{guide_id} mic missing {label!r}")
+
+                self.assertNotIn(desktop["header.unmute"], listen)
+                self.assertNotIn(desktop["header.undeafen"], mic)
+
 
 if __name__ == "__main__":
     unittest.main()

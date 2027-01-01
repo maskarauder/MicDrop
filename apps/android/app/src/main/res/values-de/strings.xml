@@ -230,7 +230,7 @@
   <string name="host_muted_and_deafened">Vom Computer stumm- und taubgeschaltet</string>
   <string name="host_muted">Vom Computer stummgeschaltet</string>
   <string name="host_deafened">Vom Computer taubgeschaltet</string>
-  <string name="host_deafened_hint">%1$s\nUm den Computer zu hören, wähle dieses Telefon in der Desktop-App und klicke auf Taubschaltung aufheben.</string>
+  <string name="host_deafened_hint">%1$s\nUm den Computer zu hören, wähle dieses Telefon in der Desktop-App und klicke auf Ton an.</string>
   <string name="media_live_title">MicDrop Live-Audio</string>
   <string name="media_default_artist">Windows-Audio</string>
   <string name="media_desktop_audio_off">Desktop-Audio wiedergeben ist aus</string>

@@ -146,10 +146,92 @@ final class SetupGuideTests: XCTestCase {
         XCTAssertEqual(argentina.automaticLabel(preferred: ["fi-FI"]), "English · \(argentina.automatic)")
     }
 
+    private struct DesktopControls {
+        let desktopAudioSource: String
+        let lanAdapter: String
+        let saveSettings: String
+        let startHost: String
+        let firewallPath: String
+        let pairPhone: String
+        let approve: String
+        let copyPairingLink: String
+        let undeafen: String
+        let stopHost: String
+        let refreshDevicesPath: String
+        let phoneMicDestination: String
+        let unmute: String
+
+        static let english = DesktopControls(
+            desktopAudioSource: "Desktop audio source",
+            lanAdapter: "LAN adapter",
+            saveSettings: "Save settings",
+            startHost: "Start host",
+            firewallPath: "Connection → Windows Firewall…",
+            pairPhone: "Pair a phone",
+            approve: "Approve",
+            copyPairingLink: "Copy pairing link",
+            undeafen: "Undeafen",
+            stopHost: "Stop host",
+            refreshDevicesPath: "Audio → Refresh devices",
+            phoneMicDestination: "Phone microphone destination",
+            unmute: "Unmute")
+
+        static let spanish = DesktopControls(
+            desktopAudioSource: "Fuente de audio del escritorio",
+            lanAdapter: "Adaptador LAN",
+            saveSettings: "Guardar ajustes",
+            startHost: "Iniciar host",
+            firewallPath: "Conexión → Firewall de Windows…",
+            pairPhone: "Emparejar teléfono",
+            approve: "Aprobar",
+            copyPairingLink: "Copiar enlace de emparejamiento",
+            undeafen: "Oír audio",
+            stopHost: "Detener host",
+            refreshDevicesPath: "Audio → Actualizar dispositivos",
+            phoneMicDestination: "Destino del micrófono del teléfono",
+            unmute: "Activar mic")
+
+        static let german = DesktopControls(
+            desktopAudioSource: "Desktop-Audioquelle",
+            lanAdapter: "LAN-Adapter",
+            saveSettings: "Speichern",
+            startHost: "Host starten",
+            firewallPath: "Verbindung → Windows-Firewall…",
+            pairPhone: "Telefon koppeln",
+            approve: "Genehmigen",
+            copyPairingLink: "Kopplungslink kopieren",
+            undeafen: "Ton an",
+            stopHost: "Host stoppen",
+            refreshDevicesPath: "Audio → Geräte aktualisieren",
+            phoneMicDestination: "Ziel für Telefon-Mikrofon",
+            unmute: "Mikro an")
+
+        static let japanese = DesktopControls(
+            desktopAudioSource: "デスクトップ音声ソース",
+            lanAdapter: "LAN アダプター",
+            saveSettings: "設定を保存",
+            startHost: "ホスト開始",
+            firewallPath: "接続 → Windows ファイアウォール…",
+            pairPhone: "電話をペアリング",
+            approve: "承認",
+            copyPairingLink: "ペアリングリンクをコピー",
+            undeafen: "消音解除",
+            stopHost: "ホスト停止",
+            refreshDevicesPath: "音声 → デバイスを更新",
+            phoneMicDestination: "電話マイクの出力先",
+            unmute: "ミュート解除")
+
+        static func forGuide(_ code: String) -> (uiLocale: String, desktop: DesktopControls) {
+            switch code {
+            case "es-AR", "es-419", "es-ES": return ("es", .spanish)
+            case "de": return ("de", .german)
+            case "ja": return ("ja", .japanese)
+            default: return ("en", .english)
+            }
+        }
+    }
+
     func testPackagedGuidesKeepButtonNamesAndCableDirections() throws {
-        let audioPath = "\(SettingsSectionID.output.title) → \(Strings.enableAudio)"
-        let micPath = "\(SettingsSectionID.microphone.title) → \(Strings.enableMicrophone)"
-        let scanPath = "\(SettingsSectionID.connection.title) → \(Strings.scanPairing)"
         let ids = [
             "en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja",
             "zh-Hans", "zh-Hant", "zh-Hant-HK", "hi", "bn", "ta", "te", "ko",
@@ -167,45 +249,51 @@ final class SetupGuideTests: XCTestCase {
             XCTAssertFalse(entry.shareDesktopApp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, code)
             XCTAssertTrue(entry.shareDesktopApp.contains("Windows"), code)
             XCTAssertEqual(entry.rightToLeft, code == "ar" || code == "he", code)
-            let listen = entry.listen.joined()
-            let mic = entry.mic.joined()
-            for control in [
-                "Desktop audio source", "LAN adapter", "Save settings",
-                audioPath, micPath, scanPath, "Approve", Strings.reconnect, "Undeafen",
-            ] {
-                XCTAssertTrue(listen.contains(control), "\(code) listening guide omits \(control)")
+            let (uiLocale, desktop) = DesktopControls.forGuide(code)
+            try L10n.withLocale(uiLocale) {
+                let audioPath = "\(SettingsSectionID.output.title) → \(Strings.enableAudio)"
+                let micPath = "\(SettingsSectionID.microphone.title) → \(Strings.enableMicrophone)"
+                let scanPath = "\(SettingsSectionID.connection.title) → \(Strings.scanPairing)"
+                let listen = entry.listen.joined()
+                let mic = entry.mic.joined()
+                for control in [
+                    desktop.desktopAudioSource, desktop.lanAdapter, desktop.saveSettings,
+                    audioPath, micPath, scanPath, desktop.approve, Strings.reconnect, desktop.undeafen,
+                ] {
+                    XCTAssertTrue(listen.contains(control), "\(code) listening guide omits \(control)")
+                }
+                for control in [
+                    desktop.stopHost, desktop.refreshDevicesPath, desktop.phoneMicDestination,
+                    desktop.saveSettings, micPath, Strings.reconnect, desktop.unmute,
+                ] {
+                    XCTAssertTrue(mic.contains(control), "\(code) microphone guide omits \(control)")
+                }
+                XCTAssertFalse(listen.contains(desktop.unmute), "\(code) listening guide mentions \(desktop.unmute)")
+                XCTAssertFalse(mic.contains(desktop.undeafen), "\(code) microphone guide mentions \(desktop.undeafen)")
+                let fallback = try XCTUnwrap(entry.listen.first { $0.contains(desktop.copyPairingLink) }, code)
+                let paste = try XCTUnwrap(fallback.range(of: Strings.invitationHint), code)
+                XCTAssertTrue(fallback[..<paste.lowerBound].contains(desktop.copyPairingLink), code)
+                XCTAssertTrue(fallback[paste.upperBound...].contains(Strings.connect), code)
+                let start = try XCTUnwrap(listen.range(of: desktop.startHost), code)
+                let app = try XCTUnwrap(listen.range(of: "MicDrop.exe"), code)
+                let firewall = try XCTUnwrap(listen.range(of: desktop.firewallPath), code)
+                let pair = try XCTUnwrap(listen.range(of: desktop.pairPhone), code)
+                XCTAssertLessThan(start.lowerBound, app.lowerBound, code)
+                XCTAssertLessThan(app.lowerBound, firewall.lowerBound, code)
+                XCTAssertLessThan(firewall.lowerBound, pair.lowerBound, code)
+                let refresh = try XCTUnwrap(mic.range(of: desktop.refreshDevicesPath), code)
+                let input = try XCTUnwrap(mic.range(of: "CABLE Input"), code)
+                let output = try XCTUnwrap(mic.range(of: "CABLE Output"), code)
+                XCTAssertLessThan(refresh.lowerBound, input.lowerBound, code)
+                XCTAssertLessThan(input.lowerBound, output.lowerBound, code)
+                // Ending the stream and switching off the saved microphone are separate actions.
+                let reminder = try XCTUnwrap(entry.mic.last)
+                for control in [Strings.reconnect, Strings.stop, Strings.enableMicrophone, Strings.enableAudio] {
+                    XCTAssertTrue(reminder.contains(control), "\(code) reminder omits \(control)")
+                }
+                let listenOnly = try XCTUnwrap(reminder.range(of: Strings.enableAudio), code)
+                XCTAssertTrue(reminder[listenOnly.upperBound...].contains(Strings.reconnect), code)
             }
-            for control in [
-                "Stop host", "Audio → Refresh devices", "Phone microphone destination", "Save settings", micPath,
-                Strings.reconnect, "Unmute",
-            ] {
-                XCTAssertTrue(mic.contains(control), "\(code) microphone guide omits \(control)")
-            }
-            XCTAssertFalse(listen.contains("Unmute"))
-            XCTAssertFalse(mic.contains("Undeafen"))
-            let fallback = try XCTUnwrap(entry.listen.first { $0.contains("Copy pairing link") }, code)
-            let paste = try XCTUnwrap(fallback.range(of: Strings.invitationHint), code)
-            XCTAssertTrue(fallback[..<paste.lowerBound].contains("Copy pairing link"), code)
-            XCTAssertTrue(fallback[paste.upperBound...].contains(Strings.connect), code)
-            let start = try XCTUnwrap(listen.range(of: "Start host"))
-            let app = try XCTUnwrap(listen.range(of: "MicDrop.exe"))
-            let firewall = try XCTUnwrap(listen.range(of: "Connection → Windows Firewall…"))
-            let pair = try XCTUnwrap(listen.range(of: "Pair a phone"))
-            XCTAssertLessThan(start.lowerBound, app.lowerBound, code)
-            XCTAssertLessThan(app.lowerBound, firewall.lowerBound, code)
-            XCTAssertLessThan(firewall.lowerBound, pair.lowerBound, code)
-            let refresh = try XCTUnwrap(mic.range(of: "Audio → Refresh devices"))
-            let input = try XCTUnwrap(mic.range(of: "CABLE Input"))
-            let output = try XCTUnwrap(mic.range(of: "CABLE Output"))
-            XCTAssertLessThan(refresh.lowerBound, input.lowerBound, code)
-            XCTAssertLessThan(input.lowerBound, output.lowerBound)
-            // Ending the stream and switching off the saved microphone are separate actions.
-            let reminder = try XCTUnwrap(entry.mic.last)
-            for control in [Strings.reconnect, Strings.stop, Strings.enableMicrophone, Strings.enableAudio] {
-                XCTAssertTrue(reminder.contains(control), "\(code) reminder omits \(control)")
-            }
-            let listenOnly = try XCTUnwrap(reminder.range(of: Strings.enableAudio))
-            XCTAssertTrue(reminder[listenOnly.upperBound...].contains(Strings.reconnect), code)
         }
     }
 }

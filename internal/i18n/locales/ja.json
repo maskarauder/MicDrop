@@ -82,7 +82,7 @@
   "metrics.duplex_mic_waiting": "選択中のマイク\n入力待機中",
   "metrics.audio_retry": "ミュート/消音を保存できません。\n再試行中。ストレージを確認してください。",
   "metrics.guide_stopped": "「接続」で LAN アダプターを選択し、\n「ホスト開始」をクリックしてください。",
-  "metrics.guide_pair": "電話 → 電話をペアリング\nアプリで「PC 音声を再生」をオンにします。",
+  "metrics.guide_pair": "電話 → 電話をペアリング\nアプリで「デスクトップ音声を再生」をオン。",
   "metrics.guide_approve": "リクエスト ID が一致する場合のみ承認。\n異なる場合は「拒否」を選んでください。",
   "metrics.guide_scan": "「電話」タブの QR を読み取るか\nリンクを貼り付けて「接続」をタップ。",
 

@@ -549,6 +549,11 @@ sessions while locked (idle preference updates require an unlocked iPhone);
 **Connect**, **Resume**, **Unmute**, and **Undeafen** require local device
 authentication (`requiresLocalDeviceAuthentication`) and open MicDrop in the
 foreground so iOS audio session activation and microphone consent run cleanly.
+The iPhone interface, permission prompts, and Siri/App Shortcuts phrases are
+localized in **English**, **Spanish**, **German**, and **Japanese**
+(`CFBundleLocalizations`, supporting iOS per-app language selection in
+**Settings → MicDrop → Language**), while stream/crash reports and wire
+protocol fields stay in English.
 
 When idle, **Connect** and **Resume** can wait for the first saved connection
 to load. If pairing, changing the address or forgetting the computer is
@@ -929,6 +934,30 @@ submissions. Windows Authenticode signing, macOS Developer ID notarization,
 Google Play AAB upload signing/publishing, and iOS App Store / TestFlight
 signing are all wired into CI, and MicDrop is live on GitHub Releases,
 Google Play, and the Apple App Store.
+
+## Localization
+
+The in-app UI ships in **English (`en`)**, **Spanish (`es`)**, **German (`de`)**,
+and **Japanese (`ja`)** across all platforms, while offline setup guides in
+`apps/shared/setup/micdrop-setup.json` cover 39 languages (with `en`, `es-AR`,
+`es-419`, `es-ES`, `de`, and `ja` referencing the localized UI control names
+and the remaining 34 languages referencing English control names):
+
+- **Desktop (Windows, macOS, Linux):** Embedded JSON catalogs in
+  `internal/i18n/locales/{en,es,de,ja}.json` with automatic OS language
+  detection and `MICDROP_LANG=en|es|de|ja` override for local testing.
+  `go test ./internal/i18n/...` verifies key/placeholder parity and Win32
+  Alt-mnemonic uniqueness per tab.
+- **Android:** `apps/android/app/src/main/res/values{,-es,-de,-ja}/strings.xml`
+  plus `res/xml/locales_config.xml` for the Android 13+ per-app language picker.
+- **iPhone:** `apps/ios/MicDropKit/Sources/MicDropCore/Resources/{en,es,de,ja}.lproj/Localizable.strings`
+  and `apps/ios/MicDrop/Resources/{en,es,de,ja}.lproj/{InfoPlist,AppShortcuts,Localizable}.strings`,
+  verified by `LocalizationTests` in `MicDropKit` and `SetupGuideTests` in
+  `MicDropAppTests`.
+- **Cross-platform consistency:** `tools/test_store_listings.py` verifies that
+  the localized setup guides match the live Desktop, Android, and iOS catalogs.
+  Diagnostics, crash reports, session logs, CLI output, and wire-protocol keys
+  and schemas must remain strictly in English.
 
 ## Versioned draft packages
 
