@@ -147,6 +147,8 @@ MicDrop supports launcher shortcuts and Android 16+ AppFunctions on Android:
   permission, finish or cancel the request before asking to connect again.
   While you wait, Unmute and Undeafen cannot enable audio for the next
   connection. Stop, Mute and Deafen remain available.
+  If a voice command reports that the five-minute **Listen & talk** pause
+  ended, ask again to connect or change the next session’s audio settings.
   If the local output test is running in Diagnostics, ask MicDrop to Stop
   or tap **Stop** before using Connect or Resume.
 

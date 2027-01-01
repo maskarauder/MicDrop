@@ -35,8 +35,18 @@ internal object VoiceSessionBridge {
     }
 
     internal fun planForSession(
-        action: VoiceCommandAction, state: VoiceCommandState, restoredPlayback: Boolean, locked: Boolean
+        action: VoiceCommandAction, state: VoiceCommandState, restoredPlayback: Boolean, locked: Boolean,
+        hadMicrophoneSession: Boolean = false
     ): VoiceCommandPlan {
+        // If this command ended the duplex pause, only a new request can use the
+        // saved computer or change idle preferences. Stop and Pause keep their normal scope.
+        if (hadMicrophoneSession && state.microphone.mode == StreamMode.DUPLEX &&
+            state.microphone.session.phase == SessionPhase.ENDED &&
+            action != VoiceCommandAction.STOP && action != VoiceCommandAction.PAUSE
+        ) {
+            return VoiceCommandPlan(null, VoiceCommandOutcome(false, "Listen & talk pause ended after 5 minutes.",
+                UiText.Res(R.string.mic_pause_expired_no_action)))
+        }
         // AppFunctions can run while a permission or confirmation dialog covers MainActivity.
         // Stop has already cancelled the pending setup before taking its snapshot.
         val current = state.copy(
@@ -86,6 +96,8 @@ internal object VoiceSessionBridge {
         val microphone = microphoneService
         val ticket = if (playback == null) PausedPlayback.ticket(appContext) else null
         val session = playback?.currentViewForVoice() ?: restoredPausedSession(appContext, ticket)
+        // The view read checks elapsed time and can finish a pause before its delayed timer runs.
+        val hadMicrophoneSession = microphone?.outputActionToken() != null
         val micView = microphone?.currentViewForVoice() ?: MicrophoneView()
         if (action == VoiceCommandAction.PAUSE && !micView.ownsSession) {
             (playback?.outputActionToken() ?: ticket?.id)?.let(handoff::cancelPlaybackResume)
@@ -108,7 +120,8 @@ internal object VoiceSessionBridge {
             hasSavedConnection = hasSavedOrLoading,
             busyConnecting = cancelledSetup || (action != VoiceCommandAction.STOP && pairing)
         )
-        val plan = planForSession(action, state, restoredPlayback = ticket != null, locked = locked)
+        val plan = planForSession(action, state, restoredPlayback = ticket != null, locked = locked,
+            hadMicrophoneSession = hadMicrophoneSession)
         val effect = plan.effect ?: return plan.outcome
         return when (effect) {
             VoiceCommandEffect.ConnectSaved -> {
