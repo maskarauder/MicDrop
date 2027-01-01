@@ -1054,6 +1054,7 @@ func (u *desktopWindow) inventory(r uiResult) {
 	})
 	labels, selection := u.networkChoices(r.shown, r.networks)
 	comboItems(u.controls[idNetwork].handle, labels, selection)
+	u.syncRestartDraft() // Refresh can resolve the adapter to a different address.
 }
 
 // The device list stays available even when empty, one Tab before the
@@ -1341,9 +1342,10 @@ func (u *desktopWindow) syncUpdate() {
 // stoppedHost is a running host that an install stopped. If the installer
 // never starts, the host runs again unless the user has moved on by then.
 type stoppedHost struct {
-	settings Settings // What the host ran with.
-	shown    Settings // What the settings controls showed,
-	valid    bool     // and whether that could have been saved.
+	settings Settings    // What the host ran with.
+	shown    Settings    // What the settings controls showed,
+	valid    bool        // and whether that could have been saved.
+	edited   atomic.Bool // The current draft differs, as reported by the UI thread.
 }
 
 // Read the controls before taking the update and controller locks. The
@@ -1353,7 +1355,7 @@ func (u *desktopWindow) installUpdate(rel updater.Release) error {
 	err := u.updates.startInstall(rel, u.resumeAfterUpdate, func() error {
 		stopped, err := u.controller.stopForUpdate()
 		if stopped {
-			u.resumeHost.Store(&stoppedHost{u.settings.Clone(), shown.Clone(), readErr == nil})
+			u.resumeHost.Store(&stoppedHost{settings: u.settings.Clone(), shown: shown.Clone(), valid: readErr == nil})
 		}
 		return err
 	})
@@ -1372,19 +1374,27 @@ func (u *desktopWindow) installUpdate(rel updater.Release) error {
 // goroutine just before setup starts, so this reads nothing but resumeHost and
 // the controller, which other goroutines may read.
 func (u *desktopWindow) resumeAfterUpdate() bool {
-	if u.resumeHost.Load() != nil {
-		return true
+	if host := u.resumeHost.Load(); host != nil {
+		return !host.edited.Load()
 	}
 	phase := u.controller.Snapshot().Phase
 	return phase == "starting" || phase == "ready"
 }
 
-// sameHost reports whether a and b run the same host. Mute and Deafen do not
-// count: they are saved and applied as they are pressed, host running or not,
-// so they are no edit that a restart could undo.
-func sameHost(a, b Settings) bool {
-	a.DeviceAudio, b.DeviceAudio = nil, nil
-	return a.Equal(b)
+// Mute and Deafen are saved as they are pressed, so a restart can't undo them.
+func (h *stoppedHost) unchanged(shown Settings, err error) bool {
+	before := h.shown
+	before.DeviceAudio, shown.DeviceAudio = nil, nil
+	return (err == nil) == h.valid && before.Equal(shown)
+}
+
+// Publish edits immediately, without waiting for a timer tick or making
+// setup read controls from its worker. Undoing an edit can restore the
+// restart offer, but Stay off, Save and Exit discard the pending host.
+func (u *desktopWindow) syncRestartDraft() {
+	if host := u.resumeHost.Load(); host != nil {
+		host.edited.Store(!host.unchanged(u.preferences()))
+	}
 }
 
 // failedUpdate returns a failed install's error when it is time to show it: no
@@ -1406,7 +1416,7 @@ func (u *desktopWindow) failedUpdate() error {
 			return nil
 		}
 		u.resumeHost.Store(nil)
-		if shown, err := u.preferences(); sameHost(shown, host.shown) && (err == nil) == host.valid {
+		if host.unchanged(u.preferences()) {
 			// Mute and Deafen pressed in the meantime are saved and stay.
 			restart := host.settings.Clone()
 			restart.DeviceAudio = u.settings.Clone().DeviceAudio
@@ -1763,6 +1773,20 @@ func desktopProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uint
 	case 0x111:
 		id := int(wparam & 0xffff)
 		notification := uint32(wparam >> 16)
+		switch id {
+		case idPort, idLogRetention:
+			if notification == 0x300 { // EN_CHANGE
+				u.syncRestartDraft()
+			}
+		case idCapture, idMicrophone, idNetwork:
+			if notification == 1 { // CBN_SELCHANGE
+				u.syncRestartDraft()
+			}
+		case idRemote, idNotifications, idSaveLogs, idCheckUpdates:
+			if notification == 0 { // BN_CLICKED
+				u.syncRestartDraft()
+			}
+		}
 		if notification == 1 && id == idDeviceList {
 			u.deviceSelectionChanged()
 		} else if notification == 2 && id == idDeviceList {

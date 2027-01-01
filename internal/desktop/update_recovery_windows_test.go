@@ -221,6 +221,9 @@ func TestFailedInstallKeepsMuteAndDeafenFromTheMeantime(t *testing.T) {
 		f.u.controller.SyncDeviceAudio(key, audio)
 	}
 	f.failInstall(f.failure)
+	if !f.resume.Load() {
+		t.Fatal("Mute and Deafen canceled setup's restart")
+	}
 	if err := f.u.failedUpdate(); !errors.Is(err, f.failure) {
 		t.Fatalf("the failure was not reported: %v", err)
 	}
@@ -666,6 +669,7 @@ type installWindow struct {
 	runs      chan Settings // Settings of every host run, in order.
 	outcomes  chan error    // How the running install ends.
 	installs  atomic.Int32  // Installs that reached the installer.
+	resume    atomic.Bool   // Would setup offer to restart the host?
 	stayOpen  atomic.Bool   // Setup stays open to the end of the test, whatever MicDrop does.
 	done      chan struct{} // Closed when the test ends.
 	withdrawn atomic.Bool   // The next check finds nothing newer.
@@ -718,7 +722,7 @@ func installWindowWithDevices(t *testing.T, devices func() ([]AudioDevice, error
 			release := testUpdateRelease()
 			return &release, nil
 		},
-		InstallUpdate: func(ctx context.Context, _ updater.Release, _ func() bool, _ func(string)) error {
+		InstallUpdate: func(ctx context.Context, _ updater.Release, resumeHost func() bool, _ func(string)) error {
 			w.installs.Add(1)
 			if w.stayOpen.Load() {
 				<-w.done
@@ -726,6 +730,7 @@ func installWindowWithDevices(t *testing.T, devices func() ([]AudioDevice, error
 			}
 			select {
 			case err := <-w.outcomes:
+				w.resume.Store(resumeHost())
 				return err
 			case <-ctx.Done():
 				return ctx.Err()
@@ -899,6 +904,58 @@ func (w *installWindow) failInstall() {
 	}
 }
 
+// Even before the next timer tick, setup must have the same answer about
+// restarting as a failed update would get from the controls.
+func TestWindowsSetupFollowsUnsavedEdits(t *testing.T) {
+	u := newWindowsTestWindow(t)
+	u.tray, u.trayStatus = true, u.controller.Snapshot().Status
+	defer func() { u.tray = false }()
+	networks, _ := testLAN()
+	u.inventory(uiResult{shown: u.settings, networks: networks, devices: []AudioDevice{{ID: "speaker", Name: "Speakers"}}})
+	shown, err := u.preferences()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.resumeHost.Store(&stoppedHost{settings: u.settings.Clone(), shown: shown, valid: true})
+	want := func(resume bool) {
+		t.Helper()
+		if got := u.resumeAfterUpdate(); got != resume {
+			t.Fatalf("setup would resume = %v, want %v", got, resume)
+		}
+	}
+	want(true)
+	port := u.controls[idPort].handle
+	setText(port, "")
+	want(false)
+	setText(port, strconv.Itoa(shown.Port))
+	want(true)
+	retention := u.controls[idLogRetention].handle
+	setText(retention, "3")
+	want(false)
+	setText(retention, strconv.Itoa(shown.LogRetention))
+	want(true)
+	for _, id := range []int{idCapture, idMicrophone, idNetwork} {
+		combo := u.controls[id].handle
+		for _, row := range []uintptr{1, 0} {
+			send(combo, 0x14E, row, 0) // CB_SETCURSEL alone does not send CBN_SELCHANGE.
+			send(u.hwnd, 0x111, uintptr(id)|1<<16, combo)
+			want(row == 0)
+		}
+	}
+	for _, id := range []int{idRemote, idNotifications, idSaveLogs, idCheckUpdates} {
+		box := u.controls[id].handle
+		for _, resume := range []bool{false, true} {
+			check(box, !checked(box))
+			send(u.hwnd, 0x111, uintptr(id), box) // BN_CLICKED
+			want(resume)
+		}
+	}
+	setText(port, "")
+	u.action(idStop) // Stay off wins even if the draft is later restored.
+	setText(port, strconv.Itoa(shown.Port))
+	want(false)
+}
+
 // The same recovery in a real window: the host is back while the error is
 // still on screen, and an edit that was never saved keeps the host stopped, so
 // that the window never shows a port that the host is not using.
@@ -909,6 +966,9 @@ func TestWindowsFailedInstallRecovery(t *testing.T) {
 	// The error box is still open when the host is back.
 	if again := w.nextRun(); !again.Equal(w.first) {
 		t.Fatalf("host came back with %+v, want %+v", again, w.first)
+	}
+	if !w.resume.Load() {
+		t.Fatal("setup would not offer to resume the unchanged host")
 	}
 	w.press(w.box(w.failure.Error()), boxDismiss)
 	w.status("Ready for a paired phone")
@@ -925,6 +985,9 @@ func TestWindowsFailedInstallRecovery(t *testing.T) {
 		setText(w.child(idPort), typed)
 		w.failInstall()
 		w.press(w.box(w.failure.Error()), boxDismiss)
+		if w.resume.Load() {
+			t.Fatalf("setup would offer to resume the old host with the port showing %q", typed)
+		}
 		w.noRun(fmt.Sprintf("the window shows the port %q", typed))
 		if got := textAt(w.child(idStatus)); got != "Stopped" {
 			t.Fatalf("status = %q with the port showing %q, want Stopped", got, typed)
@@ -963,6 +1026,9 @@ func TestWindowsStayStoppedDuringUpdate(t *testing.T) {
 	}
 	w.failInstall()
 	w.press(w.box(w.failure.Error()), boxDismiss)
+	if w.resume.Load() {
+		t.Fatal("setup would offer to resume after Stay off")
+	}
 	w.noRun("the user chose Stay off")
 	if saved, err := LoadSettings(w.directory); err != nil || !saved.Equal(w.first) {
 		t.Fatalf("Stay off changed the saved settings: %+v, %v", saved, err)
