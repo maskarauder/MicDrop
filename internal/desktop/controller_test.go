@@ -605,6 +605,7 @@ func TestHostFailureRetiresUndeliveredConnectionNotices(t *testing.T) {
 				return <-callbacks
 			}
 			emit := start()
+			emit(Event{Kind: "phones", Phones: []Phone{{Name: "Studio", Key: "a"}}})
 			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
 			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
 			if restored {
@@ -621,7 +622,8 @@ func TestHostFailureRetiresUndeliveredConnectionNotices(t *testing.T) {
 				t.Fatalf("unexpected final host status: %+v", s)
 			}
 			if notes := c.Notices(); len(notes) != 2 || !notes[0].Warning || !notes[1].Warning ||
-				notes[0].Title != "Phone connection ended" || notes[1].Title != "MicDrop could not start or continue" {
+				notes[0].Title != "Phone connection ended" || notes[0].Message != "Studio: "+sessionEndings["listener_stopped"] ||
+				notes[1].Title != "MicDrop could not start or continue" {
 				t.Errorf("unexpected notifications after host failure: %+v", notes)
 			}
 			next := start()

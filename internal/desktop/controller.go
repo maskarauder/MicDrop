@@ -1107,6 +1107,7 @@ var sessionEndings = map[string]string{
 	"receiver_service_stopped": "MicDrop stopped running on the phone. Reconnect from the phone.",
 	"receiver_failure":         "The phone reported that the connection failed. Reconnect from the phone.",
 	// The connection could not be set up, or could not be kept.
+	"listener_stopped":              "This computer stopped accepting connections. Choose Start host when available.",
 	"invitation_expired":            "The invitation expired before the phone connected.",
 	"pairing_timeout":               "The phone did not finish connecting in time. Try again from the phone.",
 	"session_initialization_failed": "The session could not start on this computer.",
