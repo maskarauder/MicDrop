@@ -79,6 +79,38 @@ class VoiceCommandHandoffTest {
         assertTrue(latest.expired())
     }
 
+    @Test fun cancellingADeliveredDuplexResumeKeepsTheSamePauseAvailableForAFreshRequest() {
+        val scope = OutputPermissionScope(StreamMode.DUPLEX, paused.token)
+        val id = handoff.begin(paused)
+        val waitingForBinding = requireNotNull(handoff.take(id, resume))
+        assertTrue(waitingForBinding.matches(VoiceCommandEffect.ResumeDuplex, scope, 3L))
+        // A route interruption can require a fresh Resume without replacing the session.
+        handoff.abandon(id)
+        assertFalse(waitingForBinding.matches(VoiceCommandEffect.ResumeDuplex, scope, 3L))
+        val retry = requireNotNull(handoff.take(handoff.begin(paused), resume))
+        handoff.abandon(id)
+        handoff.cancelPlaybackResume(paused.token)
+        assertTrue(retry.matches(VoiceCommandEffect.ResumeDuplex, scope, 3L))
+        assertTrue(waitingForBinding.expired())
+    }
+
+    @Test fun stopRetiresADuplexResumeWaitingForBinding() {
+        val delivered = requireNotNull(handoff.take(handoff.begin(paused), resume))
+        handoff.stop()
+        assertTrue(delivered.expired())
+    }
+
+    @Test fun duplexHoldLeavesPlaybackAndANewerSavedLaunchAlone() {
+        val playback = VoiceCommandHandoff.Target.Paused(StreamMode.PLAYBACK, paused.token)
+        val play = requireNotNull(handoff.take(handoff.begin(playback), resume))
+        val duplex = requireNotNull(handoff.take(handoff.begin(paused), resume))
+        val next = handoff.begin(saved)
+        handoff.cancelDuplexResume(paused.token)
+        assertTrue(duplex.expired())
+        assertFalse(play.expired())
+        assertNotNull(handoff.take(next, connect))
+    }
+
     @Test fun delayedDeliveryConsumesOnlyTheRemainingTimeOnce() {
         val id = handoff.begin(saved)
         now += 4_999

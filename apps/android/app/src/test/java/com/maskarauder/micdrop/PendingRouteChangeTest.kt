@@ -4,6 +4,84 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PendingRouteChangeTest {
+    private val handoff = VoiceCommandHandoff { 120L }
+
+    @Test fun noiseRetiresOnlyTheEarlierDuplexResumeNotification() {
+        for (workerClosed in listOf(false, true)) {
+            val state = SessionLifecycle()
+            val change = PendingRouteChange<String>()
+            assertTrue(state.begin("old", "host"))
+            assertTrue(state.update("old", SessionPhase.PLAYING))
+            assertTrue(change.begin("old", "headset", 100L))
+            assertTrue(state.switchRoute("old"))
+            assertTrue(state.pauseDuplexForFocus("old", true, change, 110L, Runnable { fail() }))
+            if (workerClosed) assertTrue(state.finish("old", "Closed."))
+
+            // The notification's generation identifies both its PendingIntent
+            // and the command delivered to the service on a later main-loop turn.
+            fun resumeGeneration() = state.duplexResumeGeneration(requireNotNull(state.token))
+            fun acceptsResume(requested: String) = RouteActionScope.accepts(state, requested, "old",
+                safetyOnly = false, duplexResume = true)
+            val stopOrMute = requireNotNull(state.token)
+            val sent = resumeGeneration()
+            assertTrue(acceptsResume(sent))
+            assertTrue(state.holdDuplexAfterNoise("old", handoff) { fail() })
+            assertEquals(stopOrMute, state.token)
+            assertTrue(RouteActionScope.accepts(state, stopOrMute, "old", safetyOnly = true))
+            assertFalse("A delayed notification could still resume after noise", acceptsResume(sent))
+
+            val fresh = resumeGeneration()
+            assertNotEquals(sent, fresh)
+            if (!workerClosed) assertTrue(state.finish("old", "Closed."))
+            assertFalse(state.holdDuplexAfterNoise("old", handoff) { fail() })
+            assertEquals(fresh, resumeGeneration())
+            assertTrue(acceptsResume(fresh))
+            assertFalse(acceptsResume(sent))
+            assertFalse(state.playAfterPause || state.resumeOnFocus)
+        }
+    }
+
+    @Test fun lateOutputNoiseCancelsDuplexVoiceResumeInTransitOrWaitingForBinding() {
+        for (workerClosed in listOf(false, true)) for (delivered in listOf(false, true)) {
+            val state = SessionLifecycle()
+            val change = PendingRouteChange<MicrophoneSelection>()
+            val headset = MicrophoneSelection(MicrophoneKind.SCO, 40, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+            val window = PauseWindow()
+            assertTrue(state.begin("old", "host"))
+            assertTrue(state.update("old", SessionPhase.PLAYING))
+            assertTrue(change.begin("old", headset, 100L))
+            assertTrue(state.switchRoute("old"))
+            assertTrue(state.pauseDuplexForFocus("old", true, change, 110L, Runnable { fail() }))
+            window.retain(110L)
+            if (workerClosed) assertTrue(state.finish("old", "Closed."))
+
+            val target = VoiceCommandHandoff.Target.Paused(StreamMode.DUPLEX, "old")
+            fun plan() = VoiceCommandPlanner.plan(target.action, VoiceCommandState(
+                microphone = MicrophoneView(state.view, muted = false, mode = target.mode, input = headset)))
+            assertEquals(VoiceCommandEffect.ResumeDuplex, plan().effect)
+            val id = handoff.begin(target)
+            val waiting = if (delivered) requireNotNull(handoff.take(id, target.action)) else null
+            handoff.cancelDuplexResume("other")
+            if (waiting == null) assertTrue(handoff.setupPending()) else assertFalse(waiting.expired())
+
+            assertTrue(state.holdDuplexAfterNoise("old", handoff) { fail() })
+            if (!workerClosed) assertTrue(state.finish("old", "Closed."))
+            assertEquals(SessionPhase.PAUSED, state.view.phase)
+            assertFalse(state.focusGained() || state.playAfterPause)
+            val scope = OutputPermissionScope(target.mode, state.token)
+            val resume = requireNotNull(plan().effect)
+            assertEquals(VoiceCommandEffect.ResumeDuplex, resume)
+            if (waiting == null) assertNull(handoff.take(id, target.action))
+            else assertFalse(waiting.matches(resume, scope, 0L))
+
+            val fresh = requireNotNull(handoff.take(handoff.begin(target), target.action))
+            assertTrue(fresh.matches(resume, scope, 0L))
+            assertTrue(window.beginDuplexResume(state, "new", "host", 150L))
+            assertTrue(RouteActionScope.accepts(state, "old", "old", safetyOnly = true))
+            assertTrue(state.stopping("new"))
+        }
+    }
+
     @Test fun noisyDuringInterruptedHeadsetSwitchRequiresFreshResumeWithinOriginalDeadline() {
         for (event in listOf("queued", "gain", "interrupted")) {
             val state = SessionLifecycle()
@@ -21,12 +99,12 @@ class PendingRouteChangeTest {
                 "gain" -> assertFalse(state.focusGained())
                 "interrupted" -> assertTrue(state.finish("old", "Closed.$receipt"))
             }
-            assertTrue(state.holdDuplexAfterNoise("old") { fail("A paused handoff is not a live output") })
+            assertTrue(state.holdDuplexAfterNoise("old", handoff) { fail("A paused handoff is not a live output") })
             if (event != "interrupted") assertTrue(state.finish("old", "Closed.$receipt"))
             assertFalse(state.playAfterPause || state.resumeOnFocus || state.focusReturned || state.focusGained())
             assertEquals(SessionPhase.PAUSED, state.view.phase)
             assertEquals(duplexPausedMessage(false) + receipt, state.view.message)
-            assertFalse(state.holdDuplexAfterNoise("old") { fail("Already paused") })
+            assertFalse(state.holdDuplexAfterNoise("old", handoff) { fail("Already paused") })
             assertFalse(window.beginDuplexResume(state, "late", "host", 110 + window.limitMs))
             assertEquals("old", state.token)
         }
@@ -35,7 +113,7 @@ class PendingRouteChangeTest {
     @Test fun noisyKeepsTheExistingLiveAndReplacingHeadsetGuards() {
         val state = SessionLifecycle()
         var stops = 0
-        fun noisy(origin: String?) = state.holdDuplexAfterNoise(origin) { stops++ }
+        fun noisy(origin: String?) = state.holdDuplexAfterNoise(origin, handoff) { stops++ }
         assertTrue(state.begin("call", "host"))
         assertFalse(noisy("old"))
         assertEquals(0, stops)

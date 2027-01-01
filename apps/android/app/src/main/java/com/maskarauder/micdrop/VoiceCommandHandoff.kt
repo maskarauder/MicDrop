@@ -80,10 +80,10 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
 
     private class Launch(val id: String, val command: Command)
     private var pending: Launch? = null
-    // A cold listen-only Resume can still be waiting for service binding after take().
-    // Keep its ID valid only until Pause, Stop, or a newer listen-only Resume.
-    private class PlaybackResume(val id: String, val token: String)
-    private var playbackResume: PlaybackResume? = null
+    // A delivered Resume may still be waiting for service binding. Each mode
+    // can cancel its own request without retiring the paused session itself.
+    private class Resume(val id: String, val token: String)
+    private val resumes = mutableMapOf<StreamMode, Resume>()
     private class Screen(val setupPending: () -> Boolean, val localOutputTest: () -> Boolean)
     private val screens = mutableMapOf<() -> Boolean, Screen>()
 
@@ -92,9 +92,9 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
 
     fun begin(target: Target): String {
         val id = UUID.randomUUID().toString()
-        val command = if (target is Target.Paused && target.mode == StreamMode.PLAYBACK) {
-            playbackResume = PlaybackResume(id, target.token)
-            Command(now() + TIMEOUT_MS, now, target) { playbackResume?.id == id }
+        val command = if (target is Target.Paused) {
+            resumes[target.mode] = Resume(id, target.token)
+            Command(now() + TIMEOUT_MS, now, target) { resumes[target.mode]?.id == id }
         } else Command(now() + TIMEOUT_MS, now, target)
         pending = Launch(id, command)
         return id
@@ -102,11 +102,15 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
 
     fun abandon(id: String) {
         if (pending?.id == id) pending = null
-        if (playbackResume?.id == id) playbackResume = null
+        resumes.entries.removeAll { it.value.id == id }
     }
 
     fun cancelPlaybackResume(token: String) {
-        playbackResume?.takeIf { it.token == token }?.let { abandon(it.id) }
+        resumes[StreamMode.PLAYBACK]?.takeIf { it.token == token }?.let { abandon(it.id) }
+    }
+
+    fun cancelDuplexResume(token: String) {
+        resumes[StreamMode.DUPLEX]?.takeIf { it.token == token }?.let { abandon(it.id) }
     }
 
     fun take(id: String?, action: VoiceCommandAction): Command? {
@@ -132,7 +136,7 @@ internal class VoiceCommandHandoff(private val now: () -> Long) {
     fun stop(): Boolean {
         var cancelled = pending?.command?.expired() == false
         pending = null
-        playbackResume = null
+        resumes.clear()
         for (cancel in screens.keys.toList()) {
             if (cancel()) cancelled = true
         }

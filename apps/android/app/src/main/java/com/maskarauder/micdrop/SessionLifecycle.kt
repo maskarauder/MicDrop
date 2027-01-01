@@ -128,6 +128,11 @@ internal class SessionLifecycle(initial: SessionView = SessionView()) {
     // Mute or Stop in flight when the replacement starts with a new token.
     var duplexResumeOrigin: String? = null
         private set
+    // A noisy route can invalidate Resume without changing the paused
+    // session token used by Stop and Mute.
+    private var duplexResumeRevision = 0L
+    fun retireDuplexResumeNotification() { duplexResumeRevision++ }
+    fun duplexResumeGeneration(id: String) = "$id-$duplexResumeRevision"
     var resumeOnFocus = false
         private set
     var focusReturned = false

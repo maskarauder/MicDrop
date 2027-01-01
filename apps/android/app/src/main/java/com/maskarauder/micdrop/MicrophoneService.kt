@@ -122,13 +122,19 @@ internal fun SessionLifecycle.cancelInvalidResume(current: MicrophoneView): Bool
     return pause(id, automatic = false, duplex = true)
 }
 
-internal fun SessionLifecycle.holdDuplexAfterNoise(inputSwitchOrigin: String?, stop: () -> Unit): Boolean {
+internal fun SessionLifecycle.holdDuplexAfterNoise(inputSwitchOrigin: String?, handoff: VoiceCommandHandoff,
+    stop: () -> Unit): Boolean {
     val id = token ?: return false
     // The old media listener can outlive a switch to a headset microphone.
     // An uncertain route cancels queued Play and focus return, but the old
     // worker has already closed both gates. Keep the original pause deadline.
-    if (view.phase == SessionPhase.PAUSING || view.phase == SessionPhase.INTERRUPTED)
-        return pause(id, automatic = false, duplex = true)
+    if (view.phase == SessionPhase.PAUSING || view.phase == SessionPhase.INTERRUPTED) {
+        if (!pause(id, automatic = false, duplex = true)) return false
+        // This pause keeps its token. Retire both kinds of delayed Resume.
+        handoff.cancelDuplexResume(id)
+        retireDuplexResumeNotification()
+        return true
+    }
     if (view.runningWithDevices && view.phase != SessionPhase.SWITCHING &&
         !(view.phase == SessionPhase.CONNECTING && inputSwitchOrigin != null))
         stop()
@@ -200,7 +206,7 @@ class MicrophoneService : Service() {
             }
             if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && usesMediaOutput) return
             if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && mode == StreamMode.DUPLEX &&
-                state.holdDuplexAfterNoise(inputSwitchActionOrigin) { stop(StopReason.OUTPUT) }) {
+                state.holdDuplexAfterNoise(inputSwitchActionOrigin, VoiceSessionBridge.handoff) { stop(StopReason.OUTPUT) }) {
                 releasePlaybackFocus()
                 publish()
             }
@@ -680,7 +686,7 @@ class MicrophoneService : Service() {
         val id = state.token
         val requested = intent?.getStringExtra("generation")
         if (RouteActionScope.accepts(state, requested, inputSwitchActionOrigin,
-                intent?.action in listOf(ACTION_STOP, ACTION_MUTE))) {
+                intent?.action in listOf(ACTION_STOP, ACTION_MUTE), duplexResume = intent?.action == ACTION_RESUME)) {
             when (intent?.action) {
                 ACTION_STOP -> stopFromActivity()
                 ACTION_MUTE -> setMuted(true)
@@ -780,9 +786,13 @@ class MicrophoneService : Service() {
                 .apply { if (muted) setAuthenticationRequired(true) }.build()
             builder.addAction(muteAction)
         }
-        if (view.canResume)
-            builder.addAction(Notification.Action.Builder(null, getString(R.string.resume_listen_and_talk), action(id, ACTION_RESUME, 207))
+        if (view.canResume) {
+            // action uses the generation in both the URI and the extra, so
+            // FLAG_UPDATE_CURRENT cannot turn an older tap into a fresh one.
+            val resume = action(state.duplexResumeGeneration(id), ACTION_RESUME, 207)
+            builder.addAction(Notification.Action.Builder(null, getString(R.string.resume_listen_and_talk), resume)
                 .setAuthenticationRequired(true).build())
+        }
         if (canResumeOutputFocus())
             builder.addAction(Notification.Action.Builder(null, getString(R.string.mic_notif_action_resume_audio), action(id, ACTION_RESUME_AUDIO, 208))
                 .setAuthenticationRequired(true).build())

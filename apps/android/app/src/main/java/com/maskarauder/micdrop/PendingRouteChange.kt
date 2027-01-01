@@ -29,8 +29,11 @@ internal fun SessionView.hasLiveMediaOutput(usesMediaOutput: Boolean, hasReceive
     usesMediaOutput && runningWithDevices && hasReceiver && supersededReceiver == null
 
 internal object RouteActionScope {
-    fun accepts(session: SessionLifecycle, requested: String?, inputSwitchOrigin: String?, safetyOnly: Boolean): Boolean =
-        accepts(session.token, requested, inputSwitchOrigin ?: session.duplexResumeOrigin, session.view.phase, safetyOnly)
+    fun accepts(session: SessionLifecycle, requested: String?, inputSwitchOrigin: String?, safetyOnly: Boolean,
+        duplexResume: Boolean = false): Boolean {
+        if (duplexResume) return session.token?.let { session.duplexResumeGeneration(it) == requested } == true
+        return accepts(session.token, requested, inputSwitchOrigin ?: session.duplexResumeOrigin, session.view.phase, safetyOnly)
+    }
 
     fun accepts(current: String?, requested: String?, replacing: String?, phase: SessionPhase, safetyOnly: Boolean): Boolean =
         current != null && requested != null && (current == requested ||
