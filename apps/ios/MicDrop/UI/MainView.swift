@@ -54,6 +54,7 @@ struct MainView: View {
 
     var body: some View {
         let discoveryAlert = model.discoveryAlert
+        let dialogID = model.deviceDialogID
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -205,13 +206,13 @@ struct MainView: View {
         .confirmationDialog(
             Strings.chooseOutput,
             isPresented: Binding(
-                get: { model.outputChoicesDialog != nil },
-                set: { if !$0 { model.outputChoicesDialog = nil } }),
+                get: { dialogID == model.deviceDialogID && model.outputChoicesDialog != nil },
+                set: { if !$0, dialogID == model.deviceDialogID { model.outputChoicesDialog = nil } }),
             titleVisibility: .visible,
             presenting: model.outputChoicesDialog
         ) { choices in
             ForEach(choices) { choice in
-                Button(choice.title) { model.chooseOutput(choice) }
+                Button(choice.title) { model.chooseOutput(choice, from: dialogID) }
             }
             Button(Strings.cancel, role: .cancel) {}
         } message: { _ in
@@ -221,13 +222,13 @@ struct MainView: View {
         .confirmationDialog(
             Strings.microphoneDialogTitle,
             isPresented: Binding(
-                get: { model.inputChoicesDialog != nil },
-                set: { if !$0 { model.inputChoicesDialog = nil } }),
+                get: { dialogID == model.deviceDialogID && model.inputChoicesDialog != nil },
+                set: { if !$0, dialogID == model.deviceDialogID { model.inputChoicesDialog = nil } }),
             titleVisibility: .visible,
             presenting: model.inputChoicesDialog
         ) { choices in
             ForEach(choices) { choice in
-                Button(choice.title) { model.chooseMicrophone(choice) }
+                Button(choice.title) { model.chooseMicrophone(choice, from: dialogID) }
             }
             Button(Strings.cancel, role: .cancel) {}
         } message: { _ in

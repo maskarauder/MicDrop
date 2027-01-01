@@ -2265,4 +2265,98 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         XCTAssertEqual(made.configurations.count, 1, "expired duplex pause must not start a resume connection")
         XCTAssertNil(coordinator.nowPlaying.current)
     }
+
+    #if DEBUG
+        @MainActor
+        func testDuplexDeviceMenusDoNotFollowAnEndedOrRestartedSession() throws {
+            enum Change: CaseIterable { case stop, expiry, resume }
+            let phone = AudioPortDescriptor(uid: "mic", type: MicrophoneKind.PortType.builtInMic, isInput: true)
+            let ports = [phone, Self.usb]
+            for change in Change.allCases {
+                for input in [false, true] {
+                    let made = Made()
+                    let clock = Clock()
+                    let controller = try makeController(made, clock: clock)
+                    defer { controller.stop() }
+                    let store = try XCTUnwrap(made.store)
+                    let inventory = MicrophoneInventory(
+                        sources: .init(
+                            currentInputs: { ports }, currentCategoryListsBluetooth: { false }, idleInputs: { ports }))
+                    inventory.sessionState = {
+                        .init(retained: controller.ownsSession, microphoneInput: controller.view.input)
+                    }
+                    var deps = ScreenshotEnvironment(
+                        launch: ScreenshotLaunch(scene: .connection, readyFileName: nil)
+                    ).dependencies
+                    deps.microphone = controller
+                    deps.settings = store
+                    deps.inputs = inventory
+                    let screen = MainViewModel(dependencies: deps, toasts: ToastCenter(announce: { _ in }))
+                    screen.scenePhaseChanged(.active)
+                    let worker = try connectPlaying(controller, made, mode: .duplex, port: phone)
+                    controller.handleInterruption(began: true, shouldResume: false)
+                    worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                    let choose: () -> Void
+                    if input {
+                        screen.microphoneInputTapped()
+                        let usb = try XCTUnwrap(screen.inputChoicesDialog?.first { $0.selection.kind == .usb })
+                        let id = screen.deviceDialogID
+                        choose = { screen.chooseMicrophone(usb, from: id) }
+                    } else {
+                        screen.outputDeviceTapped()
+                        let speaker = try XCTUnwrap(screen.outputChoicesDialog?.first { $0.selection.kind == .phone })
+                        let id = screen.deviceDialogID
+                        choose = { screen.chooseOutput(speaker, from: id) }
+                    }
+
+                    switch change {
+                    case .stop:
+                        controller.stop()
+                    case .expiry:
+                        clock.advance(300_000)
+                        XCTAssertTrue(controller.expirePauseIfNeeded())
+                    case .resume:
+                        controller.handleInterruption(began: false, shouldResume: true)
+                        XCTAssertEqual(made.receivers.count, 2)
+                        let resumed = try XCTUnwrap(made.receivers.last)
+                        resumed.callbacks.onPhase(.playing)
+                        resumed.callbacks.onMicrophoneCaptureEnabled()
+                        resumed.callbacks.onMicrophoneState(false, false)
+                    }
+                    XCTAssertNil(screen.outputChoicesDialog)
+                    XCTAssertNil(screen.inputChoicesDialog)
+                    let status = screen.render.statusText
+                    choose()  // A button action already dispatched by the old dialog.
+                    XCTAssertEqual(screen.render.statusText, status)
+                    XCTAssertEqual(store.restoredMicrophoneSelection(), .builtIn)
+                    XCTAssertEqual(store.restoredOutputSelection(), .default)
+                    XCTAssertEqual(controller.view.session.phase, change == .resume ? .playing : .ended)
+                    if change == .resume {
+                        let resumed = try XCTUnwrap(made.receivers.last)
+                        XCTAssertTrue(resumed.closes.isEmpty)
+                        XCTAssertTrue(resumed.selections.isEmpty)
+                    }
+
+                    // The same row in a fresh menu is an intentional choice, even while idle.
+                    if input {
+                        screen.microphoneInputTapped()
+                        choose()
+                        let usb = try XCTUnwrap(screen.inputChoicesDialog?.first { $0.selection.kind == .usb })
+                        let id = screen.deviceDialogID
+                        screen.inputChoicesDialog = nil  // SwiftUI can dismiss before dispatch.
+                        screen.chooseMicrophone(usb, from: id)
+                        XCTAssertEqual(store.restoredMicrophoneSelection(), usb.selection)
+                    } else {
+                        screen.outputDeviceTapped()
+                        choose()
+                        let speaker = try XCTUnwrap(screen.outputChoicesDialog?.first { $0.selection.kind == .phone })
+                        let id = screen.deviceDialogID
+                        screen.outputChoicesDialog = nil
+                        screen.chooseOutput(speaker, from: id)
+                        XCTAssertEqual(store.restoredOutputSelection(), speaker.selection)
+                    }
+                }
+            }
+        }
+    #endif
 }

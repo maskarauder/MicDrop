@@ -32,6 +32,8 @@ final class MainViewModel {
     var outputChoicesDialog: [OutputChoice]? = nil
     /// Microphone input list dialog (non-nil = presented).
     var inputChoicesDialog: [MicrophoneChoice]? = nil
+    // SwiftUI may hide a dialog before dispatching its button action.
+    private(set) var deviceDialogID: UInt64 = 0
     /// "Connect to saved Windows?" / "Pair with Windows first".
     private var discoveryPrompt: DiscoveryAlert?
     // SwiftUI may hide the prompt before dispatching its button action.
@@ -739,6 +741,7 @@ final class MainViewModel {
     func outputDeviceTapped() {
         guard screenResumed, render.outputDeviceEnabled else { return }
         do {
+            retireDeviceDialog()
             outputChoicesDialog = try outputs.choices()
         } catch {
             showConnectionFailure(Strings.outputChangeUnavailable, outputPicker: true)
@@ -746,8 +749,9 @@ final class MainViewModel {
     }
 
     /// A media output was picked from the list.
-    func chooseOutput(_ choice: OutputChoice) {
-        outputChoicesDialog = nil
+    func chooseOutput(_ choice: OutputChoice, from dialog: UInt64? = nil) {
+        guard dialog == nil || dialog == deviceDialogID else { return }
+        retireDeviceDialog()
         guard screenResumed, render.outputDeviceEnabled else { return }
         applyOutputChoice(choice.selection)
     }
@@ -789,6 +793,7 @@ final class MainViewModel {
     func microphoneInputTapped() {
         guard screenResumed, render.inputButtonEnabled else { return }
         do {
+            retireDeviceDialog()
             inputChoicesDialog = try inputs.choices()
         } catch {
             showConnectionFailure(Strings.listInputsFailed)
@@ -796,9 +801,23 @@ final class MainViewModel {
     }
 
     /// An input was picked from the list (`chooseMicrophone`, `MainActivity.kt:746-764`).
-    func chooseMicrophone(_ choice: MicrophoneChoice) {
-        inputChoicesDialog = nil
+    func chooseMicrophone(_ choice: MicrophoneChoice, from dialog: UInt64? = nil) {
+        guard dialog == nil || dialog == deviceDialogID else { return }
+        retireDeviceDialog()
         chooseMicrophone(selection: choice.selection)
+    }
+
+    // An old button must not act on idle preferences, a new worker, or another menu.
+    private func retireDeviceDialog() {
+        outputChoicesDialog = nil
+        inputChoicesDialog = nil
+        deviceDialogID &+= 1
+    }
+
+    private func retireDeviceDialogIfNeeded(from old: SessionView, to new: SessionView) {
+        if old.retained != new.retained || new.phase == .connecting || new.phase == .stopping {
+            retireDeviceDialog()
+        }
     }
 
     /// `LE Audio stereo playback` (`MainActivity.kt:447-454`); never visible on iOS (no LE input).
@@ -999,6 +1018,7 @@ final class MainViewModel {
     /// Playback observer (`MainActivity.kt:181-195`). Also runs after every Windows phone settings command
     /// (`PhoneControlBinding.changed` republishes), so the derive below refreshes the Advanced summary.
     private func playbackChanged(_ view: SessionView) {
+        retireDeviceDialogIfNeeded(from: sessionView, to: view)
         retireOutputWarning(for: playback, view: view)
         let newFailure = view.failureId != nil && view.failureId != sessionView.failureId
         // Media Play bypasses Connect. Keep the draft during lookup, but let a real start or
@@ -1019,6 +1039,7 @@ final class MainViewModel {
     /// Microphone observer (`MainActivity.kt:197-213`); like the playback observer, it also follows each Windows
     /// phone settings command.
     private func microphoneChanged(_ view: MicrophoneView) {
+        retireDeviceDialogIfNeeded(from: micView.session, to: view.session)
         retireOutputWarning(for: microphone, view: view.session)
         let wasBusy = micView.ownsSession
         let failure = view.session.failureId != nil && view.session.failureId != micView.session.failureId
