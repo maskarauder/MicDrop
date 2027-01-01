@@ -97,20 +97,20 @@ func phoneChoiceLabel(choice phonecontrol.Choice) string {
 }
 
 var phoneAckKeys = map[string]string{
-	"Settings update limit reached. On the phone, tap Stop, then Reconnect. Use Connect for a new link.":         "phone_settings.ack.limit",
-	"Settings update limit reached. Stop and Connect to make more changes.":                                      "phone_settings.ack.limit",
-	"Unsupported settings command.":                                                                              "phone_settings.ack.unsupported",
-	"Enable ‘Allow computer to change phone settings’ on the phone first.":                                       "phone_settings.ack.disabled",
-	"Phone settings changed. Reload and try again.":                                                              "phone_settings.ack.stale",
-	"Invalid settings changes.":                                                                                  "phone_settings.ack.invalid_changes",
-	"A setting is unavailable or its value is invalid.":                                                          "phone_settings.ack.invalid_value",
-	"Saved. On the phone, tap Stop, then Reconnect to apply pending settings. Use Connect for a new link.":       "phone_settings.ack.saved",
-	"Saved. Next-connection settings apply after Stop and Connect.":                                              "phone_settings.ack.saved",
-	"Live settings requested.":                                                                                   "phone_settings.ack.live",
-	"Some settings could not be applied. Reload the phone settings.":                                             "phone_settings.ack.failed",
-	"‘Allow computer to change phone settings’ was disabled on the phone. Reload before trying again.":           "phone_settings.ack.opt_out",
-	"The phone did not confirm the update. Reload its settings before trying again.":                             "phone_settings.ack.timeout",
-	"Waiting for the phone to confirm the settings update…":                                                      "phone_settings.ack.waiting_update",
+	"Settings update limit reached. On the phone, tap Stop, then Reconnect. Use Connect for a new link.":   "phone_settings.ack.limit",
+	"Settings update limit reached. Stop and Connect to make more changes.":                                "phone_settings.ack.limit",
+	"Unsupported settings command.":                                                                        "phone_settings.ack.unsupported",
+	"Enable ‘Allow computer to change phone settings’ on the phone first.":                                 "phone_settings.ack.disabled",
+	"Phone settings changed. Reload and try again.":                                                        "phone_settings.ack.stale",
+	"Invalid settings changes.":                                                                            "phone_settings.ack.invalid_changes",
+	"A setting is unavailable or its value is invalid.":                                                    "phone_settings.ack.invalid_value",
+	"Saved. On the phone, tap Stop, then Reconnect to apply pending settings. Use Connect for a new link.": "phone_settings.ack.saved",
+	"Saved. Next-connection settings apply after Stop and Connect.":                                        "phone_settings.ack.saved",
+	"Live settings requested.":                                                                             "phone_settings.ack.live",
+	"Some settings could not be applied. Reload the phone settings.":                                       "phone_settings.ack.failed",
+	"‘Allow computer to change phone settings’ was disabled on the phone. Reload before trying again.":     "phone_settings.ack.opt_out",
+	"The phone did not confirm the update. Reload its settings before trying again.":                       "phone_settings.ack.timeout",
+	"Waiting for the phone to confirm the settings update…":                                                "phone_settings.ack.waiting_update",
 }
 
 func phoneAckMessage(message string) string {

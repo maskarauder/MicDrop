@@ -151,22 +151,26 @@ func TestDesktopLabelsAndUpdatesAcrossLocales(t *testing.T) {
 				t.Errorf("row label leaked English suffix: %q", row)
 			}
 
+			rtt, jitter, buf, queue := 12.0, 3.0, 24.0, 18.0
 			connected := DeviceConnection{
 				Key:       "abcdef123456",
 				Name:      "Phone",
 				State:     "connected",
-				Mode:      "duplex",
+				Mode:      ModeDuplex,
 				UpdatedAt: now,
 				MetricsAt: now,
-				Metrics:   ConnectionMetrics{RTTMs: 12, JitterMs: 3, PlayoutBufferMs: 24, QueueDepthMs: 18, AudioActive: true},
+				Metrics:   ConnectionMetrics{RTTMS: &rtt, JitterMS: &jitter, PlaybackBufferMS: &buf, OutputQueueMS: &queue},
 			}
 			assertNoUnresolvedPlaceholder(t, loc+":metrics", connectionMetricsLabel(connected, now))
 			assertNoUnresolvedPlaceholder(t, loc+":duplexMic", duplexMicLabel(DeviceConnection{
-				Key: "abcdef123456", State: "connected", Mode: "duplex", UpdatedAt: now, MetricsAt: now,
-				Metrics: ConnectionMetrics{MicrophoneMuted: true},
+				Key:       "abcdef123456",
+				State:     "connected",
+				Mode:      ModeDuplexMuted,
+				UpdatedAt: now,
+				MetricsAt: now,
 			}, now))
 
-			rel := updater.Release{Version: "0.2.0", PageURL: updater.ReleasePageBaseURL + "0.2.0"}
+			rel := updater.Release{Version: "9.9.9", PageURL: updater.ReleasePageBaseURL + "9.9.9"}
 			m := newUpdateManager(Backend{
 				CheckUpdate: func(context.Context, bool) (*updater.Release, error) { return &rel, nil },
 			})
