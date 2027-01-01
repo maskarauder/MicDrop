@@ -60,6 +60,12 @@ Once `MICDROP_ANDROID_UPLOAD_*` secrets are configured in `release-signing`:
 - **First upload:** Google Play Console requires the very first `.aab` of a new app to be uploaded manually in the Play Console web UI to enroll Play App Signing (completed for `0.1.0`).
 - **Subsequent uploads (`main` branch only):** Trigger `Build and audio contracts` via `workflow_dispatch` **from `main`** (`Use workflow from: Branch: main` / `--ref main`) with `play_track` set to `internal`, `alpha`, `beta`, or `production` (and `play_release_status` set to `completed` or `draft`). Dispatches with `play_track != none` from any other ref fail immediately before signing. Once all build and verification gates pass, `publish-play` pauses for required reviewer approval in the `store-publish` GitHub Environment before uploading to Google Play.
 
+After the bundle upload, the publisher compares the returned `versionCode` with
+`android_version_code` in the checkout's `internal/version/version.properties`.
+A missing or different code stops the job before the track update and edit commit,
+including for drafts. The upload itself may already have succeeded. Check the
+uploaded bundle and the selected source revision before retrying.
+
 ### 2.2 Store Listing Copy & Assets
 
 - **App Icon (`512 × 512` 32-bit PNG):** `apps/android/play-store/icon-512.png`
