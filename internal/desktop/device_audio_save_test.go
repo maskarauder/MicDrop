@@ -167,6 +167,99 @@ func TestDeviceAudioToggleAfterFailedChange(t *testing.T) {
 	}
 }
 
+func TestDeviceAudioOfflineConfirmationOnConnect(t *testing.T) {
+	key := strings.Repeat("a", 64)
+	c, emit, commands := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: key}}})
+	u := desktopWindow{controller: c, settings: Defaults()}
+	click := func(mute bool) Command {
+		t.Helper()
+		if err := u.changeDeviceAudio("ready", c.Snapshot().Connections[0], mute, !mute); err != nil {
+			t.Fatal(err)
+		}
+		return <-commands
+	}
+	mute := click(true)
+	checkMute := func(waiting bool) {
+		t.Helper()
+		s := c.Snapshot()
+		row := s.Connections[0]
+		label, _ := deviceMuteButton(row, true)
+		want := "Unmute"
+		if waiting {
+			want = "Updating…"
+		}
+		if label != want || row.HostAudioPending != waiting || row.HostAudioMutePending != waiting ||
+			row.HostAudioDeafenPending || row.audioTarget() != *mute.Audio || u.confirmedDeviceAudio(s)[key] != *mute.Audio {
+			t.Fatalf("mute button %q, want %q with saved preference: %+v", label, want, row)
+		}
+	}
+	checkMute(false)
+	emit(Event{Kind: "session_begin", Session: 1, PhoneKey: key})
+	checkMute(true)
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+	emit(Event{Kind: "session_status", Session: 1, State: "disconnected"})
+	checkMute(true) // A transport interruption still has a live session.
+	emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+	deafen := click(false)
+	if deafen.AudioOnly != DeafenOnly || !deafen.Audio.Muted || !deafen.Audio.Deafened {
+		t.Fatalf("second control lost the first click: %+v", deafen)
+	}
+	// Only the offline preference survives a second connection before
+	// either reply. The unconfirmed live Deafen stays out of saved state.
+	emit(Event{Kind: "session_end", Session: 1, Message: "receiver_stop"})
+	checkMute(false)
+	emit(Event{Kind: "session_begin", Session: 2, PhoneKey: key})
+	checkMute(true)
+	emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: mute.RequestID, Audio: mute.Audio})
+	checkMute(false)
+	emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: deafen.RequestID, Audio: deafen.Audio})
+	if row := c.Snapshot().Connections[0]; row.HostAudioPending || !row.HostMuted || !row.HostDeafened {
+		t.Fatalf("host confirmation lost: %+v", row)
+	}
+}
+
+func TestDeviceAudioOfflineReversalBeforeReconnect(t *testing.T) {
+	for _, mute := range []bool{true, false} {
+		key := strings.Repeat("a", 64)
+		c, emit, commands := testController(t, nil)
+		emit(Event{Kind: "phones", Phones: []Phone{{Key: key}}})
+		u := desktopWindow{controller: c}
+		click := func() Command {
+			t.Helper()
+			if err := u.changeDeviceAudio("ready", c.Snapshot().Connections[0], mute, !mute); err != nil {
+				t.Fatal(err)
+			}
+			return <-commands
+		}
+		first := click()
+		emit(Event{Kind: "session_begin", Session: 1, PhoneKey: key})
+		second := click()
+		emit(Event{Kind: "session_end", Session: 1, Message: "receiver_stop"})
+		if row := c.Snapshot().Connections[0]; row.HostAudioPending || row.audioTarget() != *first.Audio {
+			t.Fatalf("lost saved offline preference: %+v", row)
+		}
+		emit(Event{Kind: "session_begin", Session: 2, PhoneKey: key})
+		// The worker may send both replies or coalesce them. The saved
+		// preference cannot describe a live control until the newer reply.
+		checkWaiting := func() {
+			t.Helper()
+			row := c.Snapshot().Connections[0]
+			if !row.HostAudioPending || row.HostAudioMutePending != mute || row.HostAudioDeafenPending == mute ||
+				!strings.HasSuffix(deviceRowLabel(row), " [Updating…]") {
+				t.Errorf("reversal not yet confirmed: %q", deviceRowLabel(row))
+			}
+		}
+		checkWaiting()
+		emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: first.RequestID, Audio: first.Audio})
+		checkWaiting()
+		emit(Event{Kind: "device_audio", PhoneKey: key, RequestID: second.RequestID, Audio: second.Audio})
+		if row := c.Snapshot().Connections[0]; row.HostAudioPending || row.HostMuted || row.HostDeafened {
+			t.Fatalf("reversal did not settle: %+v", row)
+		}
+	}
+}
+
 func TestOfflineAudioFailureAfterReconnect(t *testing.T) {
 	for _, tc := range []struct {
 		name          string

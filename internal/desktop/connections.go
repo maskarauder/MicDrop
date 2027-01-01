@@ -58,11 +58,15 @@ func (c *Controller) applyDeviceAudioFields(key string, row DeviceConnection) De
 	audio := c.deviceAudio[key]
 	row.HostMuted = audio.Muted
 	row.HostDeafened = audio.Deafened
-	if pending := c.deviceAudioPending[key]; pending.visibleFrom != 0 {
+	pending := c.deviceAudioPending[key]
+	current := pending.visibleFrom != 0
+	// Offline changes are saved immediately, but a live row must wait for
+	// host confirmation even if it connected after the click.
+	if row.Session != 0 && (current || pending.offlineMute || pending.offlineDeafen) {
 		row.HostAudioPending = true
 		row.HostAudioDesired = pending.desired
-		row.HostAudioMutePending = pending.muteID >= pending.visibleFrom
-		row.HostAudioDeafenPending = pending.deafenID >= pending.visibleFrom
+		row.HostAudioMutePending = pending.offlineMute || (current && pending.muteID >= pending.visibleFrom)
+		row.HostAudioDeafenPending = pending.offlineDeafen || (current && pending.deafenID >= pending.visibleFrom)
 	} else {
 		row.HostAudioPending = false
 		row.HostAudioDesired = DeviceAudioState{}
@@ -97,10 +101,12 @@ func (c *Controller) confirmEarlierButton(e Event) {
 	applied := c.deviceAudio[e.PhoneKey]
 	if mute {
 		pending.muteID = 0
+		pending.offlineMute = false
 		applied.Muted, pending.desired.Muted = e.Audio.Muted, e.Audio.Muted
 	}
 	if deafen {
 		pending.deafenID = 0
+		pending.offlineDeafen = false
 		applied.Deafened, pending.desired.Deafened = e.Audio.Deafened, e.Audio.Deafened
 	}
 	c.deviceAudioPending[e.PhoneKey] = pending
