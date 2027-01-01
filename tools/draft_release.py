@@ -23,7 +23,7 @@ from check_ios_bundle import check_ipa
 from ios_version import bundle_versions
 from macos_app_bundle import DEFAULT_BUNDLE_ID as MACOS_BUNDLE_ID, DEFAULT_MIN_MACOS, check_app_zip
 from package_unix_host import PLATFORMS as UNIX_HOST_PLATFORMS, check_host_tarball
-from release_version import ROOT, VERSION_PATH, parse, read
+from release_version import ROOT, VERSION_PATH, check_release_notes, parse, read
 from store_artifact import KIND, anchor_nonlink, reject_links
 from windows_payload import PORTABLE, INSTALLER_ONLY, SOURCE_FILES as WINDOWS_SOURCE_FILES
 
@@ -586,6 +586,7 @@ def source_run(api, run_id):
         raise ValueError("Selected build is no longer on main's history")
     identity = parse(source_file(api, run["head_sha"], VERSION_PATH))
     notes = source_file(api, run["head_sha"], f"docs/releases/{identity['version']}.md")
+    check_release_notes(identity, notes)
     tag = "v" + identity["version"]
     ref = api.request("GET", "/git/ref/tags/" + tag)
     expected_ref = "refs/tags/" + tag

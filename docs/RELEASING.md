@@ -18,6 +18,13 @@ Set the same version and build number as the local defaults in
 `apps/ios/project.yml`; a tools test compares them.
 Current metadata is `0.1.10` with Android version code `18`.
 
+When copying earlier notes, update the `# MicDrop` version heading, the opening
+version and build declaration, and the separate paragraph giving the Android
+version code and Apple `CFBundleVersion`. The version check and draft
+preparation compare those fields with the build
+when you use the format in the [0.1.10 notes](releases/0.1.10.md). You can
+still use plain notes and refer to older builds in the change list.
+
 Use `MAJOR.MINOR.PATCH`, optionally followed by `-alpha.N`, `-beta.N` or `-rc.N`.
 Each numeric Windows component is at most 65535. Prerelease numbers must be
 positive and fit in an unsigned 64-bit integer. CI compares the version and
