@@ -222,6 +222,9 @@ can add substantial delay outside MicDrop's network path.
     check or a desktop Deafen message is visible when applicable. Repeat with
     **Listen & Talk** and a phone microphone. A failed change should keep the
     warning. Ending the stream should show the reason it ended.
+    Repeat with the device still connected and deny Nearby devices access.
+    Check that the permission warning appears, then clears when the desktop
+    selects an available output or when the session ends.
   - On Android, pause listening and open the output list. Press Play on a
     headset while the list is open. It should close as playback reconnects.
     During a **Listen & talk** pause, leave the microphone list open until

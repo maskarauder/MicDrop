@@ -2045,7 +2045,8 @@ open class MainActivity : ComponentActivity() {
             updateControls(); return
         }
         val message = pending.scope.denialMessage(denial, pickerOnly, idleMessage, microphoneRetry)
-        if (message != null) showConnectionFailure(message)
+        if (message != null && pickerOnly) showOutputChoiceFailure(message)
+        else if (message != null) showConnectionFailure(message)
         else showConnectionNotice(R.string.bluetooth_choice_unknown)
         updateControls()
     }
