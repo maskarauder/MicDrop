@@ -208,6 +208,35 @@ func TestOutputExtensionReachesCombinedLogAndRejectsUnknownFields(t *testing.T) 
 	}
 }
 
+func TestRecoveryPeakAboveSixtySecondsIsAcceptedWithMatchingMetrics(t *testing.T) {
+	now := time.Now()
+	path := filepath.Join(t.TempDir(), "recovery-peak.jsonl")
+	l, _, err := diagnostics.Create(path, diagnostics.DesktopCapture, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close("test")
+	s := New(&fakePeer{status: rtc.Status{State: "connected"}}, strings.Repeat("a", 43), now, WithDiagnostics(l))
+	credential := claim(t, s, strings.Repeat("a", 43))
+	call(s, "/answer", credential, `{"version":1,"sdp":"answer"}`)
+	body := strings.Replace(androidReport, `"metrics":`, outputExtension+`"metrics":`, 1)
+	body = strings.Replace(body, `"buffer_ms":40`, `"buffer_ms":70000`, 1)
+	body = strings.Replace(body, `"peak_buffer_ms":800`, `"peak_buffer_ms":70000`, 1)
+	if w := postReport(s, credential, body); w.Code != 200 {
+		t.Fatalf("recovery peak matching metrics buffer_ms rejected: %d %s", w.Code, w.Body.String())
+	}
+	if err := l.Close("test"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"peak_buffer_ms":70000`) {
+		t.Fatalf("combined log missing recovery peak: %s", data)
+	}
+}
+
 func TestOutputCapabilityIsAdvertisedOnlyWithActiveLogging(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		now := time.Now()

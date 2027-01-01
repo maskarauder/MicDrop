@@ -2,7 +2,7 @@ import Foundation
 
 /// `recovery` diagnostics object (`OutputSnapshot.kt:48-55`; Go `report.go:88-94, 184-191`: phase
 /// `waiting|settling|settled`, `settled_after_ms` non-null iff settled and <= `episode_ms`, `peak_buffer_ms` null or
-/// 0...60000). Sent for playback modes whenever `output_diagnostics_version == 1`.
+/// finite and in 0...1e18, matching `metrics.buffer_ms`). Sent for playback modes whenever `output_diagnostics_version == 1`.
 public struct RecoverySnapshot: Equatable, Sendable {
     /// Wire keys in emission order (`OutputSnapshot.kt:50-52`).
     public static let keys = ["fast_accelerate", "phase", "episode_ms", "settled_after_ms", "peak_buffer_ms"]
@@ -43,12 +43,12 @@ public struct RecoverySnapshot: Equatable, Sendable {
 
     /// Go `recovery` rules (`internal/diagnostics/report.go:184-191`) for a report whose `uptime_ms` is
     /// `uptimeMs`: phase `waiting|settling|settled`, `0 <= episode_ms <= uptime_ms`, `peak_buffer_ms` nil
-    /// or finite in `0...60000`, `settled_after_ms` nil or in `0...episode_ms`, and non-nil exactly when
-    /// settled. The monitor itself is ported verbatim and does not clamp (a metrics `buffer_ms` above
-    /// 60 s would be reported as Android reports it).
+    /// or finite in `0...1e18` (same bound as `metrics.buffer_ms`), `settled_after_ms` nil or in
+    /// `0...episode_ms`, and non-nil exactly when settled. The monitor copies `buffer_ms` into the peak
+    /// without clamping, matching Android.
     public func hostValid(uptimeMs: Int64) -> Bool {
         let settledInRange = settledAfterMs.map { $0 >= 0 && $0 <= episodeMs } ?? true
-        let peakInRange = peakBufferMs.map { $0.isFinite && $0 >= 0 && $0 <= 60_000 } ?? true
+        let peakInRange = peakBufferMs.map { $0.isFinite && $0 >= 0 && $0 <= 1e18 } ?? true
         return ["waiting", "settling", "settled"].contains(phase) && episodeMs >= 0 && episodeMs <= uptimeMs
             && peakInRange && settledInRange && ((phase == "settled") == (settledAfterMs != nil))
     }

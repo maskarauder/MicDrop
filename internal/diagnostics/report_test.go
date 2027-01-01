@@ -84,6 +84,22 @@ func TestOutputExtensionAcceptsUnknownsAndLegacyReports(t *testing.T) {
 	}
 }
 
+func TestRecoveryPeakAcceptsMetricsBufferAboveSixtySeconds(t *testing.T) {
+	r := reportFixture()
+	peak := 70000.0
+	r.Metrics = map[string]*float64{"buffer_ms": &peak}
+	r.Recovery = &Recovery{FastAccelerate: true, Phase: "settling", EpisodeMS: 2000, PeakBufferMS: &peak}
+	if !r.Valid() {
+		t.Fatal("recovery peak matching a valid metrics buffer_ms was rejected")
+	}
+	for _, bad := range []float64{math.NaN(), math.Inf(1), -1, 1e19} {
+		r.Recovery.PeakBufferMS = pointer(bad)
+		if r.Valid() {
+			t.Fatalf("invalid recovery peak accepted: %v", bad)
+		}
+	}
+}
+
 func TestOutputRejectsIdentifiersBadTimingAndInconsistentRecovery(t *testing.T) {
 	for _, change := range []func(*AndroidReport){
 		func(r *AndroidReport) { r.Output.Route = pointer("secret-headset-name") },

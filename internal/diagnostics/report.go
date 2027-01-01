@@ -185,7 +185,7 @@ func (r *AndroidReport) Valid() bool {
 	}
 	if recovery := r.Recovery; recovery != nil {
 		if !member(recovery.Phase, "waiting|settling|settled") || recovery.EpisodeMS < 0 || recovery.EpisodeMS > r.UptimeMS ||
-			!bounded(recovery.PeakBufferMS, 0, 60000) ||
+			!bounded(recovery.PeakBufferMS, 0, 1e18) ||
 			(recovery.SettledAfterMS != nil && (*recovery.SettledAfterMS < 0 || *recovery.SettledAfterMS > recovery.EpisodeMS)) ||
 			((recovery.Phase == "settled") != (recovery.SettledAfterMS != nil)) {
 			return false
