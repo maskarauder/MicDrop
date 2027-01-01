@@ -149,6 +149,10 @@ MicDrop supports launcher shortcuts and Android 16+ AppFunctions on Android:
   connection. Stop, Mute and Deafen remain available.
   If a voice command reports that the five-minute **Listen & talk** pause
   ended, ask again to connect or change the next session’s audio settings.
+  During listen-only playback, a Resume confirmation means MicDrop accepted
+  the request. It may still need to open the app, check the saved computer
+  and verify the audio output. If playback stays paused or the session is
+  unavailable, open MicDrop and check those choices before trying again.
   If the local output test is running in Diagnostics, ask MicDrop to Stop
   or tap **Stop** before using Connect or Resume.
 

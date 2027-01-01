@@ -1297,8 +1297,7 @@ open class MainActivity : ComponentActivity() {
                     confirmShortcutStart(effect, renderedOutcome)
                     return
                 }
-                playback?.resumeFromVoice()
-                showVoiceFeedback(renderedOutcome)
+                resumePlaybackFromVoice(renderedOutcome)
             }
             VoiceCommandEffect.ResumeDuplex -> {
                 if (command.requiresConnectConfirmation) {
@@ -1412,8 +1411,7 @@ open class MainActivity : ComponentActivity() {
                             showVoiceFeedback(getString(R.string.playback_resume_choose_output))
                             return@setPositiveButton
                         }
-                        playback?.resumeFromVoice()
-                        showVoiceFeedback(confirmationMessage)
+                        resumePlaybackFromVoice(confirmationMessage)
                     }
                     VoiceCommandEffect.ResumeDuplex -> {
                         if (outputPermissionScope() != expectedScope) {
@@ -1442,6 +1440,12 @@ open class MainActivity : ComponentActivity() {
             if (activeDialog === dialog) activeDialog = null
             if (voiceConfirmDialog === dialog) voiceConfirmDialog = null
         }
+    }
+
+    private fun resumePlaybackFromVoice(confirmation: String) {
+        val service = playback
+        service?.resumeFromVoice()
+        showVoiceFeedback(service?.currentViewForVoice().playbackResumeFailureReply()?.render(this) ?: confirmation)
     }
 
     private fun resumeDuplexFromVoice(confirmation: String) {

@@ -61,8 +61,19 @@ internal fun unavailableDuplexReply(ended: SessionView? = null): VoiceCommandOut
         (ended.uiMessage as? UiText.Retryable)?.withoutActionRes == R.string.mic_pause_expired_no_action)
         return VoiceCommandOutcome(false, "Listen & talk pause ended after 5 minutes.",
             UiText.Res(R.string.mic_pause_expired_no_action))
-    return VoiceCommandOutcome(false, "This MicDrop session is no longer available.",
-        UiText.Res(R.string.voice_session_unavailable))
+    return sessionUnavailableReply()
+}
+
+private fun sessionUnavailableReply() = VoiceCommandOutcome(false, "This MicDrop session is no longer available.",
+    UiText.Res(R.string.voice_session_unavailable))
+
+// The service presents an in-flight saved lookup as Connecting. An immediate
+// refusal can instead leave the media card paused or end the session.
+internal fun SessionView?.playbackResumeFailureReply(): VoiceCommandOutcome? = when (this?.phase) {
+    SessionPhase.PAUSING, SessionPhase.CONNECTING, SessionPhase.PLAYING -> null
+    SessionPhase.PAUSED, SessionPhase.INTERRUPTED ->
+        VoiceCommandOutcome(false, "MicDrop is paused.", UiText.Res(R.string.voice_notice_phase_paused))
+    else -> sessionUnavailableReply()
 }
 
 // Resume either queues Play during teardown or starts a new worker with a new token.

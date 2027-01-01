@@ -102,6 +102,28 @@ class VoiceCommandTest {
     )
 
     @Test
+    fun playbackResumeConfirmsAQueuedPlayOrLookupButNotAnImmediateRefusal() {
+        val state = SessionLifecycle()
+        assertTrue(state.begin("held", "host"))
+        assertTrue(state.update("held", SessionPhase.PLAYING))
+        assertTrue(state.pause("held", automatic = true))
+        assertTrue(state.queuePlay("held"))
+        assertNull(state.view.playbackResumeFailureReply())
+        val paused = state.view.copy(phase = SessionPhase.PAUSED)
+        val wait = UiText.Res(R.string.voice_notice_phase_paused)
+        assertEquals(wait, paused.playbackResumeFailureReply()?.uiMessage)
+        assertEquals(wait, paused.copy(phase = SessionPhase.INTERRUPTED).playbackResumeFailureReply()?.uiMessage)
+        assertNull(paused.copy(phase = SessionPhase.CONNECTING).playbackResumeFailureReply())
+        assertNull(paused.copy(phase = SessionPhase.PLAYING).playbackResumeFailureReply())
+        val unavailable = UiText.Res(R.string.voice_session_unavailable)
+        for (view in listOf(null, paused.copy(phase = SessionPhase.STOPPING), paused.copy(phase = SessionPhase.ENDED))) {
+            val reply = requireNotNull(view.playbackResumeFailureReply())
+            assertFalse(reply.performed)
+            assertEquals(unavailable, reply.uiMessage)
+        }
+    }
+
+    @Test
     fun duplexResumeConfirmsQueuedPlayAndAcceptedStartsButNotExpiredAttempts() {
         for (elapsed in listOf(299_999L, 300_000L)) {
             val state = SessionLifecycle()

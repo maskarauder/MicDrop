@@ -138,7 +138,7 @@ internal object VoiceSessionBridge {
                 if (playback != null) {
                     if (blockedByLock(appContext, effect)) return unlockRequired()
                     playback.resumeFromVoice()
-                    plan.outcome
+                    playback.currentViewForVoice().playbackResumeFailureReply() ?: plan.outcome
                 } else {
                     val token = ticket?.id
                         ?: return VoiceCommandOutcome(false, "This MicDrop session is no longer available.",
