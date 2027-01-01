@@ -66,6 +66,28 @@ func TestWindowsStartInsideWorkArea(t *testing.T) {
 	}
 }
 
+func TestWindowsTaskbarFallbackAfterTrayLoss(t *testing.T) {
+	u := &desktopWindow{tray: true}
+	if u.needsTaskbarFallback(true) {
+		t.Fatal("a restored tray icon should keep the window hidden")
+	}
+	u.tray = false
+	if !u.needsTaskbarFallback(true) {
+		t.Fatal("a failed tray restore needs a way to reopen a hidden host")
+	}
+	if u.needsTaskbarFallback(false) {
+		t.Fatal("a failed initial tray registration should leave the window alone")
+	}
+	u.closing = true
+	if u.needsTaskbarFallback(true) {
+		t.Fatal("Exit should not bring back the window")
+	}
+	u.closing, u.destroyed = false, true
+	if u.needsTaskbarFallback(true) {
+		t.Fatal("a destroyed window should stay closed")
+	}
+}
+
 func TestWindowsDesktopControls(t *testing.T) {
 	class := fmt.Sprintf("MicDrop.Desktop.Test.%d.%d", os.Getpid(), time.Now().UnixNano())
 	started := make(chan func(Event), 1)

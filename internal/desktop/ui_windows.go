@@ -1619,6 +1619,9 @@ func (u *desktopWindow) trayUpdate(status string) {
 		}
 	}
 }
+func (u *desktopWindow) needsTaskbarFallback(hadTray bool) bool {
+	return hadTray && !u.tray && !u.closing && !u.destroyed
+}
 func (u *desktopWindow) removeTray() {
 	if u.tray {
 		data := u.trayData()
@@ -1741,8 +1744,15 @@ func desktopProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uint
 		return r
 	}
 	if message == u.taskbarMessage && u.taskbarMessage != 0 {
+		hadTray := u.tray
 		u.tray = false
 		u.trayUpdate(u.controller.Snapshot().Status)
+		// A window hidden to the old icon needs a way back while tick retries.
+		if u.needsTaskbarFallback(hadTray) {
+			if visible, _, _ := user32.NewProc("IsWindowVisible").Call(hwnd); visible == 0 {
+				showWindow.Call(hwnd, 7) // SW_SHOWMINNOACTIVE
+			}
+		}
 		return 0
 	}
 	switch message {
