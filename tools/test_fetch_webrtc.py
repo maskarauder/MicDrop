@@ -574,22 +574,33 @@ class FetchWebRtcTest(unittest.TestCase):
         self.assertEqual(self.lock["assets"]["android"]["sha256"],
                          (destination / "verified.sha256").read_text().strip())
 
-    def test_download_gives_up_after_three_busy_responses(self):
+    def test_download_gives_up_after_five_busy_responses(self):
         self.write_lock()
         with patch("fetch_webrtc.time.sleep") as sleep, \
                 patch("fetch_webrtc.urllib.request.urlopen",
-                      side_effect=[self.http_error(503) for _ in range(3)]) as download:
+                      side_effect=[self.http_error(503) for _ in range(5)]) as download:
             with self.assertRaisesRegex(urllib.error.HTTPError, "503"):
                 fetch("android", self.root)
-        self.assertEqual(3, download.call_count)
-        self.assertEqual(2, sleep.call_count)
+        self.assertEqual(5, download.call_count)
+        self.assertEqual([call(5), call(15), call(30), call(60)], sleep.call_args_list)
         self.assertEqual([], list((self.root / ".deps/cache").iterdir()))
         self.assertFalse((self.root / ".deps/webrtc/android").exists())
+
+    def test_forbidden_download_is_retried_until_the_archive_arrives(self):
+        self.write_lock()
+        responses = [self.http_error(403), self.http_error(403), io.BytesIO(self.android)]
+        with patch("fetch_webrtc.time.sleep") as sleep, \
+                patch("fetch_webrtc.urllib.request.urlopen", side_effect=responses) as download:
+            fetch("android", self.root)
+        self.assertEqual(3, download.call_count)
+        self.assertEqual([call(5), call(15)], sleep.call_args_list)
+        self.assertEqual(self.android, (self.root / ".deps/webrtc/android/libwebrtc.aar").read_bytes())
 
     def test_missing_artifact_and_untrusted_certificate_are_not_retried(self):
         self.write_lock()
         failures = (
             self.http_error(404),
+            self.http_error(401),
             urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed")),
         )
         for failure in failures:

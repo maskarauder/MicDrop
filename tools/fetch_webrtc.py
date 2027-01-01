@@ -32,9 +32,10 @@ SKIPPED_POSIX_HEADERS = (
     PurePosixPath("webrtc/include/third_party/perfetto"),
 )
 POSIX_HOST_ARCHIVE = PurePosixPath("webrtc/lib/libwebrtc.a")
-# Waits before the second and third download attempts.
-DOWNLOAD_RETRY_SECONDS = (5, 15)
-TRANSIENT_HTTP_STATUS = frozenset({408, 429, 500, 502, 503, 504})
+# Waits before later download attempts. Five tries cover a brief googlesource
+# 503 or a GitHub 403 from an unauthenticated Actions runner.
+DOWNLOAD_RETRY_SECONDS = (5, 15, 30, 60)
+TRANSIENT_HTTP_STATUS = frozenset({403, 408, 429, 500, 502, 503, 504})
 
 
 def digest(path):
