@@ -100,7 +100,7 @@
   <string name="quick_mic_selected">マイク · 選択済</string>
   <string name="quick_mic_pending">マイク · 保留中</string>
   <string name="quick_mic_starting">マイク · 開始中</string>
-  <string name="quick_mic_paused">マイク · 停止中</string>
+  <string name="quick_mic_paused">マイク · 一時停止</string>
   <string name="quick_mic_muted">マイク · ミュート</string>
   <string name="quick_mic_off">マイク · オフ</string>
   <string name="resume_listen_and_talk">聴く＆話すを再開</string>
@@ -557,7 +557,7 @@
   <string name="voice_restoring_connection">MicDropは接続を復帰しています。</string>
   <string name="voice_restoring_device">MicDropは音声デバイスを復帰しています。</string>
   <string name="voice_already_connected">MicDropは既に接続済みです。</string>
-  <string name="voice_pause_listen_only">一時停止は聴取専用モードでのみ利用できます。代わりにミュート、消音、またはMicDropの停止と言ってください。</string>
+  <string name="voice_pause_listen_only">一時停止は聴取専用モードでのみ利用できます。代わりに「ミュート」「消音」または「MicDropを停止」と言ってください。</string>
   <string name="voice_not_connected">MicDropは接続されていません。</string>
   <string name="voice_already_paused">MicDropは既に一時停止中です。</string>
   <string name="voice_stopping">MicDropを停止しています。</string>
