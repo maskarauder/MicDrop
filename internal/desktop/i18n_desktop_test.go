@@ -136,6 +136,43 @@ func TestPhoneControlLocalizationPreservesWireContract(t *testing.T) {
 	}
 }
 
+func TestPhoneRowConnectionTransitionAcrossLocales(t *testing.T) {
+	defer i18n.SetLocale("en")
+
+	for _, loc := range i18n.Supported() {
+		t.Run(loc, func(t *testing.T) {
+			i18n.SetLocale(loc)
+			c, emit, _ := testController(t, nil)
+			emit(Event{Kind: "phones", Phones: []Phone{{Name: "Alpha", Key: "a"}, {Name: "Beta", Key: "b"}}})
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			emit(Event{Kind: "session_begin", Session: 2, PhoneKey: "b"})
+
+			// The desktop refreshes the list only when a key or rendered row changes.
+			rows := func(betaState string) (string, string) {
+				t.Helper()
+				byKey := make(map[string]DeviceConnection)
+				for _, row := range c.Snapshot().Connections {
+					byKey[row.Key] = row
+				}
+				if byKey["a"].State != "connected" || byKey["b"].State != betaState {
+					t.Fatalf("unexpected states: Alpha=%q Beta=%q", byKey["a"].State, byKey["b"].State)
+				}
+				return deviceRowLabel(byKey["a"]), deviceRowLabel(byKey["b"])
+			}
+			alpha, joining := rows("connecting")
+			emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+			stillAlpha, joined := rows("connected")
+			if joined == joining {
+				t.Errorf("Beta has the same connecting and connected row: %q", joined)
+			}
+			if stillAlpha != alpha {
+				t.Errorf("Alpha changed from %q to %q while Beta connected", alpha, stillAlpha)
+			}
+		})
+	}
+}
+
 func TestDesktopLabelsAndUpdatesAcrossLocales(t *testing.T) {
 	defer i18n.SetLocale("en")
 

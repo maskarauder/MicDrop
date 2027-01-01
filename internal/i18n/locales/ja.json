@@ -53,7 +53,7 @@
   "status.check_request_id": "リクエスト ID 確認",
   "status.updating_pairing": "ペアリング更新中…",
 
-  "state.connected": "接続中",
+  "state.connected": "接続済み",
   "state.paused": "一時停止",
   "state.paused_reported": "一時停止 (最終報告)",
   "state.interrupted": "中断",
