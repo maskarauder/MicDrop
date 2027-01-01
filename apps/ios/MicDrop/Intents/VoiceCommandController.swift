@@ -22,6 +22,7 @@ final class VoiceCommandController {
         var voiceStartRevision: () -> Int64?
         var sessionToken: () -> String?
         var playbackPauseRevision: () -> UInt64
+        var resumeFocusRevision: () -> UInt64? = { 0 }
         var isConnectPending: () -> Bool
         var localOutputTest: () -> VoiceCommandState.LocalOutputTest
         var isScreenResumed: () -> Bool
@@ -51,6 +52,7 @@ final class VoiceCommandController {
         playback: PlaybackSessionController,
         microphone: MicrophoneSessionController,
         mainViewModel: MainViewModel,
+        monitor: AudioSessionEventMonitor = .shared,
         savedConnections: SavedConnectionStore? = nil,
         preferences: AudioPreferencesStore? = nil
     ) -> VoiceCommandController {
@@ -75,6 +77,7 @@ final class VoiceCommandController {
                 voiceStartRevision: { savedStore.voiceStartRevision },
                 sessionToken: { microphone.outputActionToken() ?? playback.outputActionToken() },
                 playbackPauseRevision: { playback.pauseRevision },
+                resumeFocusRevision: { monitor.resumeFocusRevision },
                 isConnectPending: {
                     mainViewModel.isConnectPending
                 },
@@ -136,6 +139,7 @@ final class VoiceCommandController {
         var savedLink: String?
         var savedRevision: Int64?
         var requestedAudio: AudioPreferences?
+        var focusRevision: UInt64?
         if action == .connect || action == .resume {
             // Pairing cancellation can restore an older link. Stopping and idle also share a nil token.
             // Decide requests that are already blocked before a lookup can turn either state into idle.
@@ -145,6 +149,7 @@ final class VoiceCommandController {
             {
                 let current = VoiceCommandPlanner.plan(action, state: initial)
                 guard current.effect != nil else { return current.outcome }
+                focusRevision = dependencies.resumeFocusRevision()
             } else {
                 // An idle start may wait for the initial read, but never for a pending write
                 // that can select a new computer or restore the previous one.
@@ -223,6 +228,10 @@ final class VoiceCommandController {
             // computer or waiting for the scene to activate.
             guard !dependencies.isDeviceLocked() else { return unlockRequired }
             guard dependencies.now() < foregroundDeadline else { return inactive }
+            // A second call can start and finish during either wait, leaving the same paused token.
+            if finalEffect == .resumePlayback || finalEffect == .resumeDuplex {
+                guard let focusRevision, focusRevision == dependencies.resumeFocusRevision() else { return cancelled }
+            }
         } else if case .updatePreferences = finalEffect, locked || dependencies.isDeviceLocked() {
             return unlockRequired
         }

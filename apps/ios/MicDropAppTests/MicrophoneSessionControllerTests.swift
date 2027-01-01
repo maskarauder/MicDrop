@@ -2265,6 +2265,89 @@ final class MicrophoneSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testNewInterruptionCancelsVoiceResumeDuringLookupOrActivation() async throws {
+        for duplex in [false, true] {
+            for action in [VoiceCommandAction.connect, .resume] {
+                let made = Made()
+                let clock = Clock()
+                let mic = try makeController(made, clock: clock)
+                let store = try XCTUnwrap(made.store)
+                let coordinator = try makeCoordinator(microphone: mic, clock: clock, store: store, listener: made)
+                let playback = coordinator.playback
+                let monitor = coordinator.monitor
+                let subscription = monitor.addMainSink { coordinator.handle($0) }
+                defer {
+                    subscription.cancel()
+                    _ = coordinator.stopCommand()
+                }
+                if duplex {
+                    _ = try connectPlaying(mic, made, mode: .duplex)
+                } else {
+                    playback.connect(
+                        text: try Self.pairedLink(), fastRecovery: true, baseline: nil, reconnect: false,
+                        outputEnabled: true, outputSelection: .default)
+                    try XCTUnwrap(made.receivers.first).callbacks.onPhase(.playing)
+                }
+                coordinator.handle(.interruptionBegan(.default))
+                coordinator.handle(.interruptionEnded(shouldResume: false))
+                let worker = try XCTUnwrap(made.receivers.first)
+                worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                let token = try XCTUnwrap(mic.outputActionToken() ?? playback.token)
+                // Both notifications reach main before Siri finishes waiting. The same paused token survives.
+                var interrupt = true
+                func nextCall() {
+                    interrupt = false
+                    monitor.deliver(.interruptionBegan(.default))
+                    monitor.deliver(.interruptionEnded(shouldResume: false))
+                }
+                let harness = VoiceCommandControllerTests.Harness()
+                harness.savedLink = nil
+                harness.foregroundWaitDeadlineNs = 1_500_000_000
+                harness.overrideDependencies = { dependencies in
+                    dependencies.sessionView = { playback.commandView }
+                    dependencies.microphoneView = { mic.view }
+                    dependencies.loadPreferences = { store.load() }
+                    dependencies.sessionToken = { mic.outputActionToken() ?? playback.outputActionToken() }
+                    dependencies.playbackPauseRevision = { playback.pauseRevision }
+                    dependencies.resumeFocusRevision = { monitor.resumeFocusRevision }
+                    dependencies.resumePlayback = { playback.playFromMediaControls() }
+                    dependencies.resumeDuplex = { mic.resume() }
+                }
+                if action == .connect {
+                    harness.duringLoad = {
+                        guard interrupt else { return }
+                        nextCall()
+                        await withCheckedContinuation { continuation in
+                            DispatchQueue.main.async { continuation.resume() }
+                        }
+                    }
+                } else {
+                    harness.screenResumed = false
+                    harness.onScreenCheck = { [weak harness] in
+                        guard let harness, interrupt else { return }
+                        nextCall()
+                        DispatchQueue.main.async { harness.screenResumed = true }
+                    }
+                }
+                let voice = harness.makeController()
+                let stale = await voice.perform(action)
+                XCTAssertFalse(interrupt)
+                XCTAssertFalse(stale.performed)
+                XCTAssertEqual(
+                    stale.message, L10n.string("voice.command_cancelled", fallback: "MicDrop command cancelled."))
+                XCTAssertEqual(mic.outputActionToken() ?? playback.token, token)
+                XCTAssertEqual(duplex ? mic.view.session.phase : playback.commandView.phase, .paused)
+                XCTAssertEqual(made.configurations.count, 1)
+
+                let fresh = await voice.perform(.resume)
+                XCTAssertTrue(fresh.performed)
+                XCTAssertEqual(duplex ? mic.view.session.phase : playback.commandView.phase, .connecting)
+                XCTAssertFalse(harness.actions.contains("connectSaved"))
+            }
+        }
+    }
+
+    @MainActor
     func testDuplexResumeRechecksConsentAfterVerifyingTheRoute() throws {
         for manual in [false, true] {
             for delay: Int64 in [0, 1, 2] {

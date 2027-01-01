@@ -304,6 +304,14 @@ final class AudioSessionEventMonitor: NSObject, RTCAudioSessionDelegate, @unchec
         return pendingFocusLosses > 0
     }
 
+    /// A voice request can wait through an entire interruption on the same paused session.
+    /// A fresh manual Resume is eligible once main has handled the latest focus loss.
+    var resumeFocusRevision: UInt64? {
+        lock.lock()
+        defer { lock.unlock() }
+        return pendingFocusLosses == 0 ? interruptionGeneration : nil
+    }
+
     /// A return and loss can both be delivered before the main queue runs. Keep only
     /// the count of observations of a Bluetooth media route, never the port identities.
     var bluetoothMediaGeneration: UInt64 {
