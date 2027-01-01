@@ -119,6 +119,16 @@ def step_run_body(step_text):
 
 
 class ReleaseWorkflowHardeningTests(unittest.TestCase):
+    def test_every_iphone_ipa_check_compares_versions_to_the_checkout(self):
+        jobs = parse_workflow(IOS_WORKFLOW.read_text(encoding="utf-8"))
+        for job, count in (("ios", 2), ("publish-testflight", 1)):
+            checks = [step_run_body(step) for step in jobs[job]["steps"]
+                      if "tools/check_ios_bundle.py" in step_run_body(step)]
+            self.assertEqual(len(checks), count)
+            for check in checks:
+                with self.subTest(job=job, command=check.strip().splitlines()[0]):
+                    self.assertIn("--shared-version", check.split())
+
     def test_ios_simulator_requires_a_verified_bundle_but_not_artifact_retention(self):
         steps = parse_workflow(IOS_WORKFLOW.read_text(encoding="utf-8"))["ios"]["steps"]
         verify, = (s for s in steps if "tools/check_ios_bundle.py build/ios/MicDrop.ipa" in s)

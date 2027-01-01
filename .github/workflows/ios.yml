@@ -258,7 +258,7 @@ jobs:
         id: verify_ipa
         run: >-
           python3 tools/check_ios_bundle.py build/ios/MicDrop.ipa
-          --bundle-id "$MICDROP_BUNDLE_ID" --minimum-os 17.0 --revision "$MICDROP_REVISION"
+          --bundle-id "$MICDROP_BUNDLE_ID" --minimum-os 17.0 --revision "$MICDROP_REVISION" --shared-version
           && python3 tools/check_setup_guides.py build/ios/MicDrop.ipa
       - name: Retain iPhone IPA
         id: ios_ipa
@@ -416,7 +416,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/check_ios_bundle.py build/ios/MicDrop-signed.ipa \
-            --bundle-id "$MICDROP_BUNDLE_ID" --minimum-os 17.0 --revision "$MICDROP_REVISION" --signed
+            --bundle-id "$MICDROP_BUNDLE_ID" --minimum-os 17.0 --revision "$MICDROP_REVISION" --shared-version --signed
           python3 tools/check_setup_guides.py build/ios/MicDrop-signed.ipa
           rm -rf build/ios/signed-extracted
           mkdir -p build/ios/signed-extracted
@@ -508,7 +508,7 @@ jobs:
           [[ "$EXPECTED_IPA_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo '::error::Missing verified iPhone IPA identity'; exit 1; }
           printf '%s  %s\n' "$EXPECTED_IPA_SHA256" build/testflight-publish/MicDrop-signed.ipa | shasum -a 256 --check --strict
           python3 tools/check_ios_bundle.py build/testflight-publish/MicDrop-signed.ipa \
-            --bundle-id "$MICDROP_BUNDLE_ID" --minimum-os 17.0 --revision "$EXPECTED_REVISION" --signed
+            --bundle-id "$MICDROP_BUNDLE_ID" --minimum-os 17.0 --revision "$EXPECTED_REVISION" --shared-version --signed
           rm -rf build/testflight-extracted
           mkdir -p build/testflight-extracted
           ditto -x -k build/testflight-publish/MicDrop-signed.ipa build/testflight-extracted

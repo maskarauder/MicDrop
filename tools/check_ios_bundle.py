@@ -360,15 +360,29 @@ if __name__ == "__main__":
     parser.add_argument("--bundle-id", required=True)
     parser.add_argument("--minimum-os", required=True)
     parser.add_argument("--revision")
+    parser.add_argument("--shared-version", action="store_true",
+                        help="Compare all three app version fields with this checkout's release identity")
     parser.add_argument("--signed", action="store_true", help="Verify an App Store Connect signed IPA")
     arguments = parser.parse_args()
     try:
+        expected = {}
+        if arguments.shared_version:
+            import release_version
+            from ios_version import bundle_versions
+
+            versions = bundle_versions(release_version.read())
+            expected = {
+                "marketing_version": versions["MICDROP_MARKETING_VERSION"],
+                "build_number": versions["MICDROP_BUILD_NUMBER"],
+                "version_name": versions["MICDROP_VERSION_NAME"],
+            }
         sha256 = check_ipa(
             arguments.ipa,
             arguments.bundle_id,
             arguments.minimum_os,
             arguments.revision,
             signed=arguments.signed,
+            **expected,
         )
     except (ValueError, zipfile.BadZipFile, OSError) as error:
         parser.exit(1, f"iPhone bundle check failed: {error}\n")
