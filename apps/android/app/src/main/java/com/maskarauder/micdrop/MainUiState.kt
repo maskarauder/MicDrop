@@ -94,6 +94,17 @@ internal fun microphoneInputNotice(choices: List<MicrophoneChoice>?, canChoose: 
     else -> null
 }
 
+// Before Android 14 both buttons would open Bluetooth settings.
+internal class BluetoothDeviceHelp(sdk: Int, stopping: Boolean) {
+    val settingsLabel = if (stopping) R.string.stop_and_open_bluetooth_settings else R.string.bluetooth_settings
+    val pickerLabel = when {
+        sdk < 34 -> null
+        stopping -> R.string.stop_and_open_output_picker
+        else -> R.string.android_output_picker
+    }
+    val step = if (pickerLabel == null) R.string.bluetooth_settings_step else R.string.bluetooth_picker_step
+}
+
 internal fun inputWarningResolved(
     blockedConnect: Boolean,
     mode: StreamMode,

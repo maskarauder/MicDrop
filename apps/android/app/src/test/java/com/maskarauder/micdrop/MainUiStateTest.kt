@@ -17,6 +17,22 @@ class MainUiStateTest {
         }
     }
 
+    @Test fun missingBluetoothDeviceOffersOnlyAvailableActionsAndNamesStopForLiveSessions() {
+        for (sdk in 31..36) for (stopping in listOf(false, true)) {
+            val help = BluetoothDeviceHelp(sdk, stopping)
+            val settings = if (stopping) R.string.stop_and_open_bluetooth_settings else R.string.bluetooth_settings
+            assertEquals(settings, help.settingsLabel)
+            if (sdk < 34) {
+                assertNull(help.pickerLabel)
+                assertEquals(R.string.bluetooth_settings_step, help.step)
+            } else {
+                val picker = if (stopping) R.string.stop_and_open_output_picker else R.string.android_output_picker
+                assertEquals(picker, help.pickerLabel)
+                assertEquals(R.string.bluetooth_picker_step, help.step)
+            }
+        }
+    }
+
     @Test fun aConnectWarningForTheMicrophoneNeedsItsReturnOrAChangeToListening() {
         val reselect = "Choose your microphone input again before connecting."
         assertFalse(inputWarningResolved(true, StreamMode.PLAYBACK, true, MicrophonePermissions.DENIED, reselect))

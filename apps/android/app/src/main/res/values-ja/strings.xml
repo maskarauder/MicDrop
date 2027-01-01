@@ -54,8 +54,10 @@
   <string name="bluetooth_settings">Bluetooth設定</string>
   <string name="stop_and_open_output_picker">停止して出力切替を開く</string>
   <string name="stop_and_open_bluetooth_settings">停止して設定を開く</string>
-  <string name="bluetooth_device_help">Androidでは現在アクティブなBluetoothデバイスしかMicDropに表示されないことがあります。Androidの出力切替を開いてデバイスを選択してから戻り、MicDropで選択して記憶させてください。現在のMicDropの選択は保持されます。\n\nヘッドセットマイクを使う場合は、Bluetooth設定で「通話」オプションが利用可能なら有効にしてください。メディア出力が必ずしもマイク入力に対応するとは限りません。</string>
-  <string name="device_picker_stops_session">出力切替または設定を開くとこのセッションは停止します。デバイスを選択した後、保存済みパソコンには再接続、新しいリンクには接続をタップしてください。マイク収録は自動再開されません。</string>
+  <string name="bluetooth_device_help">Androidでは現在アクティブなBluetoothデバイスしかMicDropに表示されないことがあります。%1$sその後、MicDropに戻ってデバイスを選択すると、その選択が保存されます。それまでは現在の選択が保持されます。\n\nヘッドセットマイクを使う場合は、Bluetooth設定で「通話」オプションが利用可能なら有効にしてください。メディア出力が必ずしもマイク入力に対応するとは限りません。</string>
+  <string name="bluetooth_settings_step">Bluetooth設定で使用するデバイスを選択してください。</string>
+  <string name="bluetooth_picker_step">Androidの出力切替で使用するデバイスを選択してください。出力切替を利用できない場合は、MicDropがBluetooth設定を開きます。</string>
+  <string name="device_picker_stops_session">続行すると、このセッションは停止します。デバイスを選択した後、保存済みパソコンには再接続、新しいリンクには接続をタップしてください。マイク収録は自動再開されません。</string>
   <string name="device_picker_state_changed">このダイアログを開いている間にセッションが変化しました。「デバイスが見つかりませんか？」をもう一度開いてください。</string>
   <string name="bluetooth_settings_unavailable">AndroidのBluetooth設定を開いて音声デバイスを接続してから、MicDropに戻ってください。</string>
   <string name="playback_volume">Android再生音量</string>

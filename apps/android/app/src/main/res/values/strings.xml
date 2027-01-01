@@ -56,8 +56,10 @@
   <string name="bluetooth_settings">Bluetooth settings</string>
   <string name="stop_and_open_output_picker">Stop and open picker</string>
   <string name="stop_and_open_bluetooth_settings">Stop and open settings</string>
-  <string name="bluetooth_device_help">Android may show MicDrop only the active Bluetooth device. Open Android\'s output picker, select the device there, then return and choose it in MicDrop to remember it. Your current MicDrop choice stays saved.\n\nFor a headset microphone, enable its Phone calls option in Bluetooth settings if available. A media output does not necessarily support microphone input.</string>
-  <string name="device_picker_stops_session">Opening the picker or settings will stop this session. After choosing your device, tap Reconnect for a saved PC or Connect for a new link. Microphone capture will not restart automatically.</string>
+  <string name="bluetooth_device_help">Android may show MicDrop only the active Bluetooth device. %1$s Then return to MicDrop and choose the device to save it. Your current choice stays saved until then.\n\nFor a headset microphone, enable its Phone calls option in Bluetooth settings if available. A media output does not necessarily support microphone input.</string>
+  <string name="bluetooth_settings_step">Select your device in Bluetooth settings.</string>
+  <string name="bluetooth_picker_step">Select your device in the Android output picker. If the picker is unavailable, MicDrop opens Bluetooth settings.</string>
+  <string name="device_picker_stops_session">Continuing will stop this session. After choosing your device, tap Reconnect for a saved PC or Connect for a new link. Microphone capture will not restart automatically.</string>
   <string name="device_picker_state_changed">The session changed while this dialog was open. Open Device missing? again.</string>
   <string name="bluetooth_settings_unavailable">Open Android Bluetooth settings to connect your audio device, then return to MicDrop.</string>
   <string name="playback_volume">Android playback volume</string>

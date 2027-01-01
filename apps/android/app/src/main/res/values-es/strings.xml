@@ -54,8 +54,10 @@
   <string name="bluetooth_settings">Ajustes de Bluetooth</string>
   <string name="stop_and_open_output_picker">Detener y abrir selector</string>
   <string name="stop_and_open_bluetooth_settings">Detener y abrir ajustes</string>
-  <string name="bluetooth_device_help">Android puede mostrar a MicDrop solo el dispositivo Bluetooth activo. Abre el selector de salida de Android, selecciona el dispositivo allí y luego vuelve y elígelo en MicDrop para recordarlo. Tu elección actual en MicDrop sigue guardada.\n\nPara un micrófono de auriculares, activa la opción Llamadas en los ajustes de Bluetooth si está disponible. Una salida multimedia no siempre admite entrada de micrófono.</string>
-  <string name="device_picker_stops_session">Abrir el selector o los ajustes detendrá esta sesión. Tras elegir tu dispositivo, pulsa Reconectar para un equipo guardado o Conectar para un enlace nuevo. La captura de micrófono no se reiniciará automáticamente.</string>
+  <string name="bluetooth_device_help">Android puede mostrar a MicDrop solo el dispositivo Bluetooth activo. %1$s Luego vuelve a MicDrop y elige el dispositivo para guardar tu selección. Hasta entonces se conserva tu elección actual.\n\nPara un micrófono de auriculares, activa la opción Llamadas en los ajustes de Bluetooth si está disponible. Una salida multimedia no siempre admite entrada de micrófono.</string>
+  <string name="bluetooth_settings_step">Selecciona el dispositivo en los ajustes de Bluetooth.</string>
+  <string name="bluetooth_picker_step">Selecciona el dispositivo en el selector de salida de Android. Si el selector no está disponible, MicDrop abre los ajustes de Bluetooth.</string>
+  <string name="device_picker_stops_session">Si continúas, MicDrop detendrá esta sesión. Tras elegir tu dispositivo, pulsa Reconectar para un equipo guardado o Conectar para un enlace nuevo. La captura de micrófono no se reiniciará automáticamente.</string>
   <string name="device_picker_state_changed">La sesión cambió mientras este diálogo estaba abierto. Vuelve a abrir ¿Falta un dispositivo?.</string>
   <string name="bluetooth_settings_unavailable">Abre los ajustes de Bluetooth de Android para conectar tu dispositivo de audio y luego vuelve a MicDrop.</string>
   <string name="playback_volume">Volumen de reproducción de Android</string>

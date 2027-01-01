@@ -1982,16 +1982,19 @@ open class MainActivity : ComponentActivity() {
             stopPlayback()
             action()
         }
-        showDialog(AlertDialog.Builder(this).setTitle(R.string.more_bluetooth_devices)
-            .setMessage(getString(R.string.bluetooth_device_help) +
+        val help = BluetoothDeviceHelp(Build.VERSION.SDK_INT, stopping)
+        val settings = android.content.DialogInterface.OnClickListener { _, _ -> open(::openBluetoothSettings) }
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.more_bluetooth_devices)
+            .setMessage(getString(R.string.bluetooth_device_help, getString(help.step)) +
                 if (stopping) "\n\n" + getString(R.string.device_picker_stops_session) else "")
-            .setPositiveButton(if (stopping) R.string.stop_and_open_output_picker else R.string.android_output_picker) { _, _ ->
-                open { openAndroidOutputPicker() }
-            }
-            .setNeutralButton(if (stopping) R.string.stop_and_open_bluetooth_settings else R.string.bluetooth_settings) { _, _ ->
-                open { openBluetoothSettings() }
-            }
-            .setNegativeButton(android.R.string.cancel, null).create())
+            .setNegativeButton(android.R.string.cancel, null)
+        if (help.pickerLabel == null) {
+            dialog.setPositiveButton(help.settingsLabel, settings)
+        } else {
+            dialog.setPositiveButton(help.pickerLabel) { _, _ -> open(::openAndroidOutputPicker) }
+                .setNeutralButton(help.settingsLabel, settings)
+        }
+        showDialog(dialog.create())
     }
     private fun openAndroidOutputPicker() {
         if (!screenResumed || !screenVisible) return

@@ -56,6 +56,22 @@ class LocalizationTest {
     private fun specifiers(value: String): List<String> =
         formatSpec.findAll(value).map { it.value }.sorted().toList()
 
+    @Test fun missingDeviceHelpNamesOnlyTheAvailableBluetoothDestinations() {
+        for (suffix in listOf("") + pilotLocales.map { "-$it" }) {
+            val (strings, _) = parseStrings("src/main/res/values$suffix/strings.xml")
+            // The second paragraph covers the headset microphone, not output selection.
+            val output = strings.getValue("bluetooth_device_help").substringBefore("\\n\\n")
+            val settings = strings.getValue("bluetooth_settings")
+            val picker = strings.getValue("android_output_picker")
+            val settingsOnly = output.format(strings["bluetooth_settings_step"].orEmpty())
+            assertTrue(settingsOnly, settingsOnly.contains(settings, ignoreCase = true))
+            assertFalse(settingsOnly, settingsOnly.contains(picker, ignoreCase = true))
+            val withPicker = output.format(strings["bluetooth_picker_step"].orEmpty())
+            assertTrue(withPicker, withPicker.contains(picker, ignoreCase = true))
+            assertTrue(withPicker, withPicker.contains(settings, ignoreCase = true))
+        }
+    }
+
     @Test fun localesConfigDeclaresEnglishAndPilotLocales() {
         val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
             .parse(file("src/main/res/xml/locales_config.xml"))
