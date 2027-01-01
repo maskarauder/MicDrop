@@ -360,6 +360,11 @@ Otherwise, if the installer does not start or you close setup without installing
 MicDrop reports the problem and restarts the host unless you have started it
 yourself or changed its settings in the meantime.
 
+Even an unsaved change to the host settings during the download keeps setup
+from offering to restart the old host. Undoing the edit before setup opens
+can restore the offer. **Stay off** still wins. Save any changes you want
+to keep before continuing with setup.
+
 Check timestamps are stored in `%LOCALAPPDATA%\MicDrop\update-check.json`.
 
 ## Windows notifications
