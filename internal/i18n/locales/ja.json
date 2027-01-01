@@ -440,6 +440,7 @@
   "errors.feedback_running_explicit": "ハウリングを防ぐため、ホストを停止して「音声」で別々のデバイスを選択してください。",
   "errors.feedback_running_default": "ハウリングを防ぐため、PC の既定出力を変更してから電話から再接続してください。",
   "errors.saved": "設定を保存しました。",
+  "errors.not_saved": "設定を保存できませんでした。",
   "errors.saved_feedback": "設定を保存しました。ホスト開始前に「音声」で別々のデバイスを選択してください。",
   "errors.open_item_failed": "Windows でこの項目を開けませんでした",
   "errors.open_firewall_windows": "Windows ファイアウォール設定を開けませんでした",

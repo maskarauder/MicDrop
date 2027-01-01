@@ -48,12 +48,33 @@ func (u *desktopWindow) disableRemote() error {
 	return nil
 }
 
-func (u *desktopWindow) save() error {
+// Windows also reads the draft to decide whether to resume the host after
+// an update. Only an action that saves the draft should change the footer.
+func (u *desktopWindow) preferencesForSave() (Settings, error) {
 	s, err := u.preferences()
+	if err != nil {
+		u.setSaveMessage(i18n.T("errors.not_saved"))
+	}
+	return s, err
+}
+
+func (u *desktopWindow) save() error {
+	s, err := u.preferencesForSave()
 	if err != nil {
 		return err
 	}
 	return u.commitPreferences(s)
+}
+
+// The dialog gives the details. Keep the outcome of the latest save in
+// the footer after it closes, including saves during Start and sign-in.
+func (u *desktopWindow) commitPreferences(s Settings) error {
+	if err := u.saveSettings(s); err != nil {
+		u.setSaveMessage(i18n.T("errors.not_saved"))
+		return err
+	}
+	u.setSaveMessage(s.savedMessage())
+	return nil
 }
 
 // Save accepts unfinished settings. Only two matching explicit IDs are

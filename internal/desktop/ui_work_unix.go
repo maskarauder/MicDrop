@@ -3,6 +3,19 @@
 
 package desktop
 
+func (u *desktopWindow) setSaveMessage(message string) {
+	uiSetText(idMessage, message)
+}
+
+func (u *desktopWindow) saveSettings(s Settings) error {
+	if err := SaveSettings(u.directory, s); err != nil {
+		return err
+	}
+	u.settings = s
+	u.updates.SetAutoCheck(s.CheckUpdates)
+	return nil
+}
+
 func (u *desktopWindow) work(fn func() uiResult) {
 	// Start and sign-in only check routes in the worker. Their settings
 	// are committed by finishStart on this thread, unless we're closing.

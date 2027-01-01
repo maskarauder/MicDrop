@@ -860,10 +860,24 @@ func TestLinuxDesktopControls(t *testing.T) {
 	if err := os.MkdirAll(autostartFile, 0700); err != nil {
 		t.Fatal(err)
 	}
+	// A real error dialog leaves the footer alone. The default headless
+	// handler writes the dialog text there, masking a stale success.
+	var dialog string
+	captureError := func(kind, _, message string) (bool, string) {
+		if kind == "error" {
+			dialog = message
+		}
+		return false, ""
+	}
+	uiDo(func() { activeWindow.modalRunner = captureError })
 	uiClick(idStartup)
 	wait(func() bool { return uiEnabledAt(idSave) })
-	if msg := uiRead(idMessage); uiCheckedAt(idStartup) || !strings.Contains(msg, "Settings saved, but") {
-		t.Fatalf("registration failure after saving should be clear: %q", msg)
+	uiDo(func() { activeWindow.modalRunner = nil })
+	if uiCheckedAt(idStartup) || !strings.Contains(dialog, "Settings saved, but") {
+		t.Fatalf("registration failure after saving should be clear: %q", dialog)
+	}
+	if msg := uiRead(idMessage); !strings.Contains(msg, "Settings saved, but") {
+		t.Errorf("sign-in failure missing after dismissing dialog: %q", msg)
 	}
 	checkInventory(true)
 	if got, err := LoadSettings(directory); err != nil || got.AddressHint != currentLAN.Address {
@@ -964,6 +978,52 @@ func TestLinuxDesktopControls(t *testing.T) {
 		uiClick(idSave)
 		if got, err := LoadSettings(directory); err != nil || got.SaveLogs || got.LogRetention != 3 {
 			t.Fatalf("saving with logs off: logs=%t limit=%d error=%v", got.SaveLogs, got.LogRetention, err)
+		}
+	}
+
+	// Each action that saves the form can reject an invalid draft. Also
+	// fail to write a valid one, with the old file still present.
+	uiClick(idConnection)
+	for _, tc := range []struct {
+		name   string
+		action int
+		draft  string
+	}{
+		{"Save", idSave, ""},
+		{"Start", idStart, ""},
+		{"enable sign-in", idStartup, ""},
+		{"Save", idSave, "9877"},
+	} {
+		uiDo(func() {
+			dialog = ""
+			activeWindow.modalRunner = captureError
+			uiSetText(idPort, tc.draft)
+			if tc.action == idStartup {
+				triggerControlForTest(idOptions, 0)
+			}
+			if tc.draft != "" {
+				activeWindow.directory = filepath.Join(directory, "desktop-v1.json") // Force a write failure.
+			}
+			triggerControlForTest(tc.action, 0)
+			activeWindow.directory = directory
+			activeWindow.modalRunner = nil
+		})
+		if msg := uiRead(idMessage); dialog == "" || msg != "Settings not saved." {
+			t.Errorf("failed %s with port %q: dialog %q, footer %q", tc.name, tc.draft, dialog, msg)
+		}
+		if tc.action == idStartup {
+			if uiCheckedAt(idStartup) {
+				t.Error("rejected draft left sign-in enabled")
+			}
+			uiClick(idConnection)
+		}
+		if got, err := LoadSettings(directory); err != nil || !got.Equal(saved) || uiRead(idPort) != tc.draft {
+			t.Fatalf("failed %s changed the profile or discarded draft %q: %v", tc.name, tc.draft, err)
+		}
+		uiDo(func() { uiSetText(idPort, "9876") })
+		uiClick(idSave)
+		if msg := uiRead(idMessage); msg != "Settings saved." {
+			t.Errorf("successful retry left stale guidance: %q", msg)
 		}
 	}
 }

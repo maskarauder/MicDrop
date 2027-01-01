@@ -440,6 +440,7 @@
   "errors.feedback_running_explicit": "Gegen Rückkopplung: Host stoppen und unter Audio verschiedene Geräte wählen.",
   "errors.feedback_running_default": "Gegen Rückkopplung: Standardausgabe dieses Computers ändern und vom Telefon neu verbinden.",
   "errors.saved": "Einstellungen gespeichert.",
+  "errors.not_saved": "Einstellungen nicht gespeichert.",
   "errors.saved_feedback": "Einstellungen gespeichert. Vor dem Start unter Audio verschiedene Geräte wählen.",
   "errors.open_item_failed": "Windows konnte dieses Element nicht öffnen",
   "errors.open_firewall_windows": "Windows-Firewall-Einstellungen konnten nicht geöffnet werden",
