@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"errors"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -88,6 +89,87 @@ func launchAgentEnabledAt(agentsDir, exePath string) (bool, error) {
 		return false, err
 	}
 	return bytes.Equal(actual, expected), nil
+}
+
+func launchAgentExecutable(raw []byte) (string, error) {
+	decoder := xml.NewDecoder(bytes.NewReader(raw))
+	inArguments := false
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", errors.New("invalid LaunchAgent configuration file")
+		}
+		start, ok := token.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		switch start.Name.Local {
+		case "key":
+			var key string
+			if err := decoder.DecodeElement(&key, &start); err != nil {
+				return "", errors.New("invalid LaunchAgent configuration file")
+			}
+			inArguments = key == "ProgramArguments"
+		case "string":
+			if !inArguments {
+				continue
+			}
+			var exe string
+			if err := decoder.DecodeElement(&exe, &start); err != nil {
+				return "", errors.New("invalid LaunchAgent configuration file")
+			}
+			if exe == "" {
+				return "", errors.New("invalid LaunchAgent configuration file")
+			}
+			return exe, nil
+		}
+	}
+	return "", errors.New("invalid LaunchAgent configuration file")
+}
+
+// refreshMovedLaunchAgentAt rewrites a login item whose recorded executable is
+// gone, which happens after the user moves MicDrop.app. A second copy that
+// still exists is left alone so two installs do not steal the login item.
+func refreshMovedLaunchAgentAt(agentsDir, exePath string) error {
+	enabled, err := launchAgentEnabledAt(agentsDir, exePath)
+	if err != nil || enabled {
+		return err
+	}
+	plistPath, err := launchAgentPath(agentsDir)
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(plistPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() > 16*1024 {
+		return errors.New("invalid LaunchAgent configuration file")
+	}
+	raw, err := os.ReadFile(plistPath)
+	if err != nil {
+		return err
+	}
+	recorded, err := launchAgentExecutable(raw)
+	if err != nil || !path.IsAbs(recorded) {
+		// Leave unrecognized or relative plist entries untouched; launchAgentEnabledAt will report false.
+		return nil
+	}
+	if recorded == exePath {
+		return nil
+	}
+	if _, err := os.Stat(recorded); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return setLaunchAgentAt(agentsDir, exePath, true)
 }
 
 func setLaunchAgentAt(agentsDir, exePath string, yes bool) error {

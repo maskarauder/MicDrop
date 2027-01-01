@@ -33,6 +33,9 @@ func startupEnabled() (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if err := refreshMovedLaunchAgentAt(agentsDir, exe); err != nil {
+		return false, err
+	}
 	return launchAgentEnabledAt(agentsDir, exe)
 }
 
