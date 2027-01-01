@@ -9,15 +9,18 @@ import (
 	"github.com/maskarauder/MicDrop/internal/rtc"
 )
 
-// Only one bounded offer and answer digest are retained. Lost HTTP replies are
-// retried with the same generation, never by creating another peer/offer.
+// Only one bounded offer and answer digest are retained. Lost HTTP replies on
+// the same listener reuse that offer. A pending retry on the other listener
+// rebuilds ICE for the same generation so a LAN-only offer is not reused after
+// rendezvous fallback.
 type iceRecovery struct {
-	generation  uint64
-	offer       string
-	answer      [32]byte
-	pending     bool
-	mediaReady  bool
-	lastStarted time.Time
+	generation     uint64
+	offer          string
+	answer         [32]byte
+	pending        bool
+	mediaReady     bool
+	lastStarted    time.Time
+	localSignaling bool
 }
 
 func (s *Server) recoveryVersion() int {
@@ -68,12 +71,13 @@ func (s *Server) recoverOffer(w http.ResponseWriter, r *http.Request) {
 	if s.sessionExpired(w, s.now()) || s.recoveryExpired(w) {
 		return
 	}
-	if request.Generation == s.recovery.generation {
+	sameGeneration := request.Generation == s.recovery.generation
+	if sameGeneration && (!s.recovery.pending || requestLocalSignaling(r) == s.recovery.localSignaling) {
 		respond(w, map[string]any{"version": 3, "generation": request.Generation, "sdp": s.recovery.offer})
 		return
 	}
-	if request.Generation != s.recovery.generation+1 || s.recovery.pending ||
-		(!s.recovery.lastStarted.IsZero() && s.now().Sub(s.recovery.lastStarted) < 5*time.Second) {
+	if !sameGeneration && (request.Generation != s.recovery.generation+1 || s.recovery.pending ||
+		(!s.recovery.lastStarted.IsZero() && s.now().Sub(s.recovery.lastStarted) < 5*time.Second)) {
 		http.Error(w, "Recovery generation unavailable", 409)
 		return
 	}
@@ -120,7 +124,7 @@ func (s *Server) recoverOffer(w http.ResponseWriter, r *http.Request) {
 	if s.sessionExpired(w, now) || s.recoveryExpired(w) {
 		return
 	}
-	s.recovery = iceRecovery{generation: request.Generation, offer: offer, pending: true, lastStarted: now}
+	s.recovery = iceRecovery{generation: request.Generation, offer: offer, pending: true, lastStarted: now, localSignaling: requestLocalSignaling(r)}
 	respond(w, map[string]any{"version": 3, "generation": request.Generation, "sdp": offer})
 }
 func (s *Server) recoverAnswer(w http.ResponseWriter, r *http.Request) {
