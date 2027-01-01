@@ -560,6 +560,8 @@ to load. If pairing, changing the address or forgetting the computer is
 underway, ask again after it finishes. A change to the saved computer during
 startup cancels the earlier request, even if the previous address is restored.
 **Stop** also cancels a voice request waiting for the app to open.
+If Siri or Shortcuts reports that the five-minute **Listen & talk** pause
+ended, ask again to connect or change the next session’s audio settings.
 
 For a saved-computer voice start on either phone, keep the requested
 **Play desktop audio** and **Send microphone** choices through app launch

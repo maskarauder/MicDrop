@@ -24,13 +24,17 @@ final class VoiceCommandControllerTests: XCTestCase {
         var duringLoad: (() async -> Void)?
         var sessionToken: String?
         var pauseRevision: UInt64 = 0
+        var onExpiryCheck: (() -> Void)?
         var onScreenCheck: (() -> Void)?
         var now: () -> ContinuousClock.Instant = { .now }
 
         func makeController(screen: MainViewModel? = nil) -> VoiceCommandController {
             VoiceCommandController(
                 dependencies: VoiceCommandController.Dependencies(
-                    expireDeadlines: { self.actions.append("expire") },
+                    expireDeadlines: {
+                        self.actions.append("expire")
+                        self.onExpiryCheck?()
+                    },
                     sessionView: { self.session },
                     microphoneView: { self.microphone },
                     loadPreferences: { self.preferences },
@@ -422,6 +426,38 @@ final class VoiceCommandControllerTests: XCTestCase {
         let outcome = await harness.makeController().perform(.resume)
         XCTAssertFalse(outcome.performed)
         XCTAssertFalse(harness.actions.contains("connectSaved"))
+    }
+
+    func testExpiringDuplexOnEntryCannotRedirectTheCommandToIdle() async {
+        for action in [VoiceCommandAction.connect, .resume, .mute, .unmute, .deafen, .undeafen] {
+            let harness = Harness()
+            let enabled = action != .unmute && action != .undeafen
+            harness.preferences = AudioPreferences(outputEnabled: enabled, microphoneEnabled: enabled)
+            harness.microphone = MicrophoneView(
+                session: SessionView(phase: .interrupted, outputEnabled: enabled), muted: !enabled, mode: .duplex)
+            harness.sessionToken = "interrupted"
+            harness.onExpiryCheck = { [weak harness] in
+                harness?.sessionToken = nil
+                harness?.microphone.session = SessionView(
+                    phase: .ended, message: SessionLifecycle.Messages.duplexPauseExpired)
+            }
+
+            let controller = harness.makeController()
+            let expired = await controller.perform(action)
+            XCTAssertFalse(expired.performed, "\(action)")
+            XCTAssertEqual(expired.message, SessionLifecycle.Messages.duplexPauseExpired)
+            XCTAssertEqual(harness.actions, ["expire"])
+
+            // A separate request made while idle can use the saved computer or change the next connection.
+            harness.onExpiryCheck = nil
+            let fresh = await controller.perform(action)
+            XCTAssertTrue(fresh.performed, "\(action)")
+            if action == .connect || action == .resume {
+                XCTAssertEqual(harness.actions.filter { $0 == "connectSaved" }.count, 1)
+            } else {
+                XCTAssertEqual(harness.preferences.microphoneEnabled, !enabled)
+            }
+        }
     }
 
     func testKeepPausedOverridesAnOlderVoiceResumeOnTheSameSession() async {
