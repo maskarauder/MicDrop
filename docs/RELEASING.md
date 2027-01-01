@@ -174,8 +174,18 @@ The workflow downloads `ios-ipa-retained` from that Apple run and verifies the
 unsigned `MicDrop.ipa` through `tools/check_ios_bundle.py`: executable and
 framework contracts, unsigned state, bundle ID, minimum iOS version, embedded
 source revision and all three version fields must match the selected `main`
-build. New iPhone assets are refused once `release-manifest.json` or `SHA256SUMS`
-exists; exact retries of already included assets remain allowed.
+build. Before writing the manifest or checksums, the workflow requires both
+the IPA and its build JSON if you supplied `ios_run_id`, and neither if you
+left it blank. If the draft differs, inspect it and retry with the original
+inputs. Once `release-manifest.json` or `SHA256SUMS` exists, only exact retries
+of already included iPhone assets are allowed.
+
+For new builds, `build_run_id` and `build_attempt` in `*-ios-build.json`
+identify the **iPhone app** run. The final step checks both values against
+the selection. The top-level release manifest still identifies the desktop
+build. Older source checkouts recorded that desktop build in the iPhone
+file too. If the workflow summary flags an older file, compare the selected
+iPhone run and attempt with the original assembly before publishing.
 
 To inspect an unsigned IPA locally without GitHub access or creating a draft,
 run `stage` from a checkout of the matching source commit:
@@ -184,13 +194,14 @@ run `stage` from a checkout of the matching source commit:
 python3 tools/draft_release.py stage \
   --platform ios \
   --ios-ipa /path/to/MicDrop.ipa \
-  --run-id "$BUILD_RUN_ID" \
+  --run-id "$IOS_RUN_ID" --attempt "$IOS_ATTEMPT" \
   --sha "$FULL_SOURCE_SHA" \
   --output build/draft-ios-preview
 ```
 
-Offline staging checks local bundle identity, while workflow `upload` additionally
-verifies that the source build passed on GitHub. `finish` includes both optional
+Offline staging checks local bundle identity and records the run ID and
+attempt you supply. The workflow also verifies on GitHub that the selected
+builds succeeded. `finish` includes both optional
 iPhone assets in `release-manifest.json` and `SHA256SUMS`.
 
 The Windows allowlist is `tools/windows_payload.json`. Both installer and

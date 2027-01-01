@@ -566,7 +566,7 @@ class DraftReleaseTests(unittest.TestCase):
         with patch("sys.argv", args), patch.object(release, "GitHub", return_value=api), \
                 patch.object(release, "read", return_value=IDENTITY), \
                 patch.object(release, "artifact_root", side_effect=AssertionError("No VM artifacts for downloaded IPA")), \
-                patch.dict(os.environ, {"GITHUB_REPOSITORY": api.repository, "GH_TOKEN": "test-only"}):
+                patch.dict(os.environ, {"GITHUB_REPOSITORY": api.repository, "GH_TOKEN": "test-only"}, clear=True):
             release.main()
         self.assertEqual({asset["name"] for asset in api.assets}, {
             "MicDrop-0.1.0-beta.1-ios-arm64-unsigned.ipa", "MicDrop-0.1.0-beta.1-ios-build.json"})
@@ -590,13 +590,52 @@ class DraftReleaseTests(unittest.TestCase):
         ipa = self.root / "downloaded.ipa"
         self.write_ipa(ipa)
         args = ["draft_release.py", "stage", "--platform", "ios", "--ios-ipa", str(ipa),
-                "--run-id", "42", "--sha", SHA, "--output", str(self.root / "offline-ios")]
+                "--run-id", "73", "--attempt", "4", "--sha", SHA, "--output", str(self.root / "offline-ios")]
         with patch("sys.argv", args), patch.object(release, "read", return_value=IDENTITY), \
                 patch.object(release, "GitHub", side_effect=AssertionError("Offline stage must not call GitHub")), \
                 patch.object(release, "artifact_root", side_effect=AssertionError("No runner environment")):
             release.main()
         self.assertEqual((self.root / "offline-ios/MicDrop-0.1.0-beta.1-ios-arm64-unsigned.ipa").read_bytes(),
                          ipa.read_bytes())
+        meta = json.loads(next((self.root / "offline-ios").glob("*-ios-build.json")).read_bytes())
+        self.assertEqual((meta["build_run_id"], meta["build_attempt"]), ("73", "4"))
+
+    def test_ipa_build_identifies_its_own_run_and_refuses_different_retries(self):
+        api = self._draft_for_finalization()
+        ipa = self.root / "downloaded.ipa"
+        self.write_ipa(ipa)
+        args = ["draft_release.py", "upload", "--run-id", "42", "--release-id", "7",
+                "--platform", "ios", "--ios-ipa", str(ipa), "--output", str(self.root / "first")]
+        env = {"GITHUB_REPOSITORY": api.repository, "GH_TOKEN": "test-only",
+               "IOS_RUN_ID": "73", "IOS_ATTEMPT": "4"}
+        with patch.object(release, "GitHub", return_value=api), patch.object(release, "read", return_value=IDENTITY), \
+                patch("sys.argv", args), patch.dict(os.environ, env, clear=True):
+            release.main()
+            meta = json.loads(next((self.root / "first").glob("*-ios-build.json")).read_bytes())
+            self.assertEqual((meta["build_run_id"], meta["build_attempt"]), ("73", "4"))
+            writes = list(api.writes)
+            args[-1] = str(self.root / "retry")
+            release.main()
+            for key, value in (("IOS_RUN_ID", "74"), ("IOS_ATTEMPT", "5")):
+                with self.subTest(key=key), patch.dict(os.environ, {key: value}):
+                    args[-1] = str(self.root / key)
+                    with self.assertRaisesRegex(ValueError, "Existing asset differs"):
+                        release.main()
+            self.assertEqual(api.writes, writes)
+
+            output = self.root / "verified"
+            args[1:] = ["finish", "--run-id", "42", "--release-id", "7", "--output", str(output),
+                        "--ios-assets", "required"]
+            for key, value in (("IOS_RUN_ID", "74"), ("IOS_ATTEMPT", "5"), ("IOS_ATTEMPT", ""), ("IOS_RUN_ID", "0")):
+                with self.subTest(key=key, value=value), patch.dict(os.environ, {key: value}):
+                    with self.assertRaisesRegex(ValueError, "iPhone"):
+                        release.main()
+                    self.assertFalse(output.exists())
+                    self.assertEqual(api.writes, writes)
+            release.main()
+            manifest = json.loads((output / "release-manifest.json").read_bytes())
+            self.assertEqual((manifest["build_run_id"], manifest["build_attempt"]), ("42", "1"))
+            self.assertTrue(api.release["draft"])
 
     def test_ios_assets_cannot_be_added_after_manifest_finalization(self):
         api = FakeGitHub()
@@ -986,6 +1025,42 @@ class DraftReleaseTests(unittest.TestCase):
             path.write_bytes(self._suffix_payload(suffix))
             release.upload(api, 7, RUN, IDENTITY, path)
         return api
+
+    def test_finish_requires_the_iphone_selection_before_writing_checksums_or_notes(self):
+        for present in (False, True):
+            with self.subTest(present=present):
+                api = self._draft_for_finalization()
+                if present:
+                    for suffix in ("-ios-arm64-unsigned.ipa", "-ios-build.json"):
+                        path = self.root / ("MicDrop-" + IDENTITY["version"] + suffix)
+                        path.write_bytes(self._suffix_payload(suffix))
+                        release.upload(api, 7, RUN, IDENTITY, path)
+                writes = list(api.writes)
+                output = self.root / f"finish-{present}"
+                summary = self.root / f"summary-{present}.md"
+                args = ["draft_release.py", "finish", "--run-id", "42", "--release-id", "7",
+                        "--output", str(output), "--ios-assets", "absent" if present else "required"]
+                env = {"GITHUB_REPOSITORY": api.repository, "GH_TOKEN": "test-only",
+                       "GITHUB_STEP_SUMMARY": str(summary)}
+                with patch("sys.argv", args), patch.object(release, "GitHub", return_value=api), \
+                        patch.object(release, "source_run", return_value=(RUN, IDENTITY, NOTES)), \
+                        patch.dict(os.environ, env, clear=True):
+                    with self.assertRaisesRegex(ValueError, "iPhone assets"):
+                        release.main()
+                    self.assertEqual(writes, api.writes)
+                    self.assertFalse(output.exists())
+                    self.assertFalse(summary.exists())
+
+                    args[-1] = "required" if present else "absent"
+                    # Source checkouts predating the IPA run fix wrote the desktop run instead.
+                    with patch.dict(os.environ, {"IOS_RUN_ID": "73", "IOS_ATTEMPT": "4"} if present else {}):
+                        release.main()
+                    if present:
+                        self.assertIn("iPhone run 73 (attempt 4)", summary.read_text(encoding="utf-8"))
+                self.assertTrue(api.release["draft"])
+                self.assertIn("Packages verified", api.release["body"])
+                manifest = json.loads((output / "release-manifest.json").read_text(encoding="utf-8"))
+                self.assertEqual(any(a["name"].endswith(".ipa") for a in manifest["assets"]), present)
 
     def test_finish_summary_guides_manual_publication_without_changing_draft_flags(self):
         for ver in ("0.1.8", "0.1.9-rc.1"):

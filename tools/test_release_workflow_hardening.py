@@ -170,6 +170,12 @@ class ReleaseWorkflowHardeningTests(unittest.TestCase):
         self.assertIn('str(run.get("run_attempt")) != os.environ["IOS_ATTEMPT"]', step_run_body(check))
         self.assertIn('dr.retained(', step_run_body(upload))
 
+        finish, = (s for s in jobs["finish"]["steps"] if "draft_release.py finish" in s)
+        self.assertIn("IOS_ASSETS: ${{ inputs.ios_run_id != '' && 'required' || 'absent' }}", finish)
+        self.assertIn('--ios-assets "$IOS_ASSETS"', step_run_body(finish))
+        self.assertIn("IOS_RUN_ID: ${{ needs.prepare.outputs.ios_run_id }}", finish)
+        self.assertIn("IOS_ATTEMPT: ${{ needs.prepare.outputs.ios_attempt }}", finish)
+
     def test_every_workflow_secret_reference_is_main_only_and_environment_scoped(self):
         seen_secret_jobs = set()
         for workflow_path in sorted(WORKFLOWS_DIR.glob("*.yml")):
