@@ -91,6 +91,41 @@ internal fun outputWarningResolved(
     outputReady: Boolean,
 ): Boolean = blockedConnect && (outputReady || !mode.usesMediaOutput(input))
 
+// Presentation only. A cached end card can survive rotation and service rebinds.
+// Remember failure IDs, never an Activity, device identity or permission grant.
+internal class EndedOutputWarning {
+    private var blocked: String? = null
+    private var chosen: String? = null
+    private var corrected: String? = null
+
+    fun picked(current: SessionView) { chosen = current.failureId }
+
+    fun refresh(current: SessionView, selected: OutputSelection, ready: Boolean, listed: Boolean,
+        granted: (String) -> Boolean) {
+        val id = current.failureId ?: return
+        if (current.phase != SessionPhase.ENDED || corrected == id) return
+        val problem = (current.uiMessage as? UiText.Res)?.resId
+        if (problem != R.string.output_reselect && problem != R.string.perm_output_denied) return
+        val samePin = selected.explicit && selected.sameEndpoint(current.outputSelection)
+        if (chosen != id && !samePin) return
+        val denied = OutputPermissions.denial(selected.kind, granted) != null
+        // The port may change between the two reads. Only a permission denial
+        // confirms a blocker independently of the inventory.
+        if (!denied && ready != listed) return
+        if (!ready || denied) {
+            if (samePin) blocked = id
+        } else if (chosen == id || blocked == id) corrected = id
+    }
+
+    fun retired(current: SessionView) =
+        current.phase == SessionPhase.ENDED && corrected != null && corrected == current.failureId
+}
+
+internal val endedOutputWarning = EndedOutputWarning()
+
+internal fun SessionView.retiredAfterCorrection(destinationChanged: Boolean) =
+    destinationChanged || endedOutputWarning.retired(this)
+
 internal fun microphoneInputNotice(choices: List<MicrophoneChoice>?, canChoose: Boolean): Int? = when {
     choices == null -> if (canChoose) R.string.microphone_inputs_retry else R.string.microphone_inputs_unknown
     choices.any { it.selection.kind == MicrophoneKind.LE } -> R.string.microphone_le_available

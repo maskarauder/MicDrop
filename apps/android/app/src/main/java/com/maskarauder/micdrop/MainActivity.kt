@@ -2106,7 +2106,11 @@ open class MainActivity : ComponentActivity() {
                 showConnectionNotice(R.string.bluetooth_choice_unknown)
                 return
             }
-            else -> { preferences = AppAudioSettings.selectOutput(this, selected); true }
+            else -> {
+                preferences = AppAudioSettings.selectOutput(this, selected)
+                endedOutputWarning.picked(displayedSession)
+                true
+            }
         }
         if (accepted) {
             selectedOutput = selected; rememberedOutput = selected
@@ -2627,7 +2631,11 @@ open class MainActivity : ComponentActivity() {
             outputActionButton.visibility = if (outputActionAvailable) android.view.View.VISIBLE else android.view.View.GONE
             outputActionButton.isEnabled = outputDeviceButton.isEnabled && outputActionAvailable
             val outputNeedsSelection = selectedOutput.requiresReselection || preferences.needsOutputSelection(selectedOutput)
-            val outputReady = !outputNeedsSelection && OutputDevices.available(this, selectedOutput)
+            // Keep the unavailable label on a failed query, but don't count it as an unplug.
+            val checkedOutput = try {
+                !outputNeedsSelection && (!selectedOutput.explicit || OutputDevices.lookup(this, selectedOutput) != null)
+            } catch (_: RuntimeException) { null }
+            val outputReady = checkedOutput == true
             val reconnectedOutput = loadingChoices && outputWarningResolved(routeBlockedConnect,
                 preferences.connectionMode, selection.kind, outputReady) && idleMessage == getString(R.string.output_reselect)
             if (reconnectedOutput || OutputPermissions.denialResolved(idleMessage, ::permissionGranted)) {
@@ -2636,6 +2644,12 @@ open class MainActivity : ComponentActivity() {
             }
             val outputs = runCatching { OutputDevices.choices(this, localized = true) }.getOrNull()
             val listedOutput = outputs?.let { selectedOutput.listedChoice(it) }
+            if (loadingChoices && outputs != null && checkedOutput != null) {
+                // A restored phone speaker uses a generic port ID.
+                val listed = listedOutput != null || (selectedOutput.kind == OutputKind.PHONE &&
+                    outputs.any { it.selection.kind == OutputKind.PHONE })
+                endedOutputWarning.refresh(current, selectedOutput, checkedOutput, listed, ::permissionGranted)
+            }
             val outputTitle = listedOutput?.title ?: selectedOutput.kind.localizedLabel(this)
             outputDeviceButton.text = if (outputNeedsSelection) getString(R.string.choose_output)
                 else formatWithAvailability(
@@ -2831,7 +2845,8 @@ open class MainActivity : ComponentActivity() {
             diagnosticsSection.summarize(getString(R.string.version_label, BuildConfig.VERSION_NAME))
             renderStatus(local, current, mode, reconnectOffered)
             if (scan != null && idle && idleMessage == null &&
-                !current.failedAfterScan(playbackFailureAtScan, showingMicrophone, savedConnections.retired(current))) {
+                !current.failedAfterScan(playbackFailureAtScan, showingMicrophone,
+                    current.retiredAfterCorrection(savedConnections.retired(current)))) {
                 statusTitle.text = if (scan.expired) scanSummary else getString(R.string.scan_ready_title)
                 setStatusBody(when {
                     scan === ScannedInvitation.Rejected -> getString(R.string.scan_invalid)
@@ -2980,6 +2995,7 @@ open class MainActivity : ComponentActivity() {
     private fun renderStatus(local: Boolean, current: SessionView, mode: StreamMode?, reconnectOffered: Boolean) {
         val prompt = pendingMicrophoneText?.let { MicrophonePermissions.prompt(selectedMicrophone.kind, ::permissionGranted) }
         val pendingPermission = prompt != null || pendingInputChoice != null || pendingOutputPermission != null
+        val retired = current.retiredAfterCorrection(savedConnections.retired(current))
         statusTitle.text = when {
             local -> getString(R.string.status_local_audio_test)
             pendingConnect -> getString(R.string.status_connecting)
@@ -2990,9 +3006,9 @@ open class MainActivity : ComponentActivity() {
             mode != null && idleMessage != null -> getString(R.string.status_device_selection_attention)
             mode != null && current.phase == SessionPhase.PLAYING -> getString(R.string.status_connected)
             mode != null -> current.phase.localizedLabel(this)
-            idleMessage != null || current.failureId != null && !savedConnections.retired(current) ->
+            idleMessage != null || current.failureId != null && !retired ->
                 AppStrings.idleFailureTitle(this, idleMessage)
-            current.phase == SessionPhase.ENDED && !savedConnections.retired(current) -> current.phase.localizedLabel(this)
+            current.phase == SessionPhase.ENDED && !retired -> current.phase.localizedLabel(this)
             else -> getString(R.string.status_ready)
         }
         applyStatusTone(statusTone(
@@ -3003,7 +3019,7 @@ open class MainActivity : ComponentActivity() {
             hasSession = mode != null,
             phase = current.phase,
             idleMessage = idleMessage,
-            failed = current.failureId != null && !savedConnections.retired(current),
+            failed = current.failureId != null && !retired,
         ))
         val message = current.message.takeUnless { it.contains(" snapshot:") }
         val findLabel = if (discoveryButton.isEnabled && !discoveryView.searching) getString(R.string.find_windows) else null
@@ -3036,7 +3052,7 @@ open class MainActivity : ComponentActivity() {
                     ?.let { AppStrings.renderActiveMessage(this, it, reconnectOffered) })
                 .filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
             idleNotice != null -> idleNotice
-            current.phase == SessionPhase.ENDED && !savedConnections.retired(current) ->
+            current.phase == SessionPhase.ENDED && !current.retiredAfterCorrection(savedConnections.retired(current)) ->
                 AppStrings.renderEndedStatus(this, current, reconnectOffered, savedConnections.committedRevision, findLabel)
             savedState.available -> AppStrings.renderSavedMessage(this, savedState).lineSequence().firstOrNull().orEmpty()
             else -> getString(R.string.status_not_paired)

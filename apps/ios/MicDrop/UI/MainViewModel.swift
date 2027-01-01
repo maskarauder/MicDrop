@@ -154,6 +154,8 @@ final class MainViewModel {
     /// already-ended failure from before the write, never a failure that arrived during it.
     @ObservationIgnored private var failureBeforeSave: String?
     @ObservationIgnored private var retiredFailure: String?
+    /// A nil selection means the output was unresolved when we last showed this failure.
+    @ObservationIgnored private var resumeOutputFailure: (id: String, selection: OutputSelection?)?
     /// A scan supersedes a previous failure, even if its observer publishes the same view again.
     @ObservationIgnored private var playbackFailureBeforeScan: String?
     @ObservationIgnored private var discoveryView = DiscoveryView()
@@ -1166,6 +1168,21 @@ final class MainViewModel {
             routeBlockedConnect = false
         }
         let current = (micView.ownsSession || showingMicrophone) ? micView.session : sessionView
+        // A failed Resume belongs to the controller, not idleMessage. Require an observed
+        // recovery or a different valid choice after this exact failure, never its first render.
+        if current.phase == .ended, let id = current.failureId, id != retiredFailure,
+            current.message == Strings.outputReselect, !sessionView.retained, !micView.ownsSession
+        {
+            let resolved = outputAvailable && !prefs.needsOutputSelection(selectedOutput)
+            if let previous = resumeOutputFailure, previous.id == id, resolved, previous.selection != selectedOutput {
+                retiredFailure = id
+                resumeOutputFailure = nil
+            } else {
+                resumeOutputFailure = (id, resolved ? selectedOutput : nil)
+            }
+        } else {
+            resumeOutputFailure = nil
+        }
         // A paused session can still receive headset Play while the scan owns Connect.
         let playbackFailedAfterScan =
             scanPreview != nil && !showingMicrophone && !micView.ownsSession && current.phase == .ended
@@ -1219,7 +1236,7 @@ final class MainViewModel {
             crashReportBuilding: crashReportBuilding)
         var next = ControlsDeriver.derive(input)
         // The full failure and report still belong in Diagnostics. The idle card and its Settings
-        // shortcut now describe the new destination, even if the old worker publishes again.
+        // shortcut reflect the new destination or restored output, even if the old worker publishes again.
         if let retiredFailure, current.phase == .ended, current.failureId == retiredFailure, idleMessage == nil {
             next.openSettingsVisible = false
             if input.idle, !sessionView.retained, scanPreview == nil {

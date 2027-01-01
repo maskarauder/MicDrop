@@ -58,6 +58,44 @@ class MainUiStateTest {
         }
     }
 
+    @Test fun endedOutputWarningsRequireARealCorrectionOfTheSameFailure() {
+        val headset = OutputSelection(OutputKind.BLUETOOTH, 14, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            "00:11:22:33:44:55")
+        for (resource in listOf(R.string.output_reselect, R.string.perm_output_denied)) {
+            val warning = EndedOutputWarning()
+            val failed = SessionView(SessionPhase.ENDED, failureId = "first",
+                outputSelection = headset, uiMessage = UiText.Res(resource))
+            // Initial bind and rotation with an already available output prove no change.
+            repeat(2) { warning.refresh(failed, headset, true, listed = true) { true } }
+            assertFalse(warning.retired(failed))
+            // A one-off omission from either read followed by a redraw isn't recovery.
+            for (ready in listOf(true, false)) {
+                warning.refresh(failed, headset, ready, listed = !ready) { true }
+                warning.refresh(failed, headset, true, listed = true) { true }
+                assertFalse(warning.retired(failed))
+            }
+            warning.refresh(failed, headset, false, listed = false) { true }
+            warning.refresh(failed, headset, true, listed = true) { it != android.Manifest.permission.BLUETOOTH_SCAN }
+            assertFalse(warning.retired(failed))
+            warning.refresh(failed, OutputSelection(), true, listed = true) { true }
+            warning.refresh(failed, headset.copy(address = "00:11:22:33:44:66"), true, listed = true) { true }
+            assertFalse(warning.retired(failed))
+            warning.refresh(failed, headset.copy(deviceId = 88), true, listed = true) { true }
+            assertTrue(warning.retired(failed))
+            val next = failed.copy(failureId = "next")
+            assertFalse(warning.retired(next))
+            warning.picked(next)
+            warning.refresh(next, OutputSelection(), false, listed = false) { true }
+            assertFalse(warning.retired(next))
+            warning.refresh(next, OutputSelection(), true, listed = true) { true }
+            assertTrue(warning.retired(next))
+            val other = failed.copy(failureId = "other", uiMessage = UiText.Res(R.string.playback_link_unavailable))
+            warning.picked(other)
+            warning.refresh(other, OutputSelection(), true, listed = true) { true }
+            assertFalse(warning.retired(other))
+        }
+    }
+
     @Test fun echoAdviceFollowsTheActiveModeBeforeTheNextConnectionPreference() {
         val micOnly = AudioPreferences(microphoneEnabled = true, outputEnabled = false, echoCancellation = true)
         val duplex = micOnly.copy(outputEnabled = true)
