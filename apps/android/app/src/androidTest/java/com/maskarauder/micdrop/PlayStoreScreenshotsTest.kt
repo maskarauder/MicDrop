@@ -3,6 +3,7 @@ package com.maskarauder.micdrop
 
 import android.Manifest
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.text.Spanned
@@ -299,14 +300,95 @@ class PlayStoreScreenshotsTest {
         }
     }
 
+    private data class DesktopControls(
+        val desktopAudioSource: String,
+        val lanAdapter: String,
+        val saveSettings: String,
+        val startHost: String,
+        val firewallPath: String,
+        val pairPhone: String,
+        val approve: String,
+        val copyPairingLink: String,
+        val undeafen: String,
+        val stopHost: String,
+        val refreshDevicesPath: String,
+        val phoneMicDestination: String,
+        val unmute: String,
+    )
+
+    private fun expectedControlsForGuide(id: String): Pair<String, DesktopControls> = when (id) {
+        "es-AR", "es-419", "es-ES" -> "es" to DesktopControls(
+            desktopAudioSource = "Fuente de audio del escritorio",
+            lanAdapter = "Adaptador LAN",
+            saveSettings = "Guardar ajustes",
+            startHost = "Iniciar host",
+            firewallPath = "Conexión → Firewall de Windows…",
+            pairPhone = "Emparejar teléfono",
+            approve = "Aprobar",
+            copyPairingLink = "Copiar enlace de emparejamiento",
+            undeafen = "Oír audio",
+            stopHost = "Detener host",
+            refreshDevicesPath = "Audio → Actualizar dispositivos",
+            phoneMicDestination = "Destino del micrófono del teléfono",
+            unmute = "Activar mic",
+        )
+        "de" -> "de" to DesktopControls(
+            desktopAudioSource = "Desktop-Audioquelle",
+            lanAdapter = "LAN-Adapter",
+            saveSettings = "Speichern",
+            startHost = "Host starten",
+            firewallPath = "Verbindung → Windows-Firewall…",
+            pairPhone = "Telefon koppeln",
+            approve = "Genehmigen",
+            copyPairingLink = "Kopplungslink kopieren",
+            undeafen = "Ton an",
+            stopHost = "Host stoppen",
+            refreshDevicesPath = "Audio → Geräte aktualisieren",
+            phoneMicDestination = "Ziel für Telefon-Mikrofon",
+            unmute = "Mikro an",
+        )
+        "ja" -> "ja" to DesktopControls(
+            desktopAudioSource = "デスクトップ音声ソース",
+            lanAdapter = "LAN アダプター",
+            saveSettings = "設定を保存",
+            startHost = "ホスト開始",
+            firewallPath = "接続 → Windows ファイアウォール…",
+            pairPhone = "電話をペアリング",
+            approve = "承認",
+            copyPairingLink = "ペアリングリンクをコピー",
+            undeafen = "消音解除",
+            stopHost = "ホスト停止",
+            refreshDevicesPath = "音声 → デバイスを更新",
+            phoneMicDestination = "電話マイクの出力先",
+            unmute = "ミュート解除",
+        )
+        else -> "en" to DesktopControls(
+            desktopAudioSource = "Desktop audio source",
+            lanAdapter = "LAN adapter",
+            saveSettings = "Save settings",
+            startHost = "Start host",
+            firewallPath = "Connection → Windows Firewall…",
+            pairPhone = "Pair a phone",
+            approve = "Approve",
+            copyPairingLink = "Copy pairing link",
+            undeafen = "Undeafen",
+            stopHost = "Stop host",
+            refreshDevicesPath = "Audio → Refresh devices",
+            phoneMicDestination = "Phone microphone destination",
+            unmute = "Unmute",
+        )
+    }
+
     @Test
     fun setupGuideIsBundledWithBothTopics() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val guides = SetupGuide.load(context.assets)
-        fun path(section: Int, control: Int) = "${context.getString(section)} → ${context.getString(control)}"
-        val audioPath = path(R.string.audio_output, R.string.enable_audio)
-        val micPath = path(R.string.microphone, R.string.enable_microphone)
-        val scanPath = path(R.string.connection_setup, R.string.scan_pairing)
+        val localizedContexts = listOf("en", "es", "de", "ja").associateWith { tag ->
+            val config = Configuration(context.resources.configuration).apply {
+                setLocale(Locale.forLanguageTag(tag))
+            }
+            context.createConfigurationContext(config)
+        }
         val ids = listOf(
             "en", "es-AR", "es-419", "es-ES", "pt-BR", "de", "ja",
             "zh-Hans", "zh-Hant", "zh-Hant-HK", "hi", "bn", "ta", "te", "ko",
@@ -317,39 +399,47 @@ class PlayStoreScreenshotsTest {
         assertEquals(ids.sorted(), guides.map { it.id }.sorted())
         for (id in ids) {
             val guide = guides.single { it.id == id }
+            val (uiLocale, desktop) = expectedControlsForGuide(id)
+            val ui = checkNotNull(localizedContexts[uiLocale])
+            fun path(section: Int, control: Int) = "${ui.getString(section)} → ${ui.getString(control)}"
+            val audioPath = path(R.string.audio_output, R.string.enable_audio)
+            val micPath = path(R.string.microphone, R.string.enable_microphone)
+            val scanPath = path(R.string.connection_setup, R.string.scan_pairing)
+            val reconnect = ui.getString(R.string.reconnect)
             assertTrue("$id needs a Windows sharing label", guide.shareDesktopApp.contains("Windows"))
             assertEquals(id, id == "ar" || id == "he", guide.rightToLeft)
-            for (control in listOf("Desktop audio source", "LAN adapter", "Save settings",
-                audioPath, micPath, scanPath, "Approve", RECONNECT_LABEL, "Undeafen")) {
+            for (control in listOf(desktop.desktopAudioSource, desktop.lanAdapter, desktop.saveSettings,
+                audioPath, micPath, scanPath, desktop.approve, reconnect, desktop.undeafen)) {
                 assertTrue("$id listening guide omits $control", guide.listen.contains(control))
             }
-            for (control in listOf("Stop host", "Audio → Refresh devices", "Phone microphone destination",
-                "Save settings", micPath, RECONNECT_LABEL, "Unmute")) {
+            for (control in listOf(desktop.stopHost, desktop.refreshDevicesPath, desktop.phoneMicDestination,
+                desktop.saveSettings, micPath, reconnect, desktop.unmute)) {
                 assertTrue("$id microphone guide omits $control", guide.mic.contains(control))
             }
-            assertTrue("$id mixes up the two controls", "Unmute" !in guide.listen && "Undeafen" !in guide.mic)
-            val fallback = guide.listen.split("\n\n").single { "Copy pairing link" in it }
-            val paste = context.getString(R.string.invitation_hint)
+            assertTrue("$id mixes up the two controls",
+                desktop.unmute !in guide.listen && desktop.undeafen !in guide.mic)
+            val fallback = guide.listen.split("\n\n").single { desktop.copyPairingLink in it }
+            val paste = ui.getString(R.string.invitation_hint)
             assertTrue("$id needs a manual pairing path", paste in fallback &&
-                "Copy pairing link" in fallback.substringBefore(paste) &&
-                context.getString(R.string.connect) in fallback.substringAfter(paste))
-            val start = guide.listen.indexOf("Start host")
+                desktop.copyPairingLink in fallback.substringBefore(paste) &&
+                ui.getString(R.string.connect) in fallback.substringAfter(paste))
+            val start = guide.listen.indexOf(desktop.startHost)
             val app = guide.listen.indexOf("MicDrop.exe")
-            val firewall = guide.listen.indexOf("Connection → Windows Firewall…")
-            val pair = guide.listen.indexOf("Pair a phone")
+            val firewall = guide.listen.indexOf(desktop.firewallPath)
+            val pair = guide.listen.indexOf(desktop.pairPhone)
             assertTrue("$id firewall prompt before pairing",
                 start >= 0 && start < app && app < firewall && firewall < pair)
             assertTrue("$id refresh before choosing the cable",
-                guide.mic.indexOf("Audio → Refresh devices") in 0 until guide.mic.indexOf("CABLE Input"))
+                guide.mic.indexOf(desktop.refreshDevicesPath) in 0 until guide.mic.indexOf("CABLE Input"))
             assertTrue(guide.mic.indexOf("CABLE Input") in 0 until guide.mic.indexOf("CABLE Output"))
             // Ending the stream and switching off the saved microphone are separate actions.
             val reminder = guide.mic.substringAfterLast("\n\n")
-            for (control in listOf(RECONNECT_LABEL, context.getString(R.string.stop),
-                context.getString(R.string.enable_microphone), context.getString(R.string.enable_audio))) {
+            for (control in listOf(reconnect, ui.getString(R.string.stop),
+                ui.getString(R.string.enable_microphone), ui.getString(R.string.enable_audio))) {
                 assertTrue("$id reminder omits $control", control in reminder)
             }
             assertTrue("$id reconnect after switching back to listening",
-                RECONNECT_LABEL in reminder.substringAfter(context.getString(R.string.enable_audio)))
+                reconnect in reminder.substringAfter(ui.getString(R.string.enable_audio)))
         }
         val argentina = guides.single { it.id == "es-AR" }
         assertTrue(argentina.listen.contains("Tocá") && argentina.listen.contains("Revisá"))
