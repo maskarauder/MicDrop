@@ -9,4 +9,4 @@
 "Unmute ${applicationName}" = "${applicationName}のミュートを解除";
 "Unmute microphone in ${applicationName}" = "${applicationName}のマイクのミュートを解除";
 "Deafen ${applicationName}" = "${applicationName}を消音";
-"Undeafen ${applicationName}" = "${applicationName}の消音を解除";
+"Undeafen ${applicationName}" = "${applicationName}の音声とマイクをオンにする";

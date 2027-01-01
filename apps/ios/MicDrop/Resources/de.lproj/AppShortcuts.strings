@@ -9,4 +9,4 @@
 "Unmute ${applicationName}" = "${applicationName} lautschalten";
 "Unmute microphone in ${applicationName}" = "Mikrofon in ${applicationName} aktivieren";
 "Deafen ${applicationName}" = "Ton in ${applicationName} aus";
-"Undeafen ${applicationName}" = "Ton in ${applicationName} an";
+"Undeafen ${applicationName}" = "Ton und Mikrofon in ${applicationName} einschalten";
