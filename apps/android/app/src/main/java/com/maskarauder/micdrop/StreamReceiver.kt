@@ -270,6 +270,19 @@ internal class StreamReceiver(
         outputGate.hold(); audio?.setSpeakerMute(true); outputRefresh = true
     }
 
+    // The service observed a new media sink after the speaker choice. It
+    // may already be gone when this worker registers its own device callback.
+    fun bluetoothReturnedDuringSetup() {
+        val returned = synchronized(audioLock) {
+            if (!usesMediaOutput || closed.get()) return
+            val selected = acceptBluetoothReturnLocked(observedDuringSetup = true) ?: return
+            audio?.setSpeakerMute(true)
+            selected
+        }
+        reportBluetoothReturn(returned)
+        synchronized(controlSignal) { controlSignal.notifyAll() }
+    }
+
     private fun outputDevicesChanged(bluetoothRemoved: Boolean) {
         var returned: OutputSelection? = null
         synchronized(audioLock) {
@@ -1099,9 +1112,9 @@ internal class StreamReceiver(
     private fun bluetoothReturnedForSpeaker(): Boolean = outputRoute.selection.temporarySpeaker &&
         outputDevices.bluetoothGeneration > speakerBluetoothGeneration
 
-    private fun acceptBluetoothReturnLocked(): OutputSelection? {
+    private fun acceptBluetoothReturnLocked(observedDuringSetup: Boolean = false): OutputSelection? {
         if (!outputRoute.acceptBluetoothReturn(outputDevices.bluetoothGeneration, speakerBluetoothGeneration,
-                defaultOutput, outputGate)) return null
+                defaultOutput, outputGate, observedDuringSetup)) return null
         outputRestarts.newRoute(); outputWaitingSince = null
         mediaRoutes.reset(); predictedOutput = emptySet(); defaultTargetMatches = null
         outputProbeUntil = android.os.SystemClock.elapsedRealtime() + 20000

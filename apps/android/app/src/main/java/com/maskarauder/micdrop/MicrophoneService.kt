@@ -208,7 +208,8 @@ class MicrophoneService : Service() {
     private fun devicesAdded(added: List<OutputDevice>) {
         val id = state.token ?: return
         if (destroyed || !usesMediaOutput ||
-            !state.view.protectOnPlaybackAddition(outputSelection, added, replacingInput = supersededReceiver == id)) return
+            !state.view.protectOnPlaybackAddition(outputSelection, added, replacingInput = supersededReceiver == id,
+                startingWorker = { receiver?.bluetoothReturnedDuringSetup() })) return
         // The headset can leave again before the next worker starts.
         // Retire only the temporary speaker, without requesting a resume.
         outputSelection = outputSelection.forPlaybackResume(protectDefaultSpeaker = true)

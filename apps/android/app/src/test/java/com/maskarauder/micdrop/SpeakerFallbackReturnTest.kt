@@ -171,6 +171,58 @@ class SpeakerFallbackReturnTest {
         }
     }
 
+    @Test fun bluetoothCanReturnAndLeaveAfterWorkerAssignmentBeforeItsFirstInventory() {
+        val connecting = SessionView(SessionPhase.CONNECTING)
+        for (reused in listOf(false, true)) {
+            val before = if (reused) listOf(phone, bluetooth) else listOf(phone)
+            val selected = requireNotNull(temporary.refresh(before))
+            val route = OutputRouteChange(selected)
+            val original = route.ticket
+            val gate = AudioOutputGate(held = true)
+            val policy = DefaultOutputPolicy(selected)
+            val inventory = BluetoothMediaInventory(selected.fallbackPorts)
+            val removed = RemovedAudioPort(bluetooth.id, bluetooth.type, source = false, sink = true)
+            val current = if (reused) selected.afterRemoval(listOf(removed)) else selected
+
+            // Only the service was observing ports. The receiver now owns the pin.
+            assertFalse(connecting.protectOnPlaybackAddition(current, listOf(bluetooth), startingWorker = {
+                route.acceptBluetoothReturn(inventory.generation, 0L, policy, gate, observedDuringSetup = true)
+            }))
+            inventory.update(listOf(phone))
+            assertEquals(0L, inventory.generation)
+            assertFalse(route.verified(original))
+            assertTrue(gate.muted)
+            assertEquals(OutputSelection(), route.selection)
+            assertTrue(route.verified(route.ticket))
+            gate.verified()
+            policy.observe(listOf(OutputKind.PHONE))
+            assertEquals(OutputPause.BLUETOOTH, policy.pause)
+            policy.observe(listOf(OutputKind.BLUETOOTH))
+            assertFalse(policy.held)
+        }
+    }
+
+    @Test fun startupReturnRequiresANewMediaSinkAndCurrentTemporaryChoice() {
+        val connecting = SessionView(SessionPhase.CONNECTING)
+        val selected = requireNotNull(temporary.refresh(listOf(phone, bluetooth)))
+        val added = bluetooth.copy(id = 51)
+        val unexpected = { fail("Not a new Bluetooth media sink during setup") }
+        for (ports in listOf(listOf(bluetooth), listOf(added, added), listOf(added.copy(sink = false)),
+                listOf(added.copy(type = AudioDeviceInfo.TYPE_BLUETOOTH_SCO))))
+            assertFalse(connecting.protectOnPlaybackAddition(selected, ports, startingWorker = unexpected))
+        val pin = OutputSelection.restored(OutputKind.PHONE)
+        assertFalse(connecting.protectOnPlaybackAddition(pin, listOf(added), startingWorker = unexpected))
+        for (phase in listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.STOPPING, SessionPhase.ENDED))
+            assertFalse(SessionView(phase).protectOnPlaybackAddition(selected, listOf(added), startingWorker = unexpected))
+
+        // Even a valid addition cannot undo a newer permanent speaker choice.
+        val route = OutputRouteChange(selected)
+        assertTrue(route.request(pin))
+        assertFalse(route.acceptBluetoothReturn(0L, 0L, DefaultOutputPolicy(pin), AudioOutputGate(),
+            observedDuringSetup = true))
+        assertEquals(pin, route.selection)
+    }
+
     @Test fun bluetoothCanReturnAndLeaveDuringADuplexMicrophoneReplacement() {
         val selected = requireNotNull(temporary.refresh(listOf(phone)))
         val input = MicrophoneSelection(MicrophoneKind.USB, 7, AudioDeviceInfo.TYPE_USB_HEADSET)
