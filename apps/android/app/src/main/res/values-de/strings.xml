@@ -384,7 +384,7 @@
   <string name="session_stopped_focus">Nach Änderung des Audiofokus gestoppt.</string>
   <string name="session_paused_play">Pausiert. Wiedergabe verbindet erneut mit Live-Audio.</string>
   <string name="session_paused_reconnect">Pausiert. Tippe hier auf %1$s oder in den Mediensteuerungen auf Wiedergabe.</string>
-  <string name="session_paused_find">Pausiert. Tippe auf %1$s, um wieder zuzuhören.</string>
+  <string name="session_paused_find">Pausiert. Tippe auf %1$s und wähle dann deinen Computer aus.</string>
   <string name="session_paused_plain">Pausiert.</string>
   <string name="session_paused_differs">Pausiert. Die gespeicherte Verbindung weicht von dieser Sitzung ab.</string>
   <string name="session_interrupted_auto">Unterbrochen. Wird fortgesetzt, sobald Android den Audiofokus zurückgibt (bis zu 5 Minuten).</string>

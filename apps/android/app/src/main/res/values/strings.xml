@@ -387,7 +387,7 @@
   <string name="session_stopped_focus">Stopped after audio focus changed.</string>
   <string name="session_paused_play">Paused. Play reconnects to live audio.</string>
   <string name="session_paused_reconnect">Paused. Tap %1$s here or Play in the media controls.</string>
-  <string name="session_paused_find">Paused. Tap %1$s to listen again.</string>
+  <string name="session_paused_find">Paused. Tap %1$s, then select your computer.</string>
   <string name="session_paused_plain">Paused.</string>
   <string name="session_paused_differs">Paused. The saved connection differs from this session.</string>
   <string name="session_interrupted_auto">Interrupted. Will resume when Android returns audio focus (up to 5 minutes).</string>

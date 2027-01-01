@@ -201,7 +201,7 @@ internal fun pausedStatus(message: String, reconnectOffered: Boolean,
     rediscover: Boolean = false, findLabel: String? = null, restoredMatch: Boolean? = true): String {
     if (!message.startsWith(PAUSED_MESSAGE)) return message
     val prompt = when {
-        rediscover && reconnectOffered && findLabel != null -> "Paused. Tap $findLabel to listen again."
+        rediscover && reconnectOffered && findLabel != null -> "Paused. Tap $findLabel, then select your computer."
         rediscover -> "Paused."
         restoredMatch == null -> "Paused."
         !restoredMatch -> "Paused. The saved connection differs from this session."

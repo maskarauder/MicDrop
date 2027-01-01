@@ -188,7 +188,8 @@ class MainUiStateTest {
         assertTrue(session.finish("play", "Paused.$receipt"))
         val paused = session.view
         assertEquals(SessionPhase.PAUSED, paused.phase)
-        assertEquals("Paused. Tap $find to listen again.$receipt",
+        // Find lists computers. Selecting one still respects Listen being off.
+        assertEquals("Paused. Tap $find, then select your computer.$receipt",
             pausedStatus(paused.message, saved.available, paused.needsDiscovery(0L), find))
         assertEquals("Paused.$receipt", pausedStatus(paused.message, true, true, null))
         assertEquals("Paused.$receipt", pausedStatus(paused.message, false, true, find))
@@ -220,7 +221,7 @@ class MainUiStateTest {
         assertEquals("Paused. The saved connection differs from this session.\nWindows acknowledged Stop.", status("A"))
         assertEquals("$PAUSED_RECONNECT_STATUS\nWindows acknowledged Stop.", status("B"))
         assertEquals("Paused.\nWindows acknowledged Stop.", pausedStatus(message, false, restoredMatch = null))
-        assertEquals("Paused. Tap Find to listen again.\nWindows acknowledged Stop.",
+        assertEquals("Paused. Tap Find, then select your computer.\nWindows acknowledged Stop.",
             pausedStatus(message, true, rediscover = true, findLabel = "Find", restoredMatch = false))
         val issue = "Paused. Choose an audio output in MicDrop before pressing Play."
         assertEquals(issue, pausedStatus(issue, true, restoredMatch = false))
