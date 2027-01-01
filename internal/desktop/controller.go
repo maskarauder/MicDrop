@@ -153,6 +153,8 @@ type pendingDeviceAudio struct {
 	desired          DeviceAudioState
 	muteID, deafenID uint64
 	visibleFrom      uint64 // First request in the current session, zero after disconnect.
+	offlineMute      bool   // A saved button can reach a new session before dispatch.
+	offlineDeafen    bool
 }
 
 // Controller serializes host ownership. Stop cancels immediately, but a new
@@ -726,11 +728,15 @@ func (c *Controller) commandLocked(command Command) error {
 				pending.visibleFrom = command.RequestID
 			}
 			pending.desired = *command.Audio
+			// A live reversal can supersede an offline click before it
+			// reaches the host. Only the latest reply settles that button.
 			if command.AudioOnly != DeafenOnly && (pending.muteID != 0 || pending.desired.Muted != applied.Muted) {
 				pending.muteID = command.RequestID
+				pending.offlineMute = pending.offlineMute || !active
 			}
 			if command.AudioOnly != MuteOnly && (pending.deafenID != 0 || pending.desired.Deafened != applied.Deafened) {
 				pending.deafenID = command.RequestID
+				pending.offlineDeafen = pending.offlineDeafen || !active
 			}
 			c.deviceAudioPending[command.Value] = pending
 			if active {
@@ -839,10 +845,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 		} else {
 			c.applyDeviceAudioToRowLocked(e.PhoneKey)
 		}
-		if e.Message != "" {
-			c.state.Message, c.state.replaceOnStop = e.Message, false
-			c.state.showingInvitationPrompt, c.state.showingLogRetention = false, false
-		}
+		c.state.reportAudioError(e.Message)
 	case "phone_state":
 		sess, ok := c.sessions[e.Session]
 		if !ok || e.Connection == nil || (sess.key != "" && e.Connection.Key != sess.key) || c.removed(sess.key) {
@@ -965,7 +968,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 			// phone update.
 			row.Mode, row.UpdatedAt, row.MetricsAt = "", time.Time{}, time.Time{}
 			row.Metrics, row.Settings, row.SettingsExpiresAt = ConnectionMetrics{}, nil, time.Time{}
-			c.connections[e.PhoneKey] = row
+			c.connections[e.PhoneKey] = c.applyDeviceAudioFields(e.PhoneKey, row)
 		}
 		c.state.hostGuidance(i18n.T("controller.msg_connecting"))
 		if resuming {
@@ -1074,11 +1077,11 @@ func (c *Controller) publish(generation uint64, e Event) {
 			c.notice(0, i18n.T("controller.notice_ended_title"), body, true)
 		}
 		if sess.key != "" {
-			// Clear the UI targets but retain the request IDs. The worker can
-			// confirm one control after teardown while the other is queued.
+			// Drop this session's targets but keep saved offline clicks and
+			// both request IDs. A reply can still arrive after teardown.
 			if pending, ok := c.deviceAudioPending[sess.key]; ok {
 				pending.visibleFrom = 0
-				pending.desired = DeviceAudioState{}
+				pending.desired = c.savedDeviceAudio[sess.key]
 				c.deviceAudioPending[sess.key] = pending
 			}
 			setAudioMap(&c.deviceAudio, sess.key, c.savedDeviceAudio[sess.key])
@@ -1086,7 +1089,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 			row.Session = 0
 			row.State = endState
 			row.clearSettingsCommand()
-			c.connections[sess.key] = row
+			c.connections[sess.key] = c.applyDeviceAudioFields(sess.key, row)
 		}
 		c.refreshAggregate(0, sess.key, endState)
 	}

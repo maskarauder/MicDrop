@@ -88,11 +88,16 @@ func deviceRowLabel(device DeviceConnection) string {
 	tags := ""
 	muteChanging := device.HostAudioPending && device.HostAudioDesired.Muted != device.HostMuted
 	deafenChanging := device.HostAudioPending && device.HostAudioDesired.Deafened != device.HostDeafened
+	// A second click can request the last confirmed value again while the
+	// first click is taking effect. Wait for confirmation before showing it.
+	updating := device.HostAudioPending && !muteChanging && !deafenChanging
 	switch {
 	case muteChanging && device.HostAudioDesired.Muted:
 		tags += i18n.T("tags.muting")
 	case muteChanging:
 		tags += i18n.T("tags.unmuting")
+	case device.HostAudioPending && device.HostAudioMutePending:
+		updating = true
 	case device.HostMuted:
 		tags += i18n.T("tags.muted")
 	}
@@ -101,10 +106,12 @@ func deviceRowLabel(device DeviceConnection) string {
 		tags += i18n.T("tags.deafening")
 	case deafenChanging:
 		tags += i18n.T("tags.undeafening")
+	case device.HostAudioPending && device.HostAudioDeafenPending:
+		updating = true
 	case device.HostDeafened:
 		tags += i18n.T("tags.deafened")
 	}
-	if device.HostAudioPending && !muteChanging && !deafenChanging {
+	if updating {
 		tags += i18n.T("tags.updating")
 	}
 	maxName := 22

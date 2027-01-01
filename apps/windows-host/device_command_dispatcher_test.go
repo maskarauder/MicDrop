@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/maskarauder/MicDrop/internal/desktop"
@@ -503,6 +504,153 @@ func TestDispatcherIsolatesSlowPhoneInStatus(t *testing.T) {
 	}
 	if _, m := peerA.state(); !m {
 		t.Fatal("peerA microphone was not muted after Status release")
+	}
+}
+
+func TestDispatcherOfflineButtonStillWaitingWhenPhoneConnects(t *testing.T) {
+	for _, button := range []desktop.AudioControl{desktop.MuteOnly, desktop.DeafenOnly} {
+		name, tag := "mute", " [Muted]"
+		if button == desktop.DeafenOnly {
+			name, tag = "deafen", " [Deafened]"
+		}
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a, b := newDispatcherTestPeer(), newDispatcherTestPeer()
+				h := newDispatcherHarness(t, a, b)
+				defer h.stop()
+				// Pause A's worker before it changes the host preference. B can
+				// still stream and accept its own commands in the meantime.
+				resume := make(chan struct{})
+				release := sync.OnceFunc(func() { close(resume) })
+				defer release()
+				execute := h.dispatcher.execute
+				h.dispatcher.execute = func(cmd desktop.Command) {
+					if cmd.Value == h.keyA {
+						<-resume
+					}
+					execute(cmd)
+				}
+				h.connectDuplex(h.keyB)
+				want := desktop.DeviceAudioState{Muted: button == desktop.MuteOnly, Deafened: button == desktop.DeafenOnly}
+				if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyA, AudioOnly: button, Audio: &want}); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				if row, _ := h.row(h.keyA); row.HostAudioPending || !strings.HasSuffix(desktop.DeviceRowLabel(row), tag) {
+					t.Fatal("offline preference was not saved immediately")
+				}
+				h.connectDuplex(h.keyA)
+				h.triggerCheck(nil)
+				synctest.Wait()
+				row, _ := h.row(h.keyA)
+				if deafened, muted := a.state(); deafened || muted || row.State != "connected" {
+					t.Fatal("expected an active peer with both gates open")
+				}
+				if label := desktop.DeviceRowLabel(row); strings.Contains(label, tag) || !row.HostAudioPending ||
+					row.HostAudioMutePending != want.Muted || row.HostAudioDeafenPending != want.Deafened {
+					t.Errorf("reported an unconfirmed offline change on a live phone: %q", label)
+				}
+				if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyB, Audio: &want}); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				if deafened, muted := b.state(); deafened != want.Deafened || muted != want.Muted {
+					t.Fatal("B was blocked by A's offline change")
+				}
+				release()
+				synctest.Wait()
+				row, _ = h.row(h.keyA)
+				if deafened, muted := a.state(); deafened != want.Deafened || muted != want.Muted ||
+					row.HostAudioPending || !strings.HasSuffix(desktop.DeviceRowLabel(row), tag) {
+					t.Fatal("host confirmation did not match the live phone")
+				}
+			})
+		})
+	}
+}
+
+func TestDispatcherReconnectWhileReapplyingAudioControl(t *testing.T) {
+	for _, tc := range []struct {
+		name, tag string
+		button    desktop.AudioControl
+		saved     desktop.DeviceAudioState
+	}{
+		{"mute", "[Muted]", desktop.MuteOnly, desktop.DeviceAudioState{Muted: true}},
+		{"deafen", "[Deafened]", desktop.DeafenOnly, desktop.DeviceAudioState{Deafened: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a, b := newDispatcherTestPeer(), newDispatcherTestPeer()
+				h := newDispatcherHarness(t, a, b)
+				defer h.stop()
+				token := h.connectDuplex(h.keyA)
+				h.connectDuplex(h.keyB)
+				click := func(target desktop.DeviceAudioState) {
+					t.Helper()
+					if err := h.controller.Command(desktop.Command{Action: "device_audio", Value: h.keyA, AudioOnly: tc.button, Audio: &target}); err != nil {
+						t.Fatal(err)
+					}
+					synctest.Wait()
+				}
+				click(tc.saved)
+				if row, _ := h.row(h.keyA); !strings.Contains(desktop.DeviceRowLabel(row), tc.tag) {
+					t.Fatal("initial control was not confirmed")
+				}
+				// The first click is already in flight when the user reverses
+				// it. Let it open the gate before the second click runs.
+				open, reapply := make(chan struct{}), make(chan struct{})
+				releaseOpen := sync.OnceFunc(func() { close(open) })
+				releaseReapply := sync.OnceFunc(func() { close(reapply) })
+				defer releaseOpen()
+				defer releaseReapply()
+				execute := h.dispatcher.execute
+				h.dispatcher.execute = func(cmd desktop.Command) {
+					if cmd.Value == h.keyA && cmd.Audio != nil {
+						if *cmd.Audio == tc.saved {
+							<-reapply
+						} else {
+							<-open
+						}
+					}
+					execute(cmd)
+				}
+				click(desktop.DeviceAudioState{})
+				click(tc.saved)
+				releaseOpen()
+				synctest.Wait()
+				if w := h.do(h.keyA, "/stop", token, "{}"); w.Code != http.StatusOK {
+					t.Fatal("stop", w.Code)
+				}
+				synctest.Wait()
+				if row, _ := h.row(h.keyA); row.Session != 0 || row.HostAudioPending || !strings.Contains(desktop.DeviceRowLabel(row), tc.tag) {
+					t.Fatal("offline phone lost its saved preference")
+				}
+				next := newDispatcherTestPeer()
+				h.mu.Lock()
+				h.next[h.keyA] = next
+				h.mu.Unlock()
+				h.connectDuplex(h.keyA)
+				h.triggerCheck(nil)
+				synctest.Wait()
+				row, _ := h.row(h.keyA)
+				if d, m := next.state(); d || m || row.State != "connected" {
+					t.Fatal("replacement peer did not inherit open gates")
+				}
+				if label := desktop.DeviceRowLabel(row); strings.Contains(label, tc.tag) || !row.HostAudioPending ||
+					row.HostAudioMutePending != tc.saved.Muted || row.HostAudioDeafenPending != tc.saved.Deafened {
+					t.Errorf("replacement peer has open gates but the row says %q", label)
+				}
+				if other, _ := h.row(h.keyB); other.State != "connected" || other.HostAudioPending || other.HostMuted || other.HostDeafened {
+					t.Fatal("reconnect changed the other phone's controls")
+				}
+				releaseReapply()
+				synctest.Wait()
+				row, _ = h.row(h.keyA)
+				if d, m := next.state(); d != tc.saved.Deafened || m != tc.saved.Muted || row.HostAudioPending || !strings.Contains(desktop.DeviceRowLabel(row), tc.tag) {
+					t.Fatal("replacement peer did not receive the confirmation")
+				}
+			})
+		})
 	}
 }
 

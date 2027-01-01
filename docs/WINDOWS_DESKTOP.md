@@ -222,8 +222,12 @@ waiting for the host to confirm, the row shows a pending tag (`[Muting…]`,
 `[Unmuting…]`, `[Deafening…]`, `[Undeafening…]`, or `[Updating…]`) and the
 toggled button reads **Updating…**. Confirmed active states appear as `[Muted]`
 and `[Deafened]` tags in the device list and persist in `desktop-v1.json` across
-restarts. Offline or stopped toggles persist immediately. If an active update
-fails, the host reports the error and restores the controls it actually applied.
+restarts. Offline or stopped toggles persist immediately. If the phone connects
+before the host confirms an offline change, that button shows **Updating…**
+until the host replies. If you quickly undo and reapply **Mute** or **Deafen**
+as the phone reconnects, the button also waits for confirmation before showing
+the saved state as active. If an active update fails, the host reports the
+error and restores the controls it actually applied.
 
 You can press the other button while an update is pending. A confirmed **Mute**
 is saved even if **Deafen** is still updating when you stop the host. The same

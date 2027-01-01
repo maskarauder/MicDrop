@@ -58,11 +58,18 @@ func (c *Controller) applyDeviceAudioFields(key string, row DeviceConnection) De
 	audio := c.deviceAudio[key]
 	row.HostMuted = audio.Muted
 	row.HostDeafened = audio.Deafened
-	if pending := c.deviceAudioPending[key]; pending.visibleFrom != 0 {
+	pending := c.deviceAudioPending[key]
+	current := pending.visibleFrom != 0
+	// A new session can inherit an open gate while a reversal is queued.
+	// Wait for that button's reply before showing a saved Mute or Deafen
+	// as applied, just as we wait for an outstanding offline click.
+	waitMute := pending.offlineMute || (audio.Muted && pending.muteID != 0)
+	waitDeafen := pending.offlineDeafen || (audio.Deafened && pending.deafenID != 0)
+	if row.Session != 0 && (current || waitMute || waitDeafen) {
 		row.HostAudioPending = true
 		row.HostAudioDesired = pending.desired
-		row.HostAudioMutePending = pending.muteID >= pending.visibleFrom
-		row.HostAudioDeafenPending = pending.deafenID >= pending.visibleFrom
+		row.HostAudioMutePending = waitMute || (current && pending.muteID >= pending.visibleFrom)
+		row.HostAudioDeafenPending = waitDeafen || (current && pending.deafenID >= pending.visibleFrom)
 	} else {
 		row.HostAudioPending = false
 		row.HostAudioDesired = DeviceAudioState{}
@@ -70,6 +77,15 @@ func (c *Controller) applyDeviceAudioFields(key string, row DeviceConnection) De
 		row.HostAudioDeafenPending = false
 	}
 	return row
+}
+
+// An audio failure replaces the scan prompt even when the other button
+// is still pending. A successful reply leaves existing guidance alone.
+func (s *Snapshot) reportAudioError(message string) {
+	if message != "" {
+		s.Message, s.replaceOnStop = message, false
+		s.showingInvitationPrompt, s.showingLogRetention = false, false
+	}
 }
 
 // Workers run in order per phone. A reply includes the host state through
@@ -88,18 +104,18 @@ func (c *Controller) confirmEarlierButton(e Event) {
 	applied := c.deviceAudio[e.PhoneKey]
 	if mute {
 		pending.muteID = 0
+		pending.offlineMute = false
 		applied.Muted, pending.desired.Muted = e.Audio.Muted, e.Audio.Muted
 	}
 	if deafen {
 		pending.deafenID = 0
+		pending.offlineDeafen = false
 		applied.Deafened, pending.desired.Deafened = e.Audio.Deafened, e.Audio.Deafened
 	}
 	c.deviceAudioPending[e.PhoneKey] = pending
 	c.setSavedDeviceAudioLocked(e.PhoneKey, applied)
 	c.setDeviceAudioLocked(e.PhoneKey, applied)
-	if e.Message != "" {
-		c.state.Message, c.state.replaceOnStop = e.Message, false
-	}
+	c.state.reportAudioError(e.Message)
 }
 
 func (c *Controller) connection(key string) DeviceConnection {
