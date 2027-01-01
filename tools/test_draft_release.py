@@ -635,6 +635,22 @@ class DraftReleaseTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Release notes"):
                     release.source_run(FakeGitHub(), 42)
 
+    def test_mobile_build_declaration_matches_both_platforms(self):
+        # The earliest notes have no build declaration in the introduction.
+        current = "Android version code is **2** (and macOS/iPhone `CFBundleVersion` is **2**)."
+        legacy = current.replace("macOS/", "")
+        quoted = "> " + current.replace("**2**", "**1**")
+        for line in (current, legacy, quoted, "Previously, " + legacy.replace("**2**", "**1**")):
+            with self.subTest(valid=line), patch(__name__ + ".NOTES", NOTES + "\n\n" + line):
+                release.source_run(FakeGitHub(), 42)
+
+        for line in (current.replace("is **2** (", "is **1** ("),
+                     current.replace("is **2**).", "is **1**)."),
+                     legacy.replace("**2**", "**1**")):
+            with self.subTest(stale=line), patch(__name__ + ".NOTES", NOTES + "\n\n" + line):
+                with self.assertRaisesRegex(ValueError, "Release notes"):
+                    release.source_run(FakeGitHub(), 42)
+
     def test_only_successful_main_builds_can_be_promoted(self):
         api = FakeGitHub()
         self.assertEqual(release.source_run(api, 42)[1], IDENTITY)

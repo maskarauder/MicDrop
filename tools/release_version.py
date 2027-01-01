@@ -61,8 +61,15 @@ def check_release_notes(identity, notes):
     declaration = re.match(
         r"This release (?:updates|promotes) the shared MicDrop identity to `([^`]+)` "
         r"\(build / Android version code `([0-9]+)`\)", " ".join(text.split()))
-    if declaration and declaration.groups() != (version, str(identity["android_version_code"])):
+    code = str(identity["android_version_code"])
+    if declaration and declaration.groups() != (version, code):
         raise ValueError("Release notes declaration does not match the selected version and build")
+    # Some earlier notes give the build only in this standalone paragraph.
+    for mobile in re.finditer(
+            r"^Android version code is \*\*([0-9]+)\*\* \(and (?:macOS/)?iPhone "
+            r"`CFBundleVersion` is \*\*([0-9]+)\*\*\)", notes, re.MULTILINE):
+        if mobile.groups() != (code, code):
+            raise ValueError("Release notes Android or Apple build does not match the selected build")
 
 
 def check_upgrade(current, previous):
