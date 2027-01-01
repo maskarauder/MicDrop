@@ -97,8 +97,8 @@ func phoneChoiceLabel(choice phonecontrol.Choice) string {
 }
 
 var phoneAckKeys = map[string]string{
-	"Settings update limit reached. On the phone, tap Stop, then Reconnect. Use Connect for a new link.":   "phone_settings.ack.limit",
-	"Settings update limit reached. Stop and Connect to make more changes.":                                "phone_settings.ack.limit",
+	"Settings update limit reached. On the phone, tap Stop, then Reconnect. Use Connect for a new link.": "phone_settings.ack.limit",
+	"Settings update limit reached. Stop and Connect to make more changes.":                              "phone_settings.ack.limit",
 	"Unsupported settings command.":                                                                        "phone_settings.ack.unsupported",
 	"Enable ‘Allow computer to change phone settings’ on the phone first.":                                 "phone_settings.ack.disabled",
 	"Phone settings changed. Reload and try again.":                                                        "phone_settings.ack.stale",
