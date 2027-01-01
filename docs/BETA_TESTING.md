@@ -174,10 +174,12 @@ rather than splitting all coverage between them.
 | Phone-speaker playback for 10 minutes | Dropouts, distortion, or noticeable delay |
 | Headphone playback | Model, connection type, sound quality, and delay compared with the speaker |
 | Pause playback, resume, Stop, and reconnect | With output enabled, check that Listen and its accessibility value say paused. Verify in-app Reconnect and media Play separately. With output disabled, Listen should stay off. |
+| With **Send microphone** off, choose a specific output in **Audio output**. Try wired headphones on iPhone or a remembered Bluetooth headset on Android. While listening to a saved PC, tap **Pause playback**. Wait for the paused card, disconnect the headset and press **Play** on the system media card if offered. | If the session ends with an unavailable output warning, keep MicDrop open. A different headset appearing by itself should leave the warning in place. Restore the original output or choose an available replacement. Check that the warning clears, Diagnostics keeps the failure and playback stays off. If Android stays paused and asks for a device or Nearby devices permission, record that separately. Granting permission alone should not start playback. |
 | Try the local output test in Diagnostics while listen-only playback is paused | If the phone denies audio access, check that the paused media card stays available and Play still works once audio is available. Pause again and start the test twice quickly. Expect one test, no paused card and a working Stop button. |
 | On Android, interrupt the local output test with another audio app, then restart the test as soon as the other app stops | Check that the new test still plays a click. A fresh loss of audio focus should stop it, and starting again should still work. |
 | Deny microphone access on the phone, then choose another microphone or playback device | Check that the next step still names the intended computer or connection action. On Android, try choosing a Bluetooth output that prompts for Nearby devices. Allow it and check the remaining microphone advice. Repeat with Nearby denied, check for a headset notice, then choose Android media output. The microphone advice should remain. Turn off both audio options, choose a device and check the prompt to turn playback on. No device choice should start a session. |
 | Interrupt a listen & talk session | During a full pause, verify the microphone shows paused or muted and keeps your mute choice on resume. A playback-only route hold can leave the microphone live. |
+| On iPhone, open MicDrop’s microphone or output list during that pause | Leave it open until playback resumes automatically or the pause expires. The list should close without changing the selected device. Reopen it and verify a fresh choice works. |
 | Background and locked screen for 20–30 minutes | Battery/power settings, interruptions, and whether returning to the app changes playback |
 | Brief Wi-Fi interruption, then restore it | Recovery message, audio recovery, or whether explicit reconnect is needed |
 | Stop from the phone and exit the desktop app | Audio ends and the apps remain responsive |
@@ -207,6 +209,16 @@ can add substantial delay outside MicDrop's network path.
   explanation (since no desktop audio is playing back) and that the desktop
   header shows **Mic only** / **Selected phone mic** status when muted on the
   phone or waiting for input.
+- If a call pauses **Listen & talk**, try changing the microphone just before
+  the five-minute pause limit. If the pause expires during the change, check
+  that the phone explains the timeout, keeps the previous input and waits for
+  you to connect again. You should see no device or permission error.
+  Repeat when opening each list at the deadline, and when a port is
+  unplugged during selection. Check for a late device menu or a jump to
+  the output settings. Neither should happen after the timeout.
+  Also try a missing microphone well before the timeout. Its warning should
+  remain visible through a desktop output change. Let the pause expire or
+  tap **Stop**. Check that the reason the session ended replaces the warning.
 - Try desktop phone settings only after enabling the phone's
   **Advanced → Allow computer to change phone settings**. This is off by default.
   Change a setting marked for the next connection. Check the desktop reply,

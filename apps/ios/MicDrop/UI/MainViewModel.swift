@@ -32,6 +32,8 @@ final class MainViewModel {
     var outputChoicesDialog: [OutputChoice]? = nil
     /// Microphone input list dialog (non-nil = presented).
     var inputChoicesDialog: [MicrophoneChoice]? = nil
+    // SwiftUI may hide a dialog before dispatching its button action.
+    private(set) var deviceDialogID: UInt64 = 0
     /// "Connect to saved Windows?" / "Pair with Windows first".
     private var discoveryPrompt: DiscoveryAlert?
     // SwiftUI may hide the prompt before dispatching its button action.
@@ -152,6 +154,8 @@ final class MainViewModel {
     /// already-ended failure from before the write, never a failure that arrived during it.
     @ObservationIgnored private var failureBeforeSave: String?
     @ObservationIgnored private var retiredFailure: String?
+    /// A nil selection means the output was unresolved when we last showed this failure.
+    @ObservationIgnored private var resumeOutputFailure: (id: String, selection: OutputSelection?)?
     /// A scan supersedes a previous failure, even if its observer publishes the same view again.
     @ObservationIgnored private var playbackFailureBeforeScan: String?
     @ObservationIgnored private var discoveryView = DiscoveryView()
@@ -175,6 +179,8 @@ final class MainViewModel {
     @ObservationIgnored private var routeBlockedConnect = false
     /// Only the output picker owns this warning. A microphone switch can fail with identical text.
     @ObservationIgnored private var liveOutputWarning: (message: String, owner: AnyObject, revision: UInt64)?
+    /// A Windows output change does not retry a rejected microphone switch.
+    @ObservationIgnored private var liveInputWarning: String?
     /// The last failure shown needs the iOS `Open Settings` link (denied permission).
     @ObservationIgnored private var failureNeedsSettings = false
     /// Keep only the validation message and toast ID, never the submitted link.
@@ -738,16 +744,20 @@ final class MainViewModel {
     /// `selectOutput` (`MainActivity.kt:794-808`).
     func outputDeviceTapped() {
         guard screenResumed, render.outputDeviceEnabled else { return }
-        do {
-            outputChoicesDialog = try outputs.choices()
-        } catch {
+        retireDeviceDialog()
+        let choices = try? outputs.choices()
+        if micView.ownsSession && microphone.expirePauseIfNeeded() { return }
+        guard let choices else {
             showConnectionFailure(Strings.outputChangeUnavailable, outputPicker: true)
+            return
         }
+        outputChoicesDialog = choices
     }
 
     /// A media output was picked from the list.
-    func chooseOutput(_ choice: OutputChoice) {
-        outputChoicesDialog = nil
+    func chooseOutput(_ choice: OutputChoice, from dialog: UInt64? = nil) {
+        guard dialog == nil || dialog == deviceDialogID else { return }
+        retireDeviceDialog()
         guard screenResumed, render.outputDeviceEnabled else { return }
         applyOutputChoice(choice.selection)
     }
@@ -788,17 +798,37 @@ final class MainViewModel {
     /// `selectMicrophone` (`MainActivity.kt:729-744`).
     func microphoneInputTapped() {
         guard screenResumed, render.inputButtonEnabled else { return }
+        let retained = micView.ownsSession
+        let token = retained ? microphone.inputActionToken() : nil
+        guard !retained || token != nil else { return }
         do {
-            inputChoicesDialog = try inputs.choices()
+            retireDeviceDialog()
+            let choices = try inputs.choices()
+            if let token, microphone.inputActionToken() != token { return }
+            inputChoicesDialog = choices
         } catch {
-            showConnectionFailure(Strings.listInputsFailed)
+            showConnectionFailure(Strings.listInputsFailed, inputToken: token)
         }
     }
 
     /// An input was picked from the list (`chooseMicrophone`, `MainActivity.kt:746-764`).
-    func chooseMicrophone(_ choice: MicrophoneChoice) {
-        inputChoicesDialog = nil
+    func chooseMicrophone(_ choice: MicrophoneChoice, from dialog: UInt64? = nil) {
+        guard dialog == nil || dialog == deviceDialogID else { return }
+        retireDeviceDialog()
         chooseMicrophone(selection: choice.selection)
+    }
+
+    // An old button must not act on idle preferences, a new worker, or another menu.
+    private func retireDeviceDialog() {
+        outputChoicesDialog = nil
+        inputChoicesDialog = nil
+        deviceDialogID &+= 1
+    }
+
+    private func retireDeviceDialogIfNeeded(from old: SessionView, to new: SessionView) {
+        if old.retained != new.retained || new.phase == .connecting || new.phase == .stopping {
+            retireDeviceDialog()
+        }
     }
 
     /// `LE Audio stereo playback` (`MainActivity.kt:447-454`); never visible on iOS (no LE input).
@@ -999,6 +1029,7 @@ final class MainViewModel {
     /// Playback observer (`MainActivity.kt:181-195`). Also runs after every Windows phone settings command
     /// (`PhoneControlBinding.changed` republishes), so the derive below refreshes the Advanced summary.
     private func playbackChanged(_ view: SessionView) {
+        retireDeviceDialogIfNeeded(from: sessionView, to: view)
         retireOutputWarning(for: playback, view: view)
         let newFailure = view.failureId != nil && view.failureId != sessionView.failureId
         // Media Play bypasses Connect. Keep the draft during lookup, but let a real start or
@@ -1019,7 +1050,12 @@ final class MainViewModel {
     /// Microphone observer (`MainActivity.kt:197-213`); like the playback observer, it also follows each Windows
     /// phone settings command.
     private func microphoneChanged(_ view: MicrophoneView) {
+        retireDeviceDialogIfNeeded(from: micView.session, to: view.session)
         retireOutputWarning(for: microphone, view: view.session)
+        if view.session.phase == .ended, let warning = liveInputWarning {
+            liveInputWarning = nil
+            if idleMessage == warning { idleMessage = nil }
+        }
         let wasBusy = micView.ownsSession
         let failure = view.session.failureId != nil && view.session.failureId != micView.session.failureId
         micView = view
@@ -1132,6 +1168,21 @@ final class MainViewModel {
             routeBlockedConnect = false
         }
         let current = (micView.ownsSession || showingMicrophone) ? micView.session : sessionView
+        // A failed Resume belongs to the controller, not idleMessage. Require an observed
+        // recovery or a different valid choice after this exact failure, never its first render.
+        if current.phase == .ended, let id = current.failureId, id != retiredFailure,
+            current.message == Strings.outputReselect, !sessionView.retained, !micView.ownsSession
+        {
+            let resolved = outputAvailable && !prefs.needsOutputSelection(selectedOutput)
+            if let previous = resumeOutputFailure, previous.id == id, resolved, previous.selection != selectedOutput {
+                retiredFailure = id
+                resumeOutputFailure = nil
+            } else {
+                resumeOutputFailure = (id, resolved ? selectedOutput : nil)
+            }
+        } else {
+            resumeOutputFailure = nil
+        }
         // A paused session can still receive headset Play while the scan owns Connect.
         let playbackFailedAfterScan =
             scanPreview != nil && !showingMicrophone && !micView.ownsSession && current.phase == .ended
@@ -1185,7 +1236,7 @@ final class MainViewModel {
             crashReportBuilding: crashReportBuilding)
         var next = ControlsDeriver.derive(input)
         // The full failure and report still belong in Diagnostics. The idle card and its Settings
-        // shortcut now describe the new destination, even if the old worker publishes again.
+        // shortcut reflect the new destination or restored output, even if the old worker publishes again.
         if let retiredFailure, current.phase == .ended, current.failureId == retiredFailure, idleMessage == nil {
             next.openSettingsVisible = false
             if input.idle, !sessionView.retained, scanPreview == nil {
@@ -1320,18 +1371,17 @@ final class MainViewModel {
     }
 
     /// `checkOutputChoice` (`MainActivity.kt:782-792`).
-    private func checkOutputChoice(switchingTo input: MicrophoneSelection? = nil) -> Bool {
+    private func checkOutputChoice(switchingTo input: PendingInputChoice? = nil) -> Bool {
         if let input, micView.input.isBluetooth {
             if selectedOutput.temporarySpeaker {
-                expand(.output)
                 showConnectionFailure(
                     Strings.tempSpeakerSwitchDetail,
-                    notice: Strings.tempSpeakerSwitchNotice)
+                    notice: Strings.tempSpeakerSwitchNotice, inputToken: input.token, expandOutput: true)
                 return false
             }
             // The current headset route cannot offer the speaker. For a saved speaker pin, let
             // switchInput check the new built-in microphone's route before closing the headset.
-            if input.kind == .builtIn, selectedOutput == .restored(.phone),
+            if input.selection.kind == .builtIn, selectedOutput == .restored(.phone),
                 micView.session.outputSelection == selectedOutput, !prefs.needsOutputSelection(selectedOutput)
             {
                 return true
@@ -1342,10 +1392,10 @@ final class MainViewModel {
             selectedOutput = refreshed
             return true
         }
-        expand(.output)
         // Keep the immediate failure (including Siri's reply). Later route or mode changes
         // may resolve a Connect check, never a rejected switch during a live mic session.
-        showConnectionFailure(Strings.outputReselect, routeBlocked: !micView.ownsSession)
+        showConnectionFailure(
+            Strings.outputReselect, routeBlocked: !micView.ownsSession, inputToken: input?.token, expandOutput: true)
         return false
     }
 
@@ -1552,12 +1602,16 @@ final class MainViewModel {
     /// `applyOutputChoice` (`MainActivity.kt:855-866`).
     private func applyOutputChoice(_ choice: OutputSelection) {
         guard let selected = outputs.refresh(choice) else {
+            if micView.ownsSession && microphone.expirePauseIfNeeded() { return }
             showConnectionFailure(Strings.outputReselect, outputPicker: true)
             return
         }
         let accepted: Bool
         if micView.ownsSession {
             accepted = microphone.setOutputSelection(selected)
+            // The setter can synchronously expire a duplex pause. Keep the ending
+            // published by microphoneChanged instead of reporting a picker failure.
+            if !accepted && !micView.ownsSession { return }
         } else if sessionView.retained {
             accepted = playback.setOutputSelection(selected)
         } else {
@@ -1615,14 +1669,14 @@ final class MainViewModel {
             return
         }
         guard let selected = inputs.refresh(pending.selection) else {
-            showConnectionFailure(MicrophoneRouteProblem.unavailable.detail)
+            showConnectionFailure(MicrophoneRouteProblem.unavailable.detail, inputToken: pending.token)
             return
         }
-        if micView.mode.hasPlayback && !selected.kind.isBluetooth && !checkOutputChoice(switchingTo: selected) {
+        if micView.mode.hasPlayback && !selected.kind.isBluetooth && !checkOutputChoice(switchingTo: pending) {
             return
         }
         guard microphone.switchInput(selected, expectedToken: pending.token) else {
-            showConnectionFailure(Strings.inputChangeUnavailable)
+            showConnectionFailure(Strings.inputChangeUnavailable, inputToken: pending.token)
             return
         }
         derive()
@@ -1673,8 +1727,12 @@ final class MainViewModel {
     private func showConnectionFailure(
         _ detail: String, notice: String = Strings.defaultFailureNotice,
         settingsLink: Bool = false, retry: MicrophoneRetry? = nil, outputPicker: Bool = false,
-        routeBlocked: Bool = false
+        routeBlocked: Bool = false, inputToken: String? = nil, expandOutput: Bool = false
     ) {
+        // Even an unsuccessful port lookup can outlast the duplex pause.
+        if let inputToken, microphone.inputActionToken() != inputToken { return }
+        if expandOutput { expand(.output) }
+        liveInputWarning = inputToken == nil ? nil : detail
         idleMessage = detail
         if outputPicker && (sessionView.retained || micView.ownsSession) {
             let owner: any OutputChoiceTracking = micView.ownsSession ? microphone : playback

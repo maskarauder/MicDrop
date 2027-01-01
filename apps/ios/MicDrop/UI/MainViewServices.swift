@@ -131,6 +131,8 @@ protocol MicrophoneSessionControlling: OutputChoiceTracking {
         fastRecovery: Bool, outputSelection: OutputSelection) throws
     /// "Resume duplex".
     func resume()
+    /// End an expired duplex pause before presenting a delayed device list or warning.
+    func expirePauseIfNeeded() -> Bool
     func stop()
     /// Live mute; the controller also persists `microphoneEnabled = !muted`.
     func setMuted(_ muted: Bool)

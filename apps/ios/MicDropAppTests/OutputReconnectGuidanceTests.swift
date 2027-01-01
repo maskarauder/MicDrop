@@ -50,6 +50,7 @@
             ) throws { XCTFail("A microphone choice must not start another Connect") }
 
             func resume() { XCTFail() }
+            func expirePauseIfNeeded() -> Bool { false }
             func stop() { XCTFail() }
             func setMuted(_ muted: Bool) { XCTFail() }
             func setOutputEnabled(_ enabled: Bool) { XCTFail() }
@@ -129,6 +130,61 @@
             XCTAssertFalse(model.isConnectPending)
             XCTAssertTrue(model.render.connectEnabled)
             XCTAssertEqual(model.render.connectLabel, Strings.reconnect)
+        }
+
+        @MainActor
+        func testFailedResumeOutputWarningRetiresOnlyAfterTheRouteIsResolved() throws {
+            for chooseAnother in [false, true] {
+                let routes = Routes()
+                let original = routes.devices
+                let pin = try XCTUnwrap(routes.choices().first { $0.selection.explicit }?.selection)
+                let mic = Duplex(output: pin)
+                mic.view.input = .builtIn
+                mic.view.session.phase = .paused
+                var deps = ScreenshotEnvironment(
+                    launch: ScreenshotLaunch(scene: .microphone, readyFileName: nil)
+                ).dependencies
+                deps.microphone = mic
+                deps.outputs = routes
+                deps.subscribeAudioEvents = { callback in
+                    routes.notify = callback
+                    return ObservationToken {}
+                }
+                deps.settings.update { _ in AudioPreferences(microphoneEnabled: true, preferredOutputKind: .wired) }
+                let model = MainViewModel(dependencies: deps, toasts: ToastCenter(announce: { _ in }))
+                model.scenePhaseChanged(.active)
+                if !chooseAnother { routes.devices = [] }
+                mic.view.session = SessionView(
+                    phase: .ended, message: Strings.outputReselect, failureId: "first", outputSelection: pin)
+                mic.observer?(mic.view)
+                model.derive()
+                XCTAssertEqual(model.render.statusText, Strings.outputReselect)
+                routes.devices = [RouteOutput(portType: RouteOutput.PortType.headphones, uid: "other")]
+                XCTAssertEqual(model.render.statusText, Strings.outputReselect)
+                if chooseAnother {
+                    model.chooseOutput(try XCTUnwrap(routes.choices().first { $0.selection.explicit }))
+                } else {
+                    routes.devices = original
+                }
+                mic.observer?(mic.view)
+                XCTAssertFalse(model.render.outputDeviceLabel.hasSuffix(Strings.unavailableSuffix))
+                XCTAssertEqual(model.render.statusTitle, Strings.statusReady)
+                XCTAssertFalse(model.render.statusText.contains(Strings.outputReselect))
+                XCTAssertTrue(model.render.diagnosticsText.contains(Strings.outputReselect))
+                XCTAssertTrue(model.render.connectEnabled)
+
+                // A fresh failure must be shown even if the route came back before the first render.
+                mic.view.session.failureId = "next"
+                mic.observer?(mic.view)
+                model.derive()
+                XCTAssertEqual(model.render.statusText, Strings.outputReselect)
+                mic.view.session.message = "Unrelated failure"
+                mic.view.session.failureId = "unrelated"
+                mic.observer?(mic.view)
+                routes.devices = []
+                routes.devices = original
+                XCTAssertEqual(model.render.statusText, "Unrelated failure")
+            }
         }
 
         @MainActor

@@ -61,19 +61,22 @@ internal enum class StatusTone {
     ATTENTION,
 }
 
-// Keep a rejected live pick until the owner accepts another choice or ends.
-// Use the published views so a correction made while the screen is away counts too.
-internal class LiveOutputWarning private constructor(val message: String, private val microphone: Boolean,
-    private val revision: Long) {
+// A live picker warning ends with the session. An accepted output choice can
+// also clear an output warning, but cannot fix a rejected microphone change.
+internal class LiveDeviceWarning private constructor(val message: String, private val microphone: Boolean,
+    private val outputRevision: Long?) {
     fun resolved(playback: SessionView, mic: MicrophoneView): Boolean {
         val current = if (microphone) mic.session else playback
-        return !current.retained || current.outputChoiceRevision != revision
+        return !current.retained || (outputRevision != null && current.outputChoiceRevision != outputRevision)
     }
 
     companion object {
-        fun forPicker(message: String, playback: SessionView, mic: MicrophoneView): LiveOutputWarning? = when {
-            mic.ownsSession -> LiveOutputWarning(message, true, mic.session.outputChoiceRevision)
-            playback.retained -> LiveOutputWarning(message, false, playback.outputChoiceRevision)
+        fun forInput(message: String, mic: MicrophoneView): LiveDeviceWarning? =
+            if (mic.ownsSession) LiveDeviceWarning(message, true, null) else null
+
+        fun forPicker(message: String, playback: SessionView, mic: MicrophoneView): LiveDeviceWarning? = when {
+            mic.ownsSession -> LiveDeviceWarning(message, true, mic.session.outputChoiceRevision)
+            playback.retained -> LiveDeviceWarning(message, false, playback.outputChoiceRevision)
             else -> null
         }
     }
@@ -87,6 +90,41 @@ internal fun outputWarningResolved(
     input: MicrophoneKind,
     outputReady: Boolean,
 ): Boolean = blockedConnect && (outputReady || !mode.usesMediaOutput(input))
+
+// Presentation only. A cached end card can survive rotation and service rebinds.
+// Remember failure IDs, never an Activity, device identity or permission grant.
+internal class EndedOutputWarning {
+    private var blocked: String? = null
+    private var chosen: String? = null
+    private var corrected: String? = null
+
+    fun picked(current: SessionView) { chosen = current.failureId }
+
+    fun refresh(current: SessionView, selected: OutputSelection, ready: Boolean, listed: Boolean,
+        granted: (String) -> Boolean) {
+        val id = current.failureId ?: return
+        if (current.phase != SessionPhase.ENDED || corrected == id) return
+        val problem = (current.uiMessage as? UiText.Res)?.resId
+        if (problem != R.string.output_reselect && problem != R.string.perm_output_denied) return
+        val samePin = selected.explicit && selected.sameEndpoint(current.outputSelection)
+        if (chosen != id && !samePin) return
+        val denied = OutputPermissions.denial(selected.kind, granted) != null
+        // The port may change between the two reads. Only a permission denial
+        // confirms a blocker independently of the inventory.
+        if (!denied && ready != listed) return
+        if (!ready || denied) {
+            if (samePin) blocked = id
+        } else if (chosen == id || blocked == id) corrected = id
+    }
+
+    fun retired(current: SessionView) =
+        current.phase == SessionPhase.ENDED && corrected != null && corrected == current.failureId
+}
+
+internal val endedOutputWarning = EndedOutputWarning()
+
+internal fun SessionView.retiredAfterCorrection(destinationChanged: Boolean) =
+    destinationChanged || endedOutputWarning.retired(this)
 
 internal fun microphoneInputNotice(choices: List<MicrophoneChoice>?, canChoose: Boolean): Int? = when {
     choices == null -> if (canChoose) R.string.microphone_inputs_retry else R.string.microphone_inputs_unknown

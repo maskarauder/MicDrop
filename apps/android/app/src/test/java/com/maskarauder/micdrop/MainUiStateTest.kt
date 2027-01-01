@@ -58,6 +58,44 @@ class MainUiStateTest {
         }
     }
 
+    @Test fun endedOutputWarningsRequireARealCorrectionOfTheSameFailure() {
+        val headset = OutputSelection(OutputKind.BLUETOOTH, 14, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            "00:11:22:33:44:55")
+        for (resource in listOf(R.string.output_reselect, R.string.perm_output_denied)) {
+            val warning = EndedOutputWarning()
+            val failed = SessionView(SessionPhase.ENDED, failureId = "first",
+                outputSelection = headset, uiMessage = UiText.Res(resource))
+            // Initial bind and rotation with an already available output prove no change.
+            repeat(2) { warning.refresh(failed, headset, true, listed = true) { true } }
+            assertFalse(warning.retired(failed))
+            // A one-off omission from either read followed by a redraw isn't recovery.
+            for (ready in listOf(true, false)) {
+                warning.refresh(failed, headset, ready, listed = !ready) { true }
+                warning.refresh(failed, headset, true, listed = true) { true }
+                assertFalse(warning.retired(failed))
+            }
+            warning.refresh(failed, headset, false, listed = false) { true }
+            warning.refresh(failed, headset, true, listed = true) { it != android.Manifest.permission.BLUETOOTH_SCAN }
+            assertFalse(warning.retired(failed))
+            warning.refresh(failed, OutputSelection(), true, listed = true) { true }
+            warning.refresh(failed, headset.copy(address = "00:11:22:33:44:66"), true, listed = true) { true }
+            assertFalse(warning.retired(failed))
+            warning.refresh(failed, headset.copy(deviceId = 88), true, listed = true) { true }
+            assertTrue(warning.retired(failed))
+            val next = failed.copy(failureId = "next")
+            assertFalse(warning.retired(next))
+            warning.picked(next)
+            warning.refresh(next, OutputSelection(), false, listed = false) { true }
+            assertFalse(warning.retired(next))
+            warning.refresh(next, OutputSelection(), true, listed = true) { true }
+            assertTrue(warning.retired(next))
+            val other = failed.copy(failureId = "other", uiMessage = UiText.Res(R.string.playback_link_unavailable))
+            warning.picked(other)
+            warning.refresh(other, OutputSelection(), true, listed = true) { true }
+            assertFalse(warning.retired(other))
+        }
+    }
+
     @Test fun echoAdviceFollowsTheActiveModeBeforeTheNextConnectionPreference() {
         val micOnly = AudioPreferences(microphoneEnabled = true, outputEnabled = false, echoCancellation = true)
         val duplex = micOnly.copy(outputEnabled = true)
@@ -615,8 +653,30 @@ class MainUiStateTest {
             hasSession = true, phase = SessionPhase.PAUSED, idleMessage = null))
     }
 
+    @Test fun aLiveInputWarningEndsWithItsMicrophoneSessionEvenIfTheOutputChanges() {
+        assertNull(LiveDeviceWarning.forInput("missing", MicrophoneView()))
+        for (mode in listOf(StreamMode.MICROPHONE, StreamMode.DUPLEX)) {
+            val owner = SessionLifecycle()
+            assertTrue(owner.begin("live", "test"))
+            assertTrue(owner.update("live", SessionPhase.PLAYING))
+            fun mic() = MicrophoneView(owner.view, mode = mode)
+            val warning = requireNotNull(LiveDeviceWarning.forInput("missing", mic()))
+            assertFalse(warning.resolved(SessionView(), mic()))
+            owner.acceptOutputChoice()
+            assertFalse(warning.resolved(SessionView(), mic()))
+            if (mode == StreamMode.DUPLEX) {
+                assertTrue(owner.pause("live", automatic = false, duplex = true))
+                assertTrue(owner.finish("live", "paused"))
+                assertFalse(warning.resolved(SessionView(), mic()))
+            }
+            assertTrue(owner.stopping("live"))
+            assertTrue(owner.finish("live", "stopped"))
+            assertTrue(warning.resolved(SessionView(phase = SessionPhase.PLAYING), mic()))
+        }
+    }
+
     @Test fun livePickerWarningWaitsForAnAcceptedChoiceFromItsOwner() {
-        assertNull(LiveOutputWarning.forPicker("pick", SessionView(), MicrophoneView()))
+        assertNull(LiveDeviceWarning.forPicker("pick", SessionView(), MicrophoneView()))
         for (duplex in listOf(false, true)) {
             val owner = SessionLifecycle()
             assertTrue(owner.begin("first", "test"))
@@ -625,7 +685,7 @@ class MainUiStateTest {
             fun microphone(view: SessionView) =
                 if (duplex) MicrophoneView(view, mode = StreamMode.DUPLEX) else MicrophoneView()
             val speaker = owner.view.copy(outputSelection = OutputSelection.fallbackSpeaker())
-            val warning = requireNotNull(LiveOutputWarning.forPicker("pick", playback(speaker), microphone(speaker)))
+            val warning = requireNotNull(LiveDeviceWarning.forPicker("pick", playback(speaker), microphone(speaker)))
             fun resolved(view: SessionView) = warning.resolved(playback(view), microphone(view))
             assertFalse(resolved(speaker))
             // An automatic return to Default and host status changes cannot confirm a choice.
@@ -634,7 +694,7 @@ class MainUiStateTest {
             assertFalse(resolved(owner.view.copy(phase = SessionPhase.PAUSED)))
             owner.acceptOutputChoice()
             assertTrue(resolved(owner.view))
-            val next = requireNotNull(LiveOutputWarning.forPicker("pick", playback(owner.view), microphone(owner.view)))
+            val next = requireNotNull(LiveDeviceWarning.forPicker("pick", playback(owner.view), microphone(owner.view)))
             assertFalse(next.resolved(playback(owner.view), microphone(owner.view)))
             assertTrue(owner.finish("first", "ended", failed = true))
             assertTrue(next.resolved(playback(owner.view), microphone(owner.view)))
@@ -648,7 +708,7 @@ class MainUiStateTest {
             assertTrue(state.begin("before", "test"))
             assertTrue(state.update("before", SessionPhase.PLAYING))
             if (prior) state.acceptOutputChoice()
-            val first = requireNotNull(LiveOutputWarning.forPicker("pick", state.view, MicrophoneView()))
+            val first = requireNotNull(LiveDeviceWarning.forPicker("pick", state.view, MicrophoneView()))
             if (corrected) state.acceptOutputChoice()
             assertTrue(state.pause("before", automatic = true))
             assertTrue(state.finish("before", "interruption"))

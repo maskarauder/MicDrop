@@ -108,7 +108,7 @@ open class MainActivity : ComponentActivity() {
     private var renderingControls = false
     private var idleMessage: String? = null
     private var routeBlockedConnect = false
-    private var liveOutputWarning: LiveOutputWarning? = null
+    private var liveDeviceWarning: LiveDeviceWarning? = null
     private lateinit var stopButton: Button
     private lateinit var pauseButton: Button
     private lateinit var connectButton: Button
@@ -254,7 +254,7 @@ open class MainActivity : ComponentActivity() {
         if (denial != null) {
             pendingInputChoice = null; inputChoiceReady = false
             // Stop or input loss can end the session behind the permission dialog.
-            if (pending.matches(microphone?.inputActionToken())) showConnectionFailure(denial)
+            showInputChoiceFailure(denial, pending)
             updateControls()
         } else { inputChoiceReady = true; consumeInputChoice() }
     }
@@ -937,6 +937,7 @@ open class MainActivity : ComponentActivity() {
     }
     private fun showDialog(dialog: AlertDialog, menu: AudioDeviceMenu<*>? = null) {
         if (isFinishing || isDestroyed) return
+        if (menu != null && microphoneView.duplexPaused && microphone?.expirePauseIfNeeded() == true) return
         activeDialog?.dismiss()
         activeDialog = dialog
         audioMenu = menu
@@ -1876,7 +1877,8 @@ open class MainActivity : ComponentActivity() {
                 }.setNeutralButton(R.string.more_bluetooth_devices) { _, _ -> showBluetoothDeviceHelp() }
                 .setNegativeButton(android.R.string.cancel, null).create(), menu)
         } catch (_: RuntimeException) {
-            showConnectionFailure(getString(R.string.microphone_list_failed))
+            if (microphoneView.duplexPaused && microphone?.expirePauseIfNeeded() == true) return
+            showInputChoiceFailure(getString(R.string.microphone_list_failed))
         }
     }
 
@@ -1905,17 +1907,24 @@ open class MainActivity : ComponentActivity() {
         pendingInputChoice = null; inputChoiceReady = false
         if (!pending.matches(microphone?.inputActionToken())) { updateControls(); return }
         MicrophonePermissions.inputDenial(pending.selection.kind, ::permissionGranted)?.let {
-            showConnectionFailure(it); updateControls(); return
+            showInputChoiceFailure(it, pending); updateControls(); return
         }
         val selected = MicrophoneRouting.refresh(this, pending.selection, revealAddress = true)
-            ?: run { showConnectionFailure(MicrophoneRouteProblem.UNAVAILABLE.detail); updateControls(); return }
+            ?: run { showInputChoiceFailure(MicrophoneRouteProblem.UNAVAILABLE.detail, pending); updateControls(); return }
         val output = if (microphoneView.mode.usesMediaOutput(selected.kind)) {
-            resolveOutputChoice(pending.outputRemoved || pending.originalOutput !== selectedOutput)
-                ?: run { updateControls(); return }
+            resolveOutputChoice(pending) ?: run { updateControls(); return }
         } else selectedOutput
         if (microphone?.switchInputFromActivity(MicrophoneDevices(selected, output), pending.generation) != true)
-            showConnectionFailure(getString(R.string.input_change_unavailable))
+            showInputChoiceFailure(getString(R.string.input_change_unavailable), pending)
         updateControls()
+    }
+
+    private fun showInputChoiceFailure(detail: String, pending: PendingInputChoice? = null, expandOutput: Boolean = false) {
+        // An unsuccessful device query can also use up the rest of a duplex pause.
+        if (pending != null && !pending.matches(microphone?.inputActionToken())) return
+        if (expandOutput) outputSection.expand(true)
+        showConnectionFailure(detail)
+        liveDeviceWarning = LiveDeviceWarning.forInput(detail, microphoneView)
     }
 
     private fun checkOutputChoice(): Boolean {
@@ -1924,20 +1933,27 @@ open class MainActivity : ComponentActivity() {
         return true
     }
 
-    private fun resolveOutputChoice(removed: Boolean = false): OutputSelection? {
-        OutputPermissions.denial(selectedOutput.kind, ::permissionGranted)?.let { showConnectionFailure(it); return null }
-        val refreshed = if (removed) null else OutputDevices.refresh(this, selectedOutput, revealAddress = true)
-        if (!preferences.needsOutputSelection(selectedOutput) && refreshed != null) return refreshed
-        outputSection.expand(true)
-        showConnectionFailure(getString(R.string.output_reselect),
-            routeBlocked = !microphoneView.ownsSession && !sessionView.retained)
+    private fun resolveOutputChoice(inputChange: PendingInputChoice? = null): OutputSelection? {
+        val denial = OutputPermissions.denial(selectedOutput.kind, ::permissionGranted)
+        if (denial == null) {
+            val removed = inputChange != null && (inputChange.outputRemoved || inputChange.originalOutput !== selectedOutput)
+            val refreshed = if (removed) null else OutputDevices.refresh(this, selectedOutput, revealAddress = true)
+            if (!preferences.needsOutputSelection(selectedOutput) && refreshed != null) return refreshed
+        }
+        val detail = denial ?: getString(R.string.output_reselect)
+        if (inputChange != null) showInputChoiceFailure(detail, inputChange, expandOutput = denial == null)
+        else {
+            if (denial == null) outputSection.expand(true)
+            showConnectionFailure(detail, routeBlocked = denial == null && !microphoneView.ownsSession && !sessionView.retained)
+        }
         return null
     }
 
     private fun showOutputChoiceFailure(detail: String, action: OutputPermissionAction = OutputPermissionAction.SELECT) {
+        if (action == OutputPermissionAction.SELECT && microphoneView.duplexPaused && microphone?.expirePauseIfNeeded() == true) return
         showConnectionFailure(detail, routeBlocked = action == OutputPermissionAction.CONNECT)
         if (action == OutputPermissionAction.SELECT)
-            liveOutputWarning = LiveOutputWarning.forPicker(detail, sessionView, microphoneView)
+            liveDeviceWarning = LiveDeviceWarning.forPicker(detail, sessionView, microphoneView)
     }
 
     private fun selectOutput() {
@@ -2090,7 +2106,11 @@ open class MainActivity : ComponentActivity() {
                 showConnectionNotice(R.string.bluetooth_choice_unknown)
                 return
             }
-            else -> { preferences = AppAudioSettings.selectOutput(this, selected); true }
+            else -> {
+                preferences = AppAudioSettings.selectOutput(this, selected)
+                endedOutputWarning.picked(displayedSession)
+                true
+            }
         }
         if (accepted) {
             selectedOutput = selected; rememberedOutput = selected
@@ -2272,7 +2292,7 @@ open class MainActivity : ComponentActivity() {
 
     private fun showConnectionFailure(detail: String, notice: Int = R.string.connection_failed, routeBlocked: Boolean = false) {
         routeBlockedConnect = routeBlocked
-        liveOutputWarning = null
+        liveDeviceWarning = null
         idleMessage = detail
         setStatusBody(AppStrings.renderIdleMessage(this, detail, reconnectOffered = false, savedState = savedState))
         statusTitle.text = AppStrings.idleFailureTitle(this, detail)
@@ -2552,11 +2572,11 @@ open class MainActivity : ComponentActivity() {
         if (renderingControls) return
         renderingControls = true
         try {
-            liveOutputWarning?.let { warning ->
-                if (idleMessage != warning.message) liveOutputWarning = null
+            liveDeviceWarning?.let { warning ->
+                if (idleMessage != warning.message) liveDeviceWarning = null
                 else if (warning.resolved(sessionView, microphoneView)) {
                     idleMessage = null
-                    liveOutputWarning = null
+                    liveDeviceWarning = null
                 }
             }
             preferences = AppAudioSettings.load(this)
@@ -2611,7 +2631,11 @@ open class MainActivity : ComponentActivity() {
             outputActionButton.visibility = if (outputActionAvailable) android.view.View.VISIBLE else android.view.View.GONE
             outputActionButton.isEnabled = outputDeviceButton.isEnabled && outputActionAvailable
             val outputNeedsSelection = selectedOutput.requiresReselection || preferences.needsOutputSelection(selectedOutput)
-            val outputReady = !outputNeedsSelection && OutputDevices.available(this, selectedOutput)
+            // Keep the unavailable label on a failed query, but don't count it as an unplug.
+            val checkedOutput = try {
+                !outputNeedsSelection && (!selectedOutput.explicit || OutputDevices.lookup(this, selectedOutput) != null)
+            } catch (_: RuntimeException) { null }
+            val outputReady = checkedOutput == true
             val reconnectedOutput = loadingChoices && outputWarningResolved(routeBlockedConnect,
                 preferences.connectionMode, selection.kind, outputReady) && idleMessage == getString(R.string.output_reselect)
             if (reconnectedOutput || OutputPermissions.denialResolved(idleMessage, ::permissionGranted)) {
@@ -2620,6 +2644,12 @@ open class MainActivity : ComponentActivity() {
             }
             val outputs = runCatching { OutputDevices.choices(this, localized = true) }.getOrNull()
             val listedOutput = outputs?.let { selectedOutput.listedChoice(it) }
+            if (loadingChoices && outputs != null && checkedOutput != null) {
+                // A restored phone speaker uses a generic port ID.
+                val listed = listedOutput != null || (selectedOutput.kind == OutputKind.PHONE &&
+                    outputs.any { it.selection.kind == OutputKind.PHONE })
+                endedOutputWarning.refresh(current, selectedOutput, checkedOutput, listed, ::permissionGranted)
+            }
             val outputTitle = listedOutput?.title ?: selectedOutput.kind.localizedLabel(this)
             outputDeviceButton.text = if (outputNeedsSelection) getString(R.string.choose_output)
                 else formatWithAvailability(
@@ -2815,7 +2845,8 @@ open class MainActivity : ComponentActivity() {
             diagnosticsSection.summarize(getString(R.string.version_label, BuildConfig.VERSION_NAME))
             renderStatus(local, current, mode, reconnectOffered)
             if (scan != null && idle && idleMessage == null &&
-                !current.failedAfterScan(playbackFailureAtScan, showingMicrophone, savedConnections.retired(current))) {
+                !current.failedAfterScan(playbackFailureAtScan, showingMicrophone,
+                    current.retiredAfterCorrection(savedConnections.retired(current)))) {
                 statusTitle.text = if (scan.expired) scanSummary else getString(R.string.scan_ready_title)
                 setStatusBody(when {
                     scan === ScannedInvitation.Rejected -> getString(R.string.scan_invalid)
@@ -2964,6 +2995,7 @@ open class MainActivity : ComponentActivity() {
     private fun renderStatus(local: Boolean, current: SessionView, mode: StreamMode?, reconnectOffered: Boolean) {
         val prompt = pendingMicrophoneText?.let { MicrophonePermissions.prompt(selectedMicrophone.kind, ::permissionGranted) }
         val pendingPermission = prompt != null || pendingInputChoice != null || pendingOutputPermission != null
+        val retired = current.retiredAfterCorrection(savedConnections.retired(current))
         statusTitle.text = when {
             local -> getString(R.string.status_local_audio_test)
             pendingConnect -> getString(R.string.status_connecting)
@@ -2974,9 +3006,9 @@ open class MainActivity : ComponentActivity() {
             mode != null && idleMessage != null -> getString(R.string.status_device_selection_attention)
             mode != null && current.phase == SessionPhase.PLAYING -> getString(R.string.status_connected)
             mode != null -> current.phase.localizedLabel(this)
-            idleMessage != null || current.failureId != null && !savedConnections.retired(current) ->
+            idleMessage != null || current.failureId != null && !retired ->
                 AppStrings.idleFailureTitle(this, idleMessage)
-            current.phase == SessionPhase.ENDED && !savedConnections.retired(current) -> current.phase.localizedLabel(this)
+            current.phase == SessionPhase.ENDED && !retired -> current.phase.localizedLabel(this)
             else -> getString(R.string.status_ready)
         }
         applyStatusTone(statusTone(
@@ -2987,7 +3019,7 @@ open class MainActivity : ComponentActivity() {
             hasSession = mode != null,
             phase = current.phase,
             idleMessage = idleMessage,
-            failed = current.failureId != null && !savedConnections.retired(current),
+            failed = current.failureId != null && !retired,
         ))
         val message = current.message.takeUnless { it.contains(" snapshot:") }
         val findLabel = if (discoveryButton.isEnabled && !discoveryView.searching) getString(R.string.find_windows) else null
@@ -3020,7 +3052,7 @@ open class MainActivity : ComponentActivity() {
                     ?.let { AppStrings.renderActiveMessage(this, it, reconnectOffered) })
                 .filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
             idleNotice != null -> idleNotice
-            current.phase == SessionPhase.ENDED && !savedConnections.retired(current) ->
+            current.phase == SessionPhase.ENDED && !current.retiredAfterCorrection(savedConnections.retired(current)) ->
                 AppStrings.renderEndedStatus(this, current, reconnectOffered, savedConnections.committedRevision, findLabel)
             savedState.available -> AppStrings.renderSavedMessage(this, savedState).lineSequence().firstOrNull().orEmpty()
             else -> getString(R.string.status_not_paired)
