@@ -143,6 +143,7 @@ void AudioDevice::MaybeStartPlayout() {
     return;
   }
   bridge_mixer_ = bridge_registry_->Attach(return_endpoint_, this, return_gate_.load(std::memory_order_acquire));
+  return_applied_.notify_all();
 }
 bool AudioDevice::SetMicrophoneMuted(bool muted) {
   if (!MicrophoneReturn(source_) || !authorized_.load(std::memory_order_acquire)) return false;
@@ -159,22 +160,47 @@ bool AudioDevice::SetMicrophoneMuted(bool muted) {
   std::shared_ptr<BridgeMixer> mixer;
   uint64_t required_mixer_rev = 0;
   if (CableOutput(source_)) {
-    {
-      std::lock_guard lock(playout_mutex_);
-      mixer = bridge_mixer_;
+    const auto mixer_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    bool gate_applied = false;
+    bool set_gate_failed = false;
+    for (;;) {
+      {
+        std::lock_guard lock(playout_mutex_);
+        mixer = bridge_mixer_;
+        if (mixer) {
+          const auto [ok, rev] = mixer->SetClientGate(this, desired);
+          if (!ok) {
+            set_gate_failed = true;
+            break;
+          }
+          required_mixer_rev = rev;
+          if (desired != previous) {
+            return_gate_.store(desired, std::memory_order_release);
+          }
+          gate_applied = true;
+          break;
+        }
+        if (playout_failed()) return false;
+        // StopPlayout detaches the mixer while the session can still mute for
+        // ICE recovery. The cable is already silent, so close the software gate
+        // while holding playout_mutex_ so a concurrent StartPlayout cannot
+        // attach with the previous unmuted gate.
+        if (muted && !playing_.load(std::memory_order_acquire)) {
+          if (desired != previous) {
+            return_gate_.store(desired, std::memory_order_release);
+          }
+          return true;
+        }
+      }
+      if (std::chrono::steady_clock::now() >= mixer_deadline) break;
+      std::unique_lock lock(return_wait_mutex_);
+      return_applied_.wait_for(lock, std::chrono::milliseconds(20));
     }
-    if (!mixer) {
+    if (set_gate_failed || !gate_applied) {
       if (!playout_failed()) FailBridge(-2147023436, "Apply microphone cable mute state");
       return false;
     }
-    const auto [ok, rev] = mixer->SetClientGate(this, desired);
-    if (!ok) {
-      if (!playout_failed()) FailBridge(-2147023436, "Apply microphone cable mute state");
-      return false;
-    }
-    required_mixer_rev = rev;
-  }
-  if (desired != previous) {
+  } else if (desired != previous) {
     return_gate_.store(desired, std::memory_order_release);
   }
   auto ready = [&] {
@@ -191,14 +217,31 @@ bool AudioDevice::SetMicrophoneMuted(bool muted) {
       return_applied_.wait_for(lock, std::chrono::milliseconds(20));
     }
   }
+  if (!playout_failed() && muted) {
+    std::lock_guard lock(playout_mutex_);
+    if (!playing_.load(std::memory_order_acquire) && !bridge_mixer_) {
+      // Playout stopped while mute was waiting for the cable flush. Keep the
+      // closed gate; a later StartPlayout must not reopen the previous unmute.
+      if (!MicrophoneMuted()) {
+        const uint64_t closed = ((return_gate_.load(std::memory_order_acquire) >> 1) + 1) << 1;
+        return_gate_.store(closed, std::memory_order_release);
+      }
+      return true;
+    }
+  }
   if (!playout_failed() && (!playing_.load(std::memory_order_acquire) || !ready())) {
     FailBridge(-2147023436, "Apply microphone cable mute state");
   }
   const bool applied = !playout_failed() && playing_.load(std::memory_order_acquire) && ready();
   if (!applied && enabled && desired != previous) {
     // Fail closed if unmute did not apply (for example, bridge loss or timeout mid-wait).
+    std::lock_guard lock(playout_mutex_);
     const uint64_t closed = ((desired >> 1) + 1) << 1;
-    if (mixer) mixer->SetClientGate(this, closed);
+    if (bridge_mixer_) {
+      bridge_mixer_->SetClientGate(this, closed);
+    } else if (mixer) {
+      mixer->SetClientGate(this, closed);
+    }
     return_gate_.store(closed, std::memory_order_release);
   }
   return applied;
