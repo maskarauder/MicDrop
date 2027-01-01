@@ -245,6 +245,17 @@ extension SessionLifecycle {
                 "session.msg_link_unavailable",
                 fallback: "The connection link is unavailable or expired. Paste a current link from the desktop app.")
         }
+        public static var playbackResumeDifferent: String {
+            L10n.string(
+                "session.msg_playback_resume_different",
+                fallback: "Playback could not resume. The saved connection differs from this session. "
+                    + "Check the computer address before reconnecting.")
+        }
+        public static var playbackResumeUnavailable: String {
+            L10n.string(
+                "session.msg_playback_resume_unavailable",
+                fallback: "Playback could not resume. Check the saved connection in MicDrop.")
+        }
         public static var playbackStartFailed: String {
             L10n.string(
                 "session.msg_playback_start_failed",

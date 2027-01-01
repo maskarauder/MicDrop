@@ -57,6 +57,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
         var tickets: PausedPlaybackStore?
         var denyBackgroundStart = false
         var duringLookup: (@MainActor () -> Void)?
+        var savedLookup: (@MainActor () throws -> String?)?
         var beforeOutputRefreshReturns: (@MainActor () -> Void)?
         var duringActivation: (@MainActor () -> Void)?
         var expireLease: (@MainActor () -> Void)?
@@ -73,9 +74,9 @@ final class PlaybackSessionControllerTests: XCTestCase {
         PhoneLiveSettings(outputEnabled: enabled, output: output, outputAppliesLive: true)
     }
 
-    private static func pairedLink() throws -> String {
+    private static func pairedLink(host: String = "192.168.1.2") throws -> String {
         try ConnectionLink.paired(
-            host: "192.168.1.2", port: 8443, hostKey: String(repeating: "ab", count: 32),
+            host: host, port: 8443, hostKey: String(repeating: "ab", count: 32),
             clientKey: String(repeating: "cd", count: 32)
         ).pairedRecord()
     }
@@ -140,6 +141,7 @@ final class PlaybackSessionControllerTests: XCTestCase {
             },
             loadSavedLink: {
                 made.duringLookup?()
+                if let lookup = made.savedLookup { return try lookup() }
                 return link
             }, rememberLink: { _ in },
             makeLease: { name, onExpire in BackgroundExecutionLease(name: name, backend: lease, onExpire: onExpire) },
@@ -505,6 +507,10 @@ final class PlaybackSessionControllerTests: XCTestCase {
                 if moved {
                     XCTAssertEqual(restored.view.phase, .ended)
                     XCTAssertEqual(made.receivers.count, 1, "Play must not substitute the old address")
+                    XCTAssertEqual(
+                        screen.render.statusText,
+                        "Playback could not resume. The saved connection differs from this session. "
+                            + "Check the computer address before reconnecting.")
                     screen.connectTapped()
                 }
                 XCTAssertEqual(made.receivers.count, 2)
@@ -1307,6 +1313,74 @@ final class PlaybackSessionControllerTests: XCTestCase {
             }
         }
     #endif
+
+    @MainActor
+    func testRejectedMediaPlayExplainsWhyTheSavedConnectionCannotResume() throws {
+        enum Outcome: CaseIterable { case changed, unavailable, failed, ticketCleared }
+        struct LoadFailure: Error {}
+        for locale in L10n.supportedLocales {
+            try L10n.withLocale(locale) {
+                for outcome in Outcome.allCases {
+                    let made = Made()
+                    do {
+                        let original = try connectedController(made)
+                        pauseAndEnd(original, try playing(made))
+                    }
+                    let saved = try Self.pairedLink(host: "192.168.1.43")
+                    let controller = try makeController(made, savedRecord: saved)
+                    defer { controller.stop() }
+                    let token = try XCTUnwrap(controller.token)
+                    XCTAssertTrue(controller.presentation.visible)
+                    XCTAssertFalse(controller.presentation.playWhenReady)
+                    switch outcome {
+                    case .changed: break
+                    case .unavailable: made.savedLookup = { nil }
+                    case .failed: made.savedLookup = { throw LoadFailure() }
+                    case .ticketCleared: made.tickets?.clear()
+                    }
+                    controller.playFromMediaControls()
+                    waitUntil { !controller.view.playLookupPending }
+                    XCTAssertEqual(controller.view.failureId, token)
+                    XCTAssertEqual(controller.view.phase, .ended)
+                    XCTAssertFalse(controller.presentation.visible)
+                    XCTAssertNil(made.tickets?.ticket())
+                    XCTAssertEqual(made.configurations.count, 1, "Play must not substitute another address")
+
+                    let available = outcome == .changed || outcome == .ticketCleared
+                    let state = ControlsInput.SavedState(available: available, working: false, paired: available)
+                    var input = ControlsInput(session: controller.view, saved: state)
+                    let key =
+                        outcome == .changed
+                        ? "session.msg_playback_resume_different" : "session.msg_playback_resume_unavailable"
+                    let expected = try XCTUnwrap(L10n.table(forLocale: locale)[key])
+                    XCTAssertFalse(expected.isEmpty)
+                    XCTAssertNotEqual(expected, StopReason.failure.message)
+                    if locale == "en", outcome != .changed {
+                        XCTAssertEqual(expected, "Playback could not resume. Check the saved connection in MicDrop.")
+                    }
+                    XCTAssertEqual(ControlsDeriver.derive(input).statusText, expected, locale)
+                    XCTAssertEqual(ControlsDeriver.derive(input).connectEnabled, available)
+                    input.entered = "replacement"
+                    XCTAssertEqual(ControlsDeriver.derive(input).statusText, expected, locale)
+                    if outcome == .changed {
+                        // Only an in-process discovery remembers that the computer moved.
+                        input.rediscoverOnRetry = true
+                        XCTAssertEqual(ControlsDeriver.derive(input).statusText, expected, locale)
+                        input.entered = ""
+                        let find = ControlsDeriver.derive(input)
+                        XCTAssertTrue(find.discoveryEnabled)
+                        XCTAssertEqual(find.discoveryButtonLabel, Strings.findWindows)
+                        XCTAssertEqual(
+                            find.statusText,
+                            StopReason.failure.message.replacingOccurrences(
+                                of: Strings.reconnect, with: Strings.findWindows))
+                        input.discovery.searching = true
+                        XCTAssertEqual(ControlsDeriver.derive(input).statusText, expected, locale)
+                    }
+                }
+            }
+        }
+    }
 
     @MainActor
     func testAppCanKeepPausedWhileMediaPlayChecksTheSavedComputer() throws {

@@ -235,6 +235,8 @@
 "session.msg_link_unavailable" = "El enlace de conexión no está disponible o ha caducado. Pega un enlace actual de la app de escritorio.";
 "session.msg_output_reselect" = "La salida multimedia seleccionada no está disponible. Vuelve a conectarla o elige otra salida. Si iOS oculta un dispositivo conectado, usa Salida AirPlay y Bluetooth… para elegirlo como salida del iPhone (pulsa Detener primero si hay una sesión en curso o en pausa) y luego selecciónalo.";
 "session.msg_paused" = "En pausa. Reproducir reconecta con el audio en directo.";
+"session.msg_playback_resume_different" = "No se pudo reanudar la reproducción. La conexión guardada no coincide con la de esta sesión. Comprueba la dirección del equipo antes de volver a conectarte.";
+"session.msg_playback_resume_unavailable" = "No se pudo reanudar la reproducción. Comprueba la conexión guardada en MicDrop.";
 "session.msg_playback_start_failed" = "La reproducción no pudo iniciarse. Abre MicDrop y revisa el enlace de vinculación.";
 "session.msg_queued_play" = "Reproducción solicitada. Finalizando la transmisión anterior antes de reconectar…";
 "session.msg_saved_connection_unavailable" = "No se pudo cargar la conexión guardada.";

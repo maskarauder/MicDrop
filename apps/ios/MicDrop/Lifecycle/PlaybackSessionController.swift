@@ -156,8 +156,8 @@ final class PlaybackSessionController {
         let resume: SessionResume.Reason?
     }
 
-    /// Media-Play lookup failure (destroyed, ticket replaced, link nil or digest mismatch).
-    private struct LookupRejected: Error {}
+    /// Only a completed lookup with a different saved link can establish a mismatch.
+    private enum LookupRejected: Error { case unavailable, differentConnection }
 
     // MARK: - Constants
 
@@ -364,7 +364,7 @@ final class PlaybackSessionController {
         }
         guard lifecycle.view.phase == .paused else { return }
         guard let ticket = dependencies.pausedPlayback.ticket() else {
-            stopSession(id, reason: .failure)
+            stopSession(id, reason: .failure, failureMessage: SessionLifecycle.Messages.playbackResumeUnavailable)
             return
         }
         guard ticket.id == id, playLookup == nil else { return }
@@ -387,7 +387,11 @@ final class PlaybackSessionController {
                 guard !(error is CancellationError), !Task.isCancelled, !self.terminating,
                     self.lifecycle.token == id, self.lifecycle.view.phase == .paused
                 else { return }
-                self.stopSession(id, reason: .failure)
+                let message =
+                    (error as? LookupRejected) == .differentConnection
+                    ? SessionLifecycle.Messages.playbackResumeDifferent
+                    : SessionLifecycle.Messages.playbackResumeUnavailable
+                self.stopSession(id, reason: .failure, failureMessage: message)
             }
         }
         lookups[lookupID] = task
@@ -922,8 +926,8 @@ final class PlaybackSessionController {
     }
 
     /// `stopSession`: `stopping`; `stop_<wire>`; cancel pending/lookups/timers; clear the ticket;
-    /// `receiver.close(reason)`; publish; no receiver → finish now with `reason.message`.
-    private func stopSession(_ id: String, reason: StopReason) {
+    /// `receiver.close(reason)`; publish; no receiver → finish with the Play lookup error or the stop reason.
+    private func stopSession(_ id: String, reason: StopReason, failureMessage: String? = nil) {
         guard lifecycle.stopping(id, reason: reason) else { return }
         record(ControlEventLog.Event.stop(reason))
         pending = nil
@@ -934,7 +938,7 @@ final class PlaybackSessionController {
         receiver?.close(reason)
         publish()
         if receiver == nil {
-            finish(id, message: reason.message, failed: reason == .failure)
+            finish(id, message: failureMessage ?? reason.message, failed: reason == .failure)
         }
     }
 
@@ -1042,9 +1046,10 @@ final class PlaybackSessionController {
     private func loadSaved(_ ticket: ResumeTicket) async throws -> String {
         let saved = try await dependencies.loadSavedLink()
         try Task.checkCancellation()
-        guard !terminating, dependencies.pausedPlayback.ticket()?.id == ticket.id,
-            let text = saved, ticket.matches(text)
-        else { throw LookupRejected() }
+        guard !terminating, dependencies.pausedPlayback.ticket()?.id == ticket.id, let text = saved else {
+            throw LookupRejected.unavailable
+        }
+        guard ticket.matches(text) else { throw LookupRejected.differentConnection }
         return text
     }
 

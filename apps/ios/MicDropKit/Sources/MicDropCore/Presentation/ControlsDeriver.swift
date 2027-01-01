@@ -372,6 +372,10 @@ public enum ControlsDeriver {
             // Media Play uses the saved computer without consuming a draft or a scan.
             // Keep the original retry text in Diagnostics.
             let hideFind = input.rediscoverOnRetry && (input.discovery.searching || !reconnectOffered)
+            // Only a known move in this process can still offer Find after a rejected Play.
+            if input.rediscoverOnRetry, !hideFind, message == SessionLifecycle.Messages.playbackResumeDifferent {
+                r.statusText = retryHeadline(StopReason.failure.message, action: Strings.findWindows)
+            }
             let playbackDraft = input.saved.available && !input.entered.isEmpty && !input.showingMicrophone
             // A fresh link that failed to play may still leave Reconnect pointing at the previous computer.
             if let savedPlayback = current.savedPlayback, savedPlayback || reconnectOffered {

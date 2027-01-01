@@ -235,6 +235,8 @@
 "session.msg_link_unavailable" = "接続リンクが利用できないか期限切れです。デスクトップアプリから最新のリンクを貼り付けてください。";
 "session.msg_output_reselect" = "選択したメディア出力は利用できません。再接続するか別の出力を選択してください。接続済みの機器を iOS が表示しない場合は、「AirPlay と Bluetooth 出力…」で iPhone の出力にしてから（セッションが実行中または一時停止中の場合は先に「停止」をタップ）選択してください。";
 "session.msg_paused" = "一時停止中。再生を押すとライブ音声に再接続します。";
+"session.msg_playback_resume_different" = "再生を再開できませんでした。保存された接続はこのセッションと異なります。再接続する前にパソコンのアドレスを確認してください。";
+"session.msg_playback_resume_unavailable" = "再生を再開できませんでした。MicDrop で保存した接続を確認してください。";
 "session.msg_playback_start_failed" = "再生を開始できませんでした。MicDrop を開いてペアリングリンクを確認してください。";
 "session.msg_queued_play" = "再生が要求されました。再接続する前に前のストリームを終了しています…";
 "session.msg_saved_connection_unavailable" = "保存した接続を読み込めませんでした。";
