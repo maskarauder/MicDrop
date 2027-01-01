@@ -125,7 +125,8 @@ final class AppEnvironment {
                 bluetoothMediaInRoute: { inspector.bluetoothMediaInRoute },
                 bluetoothMediaGeneration: { AudioSessionEventMonitor.shared.bluetoothMediaGeneration },
                 loadSavedLink: { try await SavedConnectionStore.shared.awaitLoaded(timeout: .seconds(10)) },
-                rememberLink: { SavedConnectionStore.shared.remember($0) }))
+                rememberLink: { SavedConnectionStore.shared.remember($0) },
+                matchesSavedLink: { SavedConnectionStore.shared.matchesSavedLink($0) }))
 
         let microphone = MicrophoneSessionController(
             dependencies: .live(

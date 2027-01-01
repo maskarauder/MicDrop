@@ -55,6 +55,7 @@ final class PlaybackSessionController {
         var loadSavedLink: @MainActor () async throws -> String?
         /// `SavedConnections.remember(text)` at the first PLAYING.
         var rememberLink: @MainActor (String) -> Void
+        var matchesSavedLink: @MainActor (String) -> Bool
         /// Lease factory; production `BackgroundExecutionLease(name:onExpire:)`.
         var makeLease:
             @MainActor (_ name: String, _ onExpire: @escaping @MainActor () -> Void) -> BackgroundExecutionLease
@@ -77,6 +78,7 @@ final class PlaybackSessionController {
             bluetoothMediaGeneration: @escaping @MainActor () -> UInt64 = { 0 },
             loadSavedLink: @escaping @MainActor () async throws -> String?,
             rememberLink: @escaping @MainActor (String) -> Void,
+            matchesSavedLink: @escaping @MainActor (String) -> Bool = { _ in false },
             makeLease:
                 @escaping @MainActor (_ name: String, _ onExpire: @escaping @MainActor () -> Void) ->
                 BackgroundExecutionLease = { name, onExpire in BackgroundExecutionLease(name: name, onExpire: onExpire)
@@ -104,6 +106,7 @@ final class PlaybackSessionController {
             self.bluetoothMediaGeneration = bluetoothMediaGeneration
             self.loadSavedLink = loadSavedLink
             self.rememberLink = rememberLink
+            self.matchesSavedLink = matchesSavedLink
             self.makeLease = makeLease
             self.playbackPlan = playbackPlan
             self.advancedAudio = advancedAudio
@@ -139,7 +142,8 @@ final class PlaybackSessionController {
                 bluetoothMediaInRoute: { inspector.bluetoothMediaInRoute },
                 bluetoothMediaGeneration: { AudioSessionEventMonitor.shared.bluetoothMediaGeneration },
                 loadSavedLink: { try await SavedConnectionStore.shared.awaitLoaded(timeout: .seconds(10)) },
-                rememberLink: { SavedConnectionStore.shared.remember($0) })
+                rememberLink: { SavedConnectionStore.shared.remember($0) },
+                matchesSavedLink: { SavedConnectionStore.shared.matchesSavedLink($0) })
         }
     }
 
@@ -197,6 +201,8 @@ final class PlaybackSessionController {
     @ObservationIgnored private var activation: AudioSessionArbiter.Activation?
     /// Token whose first PLAYING was already handled (Android `remembered`).
     @ObservationIgnored private var rememberedToken: String?
+    /// Queued Play and focus recovery reuse this link even if saving it failed.
+    @ObservationIgnored private var beganWithPaste = false
     @ObservationIgnored private var playLookup: UUID?
     @ObservationIgnored private var lookups: [UUID: Task<Void, Never>] = [:]
     /// Monotonic deadline of the automatic resume.
@@ -601,7 +607,9 @@ final class PlaybackSessionController {
             cancelInterruptionDeadline()
         }
         let id = UUID().uuidString
+        let retainingLink = resume != nil && (lifecycle.playAfterPause || lifecycle.view.phase == .interrupted)
         guard lifecycle.begin(id, destination: "") else { return }
+        if !retainingLink { beganWithPaste = !reconnect }
         cancelLookups()
         link = nil
         resumable = false
@@ -943,6 +951,13 @@ final class PlaybackSessionController {
     /// clear the ticket and publish.
     private func finish(_ id: String, message: String, failed: Bool, diagnostics: String? = nil) {
         guard lifecycle.token == id else { return }
+        // Reconnect on the wire does not establish that the button targets this computer.
+        // Even after Playing, the latest attempt to save the link may have failed.
+        if failed, beganWithPaste, lifecycle.view.savedPlayback == true, let link,
+            !dependencies.matchesSavedLink(link)
+        {
+            lifecycle.setDestination(id, lifecycle.view.destination, savedPlayback: false)
+        }
         let pausing = lifecycle.view.phase == .pausing && !failed
         // A gain can arrive before the deadline and wait for cleanup past it. Disarm
         // before finish consumes that gain, keeping the worker's confirmation below.

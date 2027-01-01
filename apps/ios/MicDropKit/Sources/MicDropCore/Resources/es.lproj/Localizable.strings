@@ -58,6 +58,11 @@
 "failure.active_session_no_action" = "Detén una sesión o espera a que termine la configuración anterior.";
 "failure.active_session_with_action" = "Detén una sesión o espera a que termine la configuración anterior y luego pulsa %1$@.";
 "failure.certificate_time" = "Un certificado de conexión segura está fuera de su período de validez. Comprueba el reloj de los dispositivos y el certificado del servidor e intenta conectar de nuevo.";
+"failure.check_desktop_no_action" = "Revisa la app de escritorio.";
+"failure.check_desktop_with_action" = "Revisa la app de escritorio y luego prueba %1$@.";
+"failure.check_network" = "Comprueba tu conexión de red.";
+"failure.copy_report_no_action" = "Copia el informe de sesión.";
+"failure.copy_report_with_action" = "Copia el informe de sesión y pulsa %1$@.";
 "failure.expired_link_no_action" = "Si el enlace ha caducado, vuelve a abrir la app de escritorio y pega un enlace nuevo.";
 "failure.expired_link_with_action" = "Usa %1$@ si el enlace sigue siendo válido; si no, vuelve a abrir la app de escritorio y pega un enlace nuevo.";
 "failure.headline" = "%1$@ falló [%2$@].";
@@ -68,7 +73,7 @@
 "failure.http_409_410" = "La sesión o el enlace han terminado. %1$@";
 "failure.http_423" = "Es posible que este teléfono siga teniendo una sesión activa o que el equipo haya alcanzado el límite de 4 teléfonos. %1$@";
 "failure.http_429_503" = "Tu equipo está ocupado. Espera un momento e intenta conectar de nuevo.";
-"failure.http_default" = "Tu equipo no pudo completar esta solicitud. Revisa la app de escritorio y luego prueba %1$@.";
+"failure.http_default" = "Tu equipo no pudo completar esta solicitud. %1$@";
 "failure.ice_clock" = "La configuración STUN / TURN del servidor rendezvous está fuera del margen de tiempo que acepta este teléfono. Comprueba la fecha y hora en este teléfono y en el servidor e intenta conectar de nuevo.";
 "failure.key_update" = "Esta identidad del teléfono fue creada por una versión anterior sin firma TLS. Pulsa Olvidar conexión guardada, pega una nueva invitación de vinculación de la app de escritorio y pulsa Conectar.";
 "failure.label_connection_control" = "Control de conexión";
@@ -78,7 +83,7 @@
 "failure.network_io" = "La conexión de red se detuvo. Revisa la app de escritorio y el acceso a la red e intenta conectar de nuevo.";
 "failure.pairing_timeout" = "Tu equipo no respondió a tiempo. Comprueba su IP, el aislamiento de clientes Wi-Fi y el firewall e intenta conectar de nuevo.";
 "failure.setup_failed" = "Error al configurar la conexión de audio. Informa esta etapa, el código y el estado de la app de escritorio, sin la invitación.";
-"failure.signaling_unavailable" = "La solicitud de control no pudo completarse por rendezvous ni LAN directa. Copia el informe de sesión y pulsa %1$@.";
+"failure.signaling_unavailable" = "La solicitud de control no pudo completarse por rendezvous ni LAN directa. %1$@";
 "failure.stage_timeout" = "Se agotó el tiempo de esta etapa de conexión. Revisa la app de escritorio e intenta conectar de nuevo.";
 "failure.stream_ended" = "Se interrumpió la conexión de señalización segura. Comprueba el acceso a la red y vuelve a intentar reconectar.";
 "failure.tls_connection" = "Error en la conexión de señalización segura. Copia el último informe de transmisión para ver detalles y vuelve a intentar reconectar.";
@@ -133,6 +138,7 @@
 "pairing.local_network_retry_text" = "Esperando a tu equipo. Permite el acceso a la red local para MicDrop si iOS lo solicita. La vinculación se reintentará dentro del plazo de aprobación.";
 "pairing.not_saved_suffix" = "No se guardó la vinculación. Es posible que tu equipo ya haya aprobado este teléfono; reintenta la misma invitación mientras sea válida o elige Emparejar teléfono en la app de escritorio para crear una nueva.";
 "pairing.pending_text" = "Esperando aprobación en tu equipo.\nID de solicitud: %1$@\nEn la app de escritorio, abre Teléfonos, comprueba que este ID de solicitud coincida y selecciona Aprobar.";
+"pairing.request_rejected" = "Tu equipo rechazó la solicitud de vinculación. Comprueba que ambas apps estén actualizadas.";
 "pairing.retry_text" = "Esperando a tu equipo. La vinculación se reintentará dentro del plazo de aprobación.";
 "pairing.window_ended" = "La vinculación finalizó, fue rechazada o hay otro teléfono pendiente. En la app de escritorio, abre Teléfonos → Emparejar teléfono para una nueva invitación.";
 "policy.background_mic_footer" = "Ayuda a mantener conectadas las sesiones de solo micrófono con la pantalla bloqueada y agiliza la reactivación. No se envía audio del micrófono mientras está silenciado. El indicador de micrófono puede permanecer encendido y aumentar el consumo de batería. Desactivarlo puede permitir que iOS suspenda la sesión.\n\nSe aplica de inmediato tras Guardar, incluso a una sesión en curso la próxima vez que MicDrop pase a segundo plano. Nunca inicia una sesión ni sustituye el permiso de micrófono. Los cambios desde tu equipo se aplican en la próxima conexión.";

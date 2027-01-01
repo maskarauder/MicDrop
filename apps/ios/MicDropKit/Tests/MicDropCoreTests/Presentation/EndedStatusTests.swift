@@ -234,6 +234,123 @@ final class EndedStatusTests: XCTestCase {
         }
     }
 
+    func testHiddenPlaybackRetryKeepsTheLocalizedDesktopAndReportSteps() {
+        for (locale, desktop, report) in [
+            ("en", "Check the desktop app.", "Copy the session report."),
+            ("es", "Revisa la app de escritorio.", "Copia el informe de sesión."),
+            ("de", "Prüfe die Desktop-App.", "Kopiere den Sitzungsbericht."),
+            ("ja", "デスクトップアプリを確認してください。", "セッションレポートをコピーしてください。"),
+        ] {
+            L10n.withLocale(locale) {
+                let failures: [(Error, String)] = [(HTTPFailure(500), desktop), (SignalingRoutesUnavailable(), report)]
+                for (error, step) in failures {
+                    let original = ConnectionFailure.describe(.offer, error)
+                    var input = PresentationFixtures.idle {
+                        $0.saved = PresentationFixtures.pairedSaved
+                        $0.session = end(original + receipt)
+                        $0.entered = "replacement"
+                    }
+                    let draft = ControlsDeriver.derive(input)
+                    XCTAssertEqual(draft.connectLabel, Strings.connect)
+                    XCTAssertTrue(draft.statusText.hasPrefix(String(original.prefix { $0 != "\n" })))
+                    XCTAssertTrue(draft.statusText.hasSuffix(step), draft.statusText)
+                    XCTAssertFalse(draft.statusText.contains(Strings.reconnect), draft.statusText)
+                    XCTAssertEqual(draft.diagnosticsText, original + receipt)
+
+                    input.entered = ""
+                    XCTAssertEqual(ControlsDeriver.derive(input).statusText, original)
+                    input.scanPreview = .expired
+                    input.playbackFailedAfterScan = true
+                    XCTAssertEqual(ControlsDeriver.derive(input).statusText, draft.statusText)
+
+                    input.scanPreview = nil
+                    input.playbackFailedAfterScan = false
+                    input.rediscoverOnRetry = true
+                    input.discovery = DiscoveryView(searching: true)
+                    XCTAssertEqual(ControlsDeriver.derive(input).statusText, draft.statusText)
+                    input.discovery = DiscoveryView()
+                    let find = ConnectionFailure.describe(.offer, error, action: Strings.findWindows)
+                    XCTAssertEqual(ControlsDeriver.derive(input).statusText, find)
+
+                    let fresh = ConnectionFailure.describe(.offer, error, action: Strings.connect)
+                    input.session = end(fresh)
+                    input.rediscoverOnRetry = false
+                    input.entered = "replacement"
+                    XCTAssertEqual(ControlsDeriver.derive(input).statusText, fresh)
+                }
+            }
+        }
+    }
+
+    private func playbackFailure(_ message: String, saved: Bool, afterPlaying: Bool = false) -> SessionView {
+        var session = SessionLifecycle()
+        XCTAssertTrue(session.begin("attempt", destination: ""))
+        session.setDestination("attempt", PresentationFixtures.destination, savedPlayback: saved)
+        if afterPlaying {
+            XCTAssertTrue(session.update("attempt", phase: .playing))
+            XCTAssertTrue(session.update("attempt", phase: .recovering))
+        }
+        XCTAssertTrue(session.finish("attempt", message: message + receipt, failed: true))
+        return session.view
+    }
+
+    func testPastedPlaybackSetupFailureRequiresTheLinkBeforeConnect() {
+        for locale in L10n.supportedLocales {
+            L10n.withLocale(locale) {
+                var messages = [
+                    SessionLifecycle.Messages.startTimeout, SessionLifecycle.Messages.backgroundSetupExpired,
+                ]
+                for stage in [ConnectionStage.pairing, .submitting] {
+                    messages += [409, 410, 423, 429, 500, 503].map {
+                        ConnectionFailure.describe(stage, HTTPFailure($0))
+                    }
+                }
+                for message in messages {
+                    var input = PresentationFixtures.idle {
+                        $0.saved = PresentationFixtures.pairedSaved
+                        $0.session = playbackFailure(message, saved: true)
+                    }
+                    XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
+                    // A new draft hides the saved retry but preserves the cause and any recovery step.
+                    input.entered = "another link"
+                    let draft = ControlsDeriver.derive(input)
+                    XCTAssertFalse(draft.statusText.isEmpty)
+                    XCTAssertEqual(draft.connectLabel, Strings.connect)
+                    XCTAssertTrue(Strings.invalidInvitation.contains(draft.connectLabel))
+
+                    input.entered = ""
+                    input.session = playbackFailure(message, saved: false)
+                    for saved in [PresentationFixtures.emptySaved, PresentationFixtures.pairedSaved] {
+                        input.saved = saved
+                        let card = ControlsDeriver.derive(input)
+                        XCTAssertEqual(card.connectEnabled, saved.available)
+                        XCTAssertEqual(card.connectLabel, saved.available ? Strings.reconnect : Strings.connect)
+                        XCTAssertEqual(card.statusText, draft.statusText + "\n" + Strings.invalidInvitation)
+                        XCTAssertFalse(card.statusText.contains(Strings.reconnect), card.statusText)
+                        XCTAssertEqual(card.diagnosticsText, message + receipt)
+                    }
+                }
+            }
+        }
+    }
+
+    func testPastedPlaybackFailureAfterPlayingKeepsTheSavedRetry() {
+        for locale in L10n.supportedLocales {
+            L10n.withLocale(locale) {
+                for error: Error in [HTTPFailure(423), HTTPFailure(500), SignalingRoutesUnavailable()] {
+                    let message = ConnectionFailure.describe(.playback, error)
+                    let card = PresentationFixtures.derive {
+                        $0.saved = PresentationFixtures.pairedSaved
+                        $0.session = playbackFailure(message, saved: false, afterPlaying: true)
+                    }
+                    XCTAssertEqual(card.connectLabel, Strings.reconnect)
+                    XCTAssertEqual(card.statusText, message)
+                    XCTAssertEqual(card.diagnosticsText, message + receipt)
+                }
+            }
+        }
+    }
+
     func testNewPlaybackFailureDoesNotRedirectConnectAwayFromTheScan() throws {
         let endpoint = try LANEndpoint(host: "192.168.1.50", port: 9844)
         let ready = ControlsInput.ScanPreview.ready(endpoint, expiresAt: 2_000_000_000)

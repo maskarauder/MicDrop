@@ -58,6 +58,11 @@
 "failure.active_session_no_action" = "Stop a session or wait for the previous setup to finish.";
 "failure.active_session_with_action" = "Stop a session or wait for the previous setup to finish, then tap %1$@.";
 "failure.certificate_time" = "A secure connection certificate is outside its validity period. Check device clocks and the server certificate, then try connecting again.";
+"failure.check_desktop_no_action" = "Check the desktop app.";
+"failure.check_desktop_with_action" = "Check the desktop app, then try %1$@.";
+"failure.check_network" = "Check your network.";
+"failure.copy_report_no_action" = "Copy the session report.";
+"failure.copy_report_with_action" = "Copy the session report, then tap %1$@.";
 "failure.expired_link_no_action" = "If the link has expired, reopen the desktop app and paste a new link.";
 "failure.expired_link_with_action" = "Use %1$@ if the link is still valid; otherwise reopen the desktop app and paste a new link.";
 "failure.headline" = "%1$@ failed [%2$@].";
@@ -68,7 +73,7 @@
 "failure.http_409_410" = "The session or link has ended. %1$@";
 "failure.http_423" = "This phone may still have an active session, or the computer has reached its 4-phone limit. %1$@";
 "failure.http_429_503" = "Your computer is busy. Wait briefly, then try connecting again.";
-"failure.http_default" = "Your computer could not complete this request. Check the desktop app, then try %1$@.";
+"failure.http_default" = "Your computer could not complete this request. %1$@";
 "failure.ice_clock" = "The STUN / TURN configuration from the rendezvous server is outside the time window this phone accepts. Check the date and time on this phone and on the server, then try connecting again.";
 "failure.key_update" = "This phone identity was created by an older build without TLS signing support. Tap Forget saved connection, then paste a new pairing invitation from the desktop app and tap Connect.";
 "failure.label_connection_control" = "Connection control";
@@ -78,7 +83,7 @@
 "failure.network_io" = "The network connection stopped. Check the desktop app and network access, then try connecting again.";
 "failure.pairing_timeout" = "Your computer did not respond in time. Check its IP, Wi-Fi/client isolation, and firewall, then try connecting again.";
 "failure.setup_failed" = "Audio connection setup failed. Report this stage and code, and the desktop app status, without the invitation.";
-"failure.signaling_unavailable" = "The control request could not complete through rendezvous or direct LAN. Copy the session report, then tap %1$@.";
+"failure.signaling_unavailable" = "The control request could not complete through rendezvous or direct LAN. %1$@";
 "failure.stage_timeout" = "This connection stage timed out. Check the desktop app and try connecting again.";
 "failure.stream_ended" = "The secure signaling connection was interrupted. Check network access and try reconnecting.";
 "failure.tls_connection" = "The secure signaling connection failed. Copy the last stream report for details, then try reconnecting.";
@@ -133,6 +138,7 @@
 "pairing.local_network_retry_text" = "Waiting for your computer. Allow Local Network access for MicDrop if iOS asks. Pairing will retry within the approval window.";
 "pairing.not_saved_suffix" = "Pairing was not saved. Your computer may already have approved this phone; retry the same invitation while it is valid, or select Pair a phone in the desktop app for a new one.";
 "pairing.pending_text" = "Waiting for approval on your computer.\nRequest ID: %1$@\nIn the desktop app, open Phones, check that this request ID matches, then select Approve.";
+"pairing.request_rejected" = "Your computer rejected the pairing request. Check that both apps are up to date.";
 "pairing.retry_text" = "Waiting for your computer. Pairing will retry within the approval window.";
 "pairing.window_ended" = "Pairing ended, was rejected, or another phone is pending. In the desktop app, open Phones → Pair a phone for a new invitation.";
 "policy.background_mic_footer" = "Helps keep microphone-only sessions connected while the screen is locked and makes unmuting quicker. No microphone audio is sent while muted. The microphone indicator may stay on and battery use may increase. Turning this off may allow iOS to suspend the session.\n\nApplies immediately after Save, including to a running session the next time MicDrop goes to the background. It never starts a session or replaces microphone permission. Changes made from your computer apply at your next connection.";

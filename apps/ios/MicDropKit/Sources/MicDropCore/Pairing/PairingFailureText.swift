@@ -47,11 +47,23 @@ public enum PairingFailureText {
         if let http = error as? HTTPFailure, http.status == 409 || http.status == 410 {
             return windowEnded
         }
-        let base = ConnectionFailure.describe(stage: .pairing, error: error, action: Strings.reconnect)
-        if isLocalNetworkDenied(error) {
-            return base
+        // Reconnect and the last stream report can both belong to a previously saved computer.
+        let failure = ConnectionFailure.descriptionParts(stage: .pairing, error: error, action: Strings.reconnect)
+        let detail: String
+        switch failure.code {
+        case "HTTP_400":
+            detail = L10n.string(
+                "pairing.request_rejected",
+                fallback: "Your computer rejected the pairing request. Check that both apps are up to date.")
+        case "TLS_CONNECTION":
+            detail = ConnectionFailure.checkNetworkAdvice
+        default:
+            detail =
+                ConnectionFailure.replacingAdviceWithoutRetry(
+                    in: failure.detail, action: Strings.reconnect, sessionReportAvailable: false) ?? failure.detail
         }
-        return base + "\n" + notSavedSuffix
+        let base = "\(failure.headline)\n\(detail)"
+        return isLocalNetworkDenied(error) ? base : base + "\n" + notSavedSuffix
     }
 
     /// Pairing retry rule (`PairingClient.kt:113-118`), delegated to the single classification table

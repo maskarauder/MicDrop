@@ -119,38 +119,56 @@ public enum ConnectionFailure {
             action)
     }
 
+    private static func checkDesktopAdvice(_ action: String?) -> String {
+        guard let action else {
+            return L10n.string("failure.check_desktop_no_action", fallback: "Check the desktop app.")
+        }
+        return L10n.format(
+            "failure.check_desktop_with_action", fallback: "Check the desktop app, then try %1$@.", action)
+    }
+
+    private static func copyReportAdvice(_ action: String?) -> String {
+        guard let action else {
+            return L10n.string("failure.copy_report_no_action", fallback: "Copy the session report.")
+        }
+        return L10n.format(
+            "failure.copy_report_with_action", fallback: "Copy the session report, then tap %1$@.", action)
+    }
+
     private static func httpDefaultDetail(action: String) -> String {
         L10n.format(
-            "failure.http_default",
-            fallback: "Your computer could not complete this request. Check the desktop app, then try %1$@.",
-            action)
+            "failure.http_default", fallback: "Your computer could not complete this request. %1$@",
+            checkDesktopAdvice(action))
     }
 
     private static func signalingUnavailableDetail(action: String) -> String {
         L10n.format(
             "failure.signaling_unavailable",
-            fallback: "The control request could not complete through rendezvous or direct LAN. "
-                + "Copy the session report, then tap %1$@.",
-            action)
+            fallback: "The control request could not complete through rendezvous or direct LAN. %1$@",
+            copyReportAdvice(action))
     }
 
-    /// Only a generated retry instruction loses its button when the action is unavailable.
-    static func adviceWithoutRetry(_ sentence: Substring, action: String) -> String? {
-        if sentence == expiredLinkAdvice(action) { return expiredLinkAdvice(nil) }
-        if sentence == activeSessionAdvice(action) { return activeSessionAdvice(nil) }
-        return nil
+    static var checkNetworkAdvice: String {
+        L10n.string("failure.check_network", fallback: "Check your network.")
     }
 
     /// Replaces a generated trailing retry sentence with its action-free counterpart across locales.
-    static func replacingAdviceWithoutRetry(in text: String, action: String) -> String? {
-        for pair in [
-            (expiredLinkAdvice(action), expiredLinkAdvice(nil)),
-            (activeSessionAdvice(action), activeSessionAdvice(nil)),
-        ] {
-            guard text.hasSuffix(pair.0) else { continue }
-            let prefix = text.dropLast(pair.0.count)
+    static func replacingAdviceWithoutRetry(
+        in text: String, action: String, sessionReportAvailable: Bool = true
+    ) -> String? {
+        func routeAdvice(_ retry: String?) -> String {
+            if retry == nil && !sessionReportAvailable {
+                return checkNetworkAdvice
+            }
+            return copyReportAdvice(retry)
+        }
+        let options: [(String?) -> String] = [expiredLinkAdvice, activeSessionAdvice, checkDesktopAdvice, routeAdvice]
+        for advice in options {
+            let suffix = advice(action)
+            guard text.hasSuffix(suffix) else { continue }
+            let prefix = text.dropLast(suffix.count)
             if prefix.isEmpty || prefix.hasSuffix(". ") || prefix.hasSuffix("。") {
-                return String(prefix) + pair.1
+                return String(prefix) + advice(nil)
             }
         }
         return nil
@@ -299,6 +317,13 @@ public enum ConnectionFailure {
 
     /// Formats a localized two-line failure message with a fixed English error code in brackets.
     public static func describe(stage: ConnectionStage, error: Error, action: String = Strings.reconnect) -> String {
+        let parts = descriptionParts(stage: stage, error: error, action: action)
+        return "\(parts.headline)\n\(parts.detail)"
+    }
+
+    static func descriptionParts(
+        stage: ConnectionStage, error: Error, action: String
+    ) -> (code: String, headline: String, detail: String) {
         let chain = causes(of: error)
         let row = classify(stage: stage, chain: chain, action: action)
         let label: String
@@ -310,7 +335,7 @@ public enum ConnectionFailure {
                 ? L10n.string("failure.label_secure_signaling", fallback: "Secure signaling") : stage.label
         }
         let headline = L10n.format("failure.headline", fallback: "%1$@ failed [%2$@].", label, row.code)
-        return "\(headline)\n\(row.detail)"
+        return (row.code, headline, row.detail)
     }
 
     /// Unlabeled spelling used by callers (`ConnectionFailure.describe(.pairing, error)`).

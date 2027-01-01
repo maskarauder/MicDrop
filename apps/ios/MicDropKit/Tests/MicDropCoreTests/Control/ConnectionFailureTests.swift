@@ -94,6 +94,66 @@ final class ConnectionFailureTests: XCTestCase {
         XCTAssertFalse(ConnectionFailure.retryableStatus(HTTPFailure(423)))
     }
 
+    func testFailedInvitationsNeverSuggestReconnectForAnotherComputer() {
+        let failures: [Error] = [HTTPFailure(500), HTTPFailure(423), SignalingRoutesUnavailable()]
+        for (locale, desktopStep, networkStep) in [
+            ("en", "Check the desktop app.", "Check your network."),
+            ("es", "Revisa la app de escritorio.", "Comprueba tu conexión de red."),
+            ("de", "Prüfe die Desktop-App.", "Prüfe deine Netzwerkverbindung."),
+            ("ja", "デスクトップアプリを確認してください。", "ネットワーク接続を確認してください。"),
+        ] {
+            L10n.withLocale(locale) {
+                for error in failures {
+                    let original = ConnectionFailure.describe(stage: .pairing, error: error)
+                    let reason = PairingFailureText.describe(error)
+                    XCTAssertTrue(original.contains(Strings.reconnect))
+                    XCTAssertTrue(reason.hasPrefix(ControlsDeriver.firstLine(original) + "\n"))
+                    XCTAssertTrue(reason.hasSuffix("\n" + PairingFailureText.notSavedSuffix))
+                    if (error as? HTTPFailure)?.status == 500 { XCTAssertTrue(reason.contains(desktopStep)) }
+                    if error is SignalingRoutesUnavailable {
+                        let report = L10n.string("failure.copy_report_no_action", fallback: "Copy the session report.")
+                        XCTAssertFalse(reason.contains(report))
+                        XCTAssertTrue(reason.contains(networkStep))
+                    }
+                    for saved in [PresentationFixtures.emptySaved, PresentationFixtures.pairedSaved] {
+                        let card = PresentationFixtures.derive {
+                            $0.saved = saved
+                            $0.idleMessage = reason
+                        }
+                        XCTAssertEqual(card.connectEnabled, saved.available)
+                        XCTAssertEqual(card.connectLabel, saved.available ? Strings.reconnect : Strings.connect)
+                        XCTAssertFalse(card.statusText.contains(Strings.reconnect), "\(locale) \(card.statusText)")
+                    }
+                }
+                XCTAssertEqual(PairingFailureText.describe(HTTPFailure(410)), PairingFailureText.windowEnded)
+                XCTAssertEqual(PairingFailureText.describe(CancellationError()), PairingFailureText.cancelled)
+            }
+        }
+    }
+
+    func testOnlyStreamFailuresSuggestCopyingAReport() {
+        for (locale, versionStep, networkStep, report) in [
+            ("en", "Check that both apps are up to date.", "Check your network.", "report"),
+            ("es", "Comprueba que ambas apps estén actualizadas.", "Comprueba tu conexión de red.", "informe"),
+            ("de", "Prüfe, ob beide Apps aktuell sind.", "Prüfe deine Netzwerkverbindung.", "bericht"),
+            ("ja", "両方のアプリが最新か確認してください。", "ネットワーク接続を確認してください。", "レポート"),
+        ] {
+            L10n.withLocale(locale) {
+                let failures: [(Error, String)] = [
+                    (HTTPFailure(400), versionStep), (SignalingTLSFailure(.windows, .handshake), networkStep),
+                ]
+                for (error, step) in failures {
+                    let original = ConnectionFailure.describe(.pairing, error)
+                    let reason = PairingFailureText.describe(error)
+                    XCTAssertTrue(reason.hasPrefix(ControlsDeriver.firstLine(original) + "\n"))
+                    XCTAssertTrue(reason.hasSuffix(step + "\n" + PairingFailureText.notSavedSuffix), reason)
+                    XCTAssertFalse(reason.lowercased().contains(report), reason)
+                    XCTAssertTrue(ConnectionFailure.describe(.playback, error).lowercased().contains(report))
+                }
+            }
+        }
+    }
+
     func testHostStatusDecodesOptionalHostMuteAndDeafenFlags() throws {
         let plain = HostStatus(try ControlJSON(bytes: Array("{\"state\":\"connected\"}".utf8)))
         XCTAssertFalse(plain.hostMuted)
