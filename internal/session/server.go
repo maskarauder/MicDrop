@@ -36,8 +36,8 @@ func (r offerRequest) valid(version int) bool {
 }
 
 type Server struct {
-	// Keep phone requests ordered while a /status upload releases mu.
-	// Stop takes only mu so it can end the session during that upload.
+	// Keep phone requests ordered while reading status and microphone controls.
+	// Stop takes only mu so it can end the session during either read.
 	requests sync.Mutex
 
 	mu                           sync.Mutex
@@ -287,7 +287,7 @@ func (s *Server) serveLocked(w http.ResponseWriter, r *http.Request) {
 			Version int   `json:"version"`
 			Muted   *bool `json:"muted"`
 		}
-		if !readJSONLimit(w, r, &request, 1024) || request.Version != 3 || request.Muted == nil {
+		if !s.readBodyLocked(w, r, &request, 1024) || request.Version != 3 || request.Muted == nil {
 			http.Error(w, "Invalid microphone control", 400)
 			return
 		}
@@ -378,7 +378,7 @@ func (s *Server) serveLocked(w http.ResponseWriter, r *http.Request) {
 			if s.phoneControl {
 				limit += phonecontrol.MaxBody
 			}
-			valid := s.readStatusLocked(w, r, &request, limit)
+			valid := s.readBodyLocked(w, r, &request, limit)
 			if s.stopped || s.retiring.Load() {
 				http.Error(w, "Session ended", http.StatusGone)
 				return
@@ -575,10 +575,10 @@ func (s *Server) serveLocked(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// A phone can change networks in the middle of a large status upload.
-// Leave desktop Mute and the watchdog free to run. Only the request-local
-// value is decoded here. The caller rechecks teardown before using the peer.
-func (s *Server) readStatusLocked(w http.ResponseWriter, r *http.Request, value any, limit int64) bool {
+// A network change can delay even a small Unmute. Leave desktop Mute,
+// Stop and the watchdog free to run. Only decode request-local data here.
+// The caller rechecks teardown before using the peer.
+func (s *Server) readBodyLocked(w http.ResponseWriter, r *http.Request, value any, limit int64) bool {
 	s.mu.Unlock()
 	defer s.mu.Lock()
 	return readJSONLimit(w, r, value, limit)

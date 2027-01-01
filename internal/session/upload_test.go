@@ -4,6 +4,7 @@ package session
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -113,6 +114,48 @@ func TestStalledStatusAllowsAudioShutdown(t *testing.T) {
 			}
 			if finish() != http.StatusGone || current.server.lastReport != 0 || peer.closes.Load() != 1 {
 				t.Fatal("late upload reached a closed session")
+			}
+		})
+	}
+}
+
+func TestStalledPhoneUnmuteYieldsToMuteAndStop(t *testing.T) {
+	for _, action := range []string{"desktop_mute", "phone_stop"} {
+		t.Run(action, func(t *testing.T) {
+			h, peer, _ := microphoneHost(t)
+			token, current := microphoneClaim(t, h)
+			if microphoneCall(h, "phone", "/answer", token, `{"version":3,"sdp":"answer"}`).Code != http.StatusOK {
+				t.Fatal("answer")
+			}
+			// While the phone's Unmute is still arriving, keep the cable closed.
+			finish := stallUpload(t, h, token, "/microphone", `{"version":3,"muted":false}`)
+			done := make(chan bool, 1)
+			go func() {
+				if action == "phone_stop" {
+					done <- microphoneCall(h, "phone", "/stop", token, `{}`).Code == http.StatusOK
+					return
+				}
+				result, err := h.ApplyHostAudioMute("phone", true, false)
+				done <- err == nil && result.Active && result.Applied.Muted && !result.Stale
+			}()
+			var ok bool
+			select {
+			case ok = <-done:
+			case <-time.After(2 * time.Second):
+				t.Error("audio shutdown waited for the Unmute body")
+				finish() // Inspect the actual gate changes even on failure.
+				ok = <-done
+			}
+			if !ok {
+				t.Fatal("audio shutdown failed")
+			}
+			want := http.StatusOK // Acknowledge the phone's request while enforcing desktop Mute.
+			if action == "phone_stop" {
+				waitSession(t, current)
+				want = http.StatusGone
+			}
+			if got := finish(); got != want || slices.Contains(peer.controls, false) || !peer.status.MicrophoneMuted {
+				t.Fatalf("late Unmute returned %d, want %d with the cable continuously muted, mute calls %v", got, want, peer.controls)
 			}
 		})
 	}
