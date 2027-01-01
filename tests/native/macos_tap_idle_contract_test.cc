@@ -18,6 +18,37 @@ static int packet_sink(void* context, const float*, uint32_t, uint32_t) {
   return 0;
 }
 
+// The last listener can leave while the hub is configuring the shared capture.
+static bool cancel_during_format() {
+  struct Setup {
+    mdw_cancel* cancel;
+    unsigned formats = 0;
+    std::atomic<unsigned> packets{0};
+  } setup{mdw_cancel_create()};
+  if (!setup.cancel) return false;
+
+  mdw_error error{};
+  const int rc = mdw_capture_live(
+      "", setup.cancel, &setup,
+      [](void* context, const mdw_report*) {
+        auto* state = static_cast<Setup*>(context);
+        ++state->formats;
+        mdw_cancel_request(state->cancel);
+        return 1;
+      },
+      [](void* context, const float*, uint32_t, uint32_t) {
+        static_cast<Setup*>(context)->packets.fetch_add(1, std::memory_order_relaxed);
+        return 0;
+      },
+      &error);
+  mdw_cancel_free(setup.cancel);
+  const unsigned packets = setup.packets.load(std::memory_order_acquire);
+  if (rc == 2 && setup.formats == 1 && packets == 0) return true;
+  std::fprintf(stderr, "cancel during format failed rc=%d formats=%u packets=%u msg=%s\n",
+               rc, setup.formats, packets, error.message);
+  return false;
+}
+
 int main() {
   if (micdrop_macos_tap_auto_start_enabled() != 0) {
     std::fprintf(stderr, "macOS process-tap aggregate must not wait for an idle writer\n");
@@ -28,6 +59,8 @@ int main() {
   if (!live || std::strcmp(live, "1") != 0) {
     return 0;
   }
+
+  if (!cancel_during_format()) return 1;
 
   mdw_cancel* cancel = mdw_cancel_create();
   if (!cancel) return 1;

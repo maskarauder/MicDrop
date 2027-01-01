@@ -496,8 +496,10 @@ int run_macos_capture(
     AliveListener alive(target.id);
 
     TapAggregateGuard tap_guard;
+    if (cancel->is_cancelled()) return 2;
     const OSStatus tap_status = micdrop_macos_create_tap_aggregate(
         target.info.id, &tap_guard.tap_id, &tap_guard.aggregate_id);
+    if (cancel->is_cancelled()) return 2;
     if (tap_status == kAudioHardwareUnsupportedOperationError) {
       fail_throw(kErrFail, "macOS 14.2 or newer is required for CoreAudio loopback capture");
     }
@@ -588,15 +590,17 @@ int run_macos_capture(
       cb_state.recording_capacity = cap;
     }
 
+    if (cancel->is_cancelled()) return 2;
     if (format_sink) {
-      require_state(format_sink(sink_context, &report) == 0, "Configure live audio format sink");
+      // The last listener can detach while the shared capture hub configures.
+      const int result = format_sink(sink_context, &report);
+      if (cancel->is_cancelled()) return 2;
+      require_state(result == 0, "Configure live audio format sink");
     }
 
     AudioDeviceIOProcID io_proc_id = nullptr;
-    check_os(
-        AudioDeviceCreateIOProcID(
-            tap_guard.aggregate_id, capture_io_proc, &cb_state, &io_proc_id),
-        "Create CoreAudio tap IOProc");
+    const OSStatus proc_status = AudioDeviceCreateIOProcID(
+        tap_guard.aggregate_id, capture_io_proc, &cb_state, &io_proc_id);
     struct DestroyIOProc {
       AudioObjectID dev;
       AudioDeviceIOProcID proc;
@@ -605,7 +609,17 @@ int run_macos_capture(
         if (started) AudioDeviceStop(dev, proc);
         if (proc) AudioDeviceDestroyIOProcID(dev, proc);
       }
-    } io_guard{tap_guard.aggregate_id, io_proc_id, false};
+    } io_guard{tap_guard.aggregate_id, proc_status == noErr ? io_proc_id : nullptr, false};
+    if (cancel->is_cancelled()) return 2;
+    check_os(proc_status, "Create CoreAudio tap IOProc");
+
+    // Recheck the pinned output before Start can deliver its first packet.
+    const bool available = !alive.is_invalidated() && device_is_alive(target.id) &&
+                           count_device_channels(target.id, kAudioObjectPropertyScopeOutput) > 0;
+    if (cancel->is_cancelled()) return 2;
+    if (!available || alive.is_invalidated()) {
+      fail_throw(kErrFail, "Pinned desktop output endpoint became unavailable");
+    }
 
     const auto start = std::chrono::steady_clock::now();
     const auto stop_at = start + std::chrono::milliseconds(duration_ms);
