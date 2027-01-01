@@ -34,6 +34,25 @@ static bool test_wasapi_tuning_contracts() {
   ok = ok && !should_retry_default_loopback_buffer(static_cast<int32_t>(0x88890004u));
   ok = ok && !should_retry_default_loopback_buffer(static_cast<int32_t>(0x80070005u));
 
+  // Stop can arrive during submission, Start or the first queue read. Never
+  // acknowledge that revision, even when both renderer operations succeeded.
+  for (int stop_at = 0; stop_at <= 3; ++stop_at) {
+    int progress = 0;
+    const bool ready = start_live_renderer(
+        [&] { return progress == stop_at; },
+        [&] { progress = 1; },
+        [&] { progress = 2; });
+    ok = ok && ready == (stop_at == 3) && progress == std::min(stop_at, 2);
+  }
+  // Start succeeds, but the first padding query reports device invalidation.
+  struct Invalidated {};
+  try {
+    start_live_renderer([] { return false; }, [] {}, [] { throw Invalidated{}; });
+    ok = false;
+  } catch (const Invalidated&) {
+    // Propagated to the worker's failure handler.
+  }
+
 #ifdef _WIN32
   const HANDLE self = GetCurrentThread();
   const int before = GetThreadPriority(self);

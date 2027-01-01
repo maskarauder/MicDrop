@@ -33,9 +33,14 @@ The mixer soft-clips higher peaks even when only one microphone is active.
 WebRTC handles Opus, network jitter and clock adaptation. Go and JSON are
 outside the PCM audio path.
 
-The desktop return renderer pulls into a bounded reusable 10 ms block; mute
-resets its output gate/queue. Playback-only sessions do not enable the phone
-microphone. Duplex and supported headset routing are implemented, with device
+Each phone has its own microphone gate. Changing it discards that phone's
+partial 10 ms block. On Windows, the mixer flushes and restarts the shared
+renderer for a mute change only when the last enabled microphone is muted or
+the first one is unmuted. An applied revision confirms the renderer update
+but cannot establish whether the receiving app heard audio.
+
+Playback-only sessions do not enable the phone microphone. Duplex and
+supported headset routing are implemented, with device
 limits documented in [platform audio](PLATFORM_AUDIO.md) and the
 [testing & troubleshooting guide](BETA_TESTING.md).
 

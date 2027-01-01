@@ -462,6 +462,7 @@ extern "C" int mdw_bridge_check(const char* endpoint_id, uint32_t duration_ms,
     if (WaitForSingleObject(cancel->stop.h, 0) == WAIT_OBJECT_0) return 2;
     micdrop::wasapi::AudioThreadPriority audio_priority(L"Pro Audio");
     write(static_cast<UINT32>(std::min<uint64_t>(total_frames, report->buffer_frames)));
+    if (WaitForSingleObject(cancel->stop.h, 0) == WAIT_OBJECT_0) return 2;
     check(client.p->Start(), "Start selected bridge output");
     stop.started = true;
     const auto start = std::chrono::steady_clock::now();
@@ -562,30 +563,40 @@ extern "C" int mdw_bridge_live(const char* endpoint_id, mdw_cancel* cancel, void
       report.frames_written += frames; ++report.writes;
     };
     micdrop::wasapi::AudioThreadPriority audio_priority(L"Pro Audio");
-    auto revision = gate(context);
-    write(report.buffer_frames);
-    check(client.p->Start(), "Start microphone cable renderer");
-    stop.started = true;
-    applied(context, revision); status(context, &report);
+    auto cancelled = [&] { return WaitForSingleObject(cancel->stop.h, 0) == WAIT_OBJECT_0; };
+    UINT32 padding = 0;
+    auto read_queue = [&] {
+      check(client.p->GetCurrentPadding(&padding), "Read microphone cable queue; endpoint may have changed");
+      require(padding <= report.buffer_frames, "Microphone cable padding exceeds capacity");
+    };
+    uint64_t revision = 0;
     auto last_progress = std::chrono::steady_clock::now();
     HANDLE events[] = {cancel->stop.h, ready.h};
     for (;;) {
-      if (WaitForSingleObject(cancel->stop.h, 0) == WAIT_OBJECT_0) return 2;
+      if (cancelled()) return 2;
       const auto current = gate(context);
-      if (current != revision) {
-        check(client.p->Stop(), "Stop microphone cable for mute change");
-        stop.started = false;
-        check(client.p->Reset(), "Discard queued microphone audio");
+      const bool first = !stop.started;
+      if (first || current != revision) {
+        if (!first) {
+          check(client.p->Stop(), "Stop microphone cable for mute change");
+          stop.started = false;
+          check(client.p->Reset(), "Discard queued microphone audio");
+        }
         revision = current;
         write(report.buffer_frames);
-        check(client.p->Start(), "Restart microphone cable after mute change");
-        stop.started = true;
+        auto start = [&] {
+          check(client.p->Start(), first ? "Start microphone cable renderer" : "Restart microphone cable after mute change");
+          stop.started = true;
+        };
+        if (!micdrop::wasapi::start_live_renderer(cancelled, start, read_queue)) return 2;
         applied(context, revision);
+        if (first) status(context, &report);
         last_progress = std::chrono::steady_clock::now();
+        if (cancelled()) return 2;
+        if (gate(context) != revision) continue;
+      } else {
+        read_queue();
       }
-      UINT32 padding = 0;
-      check(client.p->GetCurrentPadding(&padding), "Read microphone cable queue; endpoint may have changed");
-      require(padding <= report.buffer_frames, "Microphone cable padding exceeds capacity");
       report.maximum_padding_frames = std::max(report.maximum_padding_frames, padding);
       if (padding < report.buffer_frames) {
         if (padding == 0) ++report.empty_buffer_events;

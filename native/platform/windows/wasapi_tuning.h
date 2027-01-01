@@ -44,6 +44,18 @@ inline constexpr bool should_retry_default_loopback_buffer(int32_t hresult) noex
          hresult == kHresultInvalidArg;
 }
 
+// A control can be cancelled while the worker is submitting its first buffer,
+// starting the renderer or checking the queue. Only acknowledge after all three.
+// Start and queue errors propagate to the caller's normal cleanup path.
+template<class Cancelled, class Start, class ReadQueue>
+bool start_live_renderer(Cancelled&& cancelled, Start&& start, ReadQueue&& read_queue) {
+  if (cancelled()) return false;
+  start();
+  if (cancelled()) return false;
+  read_queue();
+  return !cancelled();
+}
+
 #ifdef _WIN32
 // Registers the current OS audio thread with Windows MMCSS ("Pro Audio") via
 // System32's avrt.dll, falling back to THREAD_PRIORITY_HIGHEST if MMCSS is
