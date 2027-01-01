@@ -60,13 +60,16 @@ func (c *Controller) applyDeviceAudioFields(key string, row DeviceConnection) De
 	row.HostDeafened = audio.Deafened
 	pending := c.deviceAudioPending[key]
 	current := pending.visibleFrom != 0
-	// Offline changes are saved immediately, but a live row must wait for
-	// host confirmation even if it connected after the click.
-	if row.Session != 0 && (current || pending.offlineMute || pending.offlineDeafen) {
+	// A new session can inherit an open gate while a reversal is queued.
+	// Wait for that button's reply before showing a saved Mute or Deafen
+	// as applied, just as we wait for an outstanding offline click.
+	waitMute := pending.offlineMute || (audio.Muted && pending.muteID != 0)
+	waitDeafen := pending.offlineDeafen || (audio.Deafened && pending.deafenID != 0)
+	if row.Session != 0 && (current || waitMute || waitDeafen) {
 		row.HostAudioPending = true
 		row.HostAudioDesired = pending.desired
-		row.HostAudioMutePending = pending.offlineMute || (current && pending.muteID >= pending.visibleFrom)
-		row.HostAudioDeafenPending = pending.offlineDeafen || (current && pending.deafenID >= pending.visibleFrom)
+		row.HostAudioMutePending = waitMute || (current && pending.muteID >= pending.visibleFrom)
+		row.HostAudioDeafenPending = waitDeafen || (current && pending.deafenID >= pending.visibleFrom)
 	} else {
 		row.HostAudioPending = false
 		row.HostAudioDesired = DeviceAudioState{}
