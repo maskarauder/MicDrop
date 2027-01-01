@@ -487,7 +487,7 @@
 "ui.status_not_paired" = "Scanne unten einen QR-Code oder füge einen Link zum Koppeln ein.";
 "ui.status_pairing" = "Kopplung mit Computer";
 "ui.status_paused_different_connection" = "Pausiert. Die gespeicherte Verbindung weicht von dieser Sitzung ab.";
-"ui.status_paused_find" = "Pausiert. Tippe auf %1$@, um weiterzuhören.";
+"ui.status_paused_find" = "Pausiert. Tippe auf %1$@ und wähle dann deinen Computer aus.";
 "ui.status_paused_reconnect" = "Pausiert. Tippe hier auf %1$@ oder auf Wiedergabe in der Mediensteuerung.";
 "ui.status_paused_short" = "Pausiert.";
 "ui.status_probe_running" = "Tippe unter Diagnose auf Klick abspielen. Stoppen beendet den Test.";

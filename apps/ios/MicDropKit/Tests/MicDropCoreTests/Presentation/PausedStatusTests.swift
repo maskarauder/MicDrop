@@ -46,11 +46,39 @@ final class PausedStatusTests: XCTestCase {
         XCTAssertEqual(mismatch.statusText, "Paused. The saved connection differs from this session." + acknowledged)
         input.rediscoverOnRetry = true
         let find = ControlsDeriver.derive(input)
-        XCTAssertEqual(find.statusText, "Paused. Tap \(Strings.findWindows) to listen again." + acknowledged)
+        XCTAssertEqual(find.statusText, Strings.statusPausedFind + acknowledged)
         XCTAssertEqual(find.diagnosticsText, mismatch.diagnosticsText)
         input.rediscoverOnRetry = false
         input.idleMessage = Strings.outputReselect
         XCTAssertEqual(ControlsDeriver.derive(input).statusText, Strings.outputReselect)
+    }
+
+    func testPausedDiscoveryNamesTheNextStepWithoutPromisingSoundWhenListenIsOff() {
+        for (locale, prompt) in [
+            ("en", "Paused. Tap %1$@, then select your computer."),
+            ("es", "En pausa. Pulsa %1$@ y selecciona tu equipo."),
+            ("de", "Pausiert. Tippe auf %1$@ und wähle dann deinen Computer aus."),
+            ("ja", "一時停止中です。「%1$@」をタップしてから、パソコンを選んでください。"),
+        ] {
+            L10n.withLocale(locale) {
+                let receipt = ReportText.StopConfirmation.acknowledged.suffix
+                let session = SessionView(
+                    phase: .paused, message: SessionLifecycle.Messages.paused + receipt, outputEnabled: false)
+                var input = ControlsInput(
+                    session: session, saved: PresentationFixtures.pairedSaved, latestDiagnostics: "report",
+                    rediscoverOnRetry: true)
+                let card = ControlsDeriver.derive(input)
+                XCTAssertTrue(card.discoveryEnabled)
+                XCTAssertEqual(card.discoveryButtonLabel, Strings.findWindows)
+                XCTAssertEqual(card.statusText, L10n.apply(prompt, arguments: [card.discoveryButtonLabel]) + receipt)
+                XCTAssertEqual(card.quickListenLabel, Strings.quickListenOff)
+                XCTAssertFalse(card.outputChecked)
+                XCTAssertEqual(card.diagnosticsText, "report")
+
+                input.discovery.searching = true
+                XCTAssertEqual(ControlsDeriver.derive(input).statusText, Strings.statusPausedShort + receipt)
+            }
+        }
     }
 
     func testPausingAndInterruptedPlaybackShowPausedWithoutTurningOutputOff() {

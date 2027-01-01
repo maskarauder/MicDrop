@@ -765,7 +765,7 @@ public enum Strings {
     }
     /// Status text for a paused playback session when discovery is offered to find a moved computer.
     public static var statusPausedFind: String {
-        L10n.format("ui.status_paused_find", fallback: "Paused. Tap %1$@ to listen again.", findWindows)
+        L10n.format("ui.status_paused_find", fallback: "Paused. Tap %1$@, then select your computer.", findWindows)
     }
     /// Short paused status line without a retry prompt.
     public static var statusPausedShort: String { L10n.string("ui.status_paused_short", fallback: "Paused.") }

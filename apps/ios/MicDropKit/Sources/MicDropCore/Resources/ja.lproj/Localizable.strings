@@ -487,7 +487,7 @@
 "ui.status_not_paired" = "ペアリングするには下の QR コードをスキャンするかリンクを貼り付けてください。";
 "ui.status_pairing" = "パソコンとペアリング中";
 "ui.status_paused_different_connection" = "一時停止中です。保存された接続はこのセッションと異なります。";
-"ui.status_paused_find" = "一時停止中です。再び聴くには「%1$@」をタップしてください。";
+"ui.status_paused_find" = "一時停止中です。「%1$@」をタップしてから、パソコンを選んでください。";
 "ui.status_paused_reconnect" = "一時停止中です。ここで「%1$@」をタップするか、メディアコントロールで再生を押してください。";
 "ui.status_paused_short" = "一時停止中。";
 "ui.status_probe_running" = "「診断」で「クリック音を再生」をタップしてください。「停止」でテストを終了します。";
