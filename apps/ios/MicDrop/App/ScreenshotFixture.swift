@@ -259,6 +259,7 @@
         ) throws {}
 
         func resume() {}
+        func expirePauseIfNeeded() -> Bool { false }
         func stop() {}
         func setMuted(_ muted: Bool) {}
         func setOutputEnabled(_ enabled: Bool) {}

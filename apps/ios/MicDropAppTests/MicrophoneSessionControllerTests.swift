@@ -2159,6 +2159,217 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         }
 
         @MainActor
+        func testRejectedMicrophonePickOnlyWarnsWhileItsSessionIsRetained() throws {
+            enum Timing: CaseIterable { case live, paused, expiresDuringLookup }
+            let phone = PhoneControlFixture.builtInPort
+            for timing in Timing.allCases {
+                for unplugged in [false, true] {
+                    let made = Made()
+                    let clock = Clock()
+                    let permission = Permission()
+                    let controller = try makeController(made, permission: permission, clock: clock)
+                    defer { controller.stop() }
+                    let store = try XCTUnwrap(made.store)
+                    var ports = [phone, Self.usb]
+                    var delay: Int64 = 0
+                    let inventory = MicrophoneInventory(
+                        sources: .init(
+                            currentInputs: {
+                                clock.advance(delay)
+                                delay = 0
+                                return ports
+                            },
+                            currentCategoryListsBluetooth: { false }, idleInputs: { ports }))
+                    inventory.sessionState = {
+                        .init(retained: controller.ownsSession, microphoneInput: controller.view.input)
+                    }
+                    var deps = ScreenshotEnvironment(
+                        launch: ScreenshotLaunch(scene: .connection, readyFileName: nil)
+                    ).dependencies
+                    deps.microphone = controller
+                    deps.settings = store
+                    deps.inputs = inventory
+                    let screen = MainViewModel(dependencies: deps, toasts: ToastCenter(announce: { _ in }))
+                    screen.scenePhaseChanged(.active)
+                    let worker = try connectPlaying(controller, made, mode: .duplex, port: phone)
+                    if timing != .live {
+                        controller.handleInterruption(began: true, shouldResume: false)
+                        worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                        controller.handleInterruption(began: false, shouldResume: false)
+                    }
+                    screen.microphoneInputTapped()
+                    let usb = try XCTUnwrap(screen.inputChoicesDialog?.first { $0.selection.kind == .usb })
+                    if unplugged {
+                        ports = [phone]
+                    } else {
+                        // The controller's own permission check now rejects the switch.
+                        permission.status = .denied
+                    }
+                    if timing == .expiresDuringLookup {
+                        clock.advance(299_999)
+                        delay = 1
+                    }
+                    screen.chooseMicrophone(usb, from: screen.deviceDialogID)
+                    if timing == .expiresDuringLookup {
+                        XCTAssertNil(screen.toasts.current)
+                    } else {
+                        let warning =
+                            unplugged ? MicrophoneRouteProblem.unavailable.detail : Strings.inputChangeUnavailable
+                        XCTAssertTrue(screen.render.statusText.contains(warning))
+                        XCTAssertNotNil(screen.toasts.current)
+                        if timing == .live {
+                            try Self.binding(made).applyOutput(Self.pin)
+                            XCTAssertTrue(screen.render.statusText.contains(warning))
+                            worker.callbacks.onEnded(StreamEnd(reason: .failure, message: StopReason.failure.message))
+                        } else {
+                            clock.advance(300_000)
+                            XCTAssertTrue(controller.expirePauseIfNeeded())
+                        }
+                    }
+                    XCTAssertEqual(controller.view.session.phase, .ended)
+                    let ending =
+                        timing == .live ? StopReason.failure.message : SessionLifecycle.Messages.duplexPauseExpired
+                    XCTAssertEqual(screen.render.statusText, ending)
+                    XCTAssertEqual(store.restoredMicrophoneSelection(), .builtIn)
+                    XCTAssertEqual(made.configurations.count, 1)
+                }
+            }
+        }
+
+        @MainActor
+        private final class DisconnectedOutput: OutputRouteProviding {
+            var onRefresh: (() -> Void)?
+            var onList: (() -> Void)?
+            func choices() -> [OutputChoice] {
+                onList?()
+                return [OutputChoice(selection: PhoneControlFixture.bluetoothPin, title: "Headphones")]
+            }
+            func available(_ selection: OutputSelection) -> Bool { !selection.explicit }
+            func refresh(_ selection: OutputSelection) -> OutputSelection? {
+                onRefresh?()
+                return available(selection) ? selection : nil
+            }
+        }
+
+        @MainActor
+        func testExpiredMicPickerDoesNotWarnOrScrollToAMissingOutput() throws {
+            enum Query: CaseIterable { case list, failedList, missingOutput }
+            let phone = PhoneControlFixture.builtInPort
+            for query in Query.allCases {
+                for expires in [false, true] {
+                    let made = Made()
+                    let clock = Clock()
+                    let controller = try makeController(made, clock: clock)
+                    defer { controller.stop() }
+                    let outputs = DisconnectedOutput()
+                    var readingList = false
+                    let inventory = MicrophoneInventory(
+                        sources: .init(
+                            currentInputs: {
+                                if readingList {
+                                    readingList = false
+                                    clock.advance(1)
+                                    if query == .failedList { return nil }
+                                }
+                                return [phone, Self.usb]
+                            },
+                            currentCategoryListsBluetooth: { false }, idleInputs: { [phone] }))
+                    inventory.sessionState = {
+                        .init(retained: controller.ownsSession, microphoneInput: controller.view.input)
+                    }
+                    var deps = ScreenshotEnvironment(
+                        launch: ScreenshotLaunch(scene: .connection, readyFileName: nil)
+                    ).dependencies
+                    deps.microphone = controller
+                    deps.settings = try XCTUnwrap(made.store)
+                    deps.inputs = inventory
+                    deps.outputs = outputs
+                    let screen = MainViewModel(dependencies: deps, toasts: ToastCenter(announce: { _ in }))
+                    screen.scenePhaseChanged(.active)
+                    let worker = try connectPlaying(controller, made, mode: .duplex, port: phone)
+                    if query == .missingOutput { try Self.binding(made).applyOutput(Self.pin) }
+                    controller.handleInterruption(began: true, shouldResume: false)
+                    worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                    clock.advance(expires ? 299_999 : 299_998)
+                    readingList = query != .missingOutput
+                    screen.microphoneInputTapped()
+                    if query == .missingOutput {
+                        let usb = try XCTUnwrap(screen.inputChoicesDialog?.first { $0.selection.kind == .usb })
+                        outputs.onRefresh = { clock.advance(1) }
+                        screen.chooseMicrophone(usb, from: screen.deviceDialogID)
+                    }
+                    if expires {
+                        XCTAssertNil(screen.toasts.current)
+                        XCTAssertNil(screen.sectionRequest)
+                    } else {
+                        if query == .list {
+                            XCTAssertNotNil(screen.inputChoicesDialog)
+                            XCTAssertNil(screen.toasts.current)
+                        } else {
+                            let warning = query == .failedList ? Strings.listInputsFailed : Strings.outputReselect
+                            XCTAssertTrue(screen.render.statusText.contains(warning))
+                            XCTAssertEqual(screen.sectionRequest?.section, query == .missingOutput ? .output : nil)
+                        }
+                        clock.advance(1)
+                        XCTAssertTrue(controller.expirePauseIfNeeded())
+                    }
+                    XCTAssertNil(screen.inputChoicesDialog)
+                    XCTAssertEqual(controller.view.session.phase, .ended)
+                    XCTAssertEqual(screen.render.statusText, SessionLifecycle.Messages.duplexPauseExpired)
+                    XCTAssertEqual(made.configurations.count, 1)
+                }
+            }
+        }
+
+        @MainActor
+        func testOutputMenuAndMissingRouteRespectTheDuplexDeadline() throws {
+            for readingList in [false, true] {
+                for expires in [false, true] {
+                    let made = Made()
+                    let clock = Clock()
+                    let controller = try makeController(made, clock: clock)
+                    defer { controller.stop() }
+                    let outputs = DisconnectedOutput()
+                    var deps = ScreenshotEnvironment(
+                        launch: ScreenshotLaunch(scene: .connection, readyFileName: nil)
+                    ).dependencies
+                    deps.microphone = controller
+                    deps.outputs = outputs
+                    let screen = MainViewModel(dependencies: deps, toasts: ToastCenter(announce: { _ in }))
+                    screen.scenePhaseChanged(.active)
+                    let worker = try connectPlaying(controller, made, mode: .duplex)
+                    controller.handleInterruption(began: true, shouldResume: false)
+                    worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+                    clock.advance(expires ? 299_999 : 299_998)
+                    if readingList { outputs.onList = { clock.advance(1) } }
+                    screen.outputDeviceTapped()
+                    outputs.onList = nil
+                    if !readingList {
+                        let headphones = try XCTUnwrap(screen.outputChoicesDialog?.first)
+                        outputs.onRefresh = { clock.advance(1) }
+                        screen.chooseOutput(headphones, from: screen.deviceDialogID)
+                    }
+                    if expires {
+                        XCTAssertNil(screen.toasts.current)
+                    } else {
+                        if readingList {
+                            XCTAssertNotNil(screen.outputChoicesDialog)
+                        } else {
+                            XCTAssertTrue(screen.render.statusText.contains(Strings.outputReselect))
+                        }
+                        clock.advance(1)
+                        XCTAssertTrue(controller.expirePauseIfNeeded())
+                    }
+                    XCTAssertNil(screen.outputChoicesDialog)
+                    XCTAssertEqual(controller.view.session.phase, .ended)
+                    XCTAssertEqual(screen.render.statusText, SessionLifecycle.Messages.duplexPauseExpired)
+                    XCTAssertEqual(made.outputSaves, 0)
+                    XCTAssertEqual(made.configurations.count, 1)
+                }
+            }
+        }
+
+        @MainActor
         func testInputRefreshCrossingDuplexExpiryKeepsTheReasonOnScreen() throws {
             let phone = AudioPortDescriptor(uid: "mic", type: MicrophoneKind.PortType.builtInMic, isInput: true)
             let ports = [phone, Self.usb]

@@ -212,6 +212,12 @@ can add substantial delay outside MicDrop's network path.
   the five-minute pause limit. If the pause expires during the change, check
   that the phone explains the timeout, keeps the previous input and waits for
   you to connect again. You should see no device or permission error.
+  Repeat when opening each list at the deadline, and when a port is
+  unplugged during selection. Check for a late device menu or a jump to
+  the output settings. Neither should happen after the timeout.
+  Also try a missing microphone well before the timeout. Its warning should
+  remain visible through a desktop output change. Let the pause expire or
+  tap **Stop**. Check that the reason the session ended replaces the warning.
 - Try desktop phone settings only after enabling the phone's
   **Advanced → Allow computer to change phone settings**. This is off by default.
   Change a setting marked for the next connection. Check the desktop reply,

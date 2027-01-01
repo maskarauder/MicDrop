@@ -50,6 +50,7 @@
             ) throws { XCTFail("A microphone choice must not start another Connect") }
 
             func resume() { XCTFail() }
+            func expirePauseIfNeeded() -> Bool { false }
             func stop() { XCTFail() }
             func setMuted(_ muted: Bool) { XCTFail() }
             func setOutputEnabled(_ enabled: Bool) { XCTFail() }
