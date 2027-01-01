@@ -60,6 +60,7 @@
 "failure.certificate_time" = "Un certificado de conexión segura está fuera de su período de validez. Comprueba el reloj de los dispositivos y el certificado del servidor e intenta conectar de nuevo.";
 "failure.check_desktop_no_action" = "Revisa la app de escritorio.";
 "failure.check_desktop_with_action" = "Revisa la app de escritorio y luego prueba %1$@.";
+"failure.check_network" = "Comprueba tu conexión de red.";
 "failure.copy_report_no_action" = "Copia el informe de sesión.";
 "failure.copy_report_with_action" = "Copia el informe de sesión y pulsa %1$@.";
 "failure.expired_link_no_action" = "Si el enlace ha caducado, vuelve a abrir la app de escritorio y pega un enlace nuevo.";
@@ -137,6 +138,7 @@
 "pairing.local_network_retry_text" = "Esperando a tu equipo. Permite el acceso a la red local para MicDrop si iOS lo solicita. La vinculación se reintentará dentro del plazo de aprobación.";
 "pairing.not_saved_suffix" = "No se guardó la vinculación. Es posible que tu equipo ya haya aprobado este teléfono; reintenta la misma invitación mientras sea válida o elige Emparejar teléfono en la app de escritorio para crear una nueva.";
 "pairing.pending_text" = "Esperando aprobación en tu equipo.\nID de solicitud: %1$@\nEn la app de escritorio, abre Teléfonos, comprueba que este ID de solicitud coincida y selecciona Aprobar.";
+"pairing.request_rejected" = "Tu equipo rechazó la solicitud de vinculación. Comprueba que ambas apps estén actualizadas.";
 "pairing.retry_text" = "Esperando a tu equipo. La vinculación se reintentará dentro del plazo de aprobación.";
 "pairing.window_ended" = "La vinculación finalizó, fue rechazada o hay otro teléfono pendiente. En la app de escritorio, abre Teléfonos → Emparejar teléfono para una nueva invitación.";
 "policy.background_mic_footer" = "Ayuda a mantener conectadas las sesiones de solo micrófono con la pantalla bloqueada y agiliza la reactivación. No se envía audio del micrófono mientras está silenciado. El indicador de micrófono puede permanecer encendido y aumentar el consumo de batería. Desactivarlo puede permitir que iOS suspenda la sesión.\n\nSe aplica de inmediato tras Guardar, incluso a una sesión en curso la próxima vez que MicDrop pase a segundo plano. Nunca inicia una sesión ni sustituye el permiso de micrófono. Los cambios desde tu equipo se aplican en la próxima conexión.";

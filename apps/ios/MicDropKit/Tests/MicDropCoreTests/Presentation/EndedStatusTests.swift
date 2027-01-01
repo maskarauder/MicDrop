@@ -282,6 +282,75 @@ final class EndedStatusTests: XCTestCase {
         }
     }
 
+    private func playbackFailure(_ message: String, saved: Bool, afterPlaying: Bool = false) -> SessionView {
+        var session = SessionLifecycle()
+        XCTAssertTrue(session.begin("attempt", destination: ""))
+        session.setDestination("attempt", PresentationFixtures.destination, savedPlayback: saved)
+        if afterPlaying {
+            XCTAssertTrue(session.update("attempt", phase: .playing))
+            XCTAssertTrue(session.update("attempt", phase: .recovering))
+        }
+        XCTAssertTrue(session.finish("attempt", message: message + receipt, failed: true))
+        return session.view
+    }
+
+    func testPastedPlaybackSetupFailureRequiresTheLinkBeforeConnect() {
+        for locale in L10n.supportedLocales {
+            L10n.withLocale(locale) {
+                var messages = [
+                    SessionLifecycle.Messages.startTimeout, SessionLifecycle.Messages.backgroundSetupExpired,
+                ]
+                for stage in [ConnectionStage.pairing, .submitting] {
+                    messages += [409, 410, 423, 429, 500, 503].map {
+                        ConnectionFailure.describe(stage, HTTPFailure($0))
+                    }
+                }
+                for message in messages {
+                    var input = PresentationFixtures.idle {
+                        $0.saved = PresentationFixtures.pairedSaved
+                        $0.session = playbackFailure(message, saved: true)
+                    }
+                    XCTAssertEqual(ControlsDeriver.derive(input).statusText, message)
+                    // A new draft hides the saved retry but preserves the cause and any recovery step.
+                    input.entered = "another link"
+                    let draft = ControlsDeriver.derive(input)
+                    XCTAssertFalse(draft.statusText.isEmpty)
+                    XCTAssertEqual(draft.connectLabel, Strings.connect)
+                    XCTAssertTrue(Strings.invalidInvitation.contains(draft.connectLabel))
+
+                    input.entered = ""
+                    input.session = playbackFailure(message, saved: false)
+                    for saved in [PresentationFixtures.emptySaved, PresentationFixtures.pairedSaved] {
+                        input.saved = saved
+                        let card = ControlsDeriver.derive(input)
+                        XCTAssertEqual(card.connectEnabled, saved.available)
+                        XCTAssertEqual(card.connectLabel, saved.available ? Strings.reconnect : Strings.connect)
+                        XCTAssertEqual(card.statusText, draft.statusText + "\n" + Strings.invalidInvitation)
+                        XCTAssertFalse(card.statusText.contains(Strings.reconnect), card.statusText)
+                        XCTAssertEqual(card.diagnosticsText, message + receipt)
+                    }
+                }
+            }
+        }
+    }
+
+    func testPastedPlaybackFailureAfterPlayingKeepsTheSavedRetry() {
+        for locale in L10n.supportedLocales {
+            L10n.withLocale(locale) {
+                for error: Error in [HTTPFailure(423), HTTPFailure(500), SignalingRoutesUnavailable()] {
+                    let message = ConnectionFailure.describe(.playback, error)
+                    let card = PresentationFixtures.derive {
+                        $0.saved = PresentationFixtures.pairedSaved
+                        $0.session = playbackFailure(message, saved: false, afterPlaying: true)
+                    }
+                    XCTAssertEqual(card.connectLabel, Strings.reconnect)
+                    XCTAssertEqual(card.statusText, message)
+                    XCTAssertEqual(card.diagnosticsText, message + receipt)
+                }
+            }
+        }
+    }
+
     func testNewPlaybackFailureDoesNotRedirectConnectAwayFromTheScan() throws {
         let endpoint = try LANEndpoint(host: "192.168.1.50", port: 9844)
         let ready = ControlsInput.ScanPreview.ready(endpoint, expiresAt: 2_000_000_000)

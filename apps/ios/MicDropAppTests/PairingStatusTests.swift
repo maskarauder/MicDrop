@@ -604,6 +604,37 @@
         }
 
         @MainActor
+        func testFirstPairingDoesNotSuggestCopyingAMissingReport() {
+            let saved = Saved()
+            let model = model(saved)
+            let failures: [Error] = [HTTPFailure(400), SignalingTLSFailure(.windows, .handshake)]
+            for (index, error) in failures.enumerated() {
+                var failed = SavedConnectionView(working: false)
+                failed.failedPairing(id: Int64(index + 1), reason: PairingFailureText.describe(error))
+                saved.view = failed
+                XCTAssertFalse(model.render.copyEnabled)
+                XCTAssertTrue(model.render.statusText.hasSuffix(PairingFailureText.notSavedSuffix))
+                let streamAdvice = ConnectionFailure.describe(.pairing, error)
+                XCTAssertFalse(model.render.statusText.contains(streamAdvice), model.render.statusText)
+            }
+        }
+
+        func testReconnectAppearsOnlyInTheNoticeAboutThePreviousComputer() {
+            for locale in L10n.supportedLocales {
+                L10n.withLocale(locale) {
+                    let reason = PairingFailureText.describe(HTTPFailure(500))
+                    for saved in [false, true] {
+                        var view = SavedConnectionView(available: saved, present: saved, working: false, paired: saved)
+                        view.failedPairing(id: 1, reason: reason)
+                        let message = view.pairingFailure?.detail ?? ""
+                        XCTAssertTrue(message.hasPrefix(reason))
+                        XCTAssertEqual(message.components(separatedBy: Strings.reconnect).count, saved ? 2 : 1)
+                    }
+                }
+            }
+        }
+
+        @MainActor
         func testRetainedComputerStaysIdentifiableAndForgetClearsRestoredNotice() {
             let saved = Saved()
             let target = "Paired computer: 192.0.2.10:8443"

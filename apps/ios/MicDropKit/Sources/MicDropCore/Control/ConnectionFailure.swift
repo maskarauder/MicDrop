@@ -148,9 +148,22 @@ public enum ConnectionFailure {
             copyReportAdvice(action))
     }
 
+    static var checkNetworkAdvice: String {
+        L10n.string("failure.check_network", fallback: "Check your network.")
+    }
+
     /// Replaces a generated trailing retry sentence with its action-free counterpart across locales.
-    static func replacingAdviceWithoutRetry(in text: String, action: String) -> String? {
-        for advice in [expiredLinkAdvice, activeSessionAdvice, checkDesktopAdvice, copyReportAdvice] {
+    static func replacingAdviceWithoutRetry(
+        in text: String, action: String, sessionReportAvailable: Bool = true
+    ) -> String? {
+        func routeAdvice(_ retry: String?) -> String {
+            if retry == nil && !sessionReportAvailable {
+                return checkNetworkAdvice
+            }
+            return copyReportAdvice(retry)
+        }
+        let options: [(String?) -> String] = [expiredLinkAdvice, activeSessionAdvice, checkDesktopAdvice, routeAdvice]
+        for advice in options {
             let suffix = advice(action)
             guard text.hasSuffix(suffix) else { continue }
             let prefix = text.dropLast(suffix.count)
@@ -304,6 +317,13 @@ public enum ConnectionFailure {
 
     /// Formats a localized two-line failure message with a fixed English error code in brackets.
     public static func describe(stage: ConnectionStage, error: Error, action: String = Strings.reconnect) -> String {
+        let parts = descriptionParts(stage: stage, error: error, action: action)
+        return "\(parts.headline)\n\(parts.detail)"
+    }
+
+    static func descriptionParts(
+        stage: ConnectionStage, error: Error, action: String
+    ) -> (code: String, headline: String, detail: String) {
         let chain = causes(of: error)
         let row = classify(stage: stage, chain: chain, action: action)
         let label: String
@@ -315,7 +335,7 @@ public enum ConnectionFailure {
                 ? L10n.string("failure.label_secure_signaling", fallback: "Secure signaling") : stage.label
         }
         let headline = L10n.format("failure.headline", fallback: "%1$@ failed [%2$@].", label, row.code)
-        return "\(headline)\n\(row.detail)"
+        return (row.code, headline, row.detail)
     }
 
     /// Unlabeled spelling used by callers (`ConnectionFailure.describe(.pairing, error)`).

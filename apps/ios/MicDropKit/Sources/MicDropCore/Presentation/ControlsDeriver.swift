@@ -378,6 +378,9 @@ public enum ControlsDeriver {
                 r.statusText = OutputRouteChange.Text.outputRetry(
                     r.statusText, action: savedPlayback && !hideFind ? retry : nil)
             }
+            if current.savedPlayback == false, current.failureId != nil, !input.rediscoverOnRetry {
+                r.statusText = pastedSetupRetry(r.statusText)
+            }
             if hideFind || playbackDraft || input.playbackFailedAfterScan {
                 let action = hideFind ? Strings.findWindows : Strings.reconnect
                 r.statusText = stripUnavailableRetry(r.statusText, action: action, hideFind: hideFind)
@@ -480,6 +483,24 @@ public enum ControlsDeriver {
                 key: "retry.tap_action", fallback: " tap %1$@.",
                 actions: [{ Strings.reconnect }], stripsSentenceOnHide: true),
         ]
+    }
+
+    /// Connect clears a pasted link. The initial offer and answer requests precede Playing, so
+    /// Reconnect still targets the previous computer. Later playback failures keep their usual retry.
+    private static func pastedSetupRetry(_ text: String) -> String {
+        let headline = firstLine(text)
+        let setupRequest =
+            headline.hasPrefix(ConnectionStage.pairing.label) || headline.hasPrefix(ConnectionStage.submitting.label)
+        guard
+            text == SessionLifecycle.Messages.startTimeout || text == SessionLifecycle.Messages.backgroundSetupExpired
+                || (setupRequest && headline.contains("[HTTP_"))
+        else { return text }
+        let advice = stripUnavailableRetry(text, action: Strings.reconnect, hideFind: false)
+        // Busy responses ask the user to try again without naming a button.
+        guard advice != text || headline.contains("[HTTP_429]") || headline.contains("[HTTP_503]") else {
+            return text
+        }
+        return advice + "\n" + Strings.invalidInvitation
     }
 
     private static func stripUnavailableRetry(_ text: String, action: String, hideFind: Bool) -> String {
