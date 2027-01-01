@@ -243,6 +243,10 @@ func (c *Controller) Snapshot() Snapshot {
 	return c.snapshotLocked()
 }
 
+// The command loop is gone, but peer cleanup can still publish session
+// endings and confirmations. Unlike an intentional Stop, report the error.
+const listenerCleanup = "listener_cleanup"
+
 func (c *Controller) snapshotLocked() Snapshot {
 	c.expireInvitationLocked()
 	s := c.state
@@ -276,6 +280,21 @@ func (c *Controller) snapshotLocked() Snapshot {
 	s.unlistedSession = len(c.unlisted) != 0
 	s.Phones = append([]Phone(nil), s.Phones...)
 	s.Connections = c.connectionSnapshot()
+	if s.Phase == listenerCleanup {
+		// Keep Session for the update guard while retiring the UI targets.
+		s.Phase, s.Status, s.SessionState = "stopping", i18n.T("status.stopping"), ""
+		s.hostGuidance(i18n.T("controller.ending.listener_stopped"))
+		for i := range s.Connections {
+			row := &s.Connections[i]
+			row.Session, row.State = 0, "disconnected"
+			row.clearSettingsCommand()
+			// The command loop can drop queued changes. Show only the last
+			// saved controls here, leaving in-flight replies tracked in c.
+			row.HostAudioPending = false
+			row.HostAudioMutePending, row.HostAudioDeafenPending = false, false
+			row.HostAudioDesired = DeviceAudioState{}
+		}
+	}
 	if len(c.deviceAudioPending) != 0 {
 		s.confirmedAudio = make(map[string]DeviceAudioState, len(c.deviceAudioPending))
 		for key := range c.deviceAudioPending {
@@ -305,7 +324,7 @@ func (c *Controller) pruneConnectionNotices(replacing uint64) {
 			return false
 		}
 		s := c.sessions[n.session]
-		return s == nil || s.state != "connected" || n.session == replacing
+		return c.state.Phase == listenerCleanup || s == nil || s.state != "connected" || n.session == replacing
 	})
 }
 
@@ -798,6 +817,17 @@ func (c *Controller) publish(generation uint64, e Event) {
 	}
 	c.state.Revision++
 	switch e.Kind {
+	case "listener_stopped":
+		c.state.Phase = listenerCleanup
+		c.closeInvitationLocked()
+		c.state.removing = ""
+	case "lan_listener_stopped":
+		// The remote host and any connected phones are still running.
+		// Keep an outstanding action error or a current scan/approval prompt.
+		if c.state.Phase == "ready" && !c.state.hasActionError() && !c.state.showingInvitationPrompt {
+			c.state.Message = i18n.T("connection.lan_listener_unavailable_remote")
+			c.state.replaceOnStop, c.state.showingLogRetention = false, false
+		}
 	case "ready":
 		starting := c.state.Phase == "starting"
 		c.state.Phase = "ready"
@@ -1107,6 +1137,7 @@ var sessionEndings = map[string]string{
 	"receiver_service_stopped": "MicDrop stopped running on the phone. Reconnect from the phone.",
 	"receiver_failure":         "The phone reported that the connection failed. Reconnect from the phone.",
 	// The connection could not be set up, or could not be kept.
+	"listener_stopped":              "This computer stopped accepting connections. Choose Start host when available.",
 	"invitation_expired":            "The invitation expired before the phone connected.",
 	"pairing_timeout":               "The phone did not finish connecting in time. Try again from the phone.",
 	"session_initialization_failed": "The session could not start on this computer.",

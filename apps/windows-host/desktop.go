@@ -25,6 +25,10 @@ type desktopStream struct {
 	Emit        func(desktop.Event)
 	DeviceAudio map[string]session.HostAudioState
 	Interface   string
+
+	// Written by the stream loop and read after it returns. The optional
+	// LAN listener can stop without taking down the remote host.
+	listenerFailed bool
 }
 
 func (d *desktopStream) emit(event desktop.Event) {
@@ -250,13 +254,11 @@ func desktopBackend(directory string) desktop.Backend {
 				}
 			}
 			output := &desktopErrors{}
-			code := runStreamControlled(ctx, args, io.Discard, output, &desktopStream{
+			ui := &desktopStream{
 				Commands: commands, Emit: emit, DeviceAudio: initialAudio, Interface: network.Interface,
-			})
-			if code != 0 {
-				return errors.New(i18n.Tf("errors.host_stopped", "err", strings.TrimSpace(output.String())))
 			}
-			return nil
+			code := runStreamControlled(ctx, args, io.Discard, output, ui)
+			return ui.runResult(code, output)
 		},
 		Devices: desktopAudioDevices,
 		RemoteStatus: func() (string, error) {
@@ -287,7 +289,19 @@ func desktopBackend(directory string) desktop.Backend {
 	}
 }
 
-// The UI displays bounded stderr only. stdout contains private invitations and
+func (ui *desktopStream) runResult(code int, output *desktopErrors) error {
+	if code == 0 {
+		return nil
+	}
+	// The single-line footer needs the terminal cause, not earlier warnings
+	// or diagnostics written by a session during teardown.
+	if ui.listenerFailed {
+		return errors.New(i18n.T("controller.ending.listener_stopped"))
+	}
+	return errors.New(i18n.Tf("errors.host_stopped", "err", strings.TrimSpace(output.String())))
+}
+
+// The fallback displays bounded stderr only. stdout contains private invitations and
 // goes to io.Discard; a GUI must never scrape console text to drive authorization.
 type desktopErrors struct {
 	mu   sync.Mutex

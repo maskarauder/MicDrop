@@ -388,6 +388,7 @@
   "controller.ending.receiver_output_lost": "電話の音声出力が切断されました。出力を選び直して再接続してください。",
   "controller.ending.receiver_service_stopped": "電話側の MicDrop が停止しました。電話から再接続してください。",
   "controller.ending.receiver_failure": "電話側で接続エラーが発生しました。電話から再接続してください。",
+  "controller.ending.listener_stopped": "接続の受け付けが停止しました。「ホスト開始」が有効になったら押してください。",
   "controller.ending.invitation_expired": "接続前に招待の有効期限が切れました。",
   "controller.ending.pairing_timeout": "時間内に接続が完了しませんでした。電話から再試行してください。",
   "controller.ending.session_initialization_failed": "この PC でセッションを開始できませんでした。",

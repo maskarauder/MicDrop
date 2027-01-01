@@ -388,6 +388,7 @@
   "controller.ending.receiver_output_lost": "Se desconectó la salida de audio del teléfono. Elige otra allí y reconecta.",
   "controller.ending.receiver_service_stopped": "MicDrop se detuvo en el teléfono. Reconecta desde el teléfono.",
   "controller.ending.receiver_failure": "El teléfono informó un fallo de conexión. Reconecta desde el teléfono.",
+  "controller.ending.listener_stopped": "El host dejó de aceptar conexiones. Pulsa «Iniciar host» cuando esté disponible.",
   "controller.ending.invitation_expired": "La invitación caducó antes de que el teléfono se conectara.",
   "controller.ending.pairing_timeout": "El teléfono no terminó de conectar a tiempo. Inténtalo de nuevo.",
   "controller.ending.session_initialization_failed": "La sesión no pudo iniciarse en este equipo.",

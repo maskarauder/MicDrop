@@ -19,7 +19,7 @@ var sessionStates = map[string]bool{
 // Every reason the host can end a session with, read from the code that produces them.
 func sessionEndReasons(t *testing.T) map[string]bool {
 	t.Helper()
-	produced := regexp.MustCompile(`(?:\bstop\(|\bfinish\(current, |\bendReason = |\breason := )"([a-z_]+)"|:\s+"(receiver_[a-z_]+)"`)
+	produced := regexp.MustCompile(`(?:\bstop\(|\bfinish\(current, |\bendReason = |\breason :?= )"([a-z_]+)"|:\s+"(receiver_[a-z_]+)"`)
 	reasons := map[string]bool{}
 	for _, pattern := range []string{"../session/*.go", "../../apps/windows-host/stream.go"} {
 		files, err := filepath.Glob(pattern)
@@ -47,7 +47,7 @@ func TestEverySessionEndReasonHasPlainWording(t *testing.T) {
 	// The scan has to keep finding the reasons, or the test below proves nothing.
 	for _, known := range []string{"receiver_timeout", "pairing_timeout", "audio_session_lost", "microphone_bridge_failed",
 		"offer_cancelled", "device_revoked", "host_stopped", "receiver_stop", "receiver_pause", "receiver_focus_lost",
-		"receiver_output_lost"} {
+		"receiver_output_lost", "listener_stopped", "connection_link_expired"} {
 		if !reasons[known] {
 			t.Fatalf("the scan no longer finds %q", known)
 		}
@@ -56,10 +56,18 @@ func TestEverySessionEndReasonHasPlainWording(t *testing.T) {
 		if sessionStates[reason] {
 			continue
 		}
+		// Only the legacy CLI listener expires. The desktop always uses
+		// --paired, where expiring a QR code leaves the listener running.
+		if reason == "connection_link_expired" {
+			continue
+		}
 		text, ok := sessionEndings[reason]
 		if !ok {
 			t.Errorf("%q would be shown as a code: give it a sentence in sessionEndings", reason)
 			continue
+		}
+		if got, known := sessionEnding(Event{Kind: "session_end", Message: reason}); !known || got != text {
+			t.Errorf("English message for %q = %q, want %q", reason, got, text)
 		}
 		// The message area is one line high on every desktop.
 		if strings.Contains(text, "_") || !strings.HasSuffix(text, ".") || len(text) > 80 {

@@ -315,6 +315,51 @@ func TestReadyRefreshesPreviousHostMessage(t *testing.T) {
 	}
 }
 
+func TestOptionalLANListenerStopsAfterReady(t *testing.T) {
+	const address = "LAN control: 192.168.1.41:9844 · Remote configured (reachability checked when connecting)"
+	const warning = "LAN listener unavailable; remote configured. Stop and check the adapter/port."
+	for _, tc := range []struct {
+		name   string
+		active bool
+		last   Event
+		want   string
+	}{
+		{"idle", false, Event{}, warning},
+		{"connected", true, Event{}, warning},
+		{"action error", true, Event{Kind: "message", Message: "Mute failed."}, "Mute failed."},
+		{"scan prompt", false, Event{Kind: "invitation", Link: "link", Expires: time.Now().Add(time.Minute)}, invitationPrompt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, emit, _ := testController(t, nil)
+			emit(Event{Kind: "ready", Message: address, ReplaceOnStop: true})
+			emit(Event{Kind: "phones", Phones: []Phone{{Key: "phone"}}})
+			if tc.active {
+				emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "phone"})
+				emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			}
+			if tc.last.Kind != "" {
+				emit(tc.last)
+			}
+			before := c.Snapshot()
+			emit(Event{Kind: "lan_listener_stopped"})
+			s := c.Snapshot()
+			if s.Message != tc.want {
+				t.Errorf("footer = %q, want %q", s.Message, tc.want)
+			}
+			if s.Phase != "ready" || s.Failed || s.Link != before.Link || s.Status != before.Status ||
+				s.HasActiveSession() != tc.active || s.Connections[0].State != before.Connections[0].State {
+				t.Errorf("LAN loss changed the running host: %+v", s)
+			}
+			<-c.Stop()
+			stopped := c.Snapshot()
+			emit(Event{Kind: "lan_listener_stopped"})
+			if s := c.Snapshot(); s.Phase != "stopped" || s.Failed || s.Revision != stopped.Revision || s.Message != stopped.Message {
+				t.Error("late optional listener exit changed the stopped host")
+			}
+		})
+	}
+}
+
 func TestStopReplacesHostGuidanceButKeepsErrors(t *testing.T) {
 	const idle = "Start the host to pair or reconnect a phone."
 	for _, tc := range []struct {
@@ -380,6 +425,46 @@ func TestStopClearsPhoneIndicatorsBeforeCleanupFinishes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestListenerCleanupRetiresPendingAudioTargets(t *testing.T) {
+	c, emit, commands := testController(t, nil)
+	emit(Event{Kind: "phones", Phones: []Phone{{Key: "a", Name: "Alpha"}, {Key: "b", Name: "Beta"}}})
+	c.SyncDeviceAudio("b", DeviceAudioState{Deafened: true})
+	for i, key := range []string{"a", "b"} {
+		id := uint64(i + 1)
+		emit(Event{Kind: "session_begin", Session: id, PhoneKey: key})
+		emit(Event{Kind: "session_status", Session: id, State: "connected"})
+	}
+	// Mute reached the worker. The listener stops before the command
+	// loop can dispatch Deafen, and peer cleanup outlasts a UI tick.
+	if err := c.Command(Command{Action: "device_audio", Value: "a", AudioOnly: MuteOnly, Audio: &DeviceAudioState{Muted: true}}); err != nil {
+		t.Fatal(err)
+	}
+	mute := <-commands
+	if err := c.Command(Command{Action: "device_audio", Value: "a", AudioOnly: DeafenOnly, Audio: &DeviceAudioState{Muted: true, Deafened: true}}); err != nil {
+		t.Fatal(err)
+	}
+	emit(Event{Kind: "listener_stopped"})
+	check := func(muted bool) {
+		t.Helper()
+		s := c.Snapshot()
+		if s.Phase != "stopping" || !s.HasActiveSession() || len(s.Connections) != 2 {
+			t.Fatalf("lost cleanup guard or phone list: %+v", s)
+		}
+		a, b := s.Connections[0], s.Connections[1]
+		if a.Session != 0 || a.State != "disconnected" || a.HostMuted != muted || a.HostDeafened ||
+			a.HostAudioPending || a.HostAudioMutePending || a.HostAudioDeafenPending || a.HostAudioDesired != (DeviceAudioState{}) {
+			t.Errorf("offline row %q, want only confirmed controls (muted=%v)", deviceRowLabel(a), muted)
+		}
+		if b.Session != 0 || b.State != "disconnected" || b.HostMuted || !b.HostDeafened {
+			t.Errorf("other phone changed: %q", deviceRowLabel(b))
+		}
+	}
+	check(false)
+	// The snapshot must not discard tracking for an in-flight confirmation.
+	emit(Event{Kind: "device_audio", PhoneKey: "a", RequestID: mute.RequestID, Audio: mute.Audio})
+	check(true)
 }
 
 func TestConnectionNotificationsDescribeTransitionsNotPolling(t *testing.T) {
@@ -605,6 +690,7 @@ func TestHostFailureRetiresUndeliveredConnectionNotices(t *testing.T) {
 				return <-callbacks
 			}
 			emit := start()
+			emit(Event{Kind: "phones", Phones: []Phone{{Name: "Studio", Key: "a"}}})
 			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
 			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
 			if restored {
@@ -621,7 +707,8 @@ func TestHostFailureRetiresUndeliveredConnectionNotices(t *testing.T) {
 				t.Fatalf("unexpected final host status: %+v", s)
 			}
 			if notes := c.Notices(); len(notes) != 2 || !notes[0].Warning || !notes[1].Warning ||
-				notes[0].Title != "Phone connection ended" || notes[1].Title != "MicDrop could not start or continue" {
+				notes[0].Title != "Phone connection ended" || notes[0].Message != "Studio: "+sessionEndings["listener_stopped"] ||
+				notes[1].Title != "MicDrop could not start or continue" {
 				t.Errorf("unexpected notifications after host failure: %+v", notes)
 			}
 			next := start()

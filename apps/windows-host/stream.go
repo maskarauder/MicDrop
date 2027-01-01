@@ -124,6 +124,14 @@ func (ui *desktopStream) startDiscovery(ip net.IP, port int, key string,
 	return nil, i18n.T("connection.lan_discovery_unavailable")
 }
 
+func (ui *desktopStream) requiredListenerStopped(stderr io.Writer) {
+	if ui != nil {
+		ui.listenerFailed = true
+		ui.emit(desktop.Event{Kind: "listener_stopped"})
+	}
+	fmt.Fprintln(stderr, "Control listener stopped")
+}
+
 func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.Writer, ui *desktopStream) int {
 	if ctx.Err() != nil {
 		return 0
@@ -429,6 +437,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 	server := streamServer(control, config, !*remote)
 	servers := []*http.Server{server}
 	done := make(chan error, 1)
+	lanStopped := make(chan struct{}, 1)
 	serve := func(server *http.Server, listener net.Listener, required bool) {
 		go func() {
 			err := server.Serve(tls.NewListener(listener, server.TLSConfig))
@@ -438,6 +447,11 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 			}
 			if !stopping.Load() && ctx.Err() == nil {
 				fmt.Fprintln(stderr, "Direct LAN signaling stopped; remote rendezvous remains available.")
+				// Only one optional listener. Report its exit on the main loop
+				// so the initial ready event cannot restore the stale address.
+				if ui != nil {
+					lanStopped <- struct{}{}
+				}
 			}
 		}()
 	}
@@ -540,6 +554,8 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 	defer ticker.Stop()
 	for {
 		select {
+		case <-lanStopped:
+			ui.emit(desktop.Event{Kind: "lan_listener_stopped"})
 		case <-pendingChanged:
 			// Read and publish on the same loop as pair, approve and reject.
 			if p, ok := manager.Pending(); ok {
@@ -571,7 +587,7 @@ func runStreamControlled(ctx context.Context, args []string, stdout, stderr io.W
 				return 0
 			}
 			reason = "listener_stopped"
-			fmt.Fprintln(stderr, "Control listener stopped")
+			ui.requiredListenerStopped(stderr)
 			return 1
 		case <-ticker.C:
 			if !*paired && !time.Now().Before(expires) {
