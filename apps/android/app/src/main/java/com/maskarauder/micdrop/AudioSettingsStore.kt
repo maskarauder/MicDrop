@@ -144,8 +144,16 @@ internal fun OutputSelection.afterServiceRestart(saved: OutputSelection): Output
 
 // Keep the displayed indices fixed until the picker is dismissed. Never let
 // a replacement at the same port revive a row from an earlier inventory.
-internal class AudioDeviceMenu<T : Any>(choices: List<T>, private val lost: (T, List<RemovedAudioPort>) -> Boolean) {
+internal class AudioDeviceMenu<T : Any>(choices: List<T>, private val lost: (T, List<RemovedAudioPort>) -> Boolean,
+    private val owner: OutputPermissionScope = OutputPermissionScope(null, null)) {
     private var selections: List<T?> = choices
+
+    // Idle preferences and each service generation are different targets.
+    // Returning to idle must not revive a tap queued before a session began.
+    fun keepFor(current: OutputPermissionScope): Boolean {
+        if (!owner.matches(current)) selections = emptyList()
+        return selections.isNotEmpty()
+    }
 
     fun devicesRemoved(removed: List<RemovedAudioPort>) {
         selections = selections.map { it?.takeUnless { choice -> lost(choice, removed) } }

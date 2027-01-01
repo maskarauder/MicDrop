@@ -949,6 +949,18 @@ open class MainActivity : ComponentActivity() {
         dialog.show()
     }
 
+    private fun dismissAudioMenu() {
+        if (audioMenu == null) return
+        audioMenu = null
+        val dialog = activeDialog
+        activeDialog = null
+        dialog?.dismiss()
+    }
+
+    private fun acceptsAudioMenu(clicked: android.content.DialogInterface, menu: AudioDeviceMenu<*>): Boolean =
+        screenResumed && clicked === activeDialog && activeDialog?.isShowing == true &&
+            audioMenu === menu && menu.keepFor(outputPermissionScope())
+
     // Only one callback, holding no invitation. Always re-read the current scan and wall clock.
     internal fun refreshScannedCode(nowMillis: Long = System.currentTimeMillis()) {
         handler.removeCallbacks(scanExpiry)
@@ -1090,11 +1102,7 @@ open class MainActivity : ComponentActivity() {
         pairingConnect.cancel()
         AudioPortWatch.remove(inputDevices)
         // A picker cannot verify continuity while device callbacks are detached.
-        if (audioMenu != null) {
-            audioMenu = null
-            activeDialog?.dismiss()
-            activeDialog = null
-        }
+        dismissAudioMenu()
         clearDiscovery()
         connectionToast?.cancel(); connectionToast = null
         savedConnections.removeObserver(savedObserver)
@@ -1854,10 +1862,10 @@ open class MainActivity : ComponentActivity() {
         if (!screenResumed || !microphoneInputButton.isEnabled) return
         try {
             val choices = MicrophoneRouting.choices(this, localized = true)
-            val menu = AudioDeviceMenu(choices.map { it.selection }, MicrophoneSelection::lostPort)
+            val menu = AudioDeviceMenu(choices.map { it.selection }, MicrophoneSelection::lostPort, outputPermissionScope())
             showDialog(AlertDialog.Builder(this).setTitle(R.string.microphone_input_title)
                 .setItems(choices.map { it.title }.toTypedArray()) { clicked, index ->
-                    if (clicked !== activeDialog || !screenResumed || !microphoneInputButton.isEnabled) return@setItems
+                    if (!acceptsAudioMenu(clicked, menu) || !microphoneInputButton.isEnabled) return@setItems
                     val choice = menu.selection(index) ?: run {
                         updateControls()
                         showConnectionNotice(R.string.microphone_choice_gone)
@@ -1873,7 +1881,9 @@ open class MainActivity : ComponentActivity() {
                         }
                     }
                     chooseMicrophone(choice.copy(leStereo = preferences.leStereo))
-                }.setNeutralButton(R.string.more_bluetooth_devices) { _, _ -> showBluetoothDeviceHelp() }
+                }.setNeutralButton(R.string.more_bluetooth_devices) { clicked, _ ->
+                    if (acceptsAudioMenu(clicked, menu)) showBluetoothDeviceHelp()
+                }
                 .setNegativeButton(android.R.string.cancel, null).create(), menu)
         } catch (_: RuntimeException) {
             showConnectionFailure(getString(R.string.microphone_list_failed))
@@ -1944,10 +1954,10 @@ open class MainActivity : ComponentActivity() {
         if (!screenResumed || !outputDeviceButton.isEnabled) return
         try {
             val choices = OutputDevices.choices(this, localized = true)
-            val menu = AudioDeviceMenu(choices.map { it.selection }, OutputSelection::lostPort)
+            val menu = AudioDeviceMenu(choices.map { it.selection }, OutputSelection::lostPort, outputPermissionScope())
             showDialog(AlertDialog.Builder(this).setTitle(R.string.choose_output)
                 .setItems(choices.map { it.title }.toTypedArray()) { clicked, index ->
-                    if (clicked !== activeDialog || !screenResumed || !outputDeviceButton.isEnabled) return@setItems
+                    if (!acceptsAudioMenu(clicked, menu) || !outputDeviceButton.isEnabled) return@setItems
                     val selected = menu.selection(index) ?: run {
                         updateControls()
                         showConnectionNotice(R.string.output_change_unavailable)
@@ -1956,7 +1966,9 @@ open class MainActivity : ComponentActivity() {
                     if (!requestOutputConsent(PendingOutputPermission(selected, outputPermissionScope(picker = true),
                             OutputPermissionAction.SELECT)))
                         applyOutputChoice(selected)
-                }.setNeutralButton(R.string.more_bluetooth_devices) { _, _ -> showBluetoothDeviceHelp() }
+                }.setNeutralButton(R.string.more_bluetooth_devices) { clicked, _ ->
+                    if (acceptsAudioMenu(clicked, menu)) showBluetoothDeviceHelp()
+                }
                 .setNegativeButton(android.R.string.cancel, null).create(), menu)
         } catch (_: RuntimeException) {
             showOutputChoiceFailure(getString(R.string.output_change_unavailable))
@@ -2554,6 +2566,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun updateControls() {
+        if (audioMenu?.keepFor(outputPermissionScope()) == false) dismissAudioMenu()
         if (renderingControls) return
         renderingControls = true
         try {

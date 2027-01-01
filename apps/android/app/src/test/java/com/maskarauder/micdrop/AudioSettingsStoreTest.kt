@@ -586,6 +586,29 @@ class AudioSettingsStoreTest {
         assertEquals(MicrophoneSelection(), MicrophoneSelection().afterRemoval(removed))
     }
 
+    @Test fun openDeviceListsRetireWhenTheirSessionEndsOrRestarts() {
+        val idle = OutputPermissionScope(null, null)
+        for (mode in listOf(StreamMode.DUPLEX, StreamMode.PLAYBACK)) {
+            val original = OutputPermissionScope(mode, "paused")
+            for (next in listOf(idle, OutputPermissionScope(mode, "resumed"), OutputPermissionScope(mode, null))) {
+                val menu = AudioDeviceMenu(listOf(chosen(usb)), OutputSelection::lostPort, original)
+                assertTrue(menu.keepFor(original.copy()))
+                assertEquals(chosen(usb), menu.selection(0))
+                assertFalse(menu.keepFor(next))
+                assertNull(menu.selection(0))
+            }
+        }
+        val input = chosen(usbMic)
+        val menu = AudioDeviceMenu(listOf(input), MicrophoneSelection::lostPort, idle)
+        assertTrue(menu.keepFor(idle))
+        assertFalse(menu.keepFor(OutputPermissionScope(StreamMode.DUPLEX, "active")))
+        assertFalse(menu.keepFor(idle))
+        assertNull(menu.selection(0))
+        val fresh = AudioDeviceMenu(listOf(input), MicrophoneSelection::lostPort, idle)
+        assertTrue(fresh.keepFor(idle))
+        assertSame(input, fresh.selection(0))
+    }
+
     @Test fun aRemovedTransientSinkCannotReturnThroughASettingsReadPermissionOrAnOpenMenu() {
         val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
         for (device in listOf(usb, wired, hdmi, masked, masked.copy(type = AudioDeviceInfo.TYPE_BLE_HEADSET),
