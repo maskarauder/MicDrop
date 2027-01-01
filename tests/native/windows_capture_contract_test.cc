@@ -175,6 +175,43 @@ static bool test_pulse_status_contracts() {
     ok = ok && out == DrainOutcome::kFailed;
   }
 
+  // A single dispatch can report a lost sink or context and also complete
+  // the drain. A successful callback alone cannot certify the endpoint.
+  {
+    struct FinalPoll {
+      bool stream_healthy, context_ready, cancelled;
+      DrainOutcome expected;
+    };
+    constexpr FinalPoll cases[] = {
+        {false, true, false, DrainOutcome::kUnavailable},
+        {true, false, false, DrainOutcome::kFailed},
+        {false, false, true, DrainOutcome::kCancelled},
+        // An idle but ready stream still succeeds. The callback completed
+        // during the poll even if the worker wakes at the deadline.
+        {true, true, false, DrainOutcome::kSucceeded},
+    };
+    for (const auto& test : cases) {
+      StreamOpStatus st{};
+      int polls = 0;
+      const auto out = WaitStreamDrain(
+          [&]() { return polls != 0 && test.cancelled; },
+          [&]() { return polls == 0 ? int64_t{50000} : int64_t{0}; },
+          [&]() { return polls == 0 || test.stream_healthy; },
+          [&]() { return polls == 0 || test.context_ready; },
+          [&]() { return polls; },
+          st,
+          [&](int) {
+            st.OnDone(1);
+            return ++polls == 1;
+          });
+      if (out != test.expected || polls != 1) {
+        std::fprintf(stderr, "Pulse drain final poll: expected %d, got %d in %d polls\n",
+                     static_cast<int>(test.expected), static_cast<int>(out), polls);
+        ok = false;
+      }
+    }
+  }
+
   // Cancellation during drain stops immediately.
   {
     bool cancelled = false;

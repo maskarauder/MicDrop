@@ -1466,7 +1466,8 @@ extern "C" int mdw_bridge_live(
       status(context, &report);
 
       if (writable_frames == 0) {
-        require_state(api.mainloop_iterate(session.loop, 1, nullptr) >= 0, "Wait for microphone cable renderer");
+        // Recheck the no-progress deadline even if the server sends no events.
+        require_state(session.poll_once(micdrop::pulse::kDrainPollSliceUsec), "Wait for microphone cable renderer");
       } else {
         require_state(api.mainloop_iterate(session.loop, 0, nullptr) >= 0, "Service microphone cable renderer");
       }
