@@ -8,6 +8,7 @@ import (
 
 	"github.com/maskarauder/MicDrop/internal/diagnostics"
 	"github.com/maskarauder/MicDrop/internal/phonecontrol"
+	"github.com/maskarauder/MicDrop/internal/rtc"
 )
 
 func readPhoneControl(r *http.Request, version int) (bool, bool) {
@@ -62,7 +63,7 @@ func (h *Host) PhoneStatus() *PhoneStatus {
 	return &list[0]
 }
 
-func (h *Host) phoneStatusFor(current *managedSession) *PhoneStatus {
+func (h *Host) phoneStatusFor(current *managedSession, media *rtc.Status) *PhoneStatus {
 	if current == nil || current.server == nil {
 		return nil
 	}
@@ -73,6 +74,13 @@ func (h *Host) phoneStatusFor(current *managedSession) *PhoneStatus {
 	s := current.server
 	s.mu.Lock()
 	if s.stopped || s.retiring.Load() {
+		s.mu.Unlock()
+		return nil
+	}
+	// A phone poll can change readiness even without a restart. Don't
+	// combine its settings with an older, conflicting watchdog sample.
+	if media != nil && (media.ICERestarts != s.recovery.generation || media.RecoveryPending != s.recovery.pending ||
+		s.mediaReady(media) != s.recovery.mediaReady) {
 		s.mu.Unlock()
 		return nil
 	}
@@ -102,7 +110,7 @@ func (h *Host) PhoneStatuses() []PhoneStatus {
 	h.mu.Unlock()
 	var results []PhoneStatus
 	for _, current := range sessions {
-		if status := h.phoneStatusFor(current); status != nil {
+		if status := h.phoneStatusFor(current, nil); status != nil {
 			results = append(results, *status)
 		}
 	}
