@@ -232,6 +232,16 @@ final class VoiceCommandController {
         } else if case .updatePreferences = finalEffect, locked || dependencies.isDeviceLocked() {
             return unlockRequired
         }
+        // A setter can expire the pause, including after Undeafen saved the output choice.
+        // Speak only the known expiry reason. A closing worker may still have a different ending.
+        func microphoneOutcome() -> VoiceCommandOutcome {
+            guard refreshedState.microphone.canResume else { return refreshedPlan.outcome }
+            let session = dependencies.microphoneView().session
+            if session.phase == .ended, session.message == SessionLifecycle.Messages.duplexPauseExpired {
+                return VoiceCommandOutcome(performed: false, message: SessionLifecycle.Messages.duplexPauseExpired)
+            }
+            return session.phase == .stopping || session.phase == .ended ? cancelled : refreshedPlan.outcome
+        }
         switch finalEffect {
         case .connectSaved:
             if let failure = dependencies.connectSaved() {
@@ -267,7 +277,7 @@ final class VoiceCommandController {
         case .setMicrophoneMuted(let muted):
             dependencies.setMicrophoneMuted(muted)
             dependencies.refreshUI()
-            return refreshedPlan.outcome
+            return microphoneOutcome()
         case .setOutputEnabled(let enabled):
             if refreshedState.microphone.ownsSession {
                 dependencies.setMicrophoneOutputEnabled(enabled)
@@ -282,7 +292,7 @@ final class VoiceCommandController {
                 dependencies.setMicrophoneMuted(microphoneMuted)
             }
             dependencies.refreshUI()
-            return refreshedPlan.outcome
+            return microphoneOutcome()
         case .updatePreferences(let outputEnabled, let microphoneEnabled):
             dependencies.updatePreferences { previous in
                 var next = previous

@@ -82,6 +82,12 @@ final class VoiceCommandControllerTests: XCTestCase {
                     },
                     setMicrophoneMuted: { muted in
                         self.actions.append("micMuted(\(muted))")
+                        if let result = self.transportResult {
+                            self.microphone.session = result
+                            self.microphone.muted = true
+                            self.sessionToken = nil
+                            return
+                        }
                         self.microphone.muted = muted
                     },
                     setPlaybackOutputEnabled: { enabled in
@@ -736,6 +742,42 @@ final class VoiceCommandControllerTests: XCTestCase {
             XCTAssertTrue(fresh.performed)
             XCTAssertTrue(harness.microphone.session.outputEnabled)
             XCTAssertFalse(harness.microphone.muted)
+        }
+    }
+
+    func testDuplexAudioReplyReflectsExpiryDuringTheMicrophoneChange() async {
+        for phase in [SessionPhase.paused, .interrupted] {
+            for action in [VoiceCommandAction.mute, .unmute, .undeafen] {
+                let harness = Harness()
+                harness.sessionToken = "retained duplex"
+                harness.microphone = MicrophoneView(
+                    session: SessionView(phase: phase, outputEnabled: action != .undeafen),
+                    muted: action != .mute, mode: .duplex)
+                // Undeafen applied output first. The mic setter's own deadline check ends the pause.
+                harness.transportResult = SessionView(
+                    phase: .ended, message: SessionLifecycle.Messages.duplexPauseExpired)
+                let outcome = await harness.makeController().perform(action)
+                XCTAssertFalse(outcome.performed)
+                XCTAssertEqual(outcome.message, SessionLifecycle.Messages.duplexPauseExpired)
+                XCTAssertTrue(harness.microphone.muted)
+                if action == .undeafen {
+                    XCTAssertEqual(harness.actions.filter { $0.hasPrefix("mic") }, ["micOut(true)", "micMuted(false)"])
+                }
+                XCTAssertEqual(harness.actions.last, "refresh")
+            }
+        }
+    }
+
+    func testFinishingDuplexDoesNotSpeakAnUnconfirmedMuteOrAnUnrelatedEnding() async {
+        for phase in [SessionPhase.stopping, .ended] {
+            let harness = Harness()
+            harness.microphone = MicrophoneView(
+                session: SessionView(phase: .pausing), muted: false, changing: true, mode: .duplex)
+            harness.transportResult = SessionView(phase: phase, message: "Private status")
+            let outcome = await harness.makeController().perform(.mute)
+            XCTAssertFalse(outcome.performed)
+            XCTAssertEqual(
+                outcome.message, L10n.string("voice.command_cancelled", fallback: "MicDrop command cancelled."))
         }
     }
 
