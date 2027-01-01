@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,6 +19,31 @@ type failingRoundTripper struct{ err error }
 
 func (f failingRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, f.err
+}
+
+type lateManifest struct{ cancel context.CancelFunc }
+
+func (m lateManifest) RoundTrip(*http.Request) (*http.Response, error) {
+	m.cancel()
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(strings.NewReader(`{"schema":1,"version":"0.2.0","assets":[]}`)),
+	}, nil
+}
+
+func TestDirectAutomaticCheckCanceledWithReply(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	client := NewClient(t.TempDir())
+	client.CurrentVersion = "0.1.0"
+	client.Now = func() time.Time { return time.Unix(1_800_000_000, 0) }
+	client.HTTPClient = &http.Client{Transport: lateManifest{cancel}}
+	if rel, err := client.Check(ctx, false); rel != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("direct check returned a canceled reply: %+v, %v", rel, err)
+	}
+	if rel, err := client.Check(context.Background(), false); err != nil || rel == nil || rel.Version != "0.2.0" {
+		t.Fatalf("immediate retry after cancellation: %+v, %v", rel, err)
+	}
 }
 
 func TestCompareVersions(t *testing.T) {

@@ -450,6 +450,26 @@ func (c *Client) recordCheck(now time.Time) {
 // about which release is the latest, so whatever the last check found stands.
 var ErrCheckSkipped = errors.New("automatic update check is not due yet")
 
+type autoCheckRecordKey struct{}
+type autoCheckRecord struct{ save, rollback func() }
+
+// DeferAutoCheckRecord lets the desktop decide whether it accepted an
+// automatic reply. Use the context for one Check, then call finish once
+// before the next check. Skipped or failed requests leave nothing to finish.
+func DeferAutoCheckRecord(ctx context.Context) (context.Context, func(accepted bool)) {
+	var record autoCheckRecord
+	return context.WithValue(ctx, autoCheckRecordKey{}, &record), func(accepted bool) {
+		if record.save == nil {
+			return
+		}
+		if accepted {
+			record.save()
+		} else {
+			record.rollback()
+		}
+	}
+}
+
 // Check queries the latest published release manifest and returns a Release if
 // a newer stable version is available, or (nil, nil) if the manifest says this
 // version is up to date. An automatic check within AutoCheckInterval of the
@@ -514,7 +534,18 @@ func (c *Client) Check(ctx context.Context, manual bool) (*Release, error) {
 		}
 		return nil, err
 	}
-	c.recordCheck(now)
+	if record, ok := ctx.Value(autoCheckRecordKey{}).(*autoCheckRecord); !manual && ok {
+		// The desktop needs even a late reply to retire a withdrawn offer.
+		// It can still opt out between this return and accepting the reply.
+		record.save = func() { c.recordCheck(now) }
+		record.rollback = rollbackAuto
+	} else if !manual && ctx.Err() != nil {
+		// A direct caller has no later decision to make.
+		rollbackAuto()
+		return nil, ctx.Err()
+	} else {
+		c.recordCheck(now)
+	}
 
 	currentVer := c.CurrentVersion
 	if currentVer == "" {
