@@ -120,6 +120,10 @@ internal class OutputRouteChange(initial: OutputSelection, private val limitMs: 
         private set
     var pending = initial.explicit
         private set
+    // A replacement track needs verification again, but it is still the
+    // same choice. Only a fresh request starts a new comparison.
+    var choiceWasVerified = false
+        private set
     var invalid = false
         private set
     var recovering = false
@@ -128,6 +132,7 @@ internal class OutputRouteChange(initial: OutputSelection, private val limitMs: 
     private var stopped = false
     fun request(value: OutputSelection): Boolean {
         if (stopped) return false
+        choiceWasVerified = false
         selection = value; ticket++; pending = true; invalid = false; recovering = false; deadline = null
         return true
     }
@@ -165,6 +170,7 @@ internal class OutputRouteChange(initial: OutputSelection, private val limitMs: 
     }
     fun verified(id: Long): Boolean {
         if (stopped || id != ticket || !pending || invalid) return false
+        choiceWasVerified = true
         pending = false; recovering = false; deadline = null
         return true
     }
