@@ -839,10 +839,7 @@ func (c *Controller) publish(generation uint64, e Event) {
 		} else {
 			c.applyDeviceAudioToRowLocked(e.PhoneKey)
 		}
-		if e.Message != "" {
-			c.state.Message, c.state.replaceOnStop = e.Message, false
-			c.state.showingInvitationPrompt, c.state.showingLogRetention = false, false
-		}
+		c.state.reportAudioError(e.Message)
 	case "phone_state":
 		sess, ok := c.sessions[e.Session]
 		if !ok || e.Connection == nil || (sess.key != "" && e.Connection.Key != sess.key) || c.removed(sess.key) {

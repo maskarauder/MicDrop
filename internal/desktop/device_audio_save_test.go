@@ -572,6 +572,71 @@ func TestDeviceAudioFailureWhileOtherButtonWaits(t *testing.T) {
 	}
 }
 
+func TestDeviceAudioReplyWhileAnotherPhoneIsWaiting(t *testing.T) {
+	for _, tc := range []struct {
+		name, failure, ending string
+		unmute                bool
+	}{
+		{"unmute failed", "Unmute failed.", "microphone_bridge_failed", true},
+		{"undeafen failed", "Undeafen failed.", "audio_session_lost", false},
+		{"unmute succeeded", "", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, emit, commands := testController(t, nil)
+			emit(Event{Kind: "phones", Phones: []Phone{{Key: "a"}}})
+			emit(Event{Kind: "session_begin", Session: 1, PhoneKey: "a"})
+			emit(Event{Kind: "session_status", Session: 1, State: "connected"})
+			initial := DeviceAudioState{Muted: tc.unmute, Deafened: !tc.unmute}
+			c.SyncDeviceAudio("a", initial)
+			emit(Event{Kind: "invitation", Link: "link", Expires: time.Now().Add(time.Minute)})
+			emit(Event{Kind: "pending", Pending: Pending{ID: "second", Key: "b"}})
+			before := c.Snapshot()
+			card := before.pairingCard(true, false)
+			if !card.canDecide(before) || before.Message == "" {
+				t.Fatal("second phone is not waiting for a decision")
+			}
+			u := desktopWindow{controller: c}
+			click := func(mute bool) Command {
+				t.Helper()
+				if err := u.changeDeviceAudio("ready", c.Snapshot().Connections[0], mute, !mute); err != nil {
+					t.Fatal(err)
+				}
+				return <-commands
+			}
+			first, second := click(tc.unmute), click(!tc.unmute)
+			// The first button's result can arrive while the other is queued
+			// and before asynchronous session cleanup reports the diagnosis.
+			firstApplied, secondApplied, want := first.Audio, second.Audio, before.Message
+			if tc.failure != "" {
+				firstApplied, want = &initial, tc.failure
+				secondApplied = &DeviceAudioState{Muted: true, Deafened: true}
+			}
+			emit(Event{Kind: "device_audio", PhoneKey: "a", RequestID: first.RequestID, Audio: firstApplied, Message: tc.failure})
+			if s := c.Snapshot(); s.Message != want || !card.canDecide(s) || !s.Connections[0].HostAudioPending {
+				t.Errorf("first reply: message %q, want %q with both pending actions intact", s.Message, want)
+			}
+			emit(Event{Kind: "device_audio", PhoneKey: "a", RequestID: second.RequestID, Audio: secondApplied})
+			if s := c.Snapshot(); s.Message != want || !card.canDecide(s) || s.Connections[0].HostAudioPending {
+				t.Errorf("second reply: message %q, want %q with only the second phone waiting", s.Message, want)
+			}
+			if tc.ending != "" {
+				end := Event{Kind: "session_end", Session: 1, Message: tc.ending}
+				emit(end)
+				diagnosis, _ := sessionEnding(end)
+				if s := c.Snapshot(); s.Message != diagnosis || !card.canDecide(s) {
+					t.Fatalf("session end: message %q, want %q with second phone still waiting", s.Message, diagnosis)
+				}
+				c.mu.Lock()
+				c.state.Expires = time.Now().Add(-time.Second)
+				c.mu.Unlock()
+				if s := c.Snapshot(); s.Message != diagnosis || s.Pending.ID != "" || card.canDecide(s) {
+					t.Fatalf("expiry: message %q, want %q without a pending decision", s.Message, diagnosis)
+				}
+			}
+		})
+	}
+}
+
 func TestOfflineAudioQueueRejectionLeavesSettingsUntouched(t *testing.T) {
 	key := strings.Repeat("a", 64)
 	c, emit, commands := testController(t, nil)

@@ -72,6 +72,15 @@ func (c *Controller) applyDeviceAudioFields(key string, row DeviceConnection) De
 	return row
 }
 
+// An audio failure replaces the scan prompt even when the other button
+// is still pending. A successful reply leaves existing guidance alone.
+func (s *Snapshot) reportAudioError(message string) {
+	if message != "" {
+		s.Message, s.replaceOnStop = message, false
+		s.showingInvitationPrompt, s.showingLogRetention = false, false
+	}
+}
+
 // Workers run in order per phone. A reply includes the host state through
 // its request ID, even when the worker combined two unstarted clicks. It may
 // confirm one button while a newer request is still changing the other.
@@ -97,9 +106,7 @@ func (c *Controller) confirmEarlierButton(e Event) {
 	c.deviceAudioPending[e.PhoneKey] = pending
 	c.setSavedDeviceAudioLocked(e.PhoneKey, applied)
 	c.setDeviceAudioLocked(e.PhoneKey, applied)
-	if e.Message != "" {
-		c.state.Message, c.state.replaceOnStop = e.Message, false
-	}
+	c.state.reportAudioError(e.Message)
 }
 
 func (c *Controller) connection(key string) DeviceConnection {
