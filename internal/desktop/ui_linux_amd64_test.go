@@ -613,12 +613,19 @@ func TestLinuxDesktopControls(t *testing.T) {
 
 	emit(Event{Kind: "session_begin", Session: 2, PhoneKey: phoneKey, Resuming: true})
 	emit(Event{Kind: "session_status", Session: 2, State: "connected"})
+	// Activating the row before the new session's first report must not
+	// turn that report into an implicit Reload.
+	uiDo(func() { triggerControlForTest(idDeviceList, 2) })
+	if uiEnabledAt(idPhoneSettingsReload) || uiEnabledAt(idPhoneSettingsApply) {
+		t.Fatal("phone settings available before the returning phone reported")
+	}
 	phoneState.clearSettingsCommand()
 	phoneState.UpdatedAt = time.Now()
 	emit(Event{Kind: "phone_state", Session: 2, Connection: &phoneState})
-	wait(func() bool {
-		return strings.Contains(uiRead(idPhoneSettingsStatus), "Reload") && !uiEnabledAt(idPhoneSettingsApply)
-	})
+	wait(func() bool { return uiEnabledAt(idPhoneSettingsReload) })
+	if !strings.Contains(uiRead(idPhoneSettingsStatus), "Reload") || uiEnabledAt(idPhoneSettingsApply) {
+		t.Fatal("reactivating the row rebound the returning phone without Reload")
+	}
 	uiClick(idPhoneSettingsReload)
 	if !uiEnabledAt(idPhoneSettingsApply) {
 		t.Fatal("explicit reload did not rebind editor after same-phone resume")

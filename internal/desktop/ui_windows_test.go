@@ -470,6 +470,8 @@ func TestWindowsDesktopControls(t *testing.T) {
 	if !fieldsVisible(false) || themeEnabled(child(idPhoneSettingsApply)) || themeEnabled(child(idPhoneSettingsReload)) {
 		t.Fatal("expired phone settings remained visible or editable")
 	}
+	// The same header row can still be activated during the report gap.
+	send(hwnd, 0x111, uintptr(idDeviceList)|2<<16, 0) // LBN_DBLCLK
 	phoneState.UpdatedAt = time.Now()
 	emit(Event{Kind: "phone_state", Session: 1, Connection: &phoneState})
 	send(hwnd, 0x113, 1, 0)
@@ -603,6 +605,10 @@ func TestWindowsDesktopControls(t *testing.T) {
 	})
 	if !fieldsVisible(false) {
 		t.Fatal("the previous session's fields were shown after reconnect")
+	}
+	send(hwnd, 0x111, uintptr(idDeviceList)|2<<16, 0) // LBN_DBLCLK
+	if !fieldsVisible(false) || themeEnabled(child(idPhoneSettingsApply)) || !themeEnabled(child(idPhoneSettingsReload)) {
+		t.Fatal("reactivating the row rebound the returning phone without Reload")
 	}
 	send(hwnd, 0x111, uintptr(idPhoneSettingsReload), 0)
 	if !fieldsVisible(true) || !themeEnabled(child(idPhoneSettingsApply)) {

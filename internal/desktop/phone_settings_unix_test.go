@@ -215,6 +215,11 @@ func checkPhoneDraftDuringReportGap(t *testing.T, uiDo func(func()), wait func(f
 			return waiting
 		})
 		checkFields(false)
+		// The header row can still be activated while Device settings is
+		// disabled. Returning to the same editor must not act as Reload.
+		if !cached {
+			uiDo(func() { triggerControlForTest(idDeviceList, 2) }) // MD_EVENT_DBLCLK
+		}
 		phone.UpdatedAt = time.Now()
 		emit(Event{Kind: "phone_state", Session: 1, Connection: &phone})
 		wait(func() bool {
@@ -223,6 +228,11 @@ func checkPhoneDraftDuringReportGap(t *testing.T, uiDo func(func()), wait func(f
 			return editable
 		})
 		checkFields(true)
+		var checked bool
+		uiDo(func() { checked = uiChecked(idPhoneFieldBool) })
+		if checked {
+			t.Fatalf("the same revision lost the unsent draft (cached=%t)", cached)
+		}
 	}
 	// The following Apply must still send the unsaved "false" value.
 }
