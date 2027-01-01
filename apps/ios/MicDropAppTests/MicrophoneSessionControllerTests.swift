@@ -1961,6 +1961,121 @@ final class MicrophoneSessionControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testNewInterruptionCancelsDelayedManualPlayWithoutLosingThePausedSession() async throws {
+        enum Timing: CaseIterable { case cleanup, routeCheck, pausedPlay, interruptedPlay, atDeadline }
+        func drainMainQueue() async {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.main.async { continuation.resume() }
+            }
+        }
+        for duplex in [false, true] {
+            for timing in Timing.allCases {
+                let interrupted = timing == .interruptedPlay || timing == .atDeadline
+                let queued = timing == .cleanup || timing == .routeCheck
+                let made = Made()
+                let clock = Clock()
+                let mic = try makeController(made, clock: clock)
+                let coordinator = try makeCoordinator(
+                    microphone: mic, clock: clock, store: try XCTUnwrap(made.store), listener: made)
+                let playback = coordinator.playback
+                let monitor = coordinator.monitor
+                let subscription = monitor.addMainSink { coordinator.handle($0) }
+                @MainActor
+                func waitForPlayLookup() async {
+                    let deadline = ContinuousClock.now + .seconds(2)
+                    while playback.view.playLookupPending && ContinuousClock.now < deadline { await drainMainQueue() }
+                    XCTAssertFalse(playback.view.playLookupPending)
+                }
+                defer {
+                    subscription.cancel()
+                    _ = coordinator.stopCommand()
+                }
+                if duplex {
+                    _ = try connectPlaying(mic, made, mode: .duplex)
+                } else {
+                    playback.connect(
+                        text: try Self.pairedLink(), fastRecovery: true, baseline: nil, reconnect: false,
+                        outputEnabled: true, outputSelection: OutputSelection())
+                    try XCTUnwrap(made.receivers.first).callbacks.onPhase(.playing)
+                }
+                let token = try XCTUnwrap(duplex ? mic.outputActionToken() : playback.token)
+                if duplex || interrupted {
+                    monitor.deliver(.interruptionBegan(.default))
+                    if !interrupted { monitor.deliver(.interruptionEnded(shouldResume: false)) }
+                    await drainMainQueue()
+                } else {
+                    playback.pause()
+                }
+                let finish = try XCTUnwrap(made.receivers.first).callbacks.onEnded
+                let receipt = ReportText.StopConfirmation.acknowledged.suffix
+                let end = StreamEnd(
+                    reason: duplex || interrupted ? .focusTransient : .pause, message: "Paused." + receipt)
+                if queued {
+                    XCTAssertEqual(coordinator.playCommand(), .success)
+                } else {
+                    finish(end)
+                    XCTAssertEqual(
+                        duplex ? mic.view.session.phase : playback.view.phase, interrupted ? .interrupted : .paused)
+                    if timing == .atDeadline { clock.advance(299_999) }
+                }
+                func interrupt() {
+                    monitor.deliver(.interruptionBegan(.default))
+                    monitor.deliver(.interruptionEnded(shouldResume: timing == .routeCheck || interrupted))
+                }
+                if timing == .cleanup {
+                    // The worker's finish runs just ahead of the call on main.
+                    DispatchQueue.main.async { finish(end) }
+                    interrupt()
+                } else {
+                    var checked = false
+                    made.beforeOutputRefreshReturns = {
+                        checked = true
+                        if timing == .atDeadline { clock.advance(1) }
+                        interrupt()
+                    }
+                    if queued {
+                        finish(end)
+                    } else if !duplex && timing == .pausedPlay {
+                        XCTAssertEqual(coordinator.playCommand(), .success)
+                        XCTAssertTrue(playback.view.playLookupPending)
+                        await waitForPlayLookup()
+                    } else {
+                        // The previous worker already ended. A direct Play checks the route synchronously.
+                        XCTAssertEqual(coordinator.playCommand(), .commandFailed)
+                    }
+                    made.beforeOutputRefreshReturns = nil
+                    XCTAssertTrue(checked)
+                }
+                await drainMainQueue()
+                XCTAssertEqual(made.configurations.count, 1)
+                let view = duplex ? mic.view.session : playback.view
+                if duplex && timing == .atDeadline {
+                    XCTAssertEqual(view.phase, .ended)
+                    XCTAssertEqual(view.message, MicrophoneStatusText.Messages.duplexPauseExpired)
+                    XCTAssertFalse(mic.view.canResume)
+                    continue
+                }
+                XCTAssertEqual(duplex ? mic.outputActionToken() : playback.token, token)
+                let paused =
+                    duplex
+                    ? SessionLifecycle.Messages.duplexPaused(automatic: false)
+                    : SessionLifecycle.Messages.paused
+                XCTAssertEqual(view.phase, .paused)
+                XCTAssertEqual(view.message, paused + receipt)
+                XCTAssertFalse(playback.presentation.playWhenReady)
+                if !duplex { XCTAssertNotNil(made.tickets?.ticket()) }
+
+                // This is a fresh user request, even when the last call denied automatic resume.
+                XCTAssertEqual(coordinator.playCommand(), .success)
+                await waitForPlayLookup()
+                XCTAssertEqual(made.configurations.count, 2)
+                XCTAssertEqual(made.configurations.last?.resume, .manual)
+                XCTAssertEqual(duplex ? mic.view.session.phase : playback.view.phase, .connecting)
+            }
+        }
+    }
+
+    @MainActor
     func testMediaPlayAndHeadsetToggleConfirmOnlyAcceptedPlaybackRequests() throws {
         enum Scenario: CaseIterable { case noTicket, replacedTicket, missingOutput, lookup, queued, starting }
         for toggle in [false, true] {

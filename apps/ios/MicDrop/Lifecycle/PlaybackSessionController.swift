@@ -176,6 +176,7 @@ final class PlaybackSessionController {
     /// excludes playback; media Play is ignored).
     @ObservationIgnored var microphoneOwnsSession: @MainActor () -> Bool = { false }
     @ObservationIgnored var resumeHintIsCurrent: @MainActor () -> Bool = { true }
+    @ObservationIgnored var hasPendingFocusLoss: @MainActor () -> Bool = { false }
 
     // MARK: - Private state
 
@@ -594,6 +595,17 @@ final class PlaybackSessionController {
         let parsed = (try? ConnectionLink.parse(text)).flatMap { $0.isExpired() ? nil : $0 }
         let selected = selectedOutput ?? outputSelection
         let refreshed = parsed == nil ? nil : verifiedOutput(selected)
+        // A new call can reach the monitor while Play checks the output. Retire any
+        // automatic intent too, since a direct manual Play cancelled its deadline.
+        if resume == .manual, hasPendingFocusLoss() {
+            if lifecycle.view.phase == .interrupted, let id = lifecycle.token {
+                pauseSession(id, automatic: false, reason: .pause)
+            } else {
+                lifecycle.cancelQueuedPlay()
+                publish()
+            }
+            return
+        }
         // Route queries can block the main actor. Keep the interrupted token and
         // its Stop confirmation until automatic playback is still allowed.
         if resume == .focusRegain {

@@ -31,6 +31,7 @@ final class MicrophoneSessionController {
     private(set) var view = MicrophoneView()
     @ObservationIgnored private(set) var outputChoiceRevision: UInt64 = 0
     @ObservationIgnored var resumeHintIsCurrent: @MainActor () -> Bool = { true }
+    @ObservationIgnored var hasPendingFocusLoss: @MainActor () -> Bool = { false }
 
     private let dependencies: Dependencies
 
@@ -221,6 +222,15 @@ final class MicrophoneSessionController {
                 return
             }
             if resume == .focusRegain && !resumeHintIsCurrent() { return }
+            if resume == .manual, hasPendingFocusLoss() {
+                if lifecycle.view.phase == .interrupted, let pausedID = lifecycle.token {
+                    pauseForFocus(pausedID, automatic: false, reason: .focusPermanent)
+                } else {
+                    lifecycle.cancelQueuedPlay(duplex: true)
+                    publish()
+                }
+                return
+            }
         }
         let destination = Strings.destinationComputer(
             host: link.endpoint.host.description, port: Int(link.endpoint.port))

@@ -105,6 +105,28 @@ final class SessionLifecycleTests: XCTestCase {
         XCTAssertFalse(session.finish("s", message: "late callback"))
     }
 
+    func testDelayedPlayCancellationKeepsThePausedSessionAndReceipt() {
+        for duplex in [false, true] {
+            var session = SessionLifecycle()
+            session.begin("s", destination: "host")
+            session.pause("s", automatic: duplex, duplex: duplex)
+            session.queuePlay("s")
+            session.cancelQueuedPlay(duplex: duplex)
+            XCTAssertTrue(session.playAfterPause, "Cleanup is still running")
+            let suffix = ReportText.StopConfirmation.retryOnConnect.suffix
+            session.finish("s", message: session.view.message + suffix, diagnostics: "final")
+            session.cancelQueuedPlay(duplex: duplex)
+            let expected =
+                duplex ? SessionLifecycle.Messages.duplexPaused(automatic: false) : SessionLifecycle.Messages.paused
+            XCTAssertEqual(session.token, "s")
+            XCTAssertEqual(session.view.phase, .paused)
+            XCTAssertEqual(session.view.message, expected + suffix)
+            XCTAssertEqual(session.view.diagnostics, "final")
+            XCTAssertFalse(session.playAfterPause)
+            XCTAssertFalse(session.focusGained())
+        }
+    }
+
     func testPauseStopAndFailureEachCancelQueuedPlay() {
         for cancel in ["pause", "stop", "failure"] {
             var session = SessionLifecycle()

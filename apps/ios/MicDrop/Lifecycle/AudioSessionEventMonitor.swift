@@ -173,6 +173,7 @@ final class AudioSessionEventMonitor: NSObject, RTCAudioSessionDelegate, @unchec
     private var interrupted = false
     private var interruptionGeneration: UInt64 = 0
     private var deliveredResumeGeneration: UInt64 = 0
+    private var pendingFocusLosses = 0
     private var bluetoothGeneration: UInt64 = 0
     private var nextID: UInt64 = 0
     private var synchronousSinks: [(id: UInt64, sink: @Sendable (Event) -> Void)] = []
@@ -295,6 +296,14 @@ final class AudioSessionEventMonitor: NSObject, RTCAudioSessionDelegate, @unchec
         return deliveredResumeGeneration == interruptionGeneration
     }
 
+    /// A focus loss cancels an outstanding Play as soon as the event is observed.
+    /// Once main handles the loss, a fresh manual Play need not wait for an automatic resume hint.
+    var hasPendingFocusLoss: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return pendingFocusLosses > 0
+    }
+
     /// A return and loss can both be delivered before the main queue runs. Keep only
     /// the count of observations of a Bluetooth media route, never the port identities.
     var bluetoothMediaGeneration: UInt64 {
@@ -317,6 +326,7 @@ final class AudioSessionEventMonitor: NSObject, RTCAudioSessionDelegate, @unchec
         case .interruptionBegan(let reason) where reason.isFocusLoss:
             interrupted = true
             interruptionGeneration &+= 1
+            pendingFocusLosses += 1
         case .mediaServicesWereReset:
             interrupted = false
             interruptionGeneration &+= 1
@@ -333,6 +343,9 @@ final class AudioSessionEventMonitor: NSObject, RTCAudioSessionDelegate, @unchec
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.lock.lock()
+            if case .interruptionBegan(let reason) = event, reason.isFocusLoss {
+                self.pendingFocusLosses -= 1
+            }
             // Another call can start and even finish before this hop. Never start
             // a replacement worker on the first call's stale permission to resume.
             if case .interruptionEnded(shouldResume: true) = event {
