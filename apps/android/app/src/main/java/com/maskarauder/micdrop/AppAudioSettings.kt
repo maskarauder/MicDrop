@@ -34,6 +34,8 @@ internal object AppAudioSettings {
 
     fun load(context: Context): AudioPreferences = store(context).load()
 
+    fun keepPortWatch(hasObservers: Boolean) = opened?.keepPortWatch(hasObservers) ?: hasObservers
+
     fun update(context: Context, change: (AudioPreferences) -> AudioPreferences): AudioPreferences =
         store(context).update(change)
 
@@ -68,7 +70,8 @@ internal object AppAudioSettings {
     }
 }
 
-// One main-thread observer for the foreground screen and both services.
+// One application-context callback for the foreground screen, both services
+// and any transient ports still held by the process between bindings.
 // A paused session can outlive the screen and the worker that used its port.
 // An empty event is an inventory refresh, never evidence of removal.
 internal object AudioPortWatch {
@@ -101,6 +104,7 @@ internal object AudioPortWatch {
                         observer.added.invoke(addedPorts.map { OutputDevice(it.id, it.type, it.isSink) })
                     else observer.listener(removed)
                 }
+                releaseIfIdle()
             }
         }
         try {
@@ -112,7 +116,11 @@ internal object AudioPortWatch {
 
     fun remove(listener: (List<RemovedAudioPort>) -> Unit) {
         observers.removeAll { it.listener == listener }
-        if (observers.isNotEmpty()) return
+        releaseIfIdle()
+    }
+
+    private fun releaseIfIdle() {
+        if (AppAudioSettings.keepPortWatch(observers.isNotEmpty())) return
         val previous = callback ?: return
         callback = null
         runCatching { manager?.unregisterAudioDeviceCallback(previous) }
