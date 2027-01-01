@@ -26,7 +26,8 @@ internal object OutputPermissions {
 // A visible output choice/Connect may wait for consent, but cannot apply to a
 // different service generation. Stop/backgrounding also clears the pending UI
 // action. Playback-only permission actions never authorize microphone capture.
-internal data class OutputPermissionScope(val mode: StreamMode?, val generation: String?) {
+internal data class OutputPermissionScope(val mode: StreamMode?, val generation: String?,
+    val choiceRevision: Long? = null) {
     fun matches(current: OutputPermissionScope) = this == current
 
     // Declining an optional picker choice leaves the original output and connection

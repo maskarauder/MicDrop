@@ -222,6 +222,18 @@ can add substantial delay outside MicDrop's network path.
     check or a desktop Deafen message is visible when applicable. Repeat with
     **Listen & Talk** and a phone microphone. A failed change should keep the
     warning. Ending the stream should show the reason it ended.
+    Repeat with the device still connected and deny Nearby devices access.
+    Check that the permission warning appears, then clears when the desktop
+    selects an available output or when the session ends.
+  - On Android, pause listening and open the output list. Press Play on a
+    headset while the list is open. It should close as playback reconnects.
+    During a **Listen & talk** pause, leave the microphone list open until
+    the pause expires. Check that the list closes without saving a new input.
+    Repeat with Nearby devices permission off. Tap a Bluetooth input or
+    output as the five-minute pause ends. An expired choice should leave
+    the timeout visible without opening a new permission prompt. Check
+    that an earlier tap still requests permission.
+    Reopen each list and verify a fresh choice works.
 - Test voice commands and shortcuts where available:
   - **iPhone (Siri & Apple Shortcuts):** Try `"Connect MicDrop"`, `"Mute MicDrop"`, `"Deafen MicDrop"`, `"Undeafen MicDrop"`, `"Pause MicDrop"` (listen-only), `"Resume MicDrop"`, and `"Stop MicDrop"`. Verify that `Stop`/`Pause`/`Mute`/`Deafen` run in the background without opening MicDrop, while `Connect`/`Resume`/`Unmute`/`Undeafen` require unlocking the iPhone and open MicDrop in the foreground.
   - **Android (launcher shortcuts & Android 16+ AppFunctions):** Long-press the MicDrop app icon to test **Connect** (verifying the in-app confirmation prompt before starting audio/mic), **Stop**, **Mute**, and **Deafen**. Live consumer Gemini voice commands (e.g., `"Hey Google, connect MicDrop"`) are not active out of the box pending Google Connected Apps Platform preview approval (unlike iPhone Siri). On Android 16+, optionally verify registered AppFunctions via `adb shell cmd app_function list-app-functions`, and confirm locked-screen AppFunctions and `MicrophoneService` notification **Unmute** / **Resume** / **Resume audio** actions require unlocking while active-session **Stop** / **Mute** / **Deafen** still work.

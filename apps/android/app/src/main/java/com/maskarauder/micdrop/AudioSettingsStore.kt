@@ -144,14 +144,35 @@ internal fun OutputSelection.afterServiceRestart(saved: OutputSelection): Output
 
 // Keep the displayed indices fixed until the picker is dismissed. Never let
 // a replacement at the same port revive a row from an earlier inventory.
-internal class AudioDeviceMenu<T : Any>(choices: List<T>, private val lost: (T, List<RemovedAudioPort>) -> Boolean) {
-    private var selections: List<T?> = choices
+internal class AudioDeviceMenu<T : Any>(choices: List<T>, private val lost: (T, List<RemovedAudioPort>) -> Boolean,
+    private val owner: OutputPermissionScope = OutputPermissionScope(null, null)) {
+    // A confirmation has actions but no port rows. Only null means retired.
+    private var selections: List<T?>? = choices
 
-    fun devicesRemoved(removed: List<RemovedAudioPort>) {
-        selections = selections.map { it?.takeUnless { choice -> lost(choice, removed) } }
+    companion object {
+        fun confirmation(owner: OutputPermissionScope) = AudioDeviceMenu<Unit>(emptyList(), { _, _ -> false }, owner)
     }
 
-    fun selection(index: Int): T? = selections.getOrNull(index)
+    // Idle preferences and each service generation are different targets.
+    // Returning to idle must not revive a tap queued before a session began.
+    fun keepFor(current: OutputPermissionScope): Boolean {
+        if (!owner.matches(current) || (owner.mode != null && owner.generation == null)) selections = null
+        return selections != null
+    }
+
+    // A tap can run before the delayed timeout. Only the current menu may
+    // ask its service to expire a pause, never a redraw or a stale dialog.
+    fun acceptsTap(current: OutputPermissionScope, expirePause: () -> Boolean): Boolean {
+        if (!keepFor(current)) return false
+        if (owner.mode == StreamMode.DUPLEX && expirePause()) selections = null
+        return selections != null
+    }
+
+    fun devicesRemoved(removed: List<RemovedAudioPort>) {
+        selections = selections?.map { it?.takeUnless { choice -> lost(choice, removed) } }
+    }
+
+    fun selection(index: Int): T? = selections?.getOrNull(index)
 }
 
 internal val MicrophoneSelection.maskedPort: Boolean get() =

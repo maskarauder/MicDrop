@@ -90,4 +90,24 @@ class OutputPermissionsTest {
         assertTrue(idle.matches(OutputPermissionScope(null, null)))
         assertFalse(idle.matches(listening))
     }
+
+    @Test fun newerOutputChoiceSupersedesAPendingPickerEvenWhenReturningToTheSameRoute() {
+        for (mode in listOf(StreamMode.PLAYBACK, StreamMode.DUPLEX)) {
+            val session = SessionLifecycle()
+            assertTrue(session.begin("current", "host"))
+            assertTrue(session.update("current", SessionPhase.PLAYING))
+            fun picker() = OutputPermissionScope(mode, session.token, session.view.outputChoiceRevision)
+            val pending = picker()
+            assertTrue(session.update("current", diagnostics = "progress", hostDeafened = true))
+            assertTrue(pending.matches(picker()))
+            session.acceptOutputChoice()
+            assertFalse(pending.matches(picker()))
+            val next = picker()
+            assertTrue(session.update("current", phase = SessionPhase.RECOVERING))
+            assertTrue(next.matches(picker()))
+            session.acceptOutputChoice()
+            assertFalse(pending.matches(picker()))
+            assertFalse(next.matches(picker()))
+        }
+    }
 }

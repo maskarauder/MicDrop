@@ -949,6 +949,23 @@ open class MainActivity : ComponentActivity() {
         dialog.show()
     }
 
+    private fun dismissAudioMenu() {
+        if (audioMenu == null) return
+        audioMenu = null
+        val dialog = activeDialog
+        activeDialog = null
+        dialog?.dismiss()
+    }
+
+    private fun acceptsAudioMenu(clicked: android.content.DialogInterface, menu: AudioDeviceMenu<*>): Boolean =
+        clicked === activeDialog && acceptsAudioMenu(menu)
+
+    private fun acceptsAudioMenu(menu: AudioDeviceMenu<*>): Boolean =
+        screenResumed && screenVisible && activeDialog?.isShowing == true &&
+            audioMenu === menu && menu.acceptsTap(outputPermissionScope()) {
+                microphoneView.duplexPaused && microphone?.expirePauseIfNeeded() == true
+            }
+
     // Only one callback, holding no invitation. Always re-read the current scan and wall clock.
     internal fun refreshScannedCode(nowMillis: Long = System.currentTimeMillis()) {
         handler.removeCallbacks(scanExpiry)
@@ -1090,11 +1107,7 @@ open class MainActivity : ComponentActivity() {
         pairingConnect.cancel()
         AudioPortWatch.remove(inputDevices)
         // A picker cannot verify continuity while device callbacks are detached.
-        if (audioMenu != null) {
-            audioMenu = null
-            activeDialog?.dismiss()
-            activeDialog = null
-        }
+        dismissAudioMenu()
         clearDiscovery()
         connectionToast?.cancel(); connectionToast = null
         savedConnections.removeObserver(savedObserver)
@@ -1854,13 +1867,13 @@ open class MainActivity : ComponentActivity() {
         if (!screenResumed || !microphoneInputButton.isEnabled) return
         try {
             val choices = MicrophoneRouting.choices(this, localized = true)
-            val menu = AudioDeviceMenu(choices.map { it.selection }, MicrophoneSelection::lostPort)
+            val menu = AudioDeviceMenu(choices.map { it.selection }, MicrophoneSelection::lostPort, outputPermissionScope())
             showDialog(AlertDialog.Builder(this).setTitle(R.string.microphone_input_title)
                 .setItems(choices.map { it.title }.toTypedArray()) { clicked, index ->
-                    if (clicked !== activeDialog || !screenResumed || !microphoneInputButton.isEnabled) return@setItems
+                    if (!acceptsAudioMenu(clicked, menu) || !microphoneInputButton.isEnabled) return@setItems
                     val choice = menu.selection(index) ?: run {
                         updateControls()
-                        showConnectionNotice(R.string.microphone_choice_gone)
+                        if (acceptsAudioMenu(clicked, menu)) showConnectionNotice(R.string.microphone_choice_gone)
                         return@setItems
                     }
                     if (!microphoneView.ownsSession && choice.kind != MicrophoneKind.BUILT_IN) {
@@ -1873,7 +1886,9 @@ open class MainActivity : ComponentActivity() {
                         }
                     }
                     chooseMicrophone(choice.copy(leStereo = preferences.leStereo))
-                }.setNeutralButton(R.string.more_bluetooth_devices) { _, _ -> showBluetoothDeviceHelp() }
+                }.setNeutralButton(R.string.more_bluetooth_devices) { clicked, _ ->
+                    if (acceptsAudioMenu(clicked, menu)) showBluetoothDeviceHelp()
+                }
                 .setNegativeButton(android.R.string.cancel, null).create(), menu)
         } catch (_: RuntimeException) {
             showConnectionFailure(getString(R.string.microphone_list_failed))
@@ -1896,7 +1911,16 @@ open class MainActivity : ComponentActivity() {
             (if (microphoneView.mode.playback && !selection.kind.bluetooth)
                 OutputPermissions.missing(selectedOutput.kind, ::permissionGranted) else emptyList())
         if (missing.isEmpty()) { inputChoiceReady = true; consumeInputChoice() }
-        else { updateControls(); inputChoicePermission.launch(missing.toTypedArray()) }
+        else {
+            updateControls()
+            // The permission query and device refresh can outlast the pause.
+            if (microphone?.inputActionToken() != token) {
+                pendingInputChoice = null
+                updateControls()
+                return
+            }
+            inputChoicePermission.launch(missing.toTypedArray())
+        }
     }
 
     private fun consumeInputChoice() {
@@ -1944,41 +1968,50 @@ open class MainActivity : ComponentActivity() {
         if (!screenResumed || !outputDeviceButton.isEnabled) return
         try {
             val choices = OutputDevices.choices(this, localized = true)
-            val menu = AudioDeviceMenu(choices.map { it.selection }, OutputSelection::lostPort)
+            val menu = AudioDeviceMenu(choices.map { it.selection }, OutputSelection::lostPort, outputPermissionScope())
             showDialog(AlertDialog.Builder(this).setTitle(R.string.choose_output)
                 .setItems(choices.map { it.title }.toTypedArray()) { clicked, index ->
-                    if (clicked !== activeDialog || !screenResumed || !outputDeviceButton.isEnabled) return@setItems
+                    if (!acceptsAudioMenu(clicked, menu) || !outputDeviceButton.isEnabled) return@setItems
                     val selected = menu.selection(index) ?: run {
                         updateControls()
-                        showConnectionNotice(R.string.output_change_unavailable)
+                        if (acceptsAudioMenu(clicked, menu)) showConnectionNotice(R.string.output_change_unavailable)
                         return@setItems
                     }
-                    if (!requestOutputConsent(PendingOutputPermission(selected, outputPermissionScope(), OutputPermissionAction.SELECT)))
+                    if (!requestOutputConsent(PendingOutputPermission(selected, outputPermissionScope(picker = true),
+                            OutputPermissionAction.SELECT)))
                         applyOutputChoice(selected)
-                }.setNeutralButton(R.string.more_bluetooth_devices) { _, _ -> showBluetoothDeviceHelp() }
+                }.setNeutralButton(R.string.more_bluetooth_devices) { clicked, _ ->
+                    if (acceptsAudioMenu(clicked, menu)) showBluetoothDeviceHelp()
+                }
                 .setNegativeButton(android.R.string.cancel, null).create(), menu)
         } catch (_: RuntimeException) {
             showOutputChoiceFailure(getString(R.string.output_change_unavailable))
         }
     }
 
-    private fun outputPermissionScope(): OutputPermissionScope = when {
-        microphoneView.ownsSession -> OutputPermissionScope(microphoneView.mode, microphone?.outputActionToken())
-        sessionView.retained -> OutputPermissionScope(StreamMode.PLAYBACK, playback?.outputActionToken())
+    // A newer Windows choice can arrive while Nearby devices is open, without
+    // changing the session. Only a pending picker competes with that choice.
+    private fun outputPermissionScope(picker: Boolean = false): OutputPermissionScope = when {
+        microphoneView.ownsSession -> OutputPermissionScope(microphoneView.mode, microphone?.outputActionToken(),
+            microphoneView.session.outputChoiceRevision.takeIf { picker })
+        sessionView.retained -> OutputPermissionScope(StreamMode.PLAYBACK, playback?.outputActionToken(),
+            sessionView.outputChoiceRevision.takeIf { picker })
         else -> OutputPermissionScope(null, null)
     }
     private fun showBluetoothDeviceHelp() {
         if (!screenResumed || !screenVisible) return
         val scope = outputPermissionScope()
-        val stopping = microphoneView.ownsSession || sessionView.retained
+        val confirmation = AudioDeviceMenu.confirmation(scope)
+        if (!confirmation.keepFor(scope)) return
+        val stopping = scope.mode != null
+        // The second dialog must retire with its session just like the list it replaced.
+        fun showDialog(dialog: AlertDialog) = this@MainActivity.showDialog(dialog, confirmation)
+
         // A system picker cannot identify an absent audio port for our pinned
         // selection. Stop first; never discard the pin or infer a new one from
         // a route name. Returning from Android grants no reconnect/mic consent.
         fun open(action: () -> Unit) {
-            if (!screenResumed || !screenVisible) return
-            if (!scope.matches(outputPermissionScope())) {
-                showConnectionFailure(getString(R.string.device_picker_state_changed)); return
-            }
+            if (!acceptsAudioMenu(confirmation)) return
             stopPlayback()
             action()
         }
@@ -2016,19 +2049,28 @@ open class MainActivity : ComponentActivity() {
         if (missing.isEmpty()) return false
         pendingOutputPermission = pending; outputPermissionReady = false
         // Nearby devices access can be requested before a Bluetooth choice is applied.
-        idleMessage = if (pending.action == OutputPermissionAction.SELECT)
-            MicrophonePermissions.afterDeviceChoice(idleMessage, microphoneRetry) else null
-        outputSection.expand(true); updateControls()
+        val picker = pending.action == OutputPermissionAction.SELECT
+        idleMessage = if (picker) MicrophonePermissions.afterDeviceChoice(idleMessage, microphoneRetry) else null
+        if (!picker) outputSection.expand(true)
+        updateControls()
+        // Expiry publishes the ending synchronously. Clear the prompt and redraw that card.
+        if (picker && microphoneView.duplexPaused && microphone?.expirePauseIfNeeded() == true) {
+            pendingOutputPermission = null
+            updateControls()
+            return true
+        }
         outputPermission.launch(missing.toTypedArray())
+        if (picker) outputSection.expand(true)
         return true
     }
     private fun showOutputDenial(pending: PendingOutputPermission, denial: String) {
         val pickerOnly = pending.action == OutputPermissionAction.SELECT
-        if (pickerOnly && !pending.scope.matches(outputPermissionScope())) {
+        if (pickerOnly && !pending.scope.matches(outputPermissionScope(picker = true))) {
             updateControls(); return
         }
         val message = pending.scope.denialMessage(denial, pickerOnly, idleMessage, microphoneRetry)
-        if (message != null) showConnectionFailure(message)
+        if (message != null && pickerOnly) showOutputChoiceFailure(message)
+        else if (message != null) showConnectionFailure(message)
         else showConnectionNotice(R.string.bluetooth_choice_unknown)
         updateControls()
     }
@@ -2036,7 +2078,7 @@ open class MainActivity : ComponentActivity() {
         val pending = pendingOutputPermission ?: return
         if (!outputPermissionReady || !screenResumed || !screenVisible || playback == null ||
             (microphoneView.ownsSession && microphone == null)) return
-        if (!pending.scope.matches(outputPermissionScope())) {
+        if (!pending.scope.matches(outputPermissionScope(picker = pending.action == OutputPermissionAction.SELECT))) {
             pendingOutputPermission = null; outputPermissionReady = false; updateControls(); return
         }
         // A focus interruption can still be disposing its old peer. Wait for
@@ -2549,6 +2591,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun updateControls() {
+        if (audioMenu?.keepFor(outputPermissionScope()) == false) dismissAudioMenu()
         if (renderingControls) return
         renderingControls = true
         try {
@@ -2603,7 +2646,9 @@ open class MainActivity : ComponentActivity() {
             }
             outputHelp.text = (current.localizedOutputPauseDetail(this)?.takeIf { mode?.playback == true && current.outputEnabled }?.plus("\n\n") ?: "") + getString(helpResource)
             outputSettingsButton.isEnabled = idle
-            outputDeviceButton.isEnabled = !setupPending && (idle || (mode?.playback == true && current.phase in
+            // On return, the retained snapshot can arrive before its service binds.
+            outputDeviceButton.isEnabled = !setupPending && (idle || (mode?.playback == true &&
+                (if (mode.microphone) microphone != null else playback != null) && current.phase in
                 listOf(SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.ROUTE_RECOVERING,
                     SessionPhase.PAUSED, SessionPhase.INTERRUPTED)))
             val outputActionAvailable = canUsePhoneSpeaker() || canFollowAndroidOutput()

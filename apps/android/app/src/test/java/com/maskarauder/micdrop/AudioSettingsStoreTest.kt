@@ -586,6 +586,80 @@ class AudioSettingsStoreTest {
         assertEquals(MicrophoneSelection(), MicrophoneSelection().afterRemoval(removed))
     }
 
+    @Test fun openDeviceListsRetireWhenTheirSessionEndsOrRestarts() {
+        val idle = OutputPermissionScope(null, null)
+        for (mode in listOf(StreamMode.DUPLEX, StreamMode.PLAYBACK)) {
+            val original = OutputPermissionScope(mode, "paused")
+            for (next in listOf(idle, OutputPermissionScope(mode, "resumed"), OutputPermissionScope(mode, null))) {
+                val menu = AudioDeviceMenu(listOf(chosen(usb)), OutputSelection::lostPort, original)
+                assertTrue(menu.keepFor(original.copy()))
+                assertEquals(chosen(usb), menu.selection(0))
+                assertFalse(menu.keepFor(next))
+                assertNull(menu.selection(0))
+            }
+        }
+        val input = chosen(usbMic)
+        val menu = AudioDeviceMenu(listOf(input), MicrophoneSelection::lostPort, idle)
+        assertTrue(menu.keepFor(idle))
+        assertFalse(menu.keepFor(OutputPermissionScope(StreamMode.DUPLEX, "active")))
+        assertFalse(menu.keepFor(idle))
+        assertNull(menu.selection(0))
+        val fresh = AudioDeviceMenu(listOf(input), MicrophoneSelection::lostPort, idle)
+        assertTrue(fresh.keepFor(idle))
+        assertSame(input, fresh.selection(0))
+    }
+
+    @Test fun deviceTapRechecksTheDuplexDeadlineOnlyForItsOwnSession() {
+        val scope = OutputPermissionScope(StreamMode.DUPLEX, "paused")
+        fun open(owner: OutputPermissionScope) =
+            AudioDeviceMenu(listOf(chosen(usb)), OutputSelection::lostPort, owner)
+        val window = PauseWindow().apply { retain(0L) }
+        assertTrue(open(scope).acceptsTap(scope) { window.expired(299_999L) })
+        val expired = open(scope)
+        assertFalse(expired.acceptsTap(scope) { window.expired(300_000L) })
+        assertNull(expired.selection(0))
+        assertFalse(expired.acceptsTap(scope) { error("already retired") })
+        assertFalse(open(scope).acceptsTap(scope.copy(generation = "next")) { error("new session") })
+        for (other in listOf(OutputPermissionScope(null, null), OutputPermissionScope(StreamMode.PLAYBACK, "play"))) {
+            assertTrue(open(other).acceptsTap(other) { error("not duplex") })
+        }
+    }
+
+    @Test fun missingDeviceConfirmationHasNoPortRowsButStillExpiresWithItsSession() {
+        val paused = OutputPermissionScope(StreamMode.DUPLEX, "paused")
+        val idle = OutputPermissionScope(null, null)
+        val window = PauseWindow().apply { retain(0L) }
+        assertTrue(AudioDeviceMenu.confirmation(paused).acceptsTap(paused) { window.expired(299_999L) })
+        val delayed = AudioDeviceMenu.confirmation(paused)
+        assertTrue(delayed.keepFor(paused))
+        assertFalse(delayed.acceptsTap(paused) { window.expired(300_000L) })
+        delayed.devicesRemoved(listOf(RemovedAudioPort(usb.id, usb.type, source = false, sink = true)))
+        assertFalse(delayed.acceptsTap(paused) { error("expired confirmation") })
+        for (current in listOf(idle, paused.copy(generation = "resumed"), paused.copy(generation = null))) {
+            val stale = AudioDeviceMenu.confirmation(paused)
+            assertFalse(stale.keepFor(current))
+            assertFalse(stale.acceptsTap(paused) { error("previous dialog") })
+        }
+        val returning = AudioDeviceMenu.confirmation(idle)
+        assertFalse(returning.keepFor(paused))
+        assertFalse(returning.keepFor(idle))
+        assertTrue(AudioDeviceMenu.confirmation(idle).acceptsTap(idle) { error("no session") })
+        val fresh = AudioDeviceMenu(listOf(chosen(usb)), OutputSelection::lostPort, idle)
+        assertTrue(fresh.acceptsTap(idle) { error("no session") })
+        assertEquals(chosen(usb), fresh.selection(0))
+    }
+
+    @Test fun deviceDialogsCannotConfirmAnUnboundSession() {
+        for (mode in StreamMode.entries) {
+            val unbound = OutputPermissionScope(mode, null)
+            assertFalse(AudioDeviceMenu.confirmation(unbound).keepFor(unbound))
+            val menu = AudioDeviceMenu(listOf(chosen(usb)), OutputSelection::lostPort, unbound)
+            assertFalse(menu.keepFor(unbound))
+            assertFalse(menu.acceptsTap(unbound) { error("no owner") })
+            assertNull(menu.selection(0))
+        }
+    }
+
     @Test fun aRemovedTransientSinkCannotReturnThroughASettingsReadPermissionOrAnOpenMenu() {
         val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
         for (device in listOf(usb, wired, hdmi, masked, masked.copy(type = AudioDeviceInfo.TYPE_BLE_HEADSET),
