@@ -816,6 +816,13 @@ func (c *Controller) publish(generation uint64, e Event) {
 		c.state.Phase = listenerCleanup
 		c.closeInvitationLocked()
 		c.state.removing = ""
+	case "lan_listener_stopped":
+		// The remote host and any connected phones are still running.
+		// Keep an outstanding action error or a current scan/approval prompt.
+		if c.state.Phase == "ready" && !c.state.hasActionError() && !c.state.showingInvitationPrompt {
+			c.state.Message = i18n.T("connection.lan_listener_unavailable_remote")
+			c.state.replaceOnStop, c.state.showingLogRetention = false, false
+		}
 	case "ready":
 		starting := c.state.Phase == "starting"
 		c.state.Phase = "ready"

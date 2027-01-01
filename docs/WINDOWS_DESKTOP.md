@@ -338,6 +338,10 @@ access. Forgetting it keeps device pairings and requires disabling the remote
 checkbox for LAN-only use.
 
 The ready status distinguishes a configured remote route from proven reachability.
+If the direct LAN listener stops while remote access is configured, the
+footer replaces the LAN address with a warning. Connected phones can keep
+streaming. When ready to interrupt them, stop the host, check the adapter
+and port, then start it again.
 The desktop app retains the existing LAN/rendezvous and ICE policies; it does not
 modify the VPS, bypass TLS or distribute relay credentials in preferences/logs.
 
