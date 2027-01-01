@@ -116,6 +116,52 @@ class PlaybackLookupTest {
         }
     }
 
+    @Test fun keepPausedCancelsPendingMediaPlayWithoutDroppingTheCardOrReceipt() {
+        for (restored in listOf(false, true)) for (alreadyLoaded in listOf(false, true)) {
+            val session = SessionLifecycle()
+            val receipt = if (restored) "" else "\nWindows acknowledged Stop."
+            if (restored) session.restorePause("card") else {
+                assertTrue(session.begin("card", "host"))
+                assertTrue(session.pause("card", false))
+                assertTrue(session.finish("card", "Stopped." + receipt))
+            }
+            val paused = session.view
+            assertNull(paused.pauseButtonLabel(lookup.loadingPlay(paused)))
+            val first = play()
+            if (alreadyLoaded) first.set("saved")
+            val pending = lookup.loadingPlay(paused)
+            val shown = paused.withPendingPlay(pending)
+            assertEquals(SessionPhase.PAUSED, shown.phase)
+            assertEquals(SavedConnectionView.LOADING_MESSAGE + receipt, shown.message)
+            assertEquals(UiText.Res(R.string.saved_loading), shown.uiMessage)
+            assertFalse(shown.replacesInvitationWarning(paused))
+            assertEquals(R.string.keep_paused, shown.pauseButtonLabel(pending))
+            lookup.clear()
+            if (!alreadyLoaded) first.set("saved")
+            queue.removeFirst().run()
+            assertTrue(results.isEmpty())
+            assertEquals("card", session.token)
+            assertSame(paused, session.view.withPendingPlay(lookup.loadingPlay(session.view)))
+            assertNull(session.view.pauseButtonLabel(lookup.loadingPlay(session.view)))
+        }
+    }
+
+    @Test fun keepPausedIsLimitedToTheCurrentLookupOrAnInterruption() {
+        val paused = SessionView(SessionPhase.PAUSED, PAUSED_MESSAGE, outputSelection = unplugged)
+            .withPlaybackResumeNotice()
+        assertSame(paused, paused.withPendingPlay(true))
+        for (phase in SessionPhase.entries) {
+            val view = SessionView(phase)
+            if (phase != SessionPhase.PAUSED) assertSame(view, view.withPendingPlay(true))
+            val expected = when (phase) {
+                SessionPhase.INTERRUPTED -> R.string.keep_paused
+                SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.SWITCHING, SessionPhase.PAUSING -> R.string.pause
+                else -> null
+            }
+            assertEquals(expected, view.pauseButtonLabel(false))
+        }
+    }
+
     @Test fun voicePauseCancelsMediaPlayBeforeOrAfterTheLinkLoads() {
         for (alreadyLoaded in listOf(false, true)) {
             val session = SessionLifecycle().apply { restorePause("saved") }

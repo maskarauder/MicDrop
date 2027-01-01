@@ -164,6 +164,20 @@ internal fun canConnectFromIdle(
     return scanned != null || !microphoneEnabled || PairingInvitation.isPairingLink(entered) || microphoneReady
 }
 
+// Media Play can still be cancelled while the saved link is loading. Keep the
+// paused ticket and receipt until the lookup actually starts a new session.
+internal fun SessionView.pauseButtonLabel(loadingPlay: Boolean): Int? = when (phase) {
+    SessionPhase.PAUSED -> if (loadingPlay) R.string.keep_paused else null
+    SessionPhase.INTERRUPTED -> R.string.keep_paused
+    SessionPhase.PLAYING, SessionPhase.RECOVERING, SessionPhase.SWITCHING, SessionPhase.PAUSING -> R.string.pause
+    else -> null
+}
+
+internal fun SessionView.withPendingPlay(loadingPlay: Boolean): SessionView =
+    if (loadingPlay && phase == SessionPhase.PAUSED && playbackResumeIssue == null)
+        copy(message = message.withStopHeadline(SavedConnectionView.LOADING_MESSAGE), uiMessage = UiText.Res(R.string.saved_loading))
+    else this
+
 internal const val RECONNECT_LABEL = "Reconnect"
 internal const val PAUSED_RECONNECT_STATUS = "Paused. Tap $RECONNECT_LABEL here or Play in the media controls."
 

@@ -22,7 +22,7 @@ internal fun playbackResumeFailure(error: Throwable? = null): StreamEnd =
 internal class PlaybackLookup(private val changed: () -> Unit = {}) {
     private var current: ListenableFuture<String>? = null
 
-    private fun loadingPlay(view: SessionView) = view.phase == SessionPhase.PAUSED && current != null
+    fun loadingPlay(view: SessionView) = view.phase == SessionPhase.PAUSED && current != null
 
     // Voice Pause must cancel the same pending Play as the headset toggle.
     fun viewForVoice(view: SessionView): SessionView =
