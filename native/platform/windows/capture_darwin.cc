@@ -1066,7 +1066,12 @@ extern "C" int mdw_bridge_check(
     const uint32_t drain_ms = std::clamp<uint32_t>(
         (report->buffer_frames * 1000u) / micdrop::bridge_signal::rate + 20u, 20u, 120u);
     if (cancel->wait_ms(drain_ms)) return 2;
-    if (alive.is_invalidated() || !device_is_alive(target.id)) {
+    // A removed device can look like one that never supported the liveness property.
+    // As at selection, require at least one output channel. Cancellation still wins.
+    const bool available = !alive.is_invalidated() && device_is_alive(target.id) &&
+                           count_device_channels(target.id, kAudioObjectPropertyScopeOutput) > 0;
+    if (cancel->is_cancelled()) return 2;
+    if (!available || alive.is_invalidated()) {
       fail_throw(kErrFail, "Selected bridge endpoint became unavailable");
     }
 
