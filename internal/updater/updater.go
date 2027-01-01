@@ -514,7 +514,6 @@ func (c *Client) Check(ctx context.Context, manual bool) (*Release, error) {
 		}
 		return nil, err
 	}
-	c.recordCheck(now)
 
 	currentVer := c.CurrentVersion
 	if currentVer == "" {
@@ -524,6 +523,16 @@ func (c *Client) Check(ctx context.Context, manual bool) (*Release, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A finished download can still lose the race with opt-out. Do not
+	// record that answer: the caller discards it, and re-enabling checks
+	// must be able to ask again.
+	if !manual {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			rollbackAuto()
+			return nil, ctxErr
+		}
+	}
+	c.recordCheck(now)
 	if cmp <= 0 {
 		return nil, nil
 	}

@@ -55,30 +55,31 @@ func (shown updateOffer) matches(s UpdateSnapshot) bool {
 }
 
 type updateManager struct {
-	mu           sync.Mutex
-	backend      Backend
-	ctx          context.Context
-	cancel       context.CancelFunc
-	currentVer   string
-	available    *updater.Release
-	checking     bool
-	manualWanted bool // A manual click joined the current automatic check.
-	reopenOffer  bool // Check for updates was pressed more recently than Later.
-	installing   bool
-	installs     uint64 // Installs begun so far.
-	checkStart   uint64 // Value of installs when the in-flight check began.
-	dismissed    bool
-	progressText string
-	statusText   string
-	notifiedVer  string
-	pendingNote  *Notice
-	pendingErr   error
-	wake         func()
-	autoCheck    bool
-	autoCancel   context.CancelFunc // Only the current automatic check, never an install or a manual check.
-	autoRunning  bool
-	autoKick     chan struct{}
-	recheck      time.Duration
+	mu            sync.Mutex
+	backend       Backend
+	ctx           context.Context
+	cancel        context.CancelFunc
+	currentVer    string
+	available     *updater.Release
+	checking      bool
+	manualWanted  bool // A manual click joined the current automatic check.
+	reopenOffer   bool // Check for updates was pressed more recently than Later.
+	installing    bool
+	installs      uint64 // Installs begun so far.
+	checkStart    uint64 // Value of installs when the in-flight check began.
+	dismissed     bool
+	progressText  string
+	statusText    string
+	notifiedVer   string
+	pendingNote   *Notice
+	pendingErr    error
+	wake          func()
+	autoCheck     bool
+	autoCancel    context.CancelFunc // Only the current automatic check, never an install or a manual check.
+	abandonedAuto bool               // A cancelled automatic answer was discarded before it could be shown.
+	autoRunning   bool
+	autoKick      chan struct{}
+	recheck       time.Duration
 }
 
 func newUpdateManager(backend Backend) *updateManager {
@@ -166,11 +167,21 @@ func (m *updateManager) SetAutoCheck(enabled bool) {
 	}
 	m.mu.Lock()
 	kick := enabled && !m.autoCheck && m.autoRunning
+	retry := kick && m.abandonedAuto
 	m.autoCheck = enabled
 	if !enabled && m.autoCancel != nil {
 		m.autoCancel()
 	}
+	var check func()
+	if retry && !m.checking && !m.installing && m.ctx.Err() == nil {
+		m.abandonedAuto = false
+		check = m.prepareAutoRetryLocked()
+	}
 	m.mu.Unlock()
+	if check != nil {
+		go check()
+		return
+	}
 	if kick {
 		select {
 		case m.autoKick <- struct{}{}:
@@ -231,6 +242,17 @@ func (m *updateManager) beginCheck(manual bool) func() {
 
 // Reserve the check under mu. Run the returned worker after releasing it.
 func (m *updateManager) prepareCheckLocked(manual bool) func() {
+	return m.prepareCheckKindLocked(manual, manual)
+}
+
+// The discarded automatic answer may already have recorded the 24-hour
+// throttle. Ask again as a bypass, but keep automatic cancellation and quiet
+// error handling so another opt-out still wins.
+func (m *updateManager) prepareAutoRetryLocked() func() {
+	return m.prepareCheckKindLocked(false, true)
+}
+
+func (m *updateManager) prepareCheckKindLocked(manual, bypassThrottle bool) func() {
 	m.checking = true
 	m.checkStart = m.installs
 	ctx := m.ctx
@@ -239,15 +261,15 @@ func (m *updateManager) prepareCheckLocked(manual bool) func() {
 		m.autoCancel = cancel
 		return func() {
 			defer cancel()
-			m.check(ctx, false)
+			m.check(ctx, false, bypassThrottle)
 		}
 	}
-	return func() { m.check(ctx, true) }
+	return func() { m.check(ctx, true, true) }
 }
 
-func (m *updateManager) check(ctx context.Context, manual bool) {
+func (m *updateManager) check(ctx context.Context, manual, bypassThrottle bool) {
 	m.notifyWake()
-	rel, err := m.backend.CheckUpdate(ctx, manual)
+	rel, err := m.backend.CheckUpdate(ctx, bypassThrottle)
 
 	m.mu.Lock()
 	m.checking = false
@@ -280,15 +302,29 @@ func (m *updateManager) check(ctx context.Context, manual bool) {
 	// Share an actual response. A skipped or canceled automatic check
 	// cannot answer the click, so run just one independent manual check.
 	if joined && (ctx.Err() != nil || errors.Is(err, updater.ErrCheckSkipped)) {
+		m.abandonedAuto = false
 		check := m.prepareCheckLocked(true)
 		m.mu.Unlock()
 		check()
 		return
 	}
 	if ctx.Err() != nil {
+		if !manual {
+			m.abandonedAuto = true
+			if m.autoCheck && m.autoRunning && !m.installing && m.ctx.Err() == nil {
+				m.abandonedAuto = false
+				check := m.prepareAutoRetryLocked()
+				m.mu.Unlock()
+				check()
+				return
+			}
+		}
 		m.mu.Unlock()
 		m.notifyWake()
 		return
+	}
+	if !errors.Is(err, updater.ErrCheckSkipped) {
+		m.abandonedAuto = false
 	}
 	manual = manual || joined
 	if err != nil {

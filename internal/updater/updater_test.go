@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -405,5 +406,69 @@ func TestCancelledOrInvalidAutoCheckPreservesCancellationAndDoesNotBurnThrottle(
 	rel2, err := badClient.Check(context.Background(), false)
 	if err != nil || rel2 == nil || rel2.Version != "0.2.0" {
 		t.Fatalf("automatic Check after invalid URL = (%+v, %v), want 0.2.0", rel2, err)
+	}
+}
+
+type cancelAfterBody struct {
+	body   string
+	cancel context.CancelFunc
+}
+
+func (c cancelAfterBody) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(&cancelOnEOF{r: strings.NewReader(c.body), cancel: c.cancel}),
+		Header:     make(http.Header),
+	}, nil
+}
+
+type cancelOnEOF struct {
+	r      *strings.Reader
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnEOF) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if err == io.EOF {
+		c.cancel()
+	}
+	return n, err
+}
+
+type staticManifest struct{ body string }
+
+func (s staticManifest) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(strings.NewReader(s.body)),
+		Header:     make(http.Header),
+	}, nil
+}
+
+// Opt-out can land after the manifest has already been read. That unused
+// answer must not start the 24-hour automatic-check interval.
+func TestCancelledAutoCheckAfterSuccessfulFetchDoesNotBurnThrottle(t *testing.T) {
+	manifest, err := json.Marshal(Manifest{Schema: 1, Version: "0.2.0", Assets: []Asset{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1_800_000_000, 0)
+	ctx, cancel := context.WithCancel(context.Background())
+	client := &Client{
+		ManifestURL:    DefaultManifestURL,
+		CurrentVersion: "0.1.0",
+		StateDir:       t.TempDir(),
+		Now:            func() time.Time { return now },
+		HTTPClient:     &http.Client{Transport: cancelAfterBody{body: string(manifest), cancel: cancel}},
+	}
+
+	if _, err := client.Check(ctx, false); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled automatic Check after a completed fetch = %v, want context.Canceled", err)
+	}
+
+	client.HTTPClient = &http.Client{Transport: staticManifest{body: string(manifest)}}
+	rel, err := client.Check(context.Background(), false)
+	if err != nil || rel == nil || rel.Version != "0.2.0" {
+		t.Fatalf("re-enabled automatic Check after a cancelled success = (%+v, %v), want 0.2.0", rel, err)
 	}
 }
