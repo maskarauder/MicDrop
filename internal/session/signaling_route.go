@@ -17,9 +17,13 @@ func LocalSignaling(next http.Handler) http.Handler {
 	})
 }
 
+func requestLocalSignaling(r *http.Request) bool {
+	local, _ := r.Context().Value(localSignalingKey{}).(bool)
+	return local
+}
+
 func selectSignalingRoute(peer rtc.Peer, r *http.Request) {
 	if p, ok := peer.(interface{ SetLocalSignaling(bool) }); ok {
-		local, _ := r.Context().Value(localSignalingKey{}).(bool)
-		p.SetLocalSignaling(local)
+		p.SetLocalSignaling(requestLocalSignaling(r))
 	}
 }
