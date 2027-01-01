@@ -155,6 +155,14 @@ internal class AudioDeviceMenu<T : Any>(choices: List<T>, private val lost: (T, 
         return selections.isNotEmpty()
     }
 
+    // A tap can run before the delayed timeout. Only the current menu may
+    // ask its service to expire a pause, never a redraw or a stale dialog.
+    fun acceptsTap(current: OutputPermissionScope, expirePause: () -> Boolean): Boolean {
+        if (!keepFor(current)) return false
+        if (owner.mode == StreamMode.DUPLEX && expirePause()) selections = emptyList()
+        return selections.isNotEmpty()
+    }
+
     fun devicesRemoved(removed: List<RemovedAudioPort>) {
         selections = selections.map { it?.takeUnless { choice -> lost(choice, removed) } }
     }

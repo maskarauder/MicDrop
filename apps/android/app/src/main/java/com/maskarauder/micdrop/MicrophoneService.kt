@@ -638,7 +638,7 @@ class MicrophoneService : Service() {
         stop(StopReason.FOCUS, "Listen & talk pause ended after 5 minutes. Tap Connect to start again.",
             UiText.Retryable(R.string.mic_pause_expired_action, R.string.mic_pause_expired_no_action, defaultIsReconnect = false))
     }
-    private fun expirePauseIfNeeded(): Boolean {
+    internal fun expirePauseIfNeeded(): Boolean {
         if (!pauseWindow.expired(android.os.SystemClock.elapsedRealtime())) return false
         interruptionTimeout.run()
         return true

@@ -229,6 +229,10 @@ can add substantial delay outside MicDrop's network path.
     headset while the list is open. It should close as playback reconnects.
     During a **Listen & talk** pause, leave the microphone list open until
     the pause expires. Check that the list closes without saving a new input.
+    Repeat with Nearby devices permission off. Tap a Bluetooth input or
+    output as the five-minute pause ends. An expired choice should leave
+    the timeout visible without opening a new permission prompt. Check
+    that an earlier tap still requests permission.
     Reopen each list and verify a fresh choice works.
 - Test voice commands and shortcuts where available:
   - **iPhone (Siri & Apple Shortcuts):** Try `"Connect MicDrop"`, `"Mute MicDrop"`, `"Deafen MicDrop"`, `"Undeafen MicDrop"`, `"Pause MicDrop"` (listen-only), `"Resume MicDrop"`, and `"Stop MicDrop"`. Verify that `Stop`/`Pause`/`Mute`/`Deafen` run in the background without opening MicDrop, while `Connect`/`Resume`/`Unmute`/`Undeafen` require unlocking the iPhone and open MicDrop in the foreground.

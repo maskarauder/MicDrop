@@ -609,6 +609,22 @@ class AudioSettingsStoreTest {
         assertSame(input, fresh.selection(0))
     }
 
+    @Test fun deviceTapRechecksTheDuplexDeadlineOnlyForItsOwnSession() {
+        val scope = OutputPermissionScope(StreamMode.DUPLEX, "paused")
+        fun open(owner: OutputPermissionScope) =
+            AudioDeviceMenu(listOf(chosen(usb)), OutputSelection::lostPort, owner)
+        val window = PauseWindow().apply { retain(0L) }
+        assertTrue(open(scope).acceptsTap(scope) { window.expired(299_999L) })
+        val expired = open(scope)
+        assertFalse(expired.acceptsTap(scope) { window.expired(300_000L) })
+        assertNull(expired.selection(0))
+        assertFalse(expired.acceptsTap(scope) { error("already retired") })
+        assertFalse(open(scope).acceptsTap(scope.copy(generation = "next")) { error("new session") })
+        for (other in listOf(OutputPermissionScope(null, null), OutputPermissionScope(StreamMode.PLAYBACK, "play"))) {
+            assertTrue(open(other).acceptsTap(other) { error("not duplex") })
+        }
+    }
+
     @Test fun aRemovedTransientSinkCannotReturnThroughASettingsReadPermissionOrAnOpenMenu() {
         val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
         for (device in listOf(usb, wired, hdmi, masked, masked.copy(type = AudioDeviceInfo.TYPE_BLE_HEADSET),
