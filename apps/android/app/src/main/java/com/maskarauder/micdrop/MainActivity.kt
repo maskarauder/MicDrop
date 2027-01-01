@@ -1252,11 +1252,18 @@ open class MainActivity : ComponentActivity() {
             showVoiceFeedback(getString(R.string.voice_unlock_first))
             return
         }
-        if (plan.effect != null && !command.matches(plan.effect, outputPermissionScope(), savedConnections.revisionForVoice())) {
+        val scope = outputPermissionScope()
+        if (plan.effect != null && !command.matches(plan.effect, scope, savedConnections.revisionForVoice())) {
             if (!command.expired()) showVoiceFeedback(getString(R.string.voice_session_changed))
             return
         }
         val renderedOutcome = plan.outcome.render(this)
+        fun audioReply(): String {
+            if (!state.microphone.duplexPaused) return renderedOutcome
+            return plan.afterAudioChange(scope.generation, microphone?.outputActionToken()) {
+                microphoneView.session
+            }.render(this)
+        }
         when (val effect = plan.effect) {
             null -> {
                 if (VoiceCommandPlanner.shouldPromptForInvitation(action, state, plan)) {
@@ -1318,7 +1325,7 @@ open class MainActivity : ComponentActivity() {
             is VoiceCommandEffect.SetMicrophoneMuted -> {
                 microphone?.setMuted(effect.muted)
                 updateControls()
-                showVoiceFeedback(renderedOutcome)
+                showVoiceFeedback(audioReply())
             }
             is VoiceCommandEffect.SetOutputEnabled -> {
                 if (microphoneView.ownsSession) microphone?.setOutputEnabled(effect.enabled)
@@ -1330,7 +1337,7 @@ open class MainActivity : ComponentActivity() {
                 microphone?.setOutputEnabled(effect.outputEnabled)
                 effect.microphoneMuted?.let { microphone?.setMuted(it) }
                 updateControls()
-                showVoiceFeedback(renderedOutcome)
+                showVoiceFeedback(audioReply())
             }
             is VoiceCommandEffect.UpdatePreferences -> {
                 preferences = AppAudioSettings.update(this) { previous ->

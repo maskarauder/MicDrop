@@ -97,7 +97,7 @@ internal object VoiceSessionBridge {
         val ticket = if (playback == null) PausedPlayback.ticket(appContext) else null
         val session = playback?.currentViewForVoice() ?: restoredPausedSession(appContext, ticket)
         // The view read checks elapsed time and can finish a pause before its delayed timer runs.
-        val hadMicrophoneSession = microphone?.outputActionToken() != null
+        val microphoneToken = microphone?.outputActionToken()
         val micView = microphone?.currentViewForVoice() ?: MicrophoneView()
         if (action == VoiceCommandAction.PAUSE && !micView.ownsSession) {
             (playback?.outputActionToken() ?: ticket?.id)?.let(handoff::cancelPlaybackResume)
@@ -121,9 +121,9 @@ internal object VoiceSessionBridge {
             busyConnecting = cancelledSetup || (action != VoiceCommandAction.STOP && pairing)
         )
         val plan = planForSession(action, state, restoredPlayback = ticket != null, locked = locked,
-            hadMicrophoneSession = hadMicrophoneSession)
+            hadMicrophoneSession = microphoneToken != null)
         val effect = plan.effect ?: return plan.outcome
-        return when (effect) {
+        val result = when (effect) {
             VoiceCommandEffect.ConnectSaved -> {
                 val revision = saved.revisionForVoiceStart()
                     ?: return VoiceCommandOutcome(false, "MicDrop setup is in progress. Try again in a moment.",
@@ -203,6 +203,13 @@ internal object VoiceSessionBridge {
                 plan.outcome
             }
         }
+        if (micView.duplexPaused && (effect is VoiceCommandEffect.SetMicrophoneMuted ||
+                effect is VoiceCommandEffect.SetDeafened)) {
+            return plan.afterAudioChange(microphoneToken, microphoneService?.outputActionToken()) {
+                if (microphoneService === microphone) microphone?.currentViewForVoice()?.session else null
+            }
+        }
+        return result
     }
 
     private fun restoredPausedSession(context: Context, ticket: ResumeTicket?): SessionView {

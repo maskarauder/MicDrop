@@ -37,6 +37,19 @@ internal sealed interface VoiceCommandEffect {
 }
 
 internal data class VoiceCommandPlan(val effect: VoiceCommandEffect?, val outcome: VoiceCommandOutcome) {
+    // A retained setter can end the pause, including between the two halves of Undeafen.
+    // Read the receipt only if we lost the owner. A finished write need not restart a timer check.
+    fun afterAudioChange(expectedPause: String?, current: String?, terminal: () -> SessionView?): VoiceCommandOutcome {
+        if (expectedPause == null || expectedPause == current) return outcome
+        val ended = if (current == null) terminal() else null
+        if (ended?.phase == SessionPhase.ENDED &&
+            (ended.uiMessage as? UiText.Retryable)?.withoutActionRes == R.string.mic_pause_expired_no_action)
+            return VoiceCommandOutcome(false, "Listen & talk pause ended after 5 minutes.",
+                UiText.Res(R.string.mic_pause_expired_no_action))
+        return VoiceCommandOutcome(false, "This MicDrop session is no longer available.",
+            UiText.Res(R.string.voice_session_unavailable))
+    }
+
     // A pending Play lookup and a new connection both present as Connecting.
     // Pause cancels the lookup back to Paused, but can end a new attempt.
     fun afterPause(phase: SessionPhase?): VoiceCommandOutcome = when (phase) {
