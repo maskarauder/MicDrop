@@ -544,7 +544,7 @@ final class MicrophoneControl: @unchecked Sendable {
     /// Background keep-alive with the Advanced "Keep microphone active while muted in background" preference (read
     /// live, so a local Save applies at the next step; a Windows edit is held until the next explicit Connect,
     /// `AppEnvironment.keepMicrophoneActiveWhileMuted`), evaluated every loop iteration by `loopStep` and, while
-    /// network audio is held, by the status loop. Mic-only, applied and desired muted, not recovering:
+    /// network audio is held, by the status loop. Mic-only, applied and desired muted, outside active headset probing:
     /// - scene `.active` again while kept open → `capture.pause()`, flag cleared;
     /// - scene not `.active`, preference off → any muted capture is paused (also while held), so iOS may
     ///   suspend the session; nothing is started;
@@ -559,7 +559,10 @@ final class MicrophoneControl: @unchecked Sendable {
     func applyBackgroundPolicy() {
         defer { publishCaptureRetained() }
         if hooks.applicationActive { backgroundStartAttempted = false }
-        guard mode == .microphone, hooks.appliedMuted == true, hooks.desiredMuted, !hooks.closed, !recovery.pending()
+        // Network holds suspend headset recovery. Still stop a retained capture on Mute with
+        // keep-alive off or on return to the foreground. The hold blocks starts below.
+        guard mode == .microphone, hooks.appliedMuted == true, hooks.desiredMuted, !hooks.closed,
+            hooks.networkHeld || !recovery.pending()
         else { return }
         if hooks.applicationActive {
             if keptOpenForBackground { stopMutedBackgroundCapture() }
@@ -588,6 +591,8 @@ final class MicrophoneControl: @unchecked Sendable {
     /// Pauses a muted keep-alive capture (no-op when capture is not running) and clears the flag.
     private func stopMutedBackgroundCapture() {
         capture.pause()
+        // The network hold may have retained the headset probe itself.
+        restorationRecording = false
         keptOpenForBackground = false
     }
 

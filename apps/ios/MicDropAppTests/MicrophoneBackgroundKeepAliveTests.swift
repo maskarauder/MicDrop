@@ -52,12 +52,12 @@ final class MicrophoneBackgroundKeepAliveTests: XCTestCase {
         /// The local sample gate when each `/microphone` request was sent (set by `fixture`).
         var sampleGate: (() -> Bool)?
         var gateOpenWhenSent: [Bool] = []
-        var onRequest: (() -> Void)?
+        var onRequest: (() throws -> Void)?
         func setHostMicrophoneGate(token: String, muted: Bool, timeoutMs: Int?) throws {
             self.muted.append(muted)
             timeouts.append(timeoutMs)
             gateOpenWhenSent.append(sampleGate?() ?? false)
-            onRequest?()
+            try onRequest?()
         }
     }
 
@@ -650,6 +650,75 @@ final class MicrophoneBackgroundKeepAliveTests: XCTestCase {
             f.control.suspendForNetwork()
             XCTAssertEqual(f.capture.captureActive, keep, "a muted hold follows the preference")
         }
+    }
+
+    func testMuteDuringNetworkAndHeadsetRecoveryStopsDisallowedBackgroundCapture() throws {
+        for keep in [false, true] {
+            let f = try fixture(port: Self.headset)
+            try headsetRoute(f)
+            try startUnmuted(f)
+            f.hooks.applicationActive = false
+            f.hooks.keepMicrophoneActiveWhileMuted = keep
+            f.hooks.networkHeld = true
+            f.control.suspendForNetwork()
+            XCTAssertTrue(f.capture.captureActive)
+
+            // A route notification can arrive after the one suspension for this network hold.
+            // The held status loop runs the background policy without stepping headset recovery.
+            f.session.available = []
+            f.control.inputRouteLost()
+            f.control.setMicrophoneMuted(true)
+            f.control.applyBackgroundPolicy()
+            XCTAssertEqual(f.capture.captureActive, keep, "keep=\(keep)")
+            f.hooks.applicationActive = true
+            f.control.applyBackgroundPolicy()
+            XCTAssertFalse(f.capture.captureActive, "a foreground Mute never needs a keep-alive")
+
+            f.hooks.applicationActive = false
+            f.control.applyBackgroundPolicy()
+            XCTAssertEqual(f.engine.running, [true, false], "neither hold can start capture")
+            XCTAssertTrue(f.recovery.pending())
+            XCTAssertTrue(f.host.muted.isEmpty)
+            XCTAssertFalse(f.engine.gates.contains(true))
+            XCTAssertFalse(f.capture.sampleGateOpen)
+        }
+    }
+
+    func testReturningToForegroundMutedStopsHeldProbeAndAllowsFreshUnmuteOnTheSameRoute() throws {
+        enum NetworkLoss: Error { case duringUnmute }
+        let f = try fixture(port: Self.headset)
+        try headsetRoute(f)
+        f.hooks.applicationActive = false
+        f.hooks.appliedMuted = true
+        f.hooks.desiredMuted = false
+        f.control.inputRouteLost()
+        f.host.onRequest = {
+            guard f.host.muted.last == false else { return }
+            f.control.setMicrophoneMuted(true)
+            throw NetworkLoss.duringUnmute
+        }
+        XCTAssertThrowsError(try f.control.loopStep(token: "test-token"))
+        f.host.onRequest = nil
+        XCTAssertEqual(f.host.muted, [true, false])
+        f.hooks.networkHeld = true
+        f.control.suspendForNetwork()
+        XCTAssertTrue(f.capture.captureActive)
+        XCTAssertTrue(f.recovery.pending())
+
+        f.hooks.applicationActive = true
+        f.control.applyBackgroundPolicy()
+        XCTAssertFalse(f.capture.captureActive)
+        XCTAssertFalse(f.engine.gates.contains(true))
+
+        // A new Unmute must restart verification even before another route reselection is due.
+        f.control.setMicrophoneMuted(false)
+        f.hooks.networkHeld = false
+        f.control.markDirtyAfterNetworkRelease()
+        try f.control.loopStep(token: "test-token")
+        XCTAssertEqual(f.engine.running, [true, false, true])
+        XCTAssertFalse(f.recovery.pending())
+        XCTAssertTrue(f.capture.sampleGateOpen)
+        XCTAssertEqual(f.host.gateOpenWhenSent, [false, false, false])
     }
 
     /// The status loop releases the hold (`releaseNetworkAudio`) before it collects that iteration's report;
