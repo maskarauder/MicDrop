@@ -625,6 +625,41 @@ class AudioSettingsStoreTest {
         }
     }
 
+    @Test fun missingDeviceConfirmationHasNoPortRowsButStillExpiresWithItsSession() {
+        val paused = OutputPermissionScope(StreamMode.DUPLEX, "paused")
+        val idle = OutputPermissionScope(null, null)
+        val window = PauseWindow().apply { retain(0L) }
+        assertTrue(AudioDeviceMenu.confirmation(paused).acceptsTap(paused) { window.expired(299_999L) })
+        val delayed = AudioDeviceMenu.confirmation(paused)
+        assertTrue(delayed.keepFor(paused))
+        assertFalse(delayed.acceptsTap(paused) { window.expired(300_000L) })
+        delayed.devicesRemoved(listOf(RemovedAudioPort(usb.id, usb.type, source = false, sink = true)))
+        assertFalse(delayed.acceptsTap(paused) { error("expired confirmation") })
+        for (current in listOf(idle, paused.copy(generation = "resumed"), paused.copy(generation = null))) {
+            val stale = AudioDeviceMenu.confirmation(paused)
+            assertFalse(stale.keepFor(current))
+            assertFalse(stale.acceptsTap(paused) { error("previous dialog") })
+        }
+        val returning = AudioDeviceMenu.confirmation(idle)
+        assertFalse(returning.keepFor(paused))
+        assertFalse(returning.keepFor(idle))
+        assertTrue(AudioDeviceMenu.confirmation(idle).acceptsTap(idle) { error("no session") })
+        val fresh = AudioDeviceMenu(listOf(chosen(usb)), OutputSelection::lostPort, idle)
+        assertTrue(fresh.acceptsTap(idle) { error("no session") })
+        assertEquals(chosen(usb), fresh.selection(0))
+    }
+
+    @Test fun deviceDialogsCannotConfirmAnUnboundSession() {
+        for (mode in StreamMode.entries) {
+            val unbound = OutputPermissionScope(mode, null)
+            assertFalse(AudioDeviceMenu.confirmation(unbound).keepFor(unbound))
+            val menu = AudioDeviceMenu(listOf(chosen(usb)), OutputSelection::lostPort, unbound)
+            assertFalse(menu.keepFor(unbound))
+            assertFalse(menu.acceptsTap(unbound) { error("no owner") })
+            assertNull(menu.selection(0))
+        }
+    }
+
     @Test fun aRemovedTransientSinkCannotReturnThroughASettingsReadPermissionOrAnOpenMenu() {
         val masked = headset.copy(address = "XX:XX:XX:XX:90:AB")
         for (device in listOf(usb, wired, hdmi, masked, masked.copy(type = AudioDeviceInfo.TYPE_BLE_HEADSET),

@@ -958,7 +958,10 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun acceptsAudioMenu(clicked: android.content.DialogInterface, menu: AudioDeviceMenu<*>): Boolean =
-        screenResumed && clicked === activeDialog && activeDialog?.isShowing == true &&
+        clicked === activeDialog && acceptsAudioMenu(menu)
+
+    private fun acceptsAudioMenu(menu: AudioDeviceMenu<*>): Boolean =
+        screenResumed && screenVisible && activeDialog?.isShowing == true &&
             audioMenu === menu && menu.acceptsTap(outputPermissionScope()) {
                 microphoneView.duplexPaused && microphone?.expirePauseIfNeeded() == true
             }
@@ -1998,15 +2001,17 @@ open class MainActivity : ComponentActivity() {
     private fun showBluetoothDeviceHelp() {
         if (!screenResumed || !screenVisible) return
         val scope = outputPermissionScope()
-        val stopping = microphoneView.ownsSession || sessionView.retained
+        val confirmation = AudioDeviceMenu.confirmation(scope)
+        if (!confirmation.keepFor(scope)) return
+        val stopping = scope.mode != null
+        // The second dialog must retire with its session just like the list it replaced.
+        fun showDialog(dialog: AlertDialog) = this@MainActivity.showDialog(dialog, confirmation)
+
         // A system picker cannot identify an absent audio port for our pinned
         // selection. Stop first; never discard the pin or infer a new one from
         // a route name. Returning from Android grants no reconnect/mic consent.
         fun open(action: () -> Unit) {
-            if (!screenResumed || !screenVisible) return
-            if (!scope.matches(outputPermissionScope())) {
-                showConnectionFailure(getString(R.string.device_picker_state_changed)); return
-            }
+            if (!acceptsAudioMenu(confirmation)) return
             stopPlayback()
             action()
         }
