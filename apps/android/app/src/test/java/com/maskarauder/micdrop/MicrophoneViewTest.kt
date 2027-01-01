@@ -198,6 +198,46 @@ class MicrophoneViewTest {
         }
     }
 
+    @Test fun reselectingAfterUsbRemovalRequiresFreshDuplexResume() {
+        for (automatic in listOf(true, false)) for (source in listOf(true, false)) {
+            val state = SessionLifecycle()
+            assertTrue(state.begin("session", "host"))
+            assertTrue(state.update("session", SessionPhase.PLAYING))
+            assertTrue(state.pause("session", automatic, duplex = true))
+            assertTrue(state.finish("session", "Closed."))
+            val type = AudioDeviceInfo.TYPE_USB_DEVICE
+            val usb = RemovedAudioPort(17, type, source, sink = !source)
+            val input = if (source) MicrophoneSelection(MicrophoneKind.USB, 17, type) else MicrophoneSelection()
+            val output = if (source) OutputSelection() else OutputSelection(OutputKind.USB, 17, type)
+            fun view(removed: List<RemovedAudioPort>) = MicrophoneView(
+                state.view.copy(outputSelection = output.afterRemoval(removed)),
+                muted = false, mode = StreamMode.DUPLEX, input = input.afterRemoval(removed))
+            fun accepts(generation: String) = RouteActionScope.accepts(state, generation, null,
+                safetyOnly = false, duplexResume = true)
+            val sent = state.duplexResumeGeneration("session")
+            val handoff = VoiceCommandHandoff { 100L }
+            val target = VoiceCommandHandoff.Target.Paused(StreamMode.DUPLEX, "session")
+            val waiting = requireNotNull(handoff.take(handoff.begin(target), target.action))
+            assertFalse(state.cancelInvalidResume(view(emptyList()), handoff))
+            assertTrue(accepts(sent))
+            assertFalse(waiting.expired())
+            val lost = view(listOf(usb))
+            assertFalse(lost.canResume)
+            assertEquals(automatic, state.cancelInvalidResume(lost, handoff))
+
+            // Choosing a valid route makes Resume available on the same paused session.
+            assertEquals(SessionPhase.PAUSED, state.view.phase)
+            assertTrue(MicrophoneView(state.view, mode = StreamMode.DUPLEX).canResume)
+            assertFalse("A pre-removal Resume could start the new route", accepts(sent))
+            assertTrue(accepts(state.duplexResumeGeneration("session")))
+            assertTrue(RouteActionScope.accepts(state, "session", null, safetyOnly = true))
+            val scope = OutputPermissionScope(target.mode, state.token)
+            assertFalse(waiting.matches(VoiceCommandEffect.ResumeDuplex, scope, 0L))
+            val fresh = requireNotNull(handoff.take(handoff.begin(target), target.action))
+            assertTrue(fresh.matches(VoiceCommandEffect.ResumeDuplex, scope, 0L))
+        }
+    }
+
     @Test fun removalCancelsQueuedPlayAndFocusReturnWithoutDiscardingThePauseOrWindowsReceipt() {
         for (event in listOf("queued", "focus", "interrupted", "manual")) {
             val state = SessionLifecycle()
@@ -211,8 +251,12 @@ class MicrophoneViewTest {
             if (event == "interrupted" || event == "manual") assertTrue(state.finish("session", "Stopped." + receipt))
             val lost = MicrophoneView(state.view, mode = StreamMode.DUPLEX,
                 input = MicrophoneSelection(MicrophoneKind.USB, -1, 0))
-            assertFalse(state.cancelInvalidResume(lost.copy(input = MicrophoneSelection())))
-            assertEquals(event != "manual", state.cancelInvalidResume(lost))
+            val handoff = VoiceCommandHandoff { 100L }
+            val target = VoiceCommandHandoff.Target.Paused(StreamMode.DUPLEX, "session")
+            val launch = handoff.begin(target)
+            assertFalse(state.cancelInvalidResume(lost.copy(input = MicrophoneSelection()), handoff))
+            assertEquals(event != "manual", state.cancelInvalidResume(lost, handoff))
+            assertNull(handoff.take(launch, target.action))
             if (state.view.phase == SessionPhase.PAUSING) assertTrue(state.finish("session", "Stopped." + receipt))
             assertFalse(state.playAfterPause || state.resumeOnFocus || state.focusReturned || state.focusGained())
             assertEquals(SessionPhase.PAUSED, state.view.phase)

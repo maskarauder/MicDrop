@@ -512,9 +512,13 @@ playback or duplex stream must occur before this deadline (on iPhone,
 scene, audio-session, and remote-command entry points). Sleep counts toward the five
 minutes. After expiry, playback stays paused until an explicit Play or Reconnect.
 Play requested during cleanup still waits for that cleanup. Manual Pause, Stop,
-permanent loss, output loss and timeout cancel automatic resume. Permanent focus
-loss leaves manual Play; Android does not promise a later gain when the other app
-stops. Process death may skip cleanup; the host watchdog remains the fallback.
+permanent loss, output loss and timeout cancel automatic resume. On Android, if
+a switch to a Bluetooth microphone is already paused for phone audio, a noisy
+output broadcast cancels any queued resume. **Resume listen & talk** remains
+available within the original pause window, subject to route and permission
+checks. Permanent focus loss leaves manual Play; Android does not promise
+a later gain when the other app stops. Process death may skip cleanup; the
+host watchdog remains the fallback.
 The service is not restarted automatically. Android's media resumption can load
 the encrypted saved link on explicit Play; metadata queries never start audio.
 On Android and iPhone, a saved playback pause remembers whether to hold the

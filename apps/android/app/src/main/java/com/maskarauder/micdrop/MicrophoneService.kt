@@ -116,14 +116,45 @@ internal inline fun SessionView.withMicrophoneAudio(enabled: Boolean, selected: 
         })
 }
 
-internal fun SessionLifecycle.cancelInvalidResume(current: MicrophoneView): Boolean {
+private fun SessionLifecycle.retireDelayedDuplexResume(id: String, handoff: VoiceCommandHandoff) {
+    handoff.cancelDuplexResume(id)
+    retireDuplexResumeNotification()
+}
+
+internal fun SessionLifecycle.cancelInvalidResume(current: MicrophoneView, handoff: VoiceCommandHandoff): Boolean {
     val id = token ?: return false
     if (current.resumeIssue == null || current.session.phase != view.phase) return false
+    // Reselection keeps the same token. Retire Resume on removal even if
+    // a manual pause already released focus.
+    retireDelayedDuplexResume(id, handoff)
     return pause(id, automatic = false, duplex = true)
 }
 
+internal fun SessionLifecycle.holdDuplexAfterNoise(inputSwitchOrigin: String?, handoff: VoiceCommandHandoff,
+    stop: () -> Unit): Boolean {
+    val id = token ?: return false
+    // The old media listener can outlive a switch to a headset microphone.
+    // An uncertain route cancels queued Play and focus return, but the old
+    // worker has already closed both gates. Keep the original pause deadline.
+    if (view.phase == SessionPhase.PAUSING || view.phase == SessionPhase.INTERRUPTED)
+        return pauseDuplex(id, automatic = false, handoff = handoff)
+    if (view.runningWithDevices && view.phase != SessionPhase.SWITCHING &&
+        !(view.phase == SessionPhase.CONNECTING && inputSwitchOrigin != null))
+        stop()
+    return false
+}
+
+private fun SessionLifecycle.pauseDuplex(id: String, automatic: Boolean, handoff: VoiceCommandHandoff): Boolean {
+    val supersedesResume = !automatic && (view.phase == SessionPhase.PAUSING || view.phase == SessionPhase.INTERRUPTED)
+    if (!pause(id, automatic, duplex = true)) return false
+    // Noise or permanent focus loss cancels queued Play but keeps the paused
+    // token. A Resume still in transit must not reclaim focus either.
+    if (supersedesResume) retireDelayedDuplexResume(id, handoff)
+    return true
+}
+
 internal fun SessionLifecycle.pauseDuplexForFocus(id: String, automatic: Boolean,
-    inputChange: PendingRouteChange<*>, nowMs: Long, onTimeout: Runnable): Boolean {
+    inputChange: PendingRouteChange<*>, nowMs: Long, onTimeout: Runnable, handoff: VoiceCommandHandoff): Boolean {
     if (token != id) return false
     // Focus loss may reach the main thread before a delayed timer. An expired
     // input switch must not become a fresh five-minute opportunity to resume.
@@ -131,7 +162,7 @@ internal fun SessionLifecycle.pauseDuplexForFocus(id: String, automatic: Boolean
         onTimeout.run()
         return false
     }
-    if (!pause(id, automatic, duplex = true)) return false
+    if (!pauseDuplex(id, automatic, handoff)) return false
     inputChange.cancel()
     return true
 }
@@ -187,9 +218,10 @@ class MicrophoneService : Service() {
             }
             if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && usesMediaOutput) return
             if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && mode == StreamMode.DUPLEX &&
-                state.view.phase != SessionPhase.SWITCHING &&
-                !(state.view.phase == SessionPhase.CONNECTING && inputSwitchActionOrigin != null))
-                stop(StopReason.OUTPUT)
+                state.holdDuplexAfterNoise(inputSwitchActionOrigin, VoiceSessionBridge.handoff) { stop(StopReason.OUTPUT) }) {
+                releasePlaybackFocus()
+                publish()
+            }
         }
     }
 
@@ -231,7 +263,7 @@ class MicrophoneService : Service() {
             !state.view.runningWithDevices -> {
                 // A direct port cannot return by ID alone. Drop any queued
                 // Play or focus return but retain the original pause deadline.
-                if (state.cancelInvalidResume(currentView())) releasePlaybackFocus()
+                if (state.cancelInvalidResume(currentView(), VoiceSessionBridge.handoff)) releasePlaybackFocus()
                 publish()
             }
             lostInput -> {
@@ -591,7 +623,7 @@ class MicrophoneService : Service() {
         if (state.view.phase == SessionPhase.PAUSED) return
         val firstPause = state.view.phase !in listOf(SessionPhase.PAUSING, SessionPhase.INTERRUPTED)
         if (!state.pauseDuplexForFocus(id, automatic, inputChange, android.os.SystemClock.elapsedRealtime(),
-                inputChangeTimeout)) return
+                inputChangeTimeout, VoiceSessionBridge.handoff)) return
         handler.removeCallbacks(inputChangeTimeout)
         changing = receiver != null
         // Immediate sample gates, then worker-owned Stop/teardown releases SCO.
@@ -666,7 +698,7 @@ class MicrophoneService : Service() {
         val id = state.token
         val requested = intent?.getStringExtra("generation")
         if (RouteActionScope.accepts(state, requested, inputSwitchActionOrigin,
-                intent?.action in listOf(ACTION_STOP, ACTION_MUTE))) {
+                intent?.action in listOf(ACTION_STOP, ACTION_MUTE), duplexResume = intent?.action == ACTION_RESUME)) {
             when (intent?.action) {
                 ACTION_STOP -> stopFromActivity()
                 ACTION_MUTE -> setMuted(true)
@@ -766,9 +798,13 @@ class MicrophoneService : Service() {
                 .apply { if (muted) setAuthenticationRequired(true) }.build()
             builder.addAction(muteAction)
         }
-        if (view.canResume)
-            builder.addAction(Notification.Action.Builder(null, getString(R.string.resume_listen_and_talk), action(id, ACTION_RESUME, 207))
+        if (view.canResume) {
+            // action uses the generation in both the URI and the extra, so
+            // FLAG_UPDATE_CURRENT cannot turn an older tap into a fresh one.
+            val resume = action(state.duplexResumeGeneration(id), ACTION_RESUME, 207)
+            builder.addAction(Notification.Action.Builder(null, getString(R.string.resume_listen_and_talk), resume)
                 .setAuthenticationRequired(true).build())
+        }
         if (canResumeOutputFocus())
             builder.addAction(Notification.Action.Builder(null, getString(R.string.mic_notif_action_resume_audio), action(id, ACTION_RESUME_AUDIO, 208))
                 .setAuthenticationRequired(true).build())
