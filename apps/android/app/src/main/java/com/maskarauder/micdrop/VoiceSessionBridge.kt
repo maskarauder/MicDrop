@@ -35,8 +35,18 @@ internal object VoiceSessionBridge {
     }
 
     internal fun planForSession(
-        action: VoiceCommandAction, state: VoiceCommandState, restoredPlayback: Boolean, locked: Boolean
+        action: VoiceCommandAction, state: VoiceCommandState, restoredPlayback: Boolean, locked: Boolean,
+        hadMicrophoneSession: Boolean = false
     ): VoiceCommandPlan {
+        // If this command ended the duplex pause, only a new request can use the
+        // saved computer or change idle preferences. Stop and Pause keep their normal scope.
+        if (hadMicrophoneSession && state.microphone.mode == StreamMode.DUPLEX &&
+            state.microphone.session.phase == SessionPhase.ENDED &&
+            action != VoiceCommandAction.STOP && action != VoiceCommandAction.PAUSE
+        ) {
+            return VoiceCommandPlan(null, VoiceCommandOutcome(false, "Listen & talk pause ended after 5 minutes.",
+                UiText.Res(R.string.mic_pause_expired_no_action)))
+        }
         // AppFunctions can run while a permission or confirmation dialog covers MainActivity.
         // Stop has already cancelled the pending setup before taking its snapshot.
         val current = state.copy(
@@ -86,6 +96,8 @@ internal object VoiceSessionBridge {
         val microphone = microphoneService
         val ticket = if (playback == null) PausedPlayback.ticket(appContext) else null
         val session = playback?.currentViewForVoice() ?: restoredPausedSession(appContext, ticket)
+        // The view read checks elapsed time and can finish a pause before its delayed timer runs.
+        val microphoneToken = microphone?.outputActionToken()
         val micView = microphone?.currentViewForVoice() ?: MicrophoneView()
         if (action == VoiceCommandAction.PAUSE && !micView.ownsSession) {
             (playback?.outputActionToken() ?: ticket?.id)?.let(handoff::cancelPlaybackResume)
@@ -108,9 +120,10 @@ internal object VoiceSessionBridge {
             hasSavedConnection = hasSavedOrLoading,
             busyConnecting = cancelledSetup || (action != VoiceCommandAction.STOP && pairing)
         )
-        val plan = planForSession(action, state, restoredPlayback = ticket != null, locked = locked)
+        val plan = planForSession(action, state, restoredPlayback = ticket != null, locked = locked,
+            hadMicrophoneSession = microphoneToken != null)
         val effect = plan.effect ?: return plan.outcome
-        return when (effect) {
+        val result = when (effect) {
             VoiceCommandEffect.ConnectSaved -> {
                 val revision = saved.revisionForVoiceStart()
                     ?: return VoiceCommandOutcome(false, "MicDrop setup is in progress. Try again in a moment.",
@@ -118,16 +131,14 @@ internal object VoiceSessionBridge {
                 launchForegroundCommand(appContext, VoiceCommandHandoff.Target.Saved(VoiceStart(revision, preferences)))
             }
             VoiceCommandEffect.ResumeDuplex -> {
-                val token = microphone?.outputActionToken()
-                    ?: return VoiceCommandOutcome(false, "This MicDrop session is no longer available.",
-                        UiText.Res(R.string.voice_session_unavailable))
+                val token = microphoneToken ?: return unavailableDuplexReply()
                 launchForegroundCommand(appContext, VoiceCommandHandoff.Target.Paused(StreamMode.DUPLEX, token))
             }
             VoiceCommandEffect.ResumePlayback -> {
                 if (playback != null) {
                     if (blockedByLock(appContext, effect)) return unlockRequired()
                     playback.resumeFromVoice()
-                    plan.outcome
+                    playback.currentViewForVoice().playbackResumeFailureReply() ?: plan.outcome
                 } else {
                     val token = ticket?.id
                         ?: return VoiceCommandOutcome(false, "This MicDrop session is no longer available.",
@@ -190,6 +201,13 @@ internal object VoiceSessionBridge {
                 plan.outcome
             }
         }
+        if (micView.duplexPaused && (effect is VoiceCommandEffect.SetMicrophoneMuted ||
+                effect is VoiceCommandEffect.SetDeafened)) {
+            return plan.afterAudioChange(microphoneToken, microphoneService?.outputActionToken()) {
+                if (microphoneService === microphone) microphone?.currentViewForVoice()?.session else null
+            }
+        }
+        return result
     }
 
     private fun restoredPausedSession(context: Context, ticket: ResumeTicket?): SessionView {
@@ -206,6 +224,13 @@ internal object VoiceSessionBridge {
     private fun launchForegroundCommand(context: Context, target: VoiceCommandHandoff.Target): VoiceCommandOutcome {
         val action = target.action
         if (deviceLockedCheck(context)) return unlockRequired()
+        if (target is VoiceCommandHandoff.Target.Paused && target.mode == StreamMode.DUPLEX) {
+            // Planning and the lock check can use the last millisecond of the pause.
+            val owner = microphoneService ?: return unavailableDuplexReply()
+            if (owner.outputActionToken() != target.token) return unavailableDuplexReply()
+            val latest = owner.currentViewForVoice()
+            if (!latest.canResume) return unavailableDuplexReply(latest.session)
+        }
         val id = handoff.begin(target)
         val intent = Intent(context, MainActivity::class.java)
             .putExtra(VoiceCommandHandoff.EXTRA_ID, id)

@@ -92,6 +92,47 @@ class VoiceSessionBridgeTest {
         assertEquals(VoiceCommandEffect.SetDeafened(false, true), restored(VoiceCommandAction.DEAFEN, duplex).effect)
     }
 
+    @Test fun expiringDuplexOnEntryCannotRedirectACommandToIdle() {
+        val ended = MicrophoneView(SessionView(SessionPhase.ENDED), mode = StreamMode.DUPLEX)
+        for (action in listOf(VoiceCommandAction.CONNECT, VoiceCommandAction.RESUME, VoiceCommandAction.MUTE,
+            VoiceCommandAction.UNMUTE, VoiceCommandAction.DEAFEN, VoiceCommandAction.UNDEAFEN)) {
+            val enabled = action != VoiceCommandAction.UNMUTE && action != VoiceCommandAction.UNDEAFEN
+            val state = VoiceCommandState(microphone = ended, hasSavedConnection = true,
+                preferences = AudioPreferences(outputEnabled = enabled, microphoneEnabled = enabled))
+            val expired = VoiceSessionBridge.planForSession(action, state, restoredPlayback = false, locked = false,
+                hadMicrophoneSession = true)
+            assertNull(action.name, expired.effect)
+            assertFalse(action.name, expired.outcome.performed)
+            assertEquals(UiText.Res(R.string.mic_pause_expired_no_action), expired.outcome.uiMessage)
+
+            // After the session ends, a new request can use the saved computer or next-session settings.
+            val fresh = VoiceSessionBridge.planForSession(action, state, restoredPlayback = false, locked = false)
+            assertTrue(action.name, fresh.outcome.performed)
+            if (action == VoiceCommandAction.CONNECT || action == VoiceCommandAction.RESUME) {
+                assertEquals(VoiceCommandEffect.ConnectSaved, fresh.effect)
+            } else {
+                assertTrue(action.name, fresh.effect is VoiceCommandEffect.UpdatePreferences)
+            }
+        }
+    }
+
+    @Test fun checkingTheDuplexDeadlinePreservesRetainedAndStoppingCommands() {
+        fun request(action: VoiceCommandAction, phase: SessionPhase, pending: Boolean = false) =
+            VoiceSessionBridge.planForSession(action, VoiceCommandState(
+                microphone = MicrophoneView(SessionView(phase), mode = StreamMode.DUPLEX),
+                hasSavedConnection = true, busyConnecting = pending
+            ), restoredPlayback = false, locked = false, hadMicrophoneSession = true)
+        for (phase in listOf(SessionPhase.INTERRUPTED, SessionPhase.PAUSED, SessionPhase.PAUSING)) {
+            assertEquals(VoiceCommandEffect.ResumeDuplex, request(VoiceCommandAction.RESUME, phase).effect)
+        }
+        val stopping = request(VoiceCommandAction.CONNECT, SessionPhase.STOPPING)
+        assertNull(stopping.effect)
+        assertEquals(UiText.Res(R.string.voice_stopping_wait), stopping.outcome.uiMessage)
+        assertEquals(VoiceCommandEffect.Stop, request(VoiceCommandAction.STOP, SessionPhase.ENDED, pending = true).effect)
+        assertEquals(UiText.Res(R.string.voice_not_connected),
+            request(VoiceCommandAction.PAUSE, SessionPhase.ENDED).outcome.uiMessage)
+    }
+
     @Test fun localOutputTestBlocksOnlyStartsUntilStoppedOrUnregistered() {
         val handoff = VoiceSessionBridge.handoff
         val idle = VoiceCommandState(hasSavedConnection = true, preferences = AudioPreferences(

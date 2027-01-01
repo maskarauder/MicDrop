@@ -37,6 +37,13 @@ internal sealed interface VoiceCommandEffect {
 }
 
 internal data class VoiceCommandPlan(val effect: VoiceCommandEffect?, val outcome: VoiceCommandOutcome) {
+    // A retained setter can end the pause, including between the two halves of Undeafen.
+    // Read the receipt only if we lost the owner. A finished write need not restart a timer check.
+    fun afterAudioChange(expectedPause: String?, current: String?, terminal: () -> SessionView?): VoiceCommandOutcome {
+        if (expectedPause == null || expectedPause == current) return outcome
+        return unavailableDuplexReply(if (current == null) terminal() else null)
+    }
+
     // A pending Play lookup and a new connection both present as Connecting.
     // Pause cancels the lookup back to Paused, but can end a new attempt.
     fun afterPause(phase: SessionPhase?): VoiceCommandOutcome = when (phase) {
@@ -47,6 +54,32 @@ internal data class VoiceCommandPlan(val effect: VoiceCommandEffect?, val outcom
         else -> VoiceCommandOutcome(false, "MicDrop could not pause this session.",
             UiText.Res(R.string.voice_could_not_pause))
     }
+}
+
+internal fun unavailableDuplexReply(ended: SessionView? = null): VoiceCommandOutcome {
+    if (ended?.phase == SessionPhase.ENDED &&
+        (ended.uiMessage as? UiText.Retryable)?.withoutActionRes == R.string.mic_pause_expired_no_action)
+        return VoiceCommandOutcome(false, "Listen & talk pause ended after 5 minutes.",
+            UiText.Res(R.string.mic_pause_expired_no_action))
+    return sessionUnavailableReply()
+}
+
+private fun sessionUnavailableReply() = VoiceCommandOutcome(false, "This MicDrop session is no longer available.",
+    UiText.Res(R.string.voice_session_unavailable))
+
+// The service presents an in-flight saved lookup as Connecting. An immediate
+// refusal can instead leave the media card paused or end the session.
+internal fun SessionView?.playbackResumeFailureReply(): VoiceCommandOutcome? = when (this?.phase) {
+    SessionPhase.PAUSING, SessionPhase.CONNECTING, SessionPhase.PLAYING -> null
+    SessionPhase.PAUSED, SessionPhase.INTERRUPTED ->
+        VoiceCommandOutcome(false, "MicDrop is paused.", UiText.Res(R.string.voice_notice_phase_paused))
+    else -> sessionUnavailableReply()
+}
+
+// Resume either queues Play during teardown or starts a new worker with a new token.
+internal fun SessionView.duplexResumeFailure(): VoiceCommandOutcome? = when (phase) {
+    SessionPhase.PAUSING, SessionPhase.CONNECTING, SessionPhase.PLAYING -> null
+    else -> unavailableDuplexReply(this)
 }
 
 // A shortcut confirmation or permission dialog can outlive the settings it showed.

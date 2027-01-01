@@ -102,6 +102,82 @@ class VoiceCommandTest {
     )
 
     @Test
+    fun playbackResumeConfirmsAQueuedPlayOrLookupButNotAnImmediateRefusal() {
+        val state = SessionLifecycle()
+        assertTrue(state.begin("held", "host"))
+        assertTrue(state.update("held", SessionPhase.PLAYING))
+        assertTrue(state.pause("held", automatic = true))
+        assertTrue(state.queuePlay("held"))
+        assertNull(state.view.playbackResumeFailureReply())
+        val paused = state.view.copy(phase = SessionPhase.PAUSED)
+        val wait = UiText.Res(R.string.voice_notice_phase_paused)
+        assertEquals(wait, paused.playbackResumeFailureReply()?.uiMessage)
+        assertEquals(wait, paused.copy(phase = SessionPhase.INTERRUPTED).playbackResumeFailureReply()?.uiMessage)
+        assertNull(paused.copy(phase = SessionPhase.CONNECTING).playbackResumeFailureReply())
+        assertNull(paused.copy(phase = SessionPhase.PLAYING).playbackResumeFailureReply())
+        val unavailable = UiText.Res(R.string.voice_session_unavailable)
+        for (view in listOf(null, paused.copy(phase = SessionPhase.STOPPING), paused.copy(phase = SessionPhase.ENDED))) {
+            val reply = requireNotNull(view.playbackResumeFailureReply())
+            assertFalse(reply.performed)
+            assertEquals(unavailable, reply.uiMessage)
+        }
+    }
+
+    @Test
+    fun duplexResumeConfirmsQueuedPlayAndAcceptedStartsButNotExpiredAttempts() {
+        for (elapsed in listOf(299_999L, 300_000L)) {
+            val state = SessionLifecycle()
+            val window = PauseWindow().apply { retain(1_000L) }
+            assertTrue(state.begin("held", "host"))
+            assertTrue(state.update("held", SessionPhase.PLAYING))
+            assertTrue(state.pause("held", automatic = false, duplex = true))
+            assertTrue(state.queuePlay("held"))
+            assertNull(state.view.duplexResumeFailure())
+            assertTrue(state.finish("held", "Paused."))
+            if (window.beginDuplexResume(state, "resumed", "host", 1_000L + elapsed)) {
+                assertEquals(299_999L, elapsed)
+                assertNull(state.view.duplexResumeFailure())
+                assertTrue(state.update("resumed", SessionPhase.PLAYING))
+                assertNull(state.view.duplexResumeFailure())
+            } else {
+                assertEquals(300_000L, elapsed)
+                assertTrue(state.stopping("held"))
+                assertEquals(UiText.Res(R.string.voice_session_unavailable), state.view.duplexResumeFailure()?.uiMessage)
+                val expiry = UiText.Retryable(R.string.mic_pause_expired_action, R.string.mic_pause_expired_no_action, false)
+                assertTrue(state.finish("held", "Expired.", uiMessage = expiry))
+                assertEquals(UiText.Res(R.string.mic_pause_expired_no_action), state.view.duplexResumeFailure()?.uiMessage)
+                val failed = state.view.copy(uiMessage = UiText.Res(R.string.mic_start_failed))
+                assertEquals(UiText.Res(R.string.voice_session_unavailable), failed.duplexResumeFailure()?.uiMessage)
+            }
+        }
+    }
+
+    @Test
+    fun aDuplexAudioReplyBelongsToThePauseThatAcceptedTheChange() {
+        val expiry = UiText.Retryable(R.string.mic_pause_expired_action, R.string.mic_pause_expired_no_action, false)
+        val ended = SessionView(SessionPhase.ENDED, uiMessage = expiry)
+        for (phase in listOf(SessionPhase.PAUSED, SessionPhase.INTERRUPTED)) {
+            val mic = liveDuplex(phase, muted = true, outputEnabled = false)
+            val plan = VoiceCommandPlanner.plan(VoiceCommandAction.UNDEAFEN, VoiceCommandState(microphone = mic))
+            assertEquals(VoiceCommandEffect.SetDeafened(true, false), plan.effect)
+            assertTrue(plan.outcome.performed)
+            assertEquals(plan.outcome, plan.afterAudioChange("held", "held") { error("still retained") })
+            assertEquals(plan.outcome, plan.afterAudioChange(null, null) { error("no paused owner") })
+            val expired = plan.afterAudioChange("held", null) { ended }
+            assertFalse(expired.performed)
+            assertEquals(UiText.Res(R.string.mic_pause_expired_no_action), expired.uiMessage)
+            for (other in listOf(
+                plan.afterAudioChange("held", "new") { error("different session") },
+                plan.afterAudioChange("held", null) { SessionView(SessionPhase.STOPPING) },
+                plan.afterAudioChange("held", null) { ended.copy(uiMessage = UiText.StopEnded(StreamMode.DUPLEX, StopReason.USER)) }
+            )) {
+                assertFalse(other.performed)
+                assertEquals(UiText.Res(R.string.voice_session_unavailable), other.uiMessage)
+            }
+        }
+    }
+
+    @Test
     fun parserAcceptsExpectedVoiceSynonymsAndRejectsUntrustedPayloads() {
         assertEquals(VoiceCommandAction.CONNECT, VoiceCommandParser.parse("connect"))
         assertEquals(VoiceCommandAction.CONNECT, VoiceCommandParser.parse("  Start MicDrop! "))

@@ -1252,11 +1252,18 @@ open class MainActivity : ComponentActivity() {
             showVoiceFeedback(getString(R.string.voice_unlock_first))
             return
         }
-        if (plan.effect != null && !command.matches(plan.effect, outputPermissionScope(), savedConnections.revisionForVoice())) {
+        val scope = outputPermissionScope()
+        if (plan.effect != null && !command.matches(plan.effect, scope, savedConnections.revisionForVoice())) {
             if (!command.expired()) showVoiceFeedback(getString(R.string.voice_session_changed))
             return
         }
         val renderedOutcome = plan.outcome.render(this)
+        fun audioReply(): String {
+            if (!state.microphone.duplexPaused) return renderedOutcome
+            return plan.afterAudioChange(scope.generation, microphone?.outputActionToken()) {
+                microphoneView.session
+            }.render(this)
+        }
         when (val effect = plan.effect) {
             null -> {
                 if (VoiceCommandPlanner.shouldPromptForInvitation(action, state, plan)) {
@@ -1290,8 +1297,7 @@ open class MainActivity : ComponentActivity() {
                     confirmShortcutStart(effect, renderedOutcome)
                     return
                 }
-                playback?.resumeFromVoice()
-                showVoiceFeedback(renderedOutcome)
+                resumePlaybackFromVoice(renderedOutcome)
             }
             VoiceCommandEffect.ResumeDuplex -> {
                 if (command.requiresConnectConfirmation) {
@@ -1304,8 +1310,7 @@ open class MainActivity : ComponentActivity() {
                     return
                 }
                 if (command.expired()) return
-                microphone?.resumeFromActivity()
-                showVoiceFeedback(renderedOutcome)
+                resumeDuplexFromVoice(renderedOutcome)
             }
             VoiceCommandEffect.PausePlayback -> {
                 playback?.pauseFromActivity()
@@ -1318,7 +1323,7 @@ open class MainActivity : ComponentActivity() {
             is VoiceCommandEffect.SetMicrophoneMuted -> {
                 microphone?.setMuted(effect.muted)
                 updateControls()
-                showVoiceFeedback(renderedOutcome)
+                showVoiceFeedback(audioReply())
             }
             is VoiceCommandEffect.SetOutputEnabled -> {
                 if (microphoneView.ownsSession) microphone?.setOutputEnabled(effect.enabled)
@@ -1330,7 +1335,7 @@ open class MainActivity : ComponentActivity() {
                 microphone?.setOutputEnabled(effect.outputEnabled)
                 effect.microphoneMuted?.let { microphone?.setMuted(it) }
                 updateControls()
-                showVoiceFeedback(renderedOutcome)
+                showVoiceFeedback(audioReply())
             }
             is VoiceCommandEffect.UpdatePreferences -> {
                 preferences = AppAudioSettings.update(this) { previous ->
@@ -1406,8 +1411,7 @@ open class MainActivity : ComponentActivity() {
                             showVoiceFeedback(getString(R.string.playback_resume_choose_output))
                             return@setPositiveButton
                         }
-                        playback?.resumeFromVoice()
-                        showVoiceFeedback(confirmationMessage)
+                        resumePlaybackFromVoice(confirmationMessage)
                     }
                     VoiceCommandEffect.ResumeDuplex -> {
                         if (outputPermissionScope() != expectedScope) {
@@ -1423,8 +1427,7 @@ open class MainActivity : ComponentActivity() {
                                 OutputPermissionAction.RESUME_DUPLEX, voiceResume = true))) {
                             return@setPositiveButton
                         }
-                        microphone?.resumeFromActivity()
-                        showVoiceFeedback(confirmationMessage)
+                        resumeDuplexFromVoice(confirmationMessage)
                     }
                     else -> Unit
                 }
@@ -1437,6 +1440,19 @@ open class MainActivity : ComponentActivity() {
             if (activeDialog === dialog) activeDialog = null
             if (voiceConfirmDialog === dialog) voiceConfirmDialog = null
         }
+    }
+
+    private fun resumePlaybackFromVoice(confirmation: String) {
+        val service = playback
+        service?.resumeFromVoice()
+        showVoiceFeedback(service?.currentViewForVoice().playbackResumeFailureReply()?.render(this) ?: confirmation)
+    }
+
+    private fun resumeDuplexFromVoice(confirmation: String) {
+        // The pause can expire before the timer runs or during a route check.
+        // The service publishes its result synchronously to microphoneObserver.
+        microphone?.resumeFromActivity()
+        showVoiceFeedback(microphoneView.session.duplexResumeFailure()?.render(this) ?: confirmation)
     }
 
     private fun dismissVoiceConfirmDialog() {
