@@ -198,7 +198,14 @@ jobs:
           "$RUNNER_TEMP/latency-venv/bin/python" -m unittest discover -s tools/latency -p 'test_*.py' -v
       - name: Check Go formatting
         shell: bash
-        run: test -z "$(gofmt -l apps/windows-host native internal services)"
+        run: |
+          unformatted="$(gofmt -l apps/windows-host native internal services)"
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:"
+            echo "$unformatted"
+            gofmt -d $unformatted
+            exit 1
+          fi
       - name: Go tests and native binding
         env:
           CGO_ENABLED: '1'
