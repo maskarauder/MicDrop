@@ -416,10 +416,14 @@ struct mdr_peer : webrtc::PeerConnectionObserver {
     }
     std::unique_ptr<webrtc::SessionDescriptionInterface> description;
     std::map<std::string, std::pair<std::string, std::string>> previous_ice;
+    std::map<std::string, std::pair<std::string, std::string>> current_ice;
     if (ice_restart) {
       Check(!android_answer, "Invalid restart direction");
-      Signal([&] { Check(connection->signaling_state() == webrtc::PeerConnectionInterface::kStable &&
-          connection->remote_description() != nullptr, "Restart requires an answered peer");
+      Signal([&] {
+        const auto signaling_state = connection->signaling_state();
+        Check((signaling_state == webrtc::PeerConnectionInterface::kStable ||
+               signaling_state == webrtc::PeerConnectionInterface::kHaveLocalOffer) &&
+              connection->remote_description() != nullptr, "Restart requires an answered peer");
         const auto* local = connection->local_description();
         Check(local && local->description(), "Restart requires local credentials");
         for (const auto& content : local->description()->contents()) {
@@ -427,6 +431,16 @@ struct mdr_peer : webrtc::PeerConnectionObserver {
           const auto* transport = local->description()->GetTransportInfoByName(content.mid());
           Check(transport != nullptr, "Restart transport unavailable");
           previous_ice[content.mid()] = {transport->description.ice_ufrag, transport->description.ice_pwd};
+        }
+        const auto* current_local = connection->current_local_description();
+        if (current_local && current_local != local && current_local->description()) {
+          for (const auto& content : current_local->description()->contents()) {
+            if (content.rejected) continue;
+            const auto* transport = current_local->description()->GetTransportInfoByName(content.mid());
+            if (transport) {
+              current_ice[content.mid()] = {transport->description.ice_ufrag, transport->description.ice_pwd};
+            }
+          }
         }
       });
       auto created = webrtc::make_ref_counted<CreatedDone>(); auto result = created->done.get_future();
@@ -498,6 +512,10 @@ struct mdr_peer : webrtc::PeerConnectionObserver {
           const auto before = previous_ice.find(content.mid());
           Check(transport && before != previous_ice.end() && micdrop::FreshIceCredentials(
               before->second.first, before->second.second, transport->description.ice_ufrag,
+              transport->description.ice_pwd), "Restart credentials were not renewed");
+          const auto active = current_ice.find(content.mid());
+          Check(active == current_ice.end() || micdrop::FreshIceCredentials(
+              active->second.first, active->second.second, transport->description.ice_ufrag,
               transport->description.ice_pwd), "Restart credentials were not renewed");
         }
         const auto* candidates = local->candidates(i);

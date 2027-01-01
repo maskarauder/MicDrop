@@ -136,8 +136,96 @@ static int ContinuousOfferFailsClosed() {
   return 0;
 }
 
+static int PendingRestartOfferCanBeRebuilt(bool continuous) {
+  char error[512]{}, offer[65537]{}, rebuilt[65537]{}, answer[65537]{};
+  mdr_peer* host_raw = nullptr;
+  mdr_peer* receiver_raw = nullptr;
+  if (mdr_create_configured(1, "", 1, continuous ? 1 : 0, &host_raw, error, sizeof(error)) ||
+      mdr_create_configured(4, "", 1, continuous ? 1 : 0, &receiver_raw, error, sizeof(error))) {
+    std::puts(error);
+    return 1;
+  }
+  Peer host(host_raw, mdr_destroy);
+  Peer receiver(receiver_raw, mdr_destroy);
+
+  if ((continuous ? mdr_trickle_offer(host.get(), offer, sizeof(offer), error, sizeof(error))
+                  : mdr_offer(host.get(), offer, sizeof(offer), error, sizeof(error)))) {
+    std::puts(error);
+    return 1;
+  }
+  // An unanswered initial offer (kHaveLocalOffer with no remote description)
+  // must still reject ICE restart.
+  if (mdr_restart_offer(host.get(), rebuilt, sizeof(rebuilt), error, sizeof(error)) != 1 ||
+      std::strcmp(error, "Restart requires an answered peer") != 0) {
+    std::printf("Expected unanswered initial offer to reject restart, got error=%s\n", error);
+    return 1;
+  }
+  if (mdr_test_duplex_accept(receiver.get(), offer, answer, sizeof(answer), error, sizeof(error)) ||
+      mdr_answer(host.get(), answer, error, sizeof(error))) {
+    std::puts(error);
+    return 1;
+  }
+  auto field = [](const std::string& sdp, const char* prefix) {
+    const auto start = sdp.find(prefix);
+    return start == std::string::npos ? std::string() : sdp.substr(start, sdp.find("\r\n", start) - start);
+  };
+  const auto initial_ufrag = field(offer, "a=ice-ufrag:");
+  // First pending restart offer (for example over LAN).
+  if (mdr_restart_offer(host.get(), offer, sizeof(offer), error, sizeof(error))) {
+    std::puts(error);
+    return 1;
+  }
+  const auto first_restart_ufrag = field(offer, "a=ice-ufrag:");
+  if (first_restart_ufrag.empty() || first_restart_ufrag == initial_ufrag) {
+    std::puts("First restart did not renew ICE credentials");
+    return 1;
+  }
+  // Rebuild the pending restart offer after reconfiguring ICE (for example
+  // retrying a lost LAN /recover-offer over rendezvous before /recover-answer).
+  SilentServer fallback_server;
+  if (fallback_server.port.empty()) return 1;
+  const auto fallback_url = "stun:127.0.0.1:" + fallback_server.port;
+  const mdr_ice_server fallback_ice{fallback_url.c_str(), "", ""};
+  if (mdr_configure_ice(host.get(), &fallback_ice, 1, 0, error, sizeof(error))) {
+    std::printf("mdr_configure_ice during pending restart failed: %s\n", error);
+    return 1;
+  }
+  if (mdr_restart_offer(host.get(), rebuilt, sizeof(rebuilt), error, sizeof(error))) {
+    std::printf("mdr_restart_offer rebuild failed (continuous=%d): %s\n", continuous ? 1 : 0, error);
+    return 1;
+  }
+  const auto rebuilt_ufrag = field(rebuilt, "a=ice-ufrag:");
+  if (rebuilt_ufrag.empty() || rebuilt_ufrag == initial_ufrag || rebuilt_ufrag == first_restart_ufrag) {
+    std::puts("Rebuilt restart offer did not renew ICE credentials");
+    return 1;
+  }
+  if (continuous && std::strstr(rebuilt, "a=candidate:")) {
+    std::puts("Continual rebuilt restart offer must omit candidates");
+    return 1;
+  }
+  if (mdr_test_duplex_accept(receiver.get(), rebuilt, answer, sizeof(answer), error, sizeof(error)) ||
+      mdr_answer(host.get(), answer, error, sizeof(error))) {
+    std::puts(error);
+    return 1;
+  }
+  if (continuous) {
+    char snapshot[65537]{};
+    int complete = 0;
+    if (mdr_local_ice(host.get(), snapshot, sizeof(snapshot), &complete, error, sizeof(error))) {
+      std::puts(error);
+      return 1;
+    }
+    if (field(snapshot, "a=ice-ufrag:") != rebuilt_ufrag) {
+      std::puts("Local ICE snapshot did not reflect rebuilt restart credentials");
+      return 1;
+    }
+  }
+  return 0;
+}
+
 int main() {
   if (ContinuousOfferFailsClosed()) return 1;
+  if (PendingRestartOfferCanBeRebuilt(false) || PendingRestartOfferCanBeRebuilt(true)) return 1;
   SilentServer server;
   if (server.port.empty()) return 1;
   if (Attempt(server, false) || Attempt(server, true)) return 1;
