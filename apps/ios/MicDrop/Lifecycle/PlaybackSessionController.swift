@@ -394,7 +394,7 @@ final class PlaybackSessionController {
         publish()
     }
 
-    /// "Play desktop audio": requires `canSetOutput`; persists `outputEnabled`; forwards.
+    /// "Play desktop audio": silence before saving, enable only after the save.
     func setOutputEnabled(_ enabled: Bool) {
         setOutputEnabled(enabled, saves: true)
     }
@@ -404,6 +404,8 @@ final class PlaybackSessionController {
         _ = expireInterruptionIfNeeded()
         guard !terminating, lifecycle.view.canSetOutput else { return }
         outputEnabled = enabled
+        // The worker can finish verifying its route during a preference write.
+        if !enabled { receiver?.setOutputEnabled(false) }
         if saves {
             dependencies.preferences.update { previous in
                 var next = previous
@@ -411,7 +413,7 @@ final class PlaybackSessionController {
                 return next
             }
         }
-        receiver?.setOutputEnabled(enabled)
+        if enabled { receiver?.setOutputEnabled(true) }
         publish()
     }
 

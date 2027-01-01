@@ -710,6 +710,36 @@ final class MicrophoneSessionControllerTests: XCTestCase {
         XCTAssertEqual(store.load().connectionMode, .playback, "the next Connect starts no microphone")
     }
 
+    @MainActor
+    func testDuplexSilencesBeforeSavingAndWaitsToEnableOutput() throws {
+        let made = Made()
+        let controller = try makeController(made)
+        defer { controller.stop() }
+        let worker = try connectPlaying(controller, made, mode: .duplex)
+        let store = try XCTUnwrap(made.store)
+        worker.onOutputChange = {
+            // Off must reach the worker before the save. On must wait for it.
+            XCTAssertTrue(store.load().outputEnabled)
+        }
+        controller.setOutputEnabled(false)
+        XCTAssertFalse(store.load().outputEnabled)
+        controller.setOutputEnabled(true)
+        XCTAssertTrue(store.load().outputEnabled)
+        XCTAssertEqual(worker.outputEnabled, [false, true])
+        XCTAssertTrue(worker.muteRequests.isEmpty)
+
+        controller.handleInterruption(began: true, shouldResume: false)
+        worker.callbacks.onEnded(StreamEnd(reason: .focusTransient, message: "Paused."))
+        controller.setOutputEnabled(false)
+        XCTAssertEqual(worker.outputEnabled, [false, true])
+        XCTAssertEqual(controller.view.session.phase, .interrupted)
+        XCTAssertEqual(made.configurations.count, 1)
+        controller.handleInterruption(began: false, shouldResume: true)
+        XCTAssertEqual(made.configurations.count, 2)
+        XCTAssertEqual(made.configurations.last?.initiallyOutputEnabled, false)
+        XCTAssertEqual(made.configurations.last?.initiallyMicrophoneMuted, false)
+    }
+
     /// for "Play desktop audio" in duplex: the phone turned it off (saved, so the next Connect would be
     /// microphone-only), Windows turns it on for this session, and a duplex focus resume keeps the Windows ON. After
     /// Stop the saved preferences still pick microphone-only, so the Windows edit changed no later Connect's mode.

@@ -23,7 +23,10 @@ final class PlaybackSessionControllerTests: XCTestCase {
     private final class Receiver: StreamReceiving {
         let callbacks: SessionCallbacks
         private(set) var closes: [StopReason] = []
-        private(set) var outputEnabled: [Bool] = []
+        private(set) var outputEnabled: [Bool] = [] {
+            didSet { onOutputChange?() }
+        }
+        var onOutputChange: (() -> Void)?
         /// Every output switch forwarded to this worker (`setOutputSelection`, the gated route change).
         private(set) var selections: [OutputSelection] = []
         /// Whether a reported output selection belongs to this worker (`matchesOutputSelection`).
@@ -1867,6 +1870,34 @@ final class PlaybackSessionControllerTests: XCTestCase {
         XCTAssertEqual(worker.selections, [Self.pin])
         XCTAssertEqual(worker.outputEnabled, [false, true])
         XCTAssertTrue(worker.closes.isEmpty)
+    }
+
+    @MainActor
+    func testPlaybackSilencesBeforeSavingAndWaitsToEnableOutput() throws {
+        let made = Made()
+        let controller = try connectedController(made)
+        defer { controller.stop() }
+        let worker = try playing(made)
+        let store = try XCTUnwrap(made.store)
+        worker.onOutputChange = {
+            // Off must reach the worker before the save. On must wait for it.
+            XCTAssertTrue(store.load().outputEnabled)
+        }
+        controller.setOutputEnabled(false)
+        XCTAssertFalse(store.load().outputEnabled)
+        controller.setOutputEnabled(true)
+        XCTAssertTrue(store.load().outputEnabled)
+        XCTAssertEqual(worker.outputEnabled, [false, true])
+
+        pauseAndEnd(controller, worker)
+        controller.setOutputEnabled(false)
+        controller.setOutputEnabled(true)
+        XCTAssertEqual(worker.outputEnabled, [false, true])
+        XCTAssertEqual(controller.view.phase, .paused)
+        XCTAssertEqual(made.configurations.count, 1)
+        controller.playFromMediaControls()
+        waitUntil { made.configurations.count == 2 }
+        XCTAssertEqual(made.configurations.last?.initiallyOutputEnabled, true)
     }
 
     /// Windows sends silence to a deafened phone. The headset button still pauses the live stream.

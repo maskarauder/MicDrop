@@ -635,8 +635,7 @@ final class MicrophoneSessionController {
         publish()
     }
 
-    /// `setOutputEnabled(enabled)` (`:299-306`): duplex only, `canSetOutput`; persists and forwards. iOS never holds a
-    /// FOCUS_MANUAL output pause, so no focus re-request.
+    /// Duplex "Play desktop audio": silence before saving, enable only after the save.
     func setOutputEnabled(_ enabled: Bool) {
         setOutputEnabled(enabled, saves: true)
     }
@@ -646,6 +645,8 @@ final class MicrophoneSessionController {
     private func setOutputEnabled(_ enabled: Bool, saves: Bool) {
         if expirePauseIfNeeded() || terminating || mode == .microphone || !lifecycle.view.canSetOutput { return }
         outputEnabled = enabled
+        // The worker can finish verifying its route during a preference write.
+        if !enabled { receiver?.setOutputEnabled(false) }
         if saves {
             dependencies.updatePreferences { preferences in
                 var updated = preferences
@@ -653,7 +654,7 @@ final class MicrophoneSessionController {
                 return updated
             }
         }
-        receiver?.setOutputEnabled(enabled)
+        if enabled { receiver?.setOutputEnabled(true) }
         publish()
     }
 
