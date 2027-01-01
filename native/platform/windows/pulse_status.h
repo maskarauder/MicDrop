@@ -21,6 +21,11 @@ struct StreamOpStatus {
   bool Succeeded() const { return invoked && success != 0; }
 };
 
+// A successful uncork can share a dispatch with loss of the selected sink.
+inline bool LiveRendererReady(bool context_ready, bool stream_ready, bool moved, bool suspended) {
+  return context_ready && stream_ready && !moved && !suspended;
+}
+
 // PulseAudio introspection callbacks report end-of-list with eol > 0 and server
 // errors with eol < 0 (typically with info == nullptr).
 enum class ListStep { kItem, kEnd, kError };
@@ -36,18 +41,18 @@ enum class DrainOutcome { kSucceeded, kCancelled, kTimeout, kUnavailable, kFaile
 constexpr int kDrainPollSliceUsec = 50000;
 
 // Bounds the microsecond timeout passed to pa_mainloop_prepare so stalled
-// playback writes and drains always wake to enforce deadlines and cancellation.
+// playback writes, controls and drains wake to enforce deadlines and cancellation.
 inline int BoundedPollTimeoutUsec(int64_t remaining_usec, int max_slice_usec = kDrainPollSliceUsec) {
   if (remaining_usec <= 0 || max_slice_usec <= 0) return 0;
   if (remaining_usec > static_cast<int64_t>(max_slice_usec)) return max_slice_usec;
   return static_cast<int>(remaining_usec);
 }
 
-// Drives a PulseAudio stream drain operation while enforcing cancellation,
+// Drives a PulseAudio drain, cork or flush while enforcing cancellation,
 // stream health (not moved/suspended/failed), context readiness, and deadline.
 template <typename IsCancelled, typename RemainingUsec, typename StreamHealthy,
           typename ContextReady, typename OpState, typename PollOnce>
-DrainOutcome WaitStreamDrain(
+DrainOutcome WaitStreamOperation(
     IsCancelled&& is_cancelled,
     RemainingUsec&& remaining_usec,
     StreamHealthy&& stream_healthy,
@@ -58,15 +63,34 @@ DrainOutcome WaitStreamDrain(
   while (true) {
     if (is_cancelled()) return DrainOutcome::kCancelled;
     const int state = op_state();
-    if (state == 1 /* PA_OPERATION_DONE */) {
-      return status.Succeeded() ? DrainOutcome::kSucceeded : DrainOutcome::kFailed;
+    const bool done = state == 1 /* PA_OPERATION_DONE */;
+    if (state == 2 /* PA_OPERATION_CANCELLED */ || (done && !status.Succeeded())) {
+      return DrainOutcome::kFailed;
     }
-    if (state == 2 /* PA_OPERATION_CANCELLED */) return DrainOutcome::kFailed;
+    // The same dispatch can complete the operation and report a lost endpoint.
+    // Check both before accepting success. The deadline only limits waiting.
     if (!context_ready()) return DrainOutcome::kFailed;
     if (!stream_healthy()) return DrainOutcome::kUnavailable;
+    if (done) return DrainOutcome::kSucceeded;
     const int64_t rem = remaining_usec();
     if (rem <= 0) return DrainOutcome::kTimeout;
     if (!poll_once(BoundedPollTimeoutUsec(rem))) return DrainOutcome::kFailed;
+  }
+}
+
+enum class SetupResult { kReady, kCancelled, kTimeout, kPollFailed };
+
+// Each phase uses the session's original deadline. Recheck it even when
+// dispatch reports readiness, since the callback can finish after expiry.
+template <typename IsCancelled, typename RemainingUsec, typename Ready, typename PollOnce>
+SetupResult WaitForSetup(
+    IsCancelled&& is_cancelled, RemainingUsec&& remaining_usec, Ready&& ready, PollOnce&& poll_once) {
+  while (true) {
+    if (is_cancelled()) return SetupResult::kCancelled;
+    const int slice = BoundedPollTimeoutUsec(remaining_usec());
+    if (!slice) return SetupResult::kTimeout;
+    if (ready()) return SetupResult::kReady;
+    if (!poll_once(slice)) return is_cancelled() ? SetupResult::kCancelled : SetupResult::kPollFailed;
   }
 }
 

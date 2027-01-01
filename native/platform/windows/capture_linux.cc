@@ -447,37 +447,52 @@ struct PulseSession {
   pa_mainloop* loop = nullptr;
   pa_context* context = nullptr;
   std::optional<CancelLoopBinding> binding;
+  // One setup budget per session, including endpoint queries and stream creation.
+  const std::chrono::steady_clock::time_point setup_deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(5);
 
   explicit PulseSession(const PulseApi& pulse, mdw_cancel* cancel = nullptr) : api(pulse) {
     loop = api.mainloop_new();
     require_state(loop != nullptr, "Create PulseAudio mainloop", kErrOutOfMemory);
-    if (cancel) binding.emplace(cancel, api, loop);
-    context = api.context_new(api.mainloop_get_api(loop), "MicDrop");
-    if (!context) {
-      binding.reset();
-      api.mainloop_free(loop);
-      loop = nullptr;
-      fail_throw(kErrOutOfMemory, "Create PulseAudio context");
-    }
-    if (api.context_connect(context, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr) < 0) {
-      const int err = api.context_errno(context);
+    try {
+      if (cancel) binding.emplace(cancel, api, loop);
+      context = api.context_new(api.mainloop_get_api(loop), "MicDrop");
+      require_state(context != nullptr, "Create PulseAudio context", kErrOutOfMemory);
+      const char* label = "Connect to PipeWire/PulseAudio audio server";
+      if (api.context_connect(context, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr) < 0) {
+        fail_context(label);
+      }
+      wait_for_setup(cancel, label, [&]() {
+        const auto state = api.context_get_state(context);
+        if (state == PA_CONTEXT_FAILED || state == PA_CONTEXT_TERMINATED) fail_context(label);
+        return state == PA_CONTEXT_READY;
+      });
+    } catch (...) {
+      // A failed constructor does not run the session destructor.
       teardown();
-      fail_throw(err ? -err : kErrFail, "Connect to PipeWire/PulseAudio audio server");
+      throw;
     }
-    while (true) {
-      if (cancel && cancel->is_cancelled()) return;
-      const auto state = api.context_get_state(context);
-      if (state == PA_CONTEXT_READY) break;
-      if (state == PA_CONTEXT_FAILED || state == PA_CONTEXT_TERMINATED) {
-        const int err = api.context_errno(context);
-        teardown();
-        fail_throw(err ? -err : kErrFail, "Connect to PipeWire/PulseAudio audio server");
-      }
-      if (api.mainloop_iterate(loop, 1, nullptr) < 0) {
-        teardown();
-        fail_throw(kErrFail, "Iterate PulseAudio context handshake");
-      }
-    }
+  }
+
+  [[noreturn]] void fail_context(const char* label) const {
+    const int err = api.context_errno(context);
+    fail_throw(err ? -err : kErrFail, label);
+  }
+
+  template <typename Ready>
+  bool wait_for_setup(mdw_cancel* cancel, const char* label, Ready ready) {
+    using micdrop::pulse::SetupResult;
+    const auto result = micdrop::pulse::WaitForSetup(
+        [cancel]() { return cancel && cancel->is_cancelled(); },
+        [this]() {
+          return std::chrono::ceil<std::chrono::microseconds>(
+                     setup_deadline - std::chrono::steady_clock::now())
+              .count();
+        },
+        ready, [this](int usec) { return poll_once(usec); });
+    if (result == SetupResult::kTimeout) fail_throw(kErrTimeout, label);
+    if (result == SetupResult::kPollFailed) fail_throw(kErrFail, label);
+    return result == SetupResult::kReady;
   }
 
   void teardown() {
@@ -510,21 +525,13 @@ struct PulseSession {
       }
     } guard{api, op};
 
-    while (true) {
-      if (cancel && cancel->is_cancelled()) {
-        api.operation_cancel(op);
-        return false;
-      }
+    return wait_for_setup(cancel, label, [&]() {
+      // A query can complete in the same dispatch that loses the server.
+      if (api.context_get_state(context) != PA_CONTEXT_READY) fail_context(label);
       const auto st = api.operation_get_state(op);
-      if (st == PA_OPERATION_DONE) return true;
       if (st == PA_OPERATION_CANCELLED) fail_throw(kErrFail, label);
-      const auto cst = api.context_get_state(context);
-      if (cst != PA_CONTEXT_READY) {
-        const int err = api.context_errno(context);
-        fail_throw(err ? -err : kErrFail, label);
-      }
-      if (api.mainloop_iterate(loop, 1, nullptr) < 0) fail_throw(kErrFail, label);
-    }
+      return st == PA_OPERATION_DONE;
+    });
   }
 
   bool poll_once(int timeout_usec) {
@@ -533,17 +540,7 @@ struct PulseSession {
     return api.mainloop_dispatch(loop) >= 0;
   }
 
-  bool wait_stream_op(
-      pa_operation* op, micdrop::pulse::StreamOpStatus& op_status, mdw_cancel* cancel, const char* label) {
-    if (!wait_operation(op, cancel, label)) return false;
-    if (!op_status.Succeeded()) {
-      const int err = api.context_errno(context);
-      fail_throw(err ? -err : kErrFail, label);
-    }
-    return true;
-  }
-
-  micdrop::pulse::DrainOutcome wait_stream_drain(
+  micdrop::pulse::DrainOutcome wait_stream_operation(
       pa_operation* op,
       micdrop::pulse::StreamOpStatus& op_status,
       pa_stream* stream,
@@ -563,7 +560,7 @@ struct PulseSession {
       }
     } guard{api, op};
 
-    return micdrop::pulse::WaitStreamDrain(
+    return micdrop::pulse::WaitStreamOperation(
         [cancel]() { return cancel && cancel->is_cancelled(); },
         [deadline]() {
           return std::chrono::duration_cast<std::chrono::microseconds>(
@@ -786,16 +783,12 @@ void describe_mix_format(const pa_sample_spec& spec, mdw_bridge_report& report) 
 }
 
 void wait_stream_ready(PulseSession& session, pa_stream* stream, mdw_cancel* cancel, const char* label) {
-  while (true) {
-    if (cancel && cancel->is_cancelled()) return;
+  session.wait_for_setup(cancel, label, [&]() {
+    if (session.api.context_get_state(session.context) != PA_CONTEXT_READY) session.fail_context(label);
     const auto st = session.api.stream_get_state(stream);
-    if (st == PA_STREAM_READY) return;
-    if (st == PA_STREAM_FAILED || st == PA_STREAM_TERMINATED) {
-      const int err = session.api.context_errno(session.context);
-      fail_throw(err ? -err : kErrFail, label);
-    }
-    if (session.api.mainloop_iterate(session.loop, 1, nullptr) < 0) fail_throw(kErrFail, label);
-  }
+    if (st == PA_STREAM_FAILED || st == PA_STREAM_TERMINATED) session.fail_context(label);
+    return st == PA_STREAM_READY;
+  });
 }
 
 void on_stream_moved(pa_stream*, void* userdata) {
@@ -1005,9 +998,11 @@ int run_capture_stream(
       if (dispatched > 0) continue;
 
       if (!timed) {
-        if (api.mainloop_iterate(session.loop, 1, nullptr) < 0) {
-          fail_throw(kErrFail, "Wait for desktop loopback audio");
-        }
+        // Stop can arrive just before prepare drains the wakeup pipe.
+        // Poll periodically even when the monitor has no audio to deliver.
+        const bool ok = session.poll_once(micdrop::pulse::kDrainPollSliceUsec);
+        if (cancel->is_cancelled()) return 2;
+        require_state(ok, "Wait for desktop loopback audio");
       } else {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
       }
@@ -1281,7 +1276,7 @@ extern "C" int mdw_bridge_check(
     }
 
     micdrop::pulse::StreamOpStatus drain_status{};
-    const auto drain_result = session.wait_stream_drain(
+    const auto drain_result = session.wait_stream_operation(
         api.stream_drain(stream.stream, on_stream_op_done, &drain_status),
         drain_status, stream.stream, moved, deadline, cancel, "Drain bridge playback stream");
     switch (drain_result) {
@@ -1398,47 +1393,79 @@ extern "C" int mdw_bridge_live(
       }
     };
 
+    // Uncork can dispatch a renderer loss before returning success. Check
+    // before publishing the revision, as well as after each mainloop poll.
+    auto check_renderer = [&]() {
+      if (cancel->is_cancelled()) return false;
+      const bool context_ready = api.context_get_state(session.context) == PA_CONTEXT_READY;
+      const bool stream_ready = api.stream_get_state(stream.stream) == PA_STREAM_READY;
+      const bool suspended = context_ready && stream_ready && api.stream_is_suspended(stream.stream) > 0;
+      require_state(
+          micdrop::pulse::LiveRendererReady(
+              context_ready, stream_ready, moved.load(std::memory_order_acquire), suspended),
+          "Selected microphone cable became unavailable");
+      return true;
+    };
+
+    // A peer timing out does not stop a shared renderer. Bound each transition
+    // as a whole, including when unrelated server events keep waking the loop.
+    auto control = [&](auto deadline, const char* label, auto issue) {
+      using micdrop::pulse::DrainOutcome;
+      if (cancel->is_cancelled()) return false;
+      if (std::chrono::steady_clock::now() >= deadline) fail_throw(kErrTimeout, label);
+      micdrop::pulse::StreamOpStatus op_status{};
+      const auto result = session.wait_stream_operation(
+          issue(&op_status), op_status, stream.stream, moved, deadline, cancel, label);
+      if (result == DrainOutcome::kCancelled || cancel->is_cancelled()) return false;
+      if (result == DrainOutcome::kTimeout || std::chrono::steady_clock::now() >= deadline) {
+        fail_throw(kErrTimeout, label);
+      }
+      if (result == DrainOutcome::kUnavailable) {
+        fail_throw(kErrFail, "Selected microphone cable became unavailable");
+      }
+      if (result == DrainOutcome::kFailed) {
+        const int err = api.context_errno(session.context);
+        fail_throw(err ? -err : kErrFail, label);
+      }
+      return true;
+    };
+    const auto start_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     uint64_t revision = gate(context);
     write_frames(report.buffer_frames);
-    micdrop::pulse::StreamOpStatus start_status{};
-    if (!session.wait_stream_op(
-            api.stream_cork(stream.stream, 0, on_stream_op_done, &start_status),
-            start_status, cancel, "Uncork microphone cable renderer")) {
+    if (!control(start_deadline, "Uncork microphone cable renderer", [&](auto* op) {
+          return api.stream_cork(stream.stream, 0, on_stream_op_done, op);
+        })) {
       return 2;
     }
+    if (!check_renderer()) return 2;
     applied(context, revision);
     status(context, &report);
 
     auto last_progress = std::chrono::steady_clock::now();
     while (true) {
-      if (cancel->is_cancelled()) return 2;
-      if (moved.load(std::memory_order_acquire) || api.stream_is_suspended(stream.stream) > 0 ||
-          api.stream_get_state(stream.stream) != PA_STREAM_READY) {
-        fail_throw(kErrFail, "Selected microphone cable became unavailable");
-      }
+      if (!check_renderer()) return 2;
 
       const uint64_t current = gate(context);
       if (current != revision) {
-        micdrop::pulse::StreamOpStatus cork_status{};
-        if (!session.wait_stream_op(
-                api.stream_cork(stream.stream, 1, on_stream_op_done, &cork_status),
-                cork_status, cancel, "Stop microphone cable for mute change")) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        if (!control(deadline, "Stop microphone cable for mute change", [&](auto* op) {
+              return api.stream_cork(stream.stream, 1, on_stream_op_done, op);
+            })) {
           return 2;
         }
-        micdrop::pulse::StreamOpStatus flush_status{};
-        if (!session.wait_stream_op(
-                api.stream_flush(stream.stream, on_stream_op_done, &flush_status),
-                flush_status, cancel, "Discard queued microphone audio")) {
+        if (!control(deadline, "Discard queued microphone audio", [&](auto* op) {
+              return api.stream_flush(stream.stream, on_stream_op_done, op);
+            })) {
           return 2;
         }
         revision = current;
         write_frames(report.buffer_frames);
-        micdrop::pulse::StreamOpStatus uncork_status{};
-        if (!session.wait_stream_op(
-                api.stream_cork(stream.stream, 0, on_stream_op_done, &uncork_status),
-                uncork_status, cancel, "Restart microphone cable after mute change")) {
+        if (!control(deadline, "Restart microphone cable after mute change", [&](auto* op) {
+              return api.stream_cork(stream.stream, 0, on_stream_op_done, op);
+            })) {
           return 2;
         }
+        if (!check_renderer()) return 2;
         applied(context, revision);
         last_progress = std::chrono::steady_clock::now();
       }
@@ -1466,7 +1493,8 @@ extern "C" int mdw_bridge_live(
       status(context, &report);
 
       if (writable_frames == 0) {
-        require_state(api.mainloop_iterate(session.loop, 1, nullptr) >= 0, "Wait for microphone cable renderer");
+        // Recheck the no-progress deadline even if the server sends no events.
+        require_state(session.poll_once(micdrop::pulse::kDrainPollSliceUsec), "Wait for microphone cable renderer");
       } else {
         require_state(api.mainloop_iterate(session.loop, 0, nullptr) >= 0, "Service microphone cable renderer");
       }
