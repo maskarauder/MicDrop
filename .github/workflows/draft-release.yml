@@ -243,6 +243,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BUILD_RUN_ID: ${{ inputs.build_run_id }}
           RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          IOS_ASSETS: ${{ inputs.ios_run_id != '' && 'required' || 'absent' }}
         run: |
-          python3 tools/draft_release.py finish --run-id "$BUILD_RUN_ID" --release-id "$RELEASE_ID"
+          python3 tools/draft_release.py finish --run-id "$BUILD_RUN_ID" --release-id "$RELEASE_ID" --ios-assets "$IOS_ASSETS"
           echo "Draft assembled. Review it under the repository's Releases page; nothing was published." >> "$GITHUB_STEP_SUMMARY"

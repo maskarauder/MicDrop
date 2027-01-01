@@ -987,6 +987,38 @@ class DraftReleaseTests(unittest.TestCase):
             release.upload(api, 7, RUN, IDENTITY, path)
         return api
 
+    def test_finish_requires_the_iphone_selection_before_writing_checksums_or_notes(self):
+        for present in (False, True):
+            with self.subTest(present=present):
+                api = self._draft_for_finalization()
+                if present:
+                    for suffix in ("-ios-arm64-unsigned.ipa", "-ios-build.json"):
+                        path = self.root / ("MicDrop-" + IDENTITY["version"] + suffix)
+                        path.write_bytes(self._suffix_payload(suffix))
+                        release.upload(api, 7, RUN, IDENTITY, path)
+                writes = list(api.writes)
+                output = self.root / f"finish-{present}"
+                summary = self.root / f"summary-{present}.md"
+                args = ["draft_release.py", "finish", "--run-id", "42", "--release-id", "7",
+                        "--output", str(output), "--ios-assets", "absent" if present else "required"]
+                env = {"GITHUB_REPOSITORY": api.repository, "GH_TOKEN": "test-only",
+                       "GITHUB_STEP_SUMMARY": str(summary)}
+                with patch("sys.argv", args), patch.object(release, "GitHub", return_value=api), \
+                        patch.object(release, "source_run", return_value=(RUN, IDENTITY, NOTES)), \
+                        patch.dict(os.environ, env):
+                    with self.assertRaisesRegex(ValueError, "iPhone assets"):
+                        release.main()
+                    self.assertEqual(writes, api.writes)
+                    self.assertFalse(output.exists())
+                    self.assertFalse(summary.exists())
+
+                    args[-1] = "required" if present else "absent"
+                    release.main()
+                self.assertTrue(api.release["draft"])
+                self.assertIn("Packages verified", api.release["body"])
+                manifest = json.loads((output / "release-manifest.json").read_text(encoding="utf-8"))
+                self.assertEqual(any(a["name"].endswith(".ipa") for a in manifest["assets"]), present)
+
     def test_finish_summary_guides_manual_publication_without_changing_draft_flags(self):
         for ver in ("0.1.8", "0.1.9-rc.1"):
             with self.subTest(ver=ver), patch.dict(IDENTITY, version=ver):

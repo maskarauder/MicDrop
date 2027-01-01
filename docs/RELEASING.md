@@ -174,8 +174,11 @@ The workflow downloads `ios-ipa-retained` from that Apple run and verifies the
 unsigned `MicDrop.ipa` through `tools/check_ios_bundle.py`: executable and
 framework contracts, unsigned state, bundle ID, minimum iOS version, embedded
 source revision and all three version fields must match the selected `main`
-build. New iPhone assets are refused once `release-manifest.json` or `SHA256SUMS`
-exists; exact retries of already included assets remain allowed.
+build. Before writing the manifest or checksums, the workflow requires both
+the IPA and its build JSON if you supplied `ios_run_id`, and neither if you
+left it blank. If the draft differs, inspect it and retry with the original
+inputs. Once `release-manifest.json` or `SHA256SUMS` exists, only exact retries
+of already included iPhone assets are allowed.
 
 To inspect an unsigned IPA locally without GitHub access or creating a draft,
 run `stage` from a checkout of the matching source commit:

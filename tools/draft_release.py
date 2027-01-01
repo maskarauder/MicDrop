@@ -843,7 +843,7 @@ def _release_files(assets, *, stable):
     return files
 
 
-def finish(api, release_id, run, identity, notes, output):
+def finish(api, release_id, run, identity, notes, output, *, ios_assets=None):
     release = owned_draft(api, release_id, run, identity)
     prefix = "MicDrop-" + identity["version"]
     required = {
@@ -869,6 +869,10 @@ def finish(api, release_id, run, identity, notes, output):
             or (bool(names & optional_ios) and not optional_ios <= names)):
         raise ValueError("Release has missing or unexpected assets")
     include_ios = optional_ios <= names
+    if ios_assets == "required" and not include_ios:
+        raise ValueError("Requested iPhone assets are missing. Check the IPA upload before retrying.")
+    if ios_assets == "absent" and include_ios:
+        raise ValueError("Unexpected iPhone assets. Check the draft and retry with the original ios_run_id.")
     packaged = required | (optional_ios if include_ios else set())
     by_name = {a["name"]: a for a in assets}
     stable = "-" not in identity["version"]
@@ -929,6 +933,8 @@ def main():
                         help="Downloaded unsigned IPA for iOS stage/upload, built from the selected source commit")
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--ios-run-id", default="", help="Optional iPhone workflow run to validate during prepare")
+    parser.add_argument("--ios-assets", choices=["required", "absent"],
+                        help="Require the selected iPhone asset set at finish (default: infer from the draft)")
     parser.add_argument("--attempt", default="1")
     parser.add_argument("--sha")
     parser.add_argument("--release-id")
@@ -936,6 +942,8 @@ def main():
     args = parser.parse_args()
     if args.ios_run_id and args.operation != "prepare":
         parser.error("--ios-run-id is only supported for prepare")
+    if args.ios_assets and args.operation != "finish":
+        parser.error("--ios-assets is only supported for finish")
     if args.ios_ipa is not None and (args.platform != "ios" or args.operation not in {"stage", "upload"}):
         parser.error("--ios-ipa is only supported for ios stage/upload")
     if args.operation == "stage":
@@ -963,7 +971,7 @@ def main():
             for path in paths:
                 upload(api, args.release_id, run, identity, path)
         else:
-            finish(api, args.release_id, run, identity, notes, args.output)
+            finish(api, args.release_id, run, identity, notes, args.output, ios_assets=args.ios_assets)
             summary = os.environ.get("GITHUB_STEP_SUMMARY")
             if summary:
                 with Path(summary).open("a", encoding="utf-8") as out:
