@@ -5,6 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
+import java.text.Normalizer
 import javax.net.ssl.SSLException
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.*
@@ -13,6 +14,7 @@ import org.w3c.dom.Element
 
 class LocalizationTest {
     private val pilotLocales = listOf("es", "de", "ja")
+    private val catalogs = listOf("src/main/res/values") + pilotLocales.map { "src/main/res/values-$it" }
     private val formatSpec = Regex("%(?:[0-9]+\\$)?[sd]")
 
     private fun file(path: String) =
@@ -85,6 +87,33 @@ class LocalizationTest {
         }
     }
 
+    @Test fun pausedQuickControlsShareTheSameStateLabel() {
+        val paused = MicrophoneView(SessionView(SessionPhase.INTERRUPTED), muted = false, mode = StreamMode.DUPLEX)
+        val indicator = microphoneIndicator(checked = !paused.muted, setupPending = false, mic = paused)
+        assertEquals(R.string.quick_mic_paused, indicator.labelRes)
+        assertEquals(R.string.microphone_paused, indicator.stateRes)
+        for (catalog in catalogs) {
+            val (strings, _) = parseStrings("$catalog/strings.xml")
+            val listen = strings.getValue("quick_listen_paused").substringAfter('·').trim()
+            val mic = strings.getValue("quick_mic_paused").substringAfter('·').trim()
+            assertEquals(catalog, listen, mic)
+            assertNotEquals(catalog, strings.getValue("status_stopping"), mic)
+        }
+    }
+
+    @Test fun pauseAdviceNamesTheLocalizedStopCommand() {
+        val live = MicrophoneView(SessionView(SessionPhase.PLAYING), muted = false, mode = StreamMode.DUPLEX)
+        val plan = VoiceCommandPlanner.plan(VoiceCommandAction.PAUSE, VoiceCommandState(microphone = live))
+        assertEquals(UiText.Res(R.string.voice_pause_listen_only), plan.outcome.uiMessage)
+        for (catalog in catalogs) {
+            val (strings, _) = parseStrings("$catalog/strings.xml")
+            val (shortcuts, _) = parseVoiceShortcuts("$catalog/voice_shortcuts.xml")
+            val stop = shortcuts.getValue("shortcut_stop_long")
+            assertEquals(catalog, VoiceCommandAction.STOP, VoiceCommandParser.parse(stop))
+            assertTrue("$catalog: missing '$stop' in Pause advice", stop in strings.getValue("voice_pause_listen_only"))
+        }
+    }
+
     @Test fun voiceShortcutCatalogsRespectLengthsAndParserAcceptsEverySynonym() {
         val expectedActionByArray = mapOf(
             "voice_shortcut_connect_synonyms" to VoiceCommandAction.CONNECT,
@@ -93,9 +122,8 @@ class LocalizationTest {
             "voice_shortcut_deafen_synonyms" to VoiceCommandAction.DEAFEN,
         )
         val (enStrings, enArrays) = parseVoiceShortcuts("src/main/res/values/voice_shortcuts.xml")
-        val allPaths = listOf("src/main/res/values/voice_shortcuts.xml") +
-            pilotLocales.map { "src/main/res/values-$it/voice_shortcuts.xml" }
-        for (path in allPaths) {
+        for (catalog in catalogs) {
+            val path = "$catalog/voice_shortcuts.xml"
             val (strings, arrays) = parseVoiceShortcuts(path)
             assertEquals("Voice shortcut string keys mismatch in $path", enStrings.keys, strings.keys)
             assertEquals("Voice shortcut array keys mismatch in $path", enArrays.keys, arrays.keys)
@@ -112,14 +140,25 @@ class LocalizationTest {
                 val items = arrays.getValue(arrayName)
                 assertTrue("Empty synonym array $arrayName in $path", items.isNotEmpty())
                 for (synonym in items) {
-                    assertEquals(
-                        "VoiceCommandParser did not map '$synonym' from $path:$arrayName",
-                        expectedAction,
-                        VoiceCommandParser.parse(synonym),
-                    )
+                    for (form in setOf(synonym, Normalizer.normalize(synonym, Normalizer.Form.NFD))) {
+                        assertEquals(
+                            "VoiceCommandParser did not map '$form' from $path:$arrayName",
+                            expectedAction,
+                            VoiceCommandParser.parse(form),
+                        )
+                    }
                 }
             }
         }
+    }
+
+    @Test fun decomposedVoiceCommandsKeepTheRawLengthLimitAndExactSpelling() {
+        val mute = "¡SILENCIAR MICRO\u0301FONO!".padEnd(64, '!')
+        assertEquals(VoiceCommandAction.MUTE, VoiceCommandParser.parse(mute))
+        assertNull(VoiceCommandParser.parse(mute + "!"))
+        assertNull(VoiceCommandParser.parse("silenciar microfono"))
+        assertNull(VoiceCommandParser.parse("silenciar micro\u0300fono"))
+        assertNull(VoiceCommandParser.parse("ｓｔｏｐ"))
     }
 
     @Test fun voiceCommandParserAcceptsLocalizedPunctuatedPhrasesAndRejectsUntrustedInput() {
