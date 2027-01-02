@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/maskarauder/MicDrop/internal/version"
@@ -19,9 +20,32 @@ import (
 	windowsaudio "github.com/maskarauder/MicDrop/native/platform/windows"
 )
 
+// CLI stream, capture, and bridge-check wait on this context so kill, launchd,
+// and a closed terminal still run the graceful shutdown path. Other commands
+// (including desktop, which installs its own UI handlers, and short-lived CLI
+// queries) keep default termination semantics.
+func hostShutdownSignals(args []string) []os.Signal {
+	signals := []os.Signal{os.Interrupt}
+	if len(args) == 0 {
+		return signals
+	}
+	switch args[0] {
+	case "stream", "capture", "bridge-check":
+		signals = append(signals, syscall.SIGTERM)
+		if runtime.GOOS != "windows" {
+			signals = append(signals, syscall.SIGHUP)
+		}
+	}
+	return signals
+}
+
+func notifyHostShutdown(args []string) (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), hostShutdownSignals(args)...)
+}
+
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	args := defaultArgs(os.Args[0], os.Args[1:], runtime.GOOS)
+	ctx, stop := notifyHostShutdown(args)
 	code := runContext(ctx, args, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
