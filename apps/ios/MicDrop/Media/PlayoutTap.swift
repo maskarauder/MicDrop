@@ -118,17 +118,28 @@ final class PlayoutTap: NSObject, RTCAudioTrackSink, @unchecked Sendable {
 
     /// Current counters.
     func snapshot() -> Snapshot {
-        let now = DispatchTime.now().uptimeNanoseconds
-        return counters.withLock { c in
+        snapshot(nowNs: DispatchTime.now().uptimeNanoseconds)
+    }
+
+    /// Current counters evaluated against `nowNs` (tests inject an earlier timestamp to exercise a
+    /// concurrent audio-thread callback updating `lastCallbackNs` after `nowNs` was read).
+    func snapshot(nowNs now: UInt64) -> Snapshot {
+        counters.withLock { c in
             Snapshot(
                 active: PlayoutTap.active(c, nowNs: now), callbacks: c.callbacks, frames: c.frames,
                 channels: c.channels, sampleRate: c.sampleRate, nonzeroFrames: c.nonzeroFrames,
                 distinctStereoFrames: c.distinctStereoFrames,
                 lastCallbackAgeMs: c.lastCallbackNs == 0
                     ? nil
-                    : Int64((now &- c.lastCallbackNs) / 1_000_000),
+                    : PlayoutTap.elapsedMs(since: c.lastCallbackNs, nowNs: now),
                 starts: c.starts)
         }
+    }
+
+    /// Clamps elapsed callback age to zero when an audio-thread callback timestamps after `nowNs`.
+    static func elapsedMs(since lastNs: UInt64, nowNs: UInt64) -> Int64 {
+        guard nowNs >= lastNs else { return 0 }
+        return Int64(clamping: (nowNs - lastNs) / 1_000_000)
     }
 
     // MARK: - RTCAudioTrackSink (native audio thread)
