@@ -5,6 +5,7 @@ package desktop
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -33,7 +34,7 @@ func TestLaunchAgentLifecycleAndSafety(t *testing.T) {
 	if !strings.Contains(string(raw), "MicDrop &amp; Co.app") || !strings.Contains(string(raw), "--background") {
 		t.Fatalf("unexpected plist XML:\n%s", string(raw))
 	}
-	// Moving the app bundle makes the previous LaunchAgent stale until re-saved.
+	// A different path does not match until the login item is rewritten.
 	movedEnabled, err := launchAgentEnabledAt(agentsDir, "/Users/test/Desktop/MicDrop.app/Contents/MacOS/MicDrop")
 	if err != nil || movedEnabled {
 		t.Fatalf("expected false when executable moved: enabled=%v err=%v", movedEnabled, err)
@@ -54,6 +55,158 @@ func TestLaunchAgentLifecycleAndSafety(t *testing.T) {
 		if _, err := launchAgentPlist(bad); err == nil {
 			t.Fatalf("accepted invalid executable path %q", bad)
 		}
+	}
+}
+
+func TestLaunchAgentRewritesMissingExecutableAfterMove(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("macOS login startup records Unix absolute paths")
+	}
+	agentsDir := filepath.Join(t.TempDir(), "Library", "LaunchAgents")
+	original := filepath.Join(t.TempDir(), "MicDrop & Co.app", "Contents", "MacOS", "MicDrop")
+	moved := filepath.Join(t.TempDir(), "Desktop", "MicDrop & Co.app", "Contents", "MacOS", "MicDrop")
+	if err := os.MkdirAll(filepath.Dir(original), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(original, []byte("original"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := setLaunchAgentAt(agentsDir, original, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(original); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(moved), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(moved, []byte("moved"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := refreshMovedLaunchAgentAt(agentsDir, moved); err != nil {
+		t.Fatal(err)
+	}
+	enabled, err := launchAgentEnabledAt(agentsDir, moved)
+	if err != nil || !enabled {
+		t.Fatalf("moved login item was not rewritten: enabled=%v err=%v", enabled, err)
+	}
+	raw, err := os.ReadFile(filepath.Join(agentsDir, launchAgentLabel+".plist"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "MicDrop &amp; Co.app") || strings.Contains(string(raw), original) {
+		t.Fatalf("rewritten plist still points at the old path:\n%s", raw)
+	}
+}
+
+func TestLaunchAgentLeavesExistingCopyAlone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("macOS login startup records Unix absolute paths")
+	}
+	agentsDir := filepath.Join(t.TempDir(), "Library", "LaunchAgents")
+	original := filepath.Join(t.TempDir(), "Applications", "MicDrop.app", "Contents", "MacOS", "MicDrop")
+	copyPath := filepath.Join(t.TempDir(), "Desktop", "MicDrop.app", "Contents", "MacOS", "MicDrop")
+	for _, exe := range []string{original, copyPath} {
+		if err := os.MkdirAll(filepath.Dir(exe), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(exe, []byte(exe), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := setLaunchAgentAt(agentsDir, original, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := refreshMovedLaunchAgentAt(agentsDir, copyPath); err != nil {
+		t.Fatal(err)
+	}
+	enabled, err := launchAgentEnabledAt(agentsDir, original)
+	if err != nil || !enabled {
+		t.Fatalf("existing copy lost the login item: enabled=%v err=%v", enabled, err)
+	}
+	stolen, err := launchAgentEnabledAt(agentsDir, copyPath)
+	if err != nil || stolen {
+		t.Fatalf("second copy stole the login item: enabled=%v err=%v", stolen, err)
+	}
+}
+
+func TestLaunchAgentLeavesUnrecognizedOrRelativeEntryAlone(t *testing.T) {
+	agentsDir := filepath.Join(t.TempDir(), "Library", "LaunchAgents")
+	if err := os.MkdirAll(agentsDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	plistPath := filepath.Join(agentsDir, launchAgentLabel+".plist")
+	for _, content := range []string{
+		"not xml at all",
+		`<?xml version="1.0"?><plist version="1.0"><dict><key>ProgramArguments</key><array><string>relative/MicDrop</string></array></dict></plist>`,
+	} {
+		if err := os.WriteFile(plistPath, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := refreshMovedLaunchAgentAt(agentsDir, "/Applications/MicDrop.app/Contents/MacOS/MicDrop"); err != nil {
+			t.Fatalf("refreshMovedLaunchAgentAt failed for %q: %v", content, err)
+		}
+		got, err := os.ReadFile(plistPath)
+		if err != nil || string(got) != content {
+			t.Fatalf("unrecognized/relative plist was overwritten: got %q, want %q (err=%v)", string(got), content, err)
+		}
+	}
+}
+
+func TestLaunchAgentLeavesDisabledOrEditedEntryAloneWhenOldAppGone(t *testing.T) {
+	agentsDir := filepath.Join(t.TempDir(), "Library", "LaunchAgents")
+	if err := os.MkdirAll(agentsDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	plistPath := filepath.Join(agentsDir, launchAgentLabel+".plist")
+	missingOld := "/Applications/OldMicDrop.app/Contents/MacOS/MicDrop"
+	moved := "/Applications/MicDrop.app/Contents/MacOS/MicDrop"
+	base, err := launchAgentPlist(missingOld)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseText := string(base)
+	cases := []struct {
+		name    string
+		content string
+	}{
+		{
+			name:    "disabled RunAtLoad",
+			content: strings.Replace(baseText, "<key>RunAtLoad</key>\n\t<true/>", "<key>RunAtLoad</key>\n\t<false/>", 1),
+		},
+		{
+			name:    "alternate label",
+			content: strings.Replace(baseText, launchAgentLabel, "com.example.custom", 1),
+		},
+		{
+			name:    "custom arguments",
+			content: strings.Replace(baseText, "<string>--background</string>", "<string>--background</string>\n\t\t<string>--custom</string>", 1),
+		},
+		{
+			name:    "incomplete plist",
+			content: `<?xml version="1.0"?><plist version="1.0"><dict><key>ProgramArguments</key><array><string>` + missingOld + `</string></array></dict></plist>`,
+		},
+		{
+			name:    "extra key",
+			content: strings.Replace(baseText, "</dict>", "\t<key>KeepAlive</key>\n\t<false/>\n</dict>", 1),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.content == baseText {
+				t.Fatalf("test fixture %q did not modify generated plist", tc.name)
+			}
+			if err := os.WriteFile(plistPath, []byte(tc.content), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := refreshMovedLaunchAgentAt(agentsDir, moved); err != nil {
+				t.Fatalf("refreshMovedLaunchAgentAt failed: %v", err)
+			}
+			got, err := os.ReadFile(plistPath)
+			if err != nil || string(got) != tc.content {
+				t.Fatalf("edited plist was overwritten:\ngot:\n%s\nwant:\n%s\nerr=%v", string(got), tc.content, err)
+			}
+		})
 	}
 }
 
