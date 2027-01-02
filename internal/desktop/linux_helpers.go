@@ -165,6 +165,115 @@ func autostartEnabledAt(configDir, exePath string) (bool, error) {
 	return bytes.Equal(actual, expected), nil
 }
 
+func unescapeDesktopString(s string) string {
+	return strings.ReplaceAll(s, `\\`, `\`)
+}
+
+func splitDesktopExec(execVal string) ([]string, error) {
+	var tokens []string
+	var current strings.Builder
+	inQuote := false
+	escaped := false
+	for _, r := range execVal {
+		if escaped {
+			current.WriteRune(r)
+			escaped = false
+			continue
+		}
+		if r == '\\' {
+			escaped = true
+			continue
+		}
+		if r == '"' {
+			inQuote = !inQuote
+			continue
+		}
+		if r == ' ' && !inQuote {
+			if current.Len() > 0 {
+				tokens = append(tokens, strings.ReplaceAll(current.String(), "%%", "%"))
+				current.Reset()
+			}
+			continue
+		}
+		current.WriteRune(r)
+	}
+	if escaped || inQuote {
+		return nil, errors.New("invalid XDG autostart configuration file")
+	}
+	if current.Len() > 0 {
+		tokens = append(tokens, strings.ReplaceAll(current.String(), "%%", "%"))
+	}
+	return tokens, nil
+}
+
+func linuxAutostartExecutable(content []byte) (string, error) {
+	for _, line := range strings.Split(string(content), "\n") {
+		if !strings.HasPrefix(line, "Exec=") {
+			continue
+		}
+		tokens, err := splitDesktopExec(unescapeDesktopString(strings.TrimPrefix(line, "Exec=")))
+		if err != nil {
+			return "", err
+		}
+		if len(tokens) >= 5 && tokens[0] == "/bin/sh" && tokens[1] == "-c" && tokens[3] == "sh" {
+			return tokens[4], nil
+		}
+		if len(tokens) == 0 || tokens[0] == "" {
+			return "", errors.New("invalid XDG autostart configuration file")
+		}
+		return tokens[0], nil
+	}
+	return "", errors.New("invalid XDG autostart configuration file")
+}
+
+// refreshMovedAutostartAt rewrites an XDG autostart entry whose recorded
+// executable is gone after the user moves micdrop-host. A remaining copy keeps
+// the existing entry.
+func refreshMovedAutostartAt(configDir, exePath string) error {
+	enabled, err := autostartEnabledAt(configDir, exePath)
+	if err != nil || enabled {
+		return err
+	}
+	entryPath, err := autostartPath(configDir)
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(entryPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() > 16*1024 {
+		return errors.New("invalid XDG autostart configuration file")
+	}
+	raw, err := os.ReadFile(entryPath)
+	if err != nil {
+		return err
+	}
+	recorded, err := linuxAutostartExecutable(raw)
+	if err != nil || !path.IsAbs(recorded) {
+		// Leave unrecognized or relative desktop entries untouched; autostartEnabledAt will report false.
+		return nil
+	}
+	// A moved copy may only refresh an unchanged entry created by MicDrop.
+	// Preserve disabled or edited entries even when the old copy is gone.
+	expected, err := desktopEntryAutostart(recorded)
+	if err != nil || !bytes.Equal(raw, expected) {
+		return nil
+	}
+	if recorded == exePath {
+		return nil
+	}
+	if _, err := os.Stat(recorded); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return setAutostartAt(configDir, exePath, true)
+}
+
 func writeDesktopEntryAt(dir, entryPath string, content []byte, yes bool, label string) error {
 	if info, err := os.Lstat(entryPath); err == nil && !info.Mode().IsRegular() {
 		return errors.New(label + " configuration must be a regular file")
