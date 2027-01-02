@@ -161,6 +161,12 @@ func refreshMovedLaunchAgentAt(agentsDir, exePath string) error {
 		// Leave unrecognized or relative plist entries untouched; launchAgentEnabledAt will report false.
 		return nil
 	}
+	// A moved copy may only refresh an unchanged entry created by MicDrop.
+	// Preserve disabled or edited entries even when the old copy is gone.
+	expected, err := launchAgentPlist(recorded)
+	if err != nil || !bytes.Equal(raw, expected) {
+		return nil
+	}
 	if recorded == exePath {
 		return nil
 	}

@@ -153,6 +153,63 @@ func TestLaunchAgentLeavesUnrecognizedOrRelativeEntryAlone(t *testing.T) {
 	}
 }
 
+func TestLaunchAgentLeavesDisabledOrEditedEntryAloneWhenOldAppGone(t *testing.T) {
+	agentsDir := filepath.Join(t.TempDir(), "Library", "LaunchAgents")
+	if err := os.MkdirAll(agentsDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	plistPath := filepath.Join(agentsDir, launchAgentLabel+".plist")
+	missingOld := "/Applications/OldMicDrop.app/Contents/MacOS/MicDrop"
+	moved := "/Applications/MicDrop.app/Contents/MacOS/MicDrop"
+	base, err := launchAgentPlist(missingOld)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseText := string(base)
+	cases := []struct {
+		name    string
+		content string
+	}{
+		{
+			name:    "disabled RunAtLoad",
+			content: strings.Replace(baseText, "<key>RunAtLoad</key>\n\t<true/>", "<key>RunAtLoad</key>\n\t<false/>", 1),
+		},
+		{
+			name:    "alternate label",
+			content: strings.Replace(baseText, launchAgentLabel, "com.example.custom", 1),
+		},
+		{
+			name:    "custom arguments",
+			content: strings.Replace(baseText, "<string>--background</string>", "<string>--background</string>\n\t\t<string>--custom</string>", 1),
+		},
+		{
+			name:    "incomplete plist",
+			content: `<?xml version="1.0"?><plist version="1.0"><dict><key>ProgramArguments</key><array><string>` + missingOld + `</string></array></dict></plist>`,
+		},
+		{
+			name:    "extra key",
+			content: strings.Replace(baseText, "</dict>", "\t<key>KeepAlive</key>\n\t<false/>\n</dict>", 1),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.content == baseText {
+				t.Fatalf("test fixture %q did not modify generated plist", tc.name)
+			}
+			if err := os.WriteFile(plistPath, []byte(tc.content), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := refreshMovedLaunchAgentAt(agentsDir, moved); err != nil {
+				t.Fatalf("refreshMovedLaunchAgentAt failed: %v", err)
+			}
+			got, err := os.ReadFile(plistPath)
+			if err != nil || string(got) != tc.content {
+				t.Fatalf("edited plist was overwritten:\ngot:\n%s\nwant:\n%s\nerr=%v", string(got), tc.content, err)
+			}
+		})
+	}
+}
+
 func TestLaunchAgentRejectsSymlinkTarget(t *testing.T) {
 	base := t.TempDir()
 	agentsDir := filepath.Join(base, "LaunchAgents")
