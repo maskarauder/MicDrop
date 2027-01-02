@@ -153,13 +153,251 @@ int TestDuplexMissingMixerAfterCaptureLossRecordsBridgeError() {
   if (!WaitFor([&] { return device->CaptureFailed(); })) return 2;
   if (device->BridgeFailed()) return 3;
 
-  // Playout was never started (bridge_mixer_ is null). Capture failure must not
-  // mask recording the bridge error when mute control fails.
-  if (device->SetMicrophoneMuted(true)) return 4;
-  if (!device->BridgeFailed()) return 5;
-  const auto err = device->BridgeError();
-  if (err.hresult != -2147023436 || std::strcmp(err.message, "Apply microphone cable mute state") != 0) {
-    return 6;
+  // Playout was never started (bridge_mixer_ is null). Capture loss is not a
+  // missing cable: mute still closes the software gate, and unmute waits for
+  // playout instead of recording a bridge error.
+  if (!device->SetMicrophoneMuted(true) || !device->MicrophoneMuted() || device->BridgeFailed()) return 4;
+  if (!device->CaptureFailed()) return 5;
+
+  device->Terminate();
+  return 0;
+}
+
+int TestMuteSurvivesPlayoutStopAndRestart() {
+  CaptureRegistry capture_registry([](const char* /*endpoint*/, mdw_cancel* /*cancel*/,
+                                      const std::atomic<bool>& cancelled, void* ctx,
+                                      mdw_format_sink format, mdw_packet_sink /*packet*/,
+                                      mdw_error* /*err*/) -> int {
+    mdw_report rep{};
+    std::snprintf(rep.device.id, sizeof(rep.device.id), "%s", "resolved-speaker");
+    rep.sample_rate = 48000;
+    rep.channels = 2;
+    rep.channel_mask = 3;
+    if (format(ctx, &rep) != 0) return 1;
+    while (!cancelled.load(std::memory_order_acquire)) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return 2;
+  });
+
+  std::atomic<int> start_count{0};
+  std::atomic<uint64_t> last_initial_gate{1};
+  BridgeRegistry bridge_registry([&](const char* /*endpoint*/, mdw_cancel* /*cancel*/,
+                                     const std::atomic<bool>& cancelled, void* ctx,
+                                     mdw_bridge_pull pull, mdw_bridge_gate gate,
+                                     mdw_bridge_applied applied, mdw_bridge_status /*status*/,
+                                     mdw_error* /*err*/) -> int {
+    uint64_t rev = gate(ctx);
+    last_initial_gate.store(rev, std::memory_order_release);
+    start_count.fetch_add(1, std::memory_order_acq_rel);
+    std::array<float, 960> buf{};
+    if (pull(ctx, buf.data(), 480) != 0) return 1;
+    applied(ctx, rev);
+    while (!cancelled.load(std::memory_order_acquire)) {
+      const uint64_t cur = gate(ctx);
+      if (cur != rev) {
+        rev = cur;
+        if (pull(ctx, buf.data(), 480) != 0) return 1;
+        applied(ctx, rev);
+      } else {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
+    }
+    return 2;
+  });
+
+  auto device = webrtc::make_ref_counted<AudioDevice>(
+      5, "speaker-a", "cable-1", &capture_registry, &bridge_registry);
+  if (device->Init() != 0 || device->StartRecording() != 0 || device->StartPlayout() != 0) return 1;
+  device->Authorize();
+  if (!WaitFor([&] { return device->Playing(); })) return 2;
+
+  if (!device->SetMicrophoneMuted(false) || device->MicrophoneMuted() || device->BridgeFailed()) {
+    return 3;
+  }
+
+  // ICE recovery and WebRTC can stop playout while the authenticated session
+  // stays up. Mute must still close the cable gate without treating the pause
+  // as a missing bridge.
+  if (device->StopPlayout() != 0) return 4;
+  if (!device->SetMicrophoneMuted(true)) return 5;
+  if (!device->MicrophoneMuted() || device->BridgeFailed() || device->CaptureFailed()) return 6;
+
+  if (device->StartPlayout() != 0) return 7;
+  if (!WaitFor([&] { return device->Playing() && start_count.load(std::memory_order_acquire) >= 2; })) return 8;
+  if ((last_initial_gate.load(std::memory_order_acquire) & 1u) != 0) return 11;
+  if (!device->MicrophoneMuted() || device->BridgeFailed()) return 9;
+  if (!device->SetMicrophoneMuted(false) || device->MicrophoneMuted() || device->BridgeFailed()) {
+    return 10;
+  }
+
+  device->Terminate();
+  return 0;
+}
+
+int TestUnmuteWaitsForPlayoutStart() {
+  CaptureRegistry capture_registry([](const char* /*endpoint*/, mdw_cancel* /*cancel*/,
+                                      const std::atomic<bool>& cancelled, void* ctx,
+                                      mdw_format_sink format, mdw_packet_sink /*packet*/,
+                                      mdw_error* /*err*/) -> int {
+    mdw_report rep{};
+    std::snprintf(rep.device.id, sizeof(rep.device.id), "%s", "resolved-speaker");
+    rep.sample_rate = 48000;
+    rep.channels = 2;
+    rep.channel_mask = 3;
+    if (format(ctx, &rep) != 0) return 1;
+    while (!cancelled.load(std::memory_order_acquire)) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return 2;
+  });
+
+  std::atomic<bool> bridge_ready{false};
+  BridgeRegistry bridge_registry([&](const char* /*endpoint*/, mdw_cancel* /*cancel*/,
+                                     const std::atomic<bool>& cancelled, void* ctx,
+                                     mdw_bridge_pull pull, mdw_bridge_gate gate,
+                                     mdw_bridge_applied applied, mdw_bridge_status /*status*/,
+                                     mdw_error* /*err*/) -> int {
+    uint64_t rev = gate(ctx);
+    std::array<float, 960> buf{};
+    if (pull(ctx, buf.data(), 480) != 0) return 1;
+    applied(ctx, rev);
+    bridge_ready.store(true, std::memory_order_release);
+    while (!cancelled.load(std::memory_order_acquire)) {
+      const uint64_t cur = gate(ctx);
+      if (cur != rev) {
+        rev = cur;
+        if (pull(ctx, buf.data(), 480) != 0) return 1;
+        applied(ctx, rev);
+      } else {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
+    }
+    return 2;
+  });
+
+  auto device = webrtc::make_ref_counted<AudioDevice>(
+      3, "cable-1", "", &capture_registry, &bridge_registry);
+  if (device->Init() != 0) return 1;
+  device->Authorize();
+
+  std::atomic<bool> unmute_done{false};
+  std::atomic<bool> unmute_ok{false};
+  std::thread unmute([&] {
+    unmute_ok.store(device->SetMicrophoneMuted(false), std::memory_order_release);
+    unmute_done.store(true, std::memory_order_release);
+  });
+
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  if (unmute_done.load(std::memory_order_acquire) || device->BridgeFailed()) {
+    unmute.join();
+    return 2;
+  }
+  if (device->StartPlayout() != 0) {
+    unmute.join();
+    return 3;
+  }
+  if (!WaitFor([&] { return unmute_done.load(std::memory_order_acquire); })) {
+    unmute.join();
+    return 4;
+  }
+  unmute.join();
+  if (!unmute_ok.load(std::memory_order_acquire) || device->MicrophoneMuted() ||
+      device->BridgeFailed() || !bridge_ready.load(std::memory_order_acquire)) {
+    device->Terminate();
+    return 5;
+  }
+
+  device->Terminate();
+  return 0;
+}
+
+int TestMuteRacingWithPlayoutRestartAlwaysClosesGate() {
+  CaptureRegistry capture_registry([](const char* /*endpoint*/, mdw_cancel* /*cancel*/,
+                                      const std::atomic<bool>& cancelled, void* ctx,
+                                      mdw_format_sink format, mdw_packet_sink /*packet*/,
+                                      mdw_error* /*err*/) -> int {
+    mdw_report rep{};
+    std::snprintf(rep.device.id, sizeof(rep.device.id), "%s", "resolved-speaker");
+    rep.sample_rate = 48000;
+    rep.channels = 2;
+    rep.channel_mask = 3;
+    if (format(ctx, &rep) != 0) return 1;
+    while (!cancelled.load(std::memory_order_acquire)) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return 2;
+  });
+
+  std::atomic<uint64_t> last_applied_gate{1};
+  BridgeRegistry bridge_registry([&](const char* /*endpoint*/, mdw_cancel* /*cancel*/,
+                                     const std::atomic<bool>& cancelled, void* ctx,
+                                     mdw_bridge_pull pull, mdw_bridge_gate gate,
+                                     mdw_bridge_applied applied, mdw_bridge_status /*status*/,
+                                     mdw_error* /*err*/) -> int {
+    uint64_t rev = gate(ctx);
+    std::array<float, 960> buf{};
+    if (pull(ctx, buf.data(), 480) != 0) return 1;
+    applied(ctx, rev);
+    last_applied_gate.store(rev, std::memory_order_release);
+    while (!cancelled.load(std::memory_order_acquire)) {
+      const uint64_t cur = gate(ctx);
+      if (cur != rev) {
+        rev = cur;
+        if (pull(ctx, buf.data(), 480) != 0) return 1;
+        applied(ctx, rev);
+        last_applied_gate.store(rev, std::memory_order_release);
+      } else {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      }
+    }
+    return 2;
+  });
+
+  auto device = webrtc::make_ref_counted<AudioDevice>(
+      3, "cable-1", "", &capture_registry, &bridge_registry);
+  if (device->Init() != 0) return 1;
+  device->Authorize();
+
+  for (int i = 0; i < 20; ++i) {
+    if (device->StartPlayout() != 0) return 2;
+    if (!device->SetMicrophoneMuted(false) || device->MicrophoneMuted() || device->BridgeFailed()) {
+      device->Terminate();
+      return 3;
+    }
+    if (device->StopPlayout() != 0) {
+      device->Terminate();
+      return 4;
+    }
+
+    std::atomic<bool> start_ready{false};
+    std::atomic<bool> mute_ok{false};
+    std::atomic<int32_t> start_rc{-1};
+    std::thread restarter([&] {
+      while (!start_ready.load(std::memory_order_acquire)) std::this_thread::yield();
+      start_rc.store(device->StartPlayout(), std::memory_order_release);
+    });
+    std::thread muter([&] {
+      while (!start_ready.load(std::memory_order_acquire)) std::this_thread::yield();
+      mute_ok.store(device->SetMicrophoneMuted(true), std::memory_order_release);
+    });
+    start_ready.store(true, std::memory_order_release);
+    restarter.join();
+    muter.join();
+
+    if (start_rc.load(std::memory_order_acquire) != 0 || !mute_ok.load(std::memory_order_acquire) ||
+        !device->MicrophoneMuted() || device->BridgeFailed()) {
+      device->Terminate();
+      return 5;
+    }
+    if (!WaitFor([&] { return (last_applied_gate.load(std::memory_order_acquire) & 1u) == 0; })) {
+      device->Terminate();
+      return 6;
+    }
+    if (device->StopPlayout() != 0) {
+      device->Terminate();
+      return 7;
+    }
   }
 
   device->Terminate();
@@ -249,6 +487,18 @@ int main() {
   }
   if (int rc = TestUnmuteFailsClosedOnBridgeFailure(); rc != 0) {
     std::printf("TestUnmuteFailsClosedOnBridgeFailure failed: %d\n", rc);
+    return 1;
+  }
+  if (int rc = TestMuteSurvivesPlayoutStopAndRestart(); rc != 0) {
+    std::printf("TestMuteSurvivesPlayoutStopAndRestart failed: %d\n", rc);
+    return 1;
+  }
+  if (int rc = TestUnmuteWaitsForPlayoutStart(); rc != 0) {
+    std::printf("TestUnmuteWaitsForPlayoutStart failed: %d\n", rc);
+    return 1;
+  }
+  if (int rc = TestMuteRacingWithPlayoutRestartAlwaysClosesGate(); rc != 0) {
+    std::printf("TestMuteRacingWithPlayoutRestartAlwaysClosesGate failed: %d\n", rc);
     return 1;
   }
   std::puts("AudioDevice duplex mute flush and fail-closed bridge contracts passed");
