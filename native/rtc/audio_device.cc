@@ -95,12 +95,21 @@ void AudioDevice::Produce() {
 }
 int32_t AudioDevice::StartPlayout() {
   if (CableOutput(source_)) {
-    {
-      std::lock_guard lock(playout_mutex_);
-      if (playing_.exchange(true)) return 0;
+    std::lock_guard lock(playout_mutex_);
+    if (playing_.exchange(true)) return 0;
+    try {
+      if (authorized_.load(std::memory_order_acquire) && !bridge_mixer_ &&
+          !bridge_failed_.load(std::memory_order_acquire)) {
+        bridge_mixer_ = bridge_registry_->Attach(
+            return_endpoint_, this, return_gate_.load(std::memory_order_acquire));
+        return_applied_.notify_all();
+      }
+      return 0;
+    } catch (...) {
+      playing_.store(false, std::memory_order_release);
+      FailBridge(kHubErrFail, "Start microphone playout thread");
+      return -1;
     }
-    try { MaybeStartPlayout(); return 0; }
-    catch (...) { playing_.store(false, std::memory_order_release); FailBridge(kHubErrFail, "Start microphone playout thread"); return -1; }
   }
   std::lock_guard lock(playout_mutex_);
   if (playing_.exchange(true) || playout_.joinable()) return 0;
@@ -181,15 +190,13 @@ bool AudioDevice::SetMicrophoneMuted(bool muted) {
           break;
         }
         if (playout_failed()) return false;
-        // StopPlayout detaches the mixer while the session can still mute for
-        // ICE recovery. The cable is already silent, so close the software gate
-        // while holding playout_mutex_ so a concurrent StartPlayout cannot
-        // attach with the previous unmuted gate.
-        if (muted && !playing_.load(std::memory_order_acquire)) {
+        // Hold the same lock used by attachment so the first pull is muted.
+        // Only a stopped output has no mixer acknowledgment to await.
+        if (muted) {
           if (desired != previous) {
             return_gate_.store(desired, std::memory_order_release);
           }
-          return true;
+          if (!playing_.load(std::memory_order_acquire)) return true;
         }
       }
       if (std::chrono::steady_clock::now() >= mixer_deadline) break;

@@ -180,12 +180,16 @@ int TestMuteSurvivesPlayoutStopAndRestart() {
     return 2;
   });
 
-  BridgeRegistry bridge_registry([](const char* /*endpoint*/, mdw_cancel* /*cancel*/,
-                                    const std::atomic<bool>& cancelled, void* ctx,
-                                    mdw_bridge_pull pull, mdw_bridge_gate gate,
-                                    mdw_bridge_applied applied, mdw_bridge_status /*status*/,
-                                    mdw_error* /*err*/) -> int {
+  std::atomic<int> start_count{0};
+  std::atomic<uint64_t> last_initial_gate{1};
+  BridgeRegistry bridge_registry([&](const char* /*endpoint*/, mdw_cancel* /*cancel*/,
+                                     const std::atomic<bool>& cancelled, void* ctx,
+                                     mdw_bridge_pull pull, mdw_bridge_gate gate,
+                                     mdw_bridge_applied applied, mdw_bridge_status /*status*/,
+                                     mdw_error* /*err*/) -> int {
     uint64_t rev = gate(ctx);
+    last_initial_gate.store(rev, std::memory_order_release);
+    start_count.fetch_add(1, std::memory_order_acq_rel);
     std::array<float, 960> buf{};
     if (pull(ctx, buf.data(), 480) != 0) return 1;
     applied(ctx, rev);
@@ -220,7 +224,8 @@ int TestMuteSurvivesPlayoutStopAndRestart() {
   if (!device->MicrophoneMuted() || device->BridgeFailed() || device->CaptureFailed()) return 6;
 
   if (device->StartPlayout() != 0) return 7;
-  if (!WaitFor([&] { return device->Playing(); })) return 8;
+  if (!WaitFor([&] { return device->Playing() && start_count.load(std::memory_order_acquire) >= 2; })) return 8;
+  if ((last_initial_gate.load(std::memory_order_acquire) & 1u) != 0) return 11;
   if (!device->MicrophoneMuted() || device->BridgeFailed()) return 9;
   if (!device->SetMicrophoneMuted(false) || device->MicrophoneMuted() || device->BridgeFailed()) {
     return 10;
