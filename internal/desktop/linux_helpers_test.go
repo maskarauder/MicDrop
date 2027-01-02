@@ -108,7 +108,7 @@ func TestLinuxAutostartRewritesMissingExecutableAfterMove(t *testing.T) {
 		t.Skip("Linux autostart records Unix absolute paths")
 	}
 	configDir := filepath.Join(t.TempDir(), "config")
-	original := filepath.Join(t.TempDir(), "opt", "micdrop-host")
+	original := filepath.Join(t.TempDir(), "opt 100%", "micdrop-host")
 	moved := filepath.Join(t.TempDir(), "home", "micdrop-host")
 	for _, exe := range []string{original, moved} {
 		if err := os.MkdirAll(filepath.Dir(exe), 0700); err != nil {
@@ -181,6 +181,64 @@ func TestLinuxAutostartLeavesUnrecognizedOrRelativeEntryAlone(t *testing.T) {
 		if err != nil || string(got) != content {
 			t.Fatalf("unrecognized/relative autostart entry was overwritten: got %q, want %q (err=%v)", string(got), content, err)
 		}
+	}
+}
+
+func TestLinuxAutostartLeavesDisabledOrEditedEntryAloneWhenOldBinaryGone(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), "config")
+	autostartDir := filepath.Join(configDir, "autostart")
+	if err := os.MkdirAll(autostartDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	entryPath := filepath.Join(autostartDir, linuxDesktopEntryFilename)
+	missingOld := "/opt/old MicDrop 100%/micdrop-host"
+	moved := "/opt/MicDrop/micdrop-host"
+	base, err := desktopEntryAutostart(missingOld)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseText := string(base)
+	cases := []struct {
+		name    string
+		content string
+	}{
+		{
+			name:    "disabled autostart",
+			content: strings.Replace(baseText, "X-GNOME-Autostart-enabled=true", "X-GNOME-Autostart-enabled=false", 1),
+		},
+		{
+			name:    "hidden entry",
+			content: baseText + "Hidden=true\n",
+		},
+		{
+			name:    "custom arguments",
+			content: strings.Replace(baseText, "--background", "--background --custom", 1),
+		},
+		{
+			name:    "different app name",
+			content: strings.Replace(baseText, "Name=MicDrop", "Name=MicDrop Custom", 1),
+		},
+		{
+			name:    "environment restriction",
+			content: baseText + "OnlyShowIn=GNOME;\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.content == baseText {
+				t.Fatalf("test fixture %q did not modify generated desktop entry", tc.name)
+			}
+			if err := os.WriteFile(entryPath, []byte(tc.content), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := refreshMovedAutostartAt(configDir, moved); err != nil {
+				t.Fatalf("refreshMovedAutostartAt failed: %v", err)
+			}
+			got, err := os.ReadFile(entryPath)
+			if err != nil || string(got) != tc.content {
+				t.Fatalf("edited autostart entry was overwritten:\ngot:\n%s\nwant:\n%s\nerr=%v", string(got), tc.content, err)
+			}
+		})
 	}
 }
 
