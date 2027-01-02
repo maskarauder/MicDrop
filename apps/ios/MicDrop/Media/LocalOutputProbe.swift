@@ -37,6 +37,11 @@ final class LocalOutputProbe: @unchecked Sendable {
     /// Render callbacks not advancing this long → failure (`LocalOutputProbe.kt:68`, 3000 ms).
     static let stallLimitMs: Int64 = 3_000
 
+    /// Clamps elapsed render age to zero when a render callback timestamps after `nowNs`.
+    static func elapsedMs(since lastNs: UInt64, nowNs: UInt64) -> UInt64 {
+        nowNs >= lastNs ? (nowNs - lastNs) / 1_000_000 : 0
+    }
+
     // MARK: - Render-thread state
 
     /// Click flag and render progress shared with the real-time render block (unfair lock, no
@@ -217,7 +222,7 @@ final class LocalOutputProbe: @unchecked Sendable {
             guard let self, let running else { return }
             let progress = self.render.progress()
             let last = progress.lastRenderNs == 0 ? startedNs : progress.lastRenderNs
-            let elapsedMs = (DispatchTime.now().uptimeNanoseconds &- last) / 1_000_000
+            let elapsedMs = Self.elapsedMs(since: last, nowNs: DispatchTime.now().uptimeNanoseconds)
             if !running.isRunning || elapsedMs >= UInt64(Self.stallLimitMs) {
                 self.finishOnQueue(Self.failedMessage)
                 return
